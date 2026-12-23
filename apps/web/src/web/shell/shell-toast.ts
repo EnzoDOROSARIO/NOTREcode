@@ -58,7 +58,7 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 2,
-    maxWidth: 'calc(100vw - 32px)',
+    maxWidth: 'min(560px, calc(100vw - 32px))',
     paddingBlock: 1,
     paddingInline: 1.5,
     borderWidth: '1px',
@@ -72,7 +72,8 @@ const styles = {
     animation: 'rise 160ms var(--notre-ease-out) both',
     phone: { position: 'static', right: 'auto', bottom: 'auto', maxWidth: 'none', marginBlock: 1, marginInline: 2 },
   }),
-  message: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** A longer message wraps: its last words are often what to do next, and a toast has no other place to read them. */
+  message: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
   /** Undo is what a toast is for: the accent's ink, so it reads before the message (toolbar council 2026-12-18). */
   action: css.class({ flex: 'none', color: 'accent-ink', fontWeight: 'semibold', touch: { minWidth: '44px', minHeight: '44px' } }),
   /** Dismiss is a thumb's target too, on the phone the toast is made for. */

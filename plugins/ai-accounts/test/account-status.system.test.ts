@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect, Schedule } from 'effect'
+import { fixtureClis, type FixtureProfiles } from '@notrecode/cli-testing/fixture-clis'
+import { Clock, Effect, FileSystem, Schedule } from 'effect'
 import type { Page } from '@playwright/test'
 import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
@@ -8,7 +9,7 @@ const artifacts = new URL('../artifacts', import.meta.url).pathname
 /**
  * DSH's account chips in the status bar: each account's provider mark, short name, a meter for the window that limits
  * it, the percent left and the time to that window's reset; a hover card lists every window; a press opens the account
- * cards in the top layer, each with a real Enable switch; an account that is off stays in the bar, dimmed. The bar is
+ * cards in the top layer, each with a real Enable switch; an account that is off leaves the bar and keeps its card. The bar is
  * DSH's one 25 px line on a desktop and keeps 44 px targets on a phone.
  */
 
@@ -45,20 +46,28 @@ const opaque = (page: Page, selector: string) =>
     }),
   )
 
+/** Stand-ins for the official CLIs, signed out unless named: a page re-reads its accounts through them, whatever this machine has installed. */
+const onFixtureClis = Effect.fn('on fixture clis')(function* (profiles: FixtureProfiles) {
+  const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-account-status-' })
+  const clis = yield* fixtureClis({ root, home: root, profiles })
+
+  return { PATH: `${clis}:${process.env.PATH ?? ''}` }
+})
+
 describe('web: the account chips in the status bar', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'draws a chip per account with its mark, what is left and its reset, a hover card, the account cards with their rules and menu, and runs the chip menu',
       () =>
         Effect.gen(function* () {
-          // A turn that parks on its approval: a thread the account works for until someone answers.
-          const { open, home, paths, pageErrors } = yield* openSession(
-            JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
-            { artifacts },
-          )
           // Two days and three hours out, so the cards read a reset a person would see (a year-2100 reset read "26687d").
           const now = yield* Clock.currentTimeMillis
           const inTwoDays = now + 51 * 3_600_000
+          // A turn that parks on its approval: a thread the account works for until someone answers.
+          const { open, home, paths, pageErrors, invoke } = yield* openSession(
+            JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
+            { artifacts, env: yield* onFixtureClis({ 'codex-team': { loggedIn: true, secondary: 100, resetsAtSeconds: Math.floor(inTwoDays / 1000) } }) },
+          )
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-mine', kind: 'claude', displayName: 'Claude Mine' })])
           // A share of the weekly window from now on, and the whole session window for the next two windows; set before
           // the first reading so the card still reads "Updated just now".
@@ -95,14 +104,10 @@ describe('web: the account chips in the status bar', () => {
               ],
             }),
           ])
-          // A second account whose plan window is spent: its card is tinted and says so.
+          // A second account whose plan window is spent: its card is tinted and says so. Codex names no window on its turns,
+          // so the reading is the one its app server gives, and the running server asks: it has the stand-ins on its PATH.
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
-          yield* notreCli(home, [
-            'ops',
-            'run',
-            'accounts.observeRateLimits',
-            JSON.stringify({ account: 'codex-team', windows: [{ id: 'weekly', usedPercent: 100, resetsAt: inTwoDays, status: 'rejected' }] }),
-          ])
+          assert.deepInclude(yield* invoke('accounts.quota', { account: 'codex-team' }), { state: 'known', exhausted: true })
           // A dated reserve on Claude Mine: the card reads the rule as one sentence beside its Budgets link.
           yield* notreCli(home, [
             'budgets',
@@ -205,11 +210,11 @@ describe('web: the account chips in the status bar', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-card="claude-mine"] [data-part="account-budgets"]').count()), 1)
           yield* paths.shoot(page, 'account-status/account-cards-desktop.png')
 
-          // The enable switch ends each card's header (owner 2026-12-11: the full-width row took a line per card): off keeps
-          // the chip in the bar, dimmed, "off".
+          // The enable switch ends each card's header (owner 2026-12-11: the full-width row took a line per card): off takes
+          // the chip out of the bar (`ai-accounts.statusBarOff`, `hide` by default) and the card keeps its switch.
           const toggle = (account: string) => Effect.promise(() => page.locator(`[data-account-enable="${account}"]`).click())
           yield* toggle('codex-team')
-          yield* seeText(page, '[data-account-chip="codex-team"][data-off] [data-part="account-words"]', 'off')
+          yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 10_000 }))
           const stored = yield* notreCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
           assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the switch wrote accounts.disable')
           yield* Effect.promise(() =>
@@ -339,6 +344,69 @@ describe('web: the account chips in the status bar', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, three CLI runs and Chromium at two viewports.
+      120_000,
+    )
+
+    it.effect(
+      'an account the agent of the thread may not use is refused in words where it was picked, on a desktop and on a phone',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]), { artifacts, env: yield* onFixtureClis({}) })
+          // Neither account has a reading yet, and by default the bar draws only accounts whose quota it can name.
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.statusBar', 'all'])
+          for (const id of ['claude-mine', 'claude-spare']) yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude' })])
+          yield* notreCli(home, [
+            'config',
+            'set',
+            'agent-loop.agents',
+            JSON.stringify([
+              { id: 'default', tools: [] },
+              { id: 'planner', name: 'Planner', tools: [], harness: 'claude-code', account: 'claude-mine' },
+            ]),
+          ])
+          const page = yield* open(desktop)
+          yield* fill(page, '#message-draft', 'Say hello')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Hello.')
+          const thread = new URL(page.url()).searchParams.get('thread') ?? ''
+          yield* notreCli(home, ['config', 'set', 'agent-loop.agent', 'planner', '--thread', thread])
+          const use = (on: Page, account: string) =>
+            Effect.promise(async () => {
+              await on.locator(`[data-account-chip="${account}"]`).click({ button: 'right' })
+              await on.locator('#account-chip-menu [data-chip-action="use"]').click()
+            })
+          const said = 'Planner, the agent of this thread, runs only as claude-mine, so claude-spare was not chosen'
+          yield* use(page, 'claude-spare')
+          yield* seeText(page, '#toast', said)
+          yield* paths.shoot(page, 'account-status/account-refused-desktop.png')
+          const chosen = notreCli(home, ['ops', 'run', 'accounts.thread', JSON.stringify({ thread })]).pipe(Effect.map(text => text.replace(/\s+/gu, '')))
+          assert.notInclude(yield* chosen, 'claude-spare', 'nothing was stored')
+          yield* use(page, 'claude-mine')
+          yield* seeText(page, '[data-account-chip="claude-mine"][data-in-use]', '')
+          assert.include(yield* chosen, '"account":"claude-mine","pinned":true')
+
+          const small = yield* open(phone)
+          yield* Effect.promise(async () => {
+            await small.goto(page.url())
+            await small.locator('#open-sidebar').first().click({ timeout: 15_000 })
+            await small.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 })
+          })
+          yield* use(small, 'claude-spare')
+          yield* seeText(small, '#toast', said)
+          const toast = yield* Effect.promise(() => small.locator('#toast').boundingBox())
+          assert.isAtLeast(toast?.x ?? -1, 0, 'the words stay on screen')
+          const cut = yield* Effect.promise(() =>
+            small
+              .locator('#toast span')
+              .first()
+              .evaluate(words => words.scrollWidth > words.clientWidth),
+          )
+          assert.isFalse(cut, 'every word can be read, down to where the choice is changed')
+          assert.isAtMost((toast?.x ?? 0) + (toast?.width ?? phone.width + 1), phone.width, 'the words stay on screen')
+          yield* paths.shoot(small, 'account-status/account-refused-phone.png')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, a few CLI runs and Chromium at two viewports.
       120_000,
     )
   })

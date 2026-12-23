@@ -71,6 +71,7 @@ import {
   AccountKind,
   accountsUseForThread,
   AccountNotFound,
+  InvalidAccount,
 } from './contracts.ts'
 import {
   accountPanelOperations,
@@ -95,6 +96,7 @@ import { quotaResetLabel } from './quota-reset-label.ts'
 import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
+import { accountsAgentStopsAt } from './thread-agent.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { ProvisionCryptoLayer } from './provision-seal.ts'
 import { ProvisionTransport } from './provision-transport.ts'
@@ -733,8 +735,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const stored = reachable.map(entry => entry.account.id)
           const known = named.filter(id => stored.includes(id))
           const others = set.rest === 'any' ? stored.filter(id => !named.includes(id)) : []
-          const listed: ReadonlyArray<AccountTier> = set.order === 'best' ? [{ only: known, best: true }] : known.map(id => ({ only: [id], best: false }))
-          const tiers = [...listed, { only: others, best: true }].filter(tier => tier.only.length > 0)
+          // The account a person chose for this thread leads, wherever the agent may use it.
+          const pinned = yield* store.pinnedFor(input.threadId, kind)
+          const lead = [...known, ...others].filter(id => id === pinned)
+          const rest = known.filter(id => id !== pinned)
+          const listed: ReadonlyArray<AccountTier> = set.order === 'best' ? [{ only: rest, best: true }] : rest.map(id => ({ only: [id], best: false }))
+          const tiers = [{ only: lead, best: false }, ...listed, { only: others.filter(id => id !== pinned), best: true }].filter(tier => tier.only.length > 0)
           const refusals: Array<ExternalAccountUnavailable> = []
           // Sequential and early-exit on purpose: the first step with a usable account answers the turn.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
@@ -1248,7 +1254,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             Effect.gen(function* () {
               const found = yield* store.get(input.account)
               if (Option.isNone(found)) return yield* new AccountNotFound({ account: input.account, hint: 'Pick an account `notre accounts list` prints.' })
-              const kind = found.value.account.kind
+              const { id, kind } = found.value.account
+              const runtimes = Object.entries(agents).flatMap(([agent, runs]) => (runs === kind ? [agent] : []))
+              const limit = input.release === true ? null : yield* accountsAgentStopsAt(input.thread, runtimes)
+              if (limit !== null && !(yield* Effect.forEach(limit.ids, accountIdNow)).includes(id))
+                return yield* new InvalidAccount({
+                  message: `${limit.agent}, the agent of this thread, runs only as ${limit.ids.join(', ')}, so ${id} was not chosen`,
+                  hint: 'Choose one of those, or change the accounts this agent may use on its page (Agents).',
+                })
               yield* store.pin(input.thread, kind, input.release === true ? null : input.account)
 
               return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }

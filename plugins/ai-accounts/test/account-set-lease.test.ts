@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import type { AccountSet } from '@notrecode/runtime-contracts/account-choice'
 import { Clock, Effect } from 'effect'
-import { accountsAdd, accountsObserveRateLimits } from '../src/contracts.ts'
+import { accountsAdd, accountsObserveRateLimits, accountsUseForThread } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
 const minute = 60_000
@@ -68,6 +69,23 @@ for (const [path, frozen] of [
         const { kernel } = yield* threeAccounts
         const lease = yield* kernel.invoke(agentExternalAccount, { ...turn, ...frozen, accounts: { ids: ['cc-one', 'cc-two'], order: 'best' } })
         assert.strictEqual(lease.account, 'cc-two')
+      }),
+    )
+
+    it.effect('start with the one a person chose for the thread, wherever the agent may use it', () =>
+      Effect.gen(function* () {
+        const { kernel, now } = yield* threeAccounts
+        const lease = (accounts: AccountSet, threadId = 't1') =>
+          kernel.invoke(agentExternalAccount, { ...turn, ...frozen, threadId, accounts }).pipe(Effect.map(found => found.account))
+        const goesOn: AccountSet = { ids: ['cc-one'], rest: 'any' }
+        assert.strictEqual(yield* lease(goesOn), 'cc-one')
+        yield* kernel.invoke(accountsUseForThread, { thread: 't1', account: 'cc-two' })
+        assert.strictEqual(yield* lease(goesOn), 'cc-two', 'outside the list, which goes on with every other account')
+        assert.strictEqual(yield* lease(goesOn, 't2'), 'cc-one', 'only on that thread')
+        assert.strictEqual(yield* lease({ ids: ['cc-one', 'cc-two'] }), 'cc-two', 'inside a list that stops')
+        assert.strictEqual(yield* lease({ ids: ['cc-one'] }), 'cc-one', 'never outside a list that stops')
+        yield* reported(kernel, 'cc-two', 100, now + 30 * minute)
+        assert.strictEqual(yield* lease(goesOn), 'cc-one', 'spent, the agent’s own order stands in')
       }),
     )
 

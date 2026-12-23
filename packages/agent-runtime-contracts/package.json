@@ -12,6 +12,7 @@
     "./harness-processes": "./src/harness-processes.ts",
     "./ids": "./src/ids.ts",
     "./notifications": "./src/notifications.ts",
+    "./profile-accounts": "./src/profile-accounts.ts",
     "./protocol": "./src/protocol.ts",
     "./runtime-options": "./src/runtime-options.ts",
     "./testing": "./src/testing.ts",

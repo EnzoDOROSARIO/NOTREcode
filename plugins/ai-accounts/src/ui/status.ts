@@ -6,6 +6,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
@@ -369,8 +370,11 @@ class UseForThread extends Command.Service<UseForThread>()('ai-accounts-status/U
 
       return ({ thread, account, release }) =>
         client.invoke(accountsUseForThread, release ? { thread, account, release } : { thread, account }).pipe(
+          Effect.asVoid,
+          // The refusal in the operation's own words: a pick that changes nothing must say why.
+          Effect.catchTag('InvalidAccount', refused => Effect.sync(() => toasts.show({ message: `${refused.message}. ${refused.hint}` }))),
+          Effect.ignore,
           Effect.as(Message.Refreshed()),
-          Effect.orElseSucceed(() => Message.Refreshed()),
         )
     }),
   )

@@ -1,9 +1,12 @@
 import { Effect, FileSystem, Path } from 'effect'
 import { checkout } from './checkout.ts'
 
-/** A fixture profile, keyed by its directory's basename (`claude`, `codex`, `opencode`): whether it is signed in. */
+/**
+ * A fixture profile, keyed by its directory's basename (`claude`, `codex`, `opencode`, or an account's id): whether it is
+ * signed in, and what Codex reports of its weekly window (percent used, reset in epoch seconds).
+ */
 export interface FixtureProfiles {
-  readonly [profile: string]: { readonly loggedIn: boolean }
+  readonly [profile: string]: { readonly loggedIn: boolean; readonly secondary?: number; readonly resetsAtSeconds?: number }
 }
 
 /**

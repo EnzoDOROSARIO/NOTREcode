@@ -141,6 +141,16 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/ai-accounts/test/use-for-thread.test.ts",
+          "test": "refuses, before anything is stored, an account the agent of the thread may not use: ${words}"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/use-for-thread.test.ts",
+          "test": "takes any account when the agent names none, goes on with the others, or runs on another CLI, and on a thread without it"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/ai-accounts/test/accounts.test.ts",
           "test": "sticky keeps a thread on its account while it stays usable, and moves it when it is exhausted"
         },

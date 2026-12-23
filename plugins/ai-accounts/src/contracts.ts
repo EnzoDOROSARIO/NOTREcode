@@ -704,7 +704,7 @@ export const accountsUseForThread = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Makes `account` the one its kind of turns on `thread` run as, under every routing strategy while it is usable; `release: true` with the same account lets routing choose again. Runs only when the user asked.',
+    'Makes `account` the one its kind of turns on `thread` run as, under every routing strategy while it is usable; refused when the agent of the thread may not use that account; `release: true` with the same account lets routing choose again. Runs only when the user asked.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id the account is pinned on.' }),
     account: AccountId,
