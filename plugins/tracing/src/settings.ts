@@ -21,6 +21,10 @@ export const TracingSettings = Schema.Struct({
       maxQueue: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 16, maximum: 1_000_000 }))).annotate({
         description: 'Spans waiting for their write before new ones are dropped (and reported in health.list). Default 4096.',
       }),
+      /** How long ended spans wait for a fuller batch before they are written. Default 1000. */
+      writeIntervalMillis: Schema.optionalKey(Millis(60_000)).annotate({
+        description: 'How long ended spans wait for a fuller batch before they are written; a read writes them first. Default 1000.',
+      }),
     }),
   ).annotate({ description: 'The local SQLite trace store behind `traces.list`, `traces.get` and `runs.inspect`. On whenever tracing is.' }),
   /** Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless an endpoint is set. */

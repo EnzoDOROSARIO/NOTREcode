@@ -1,5 +1,5 @@
 import { type Migration, migrate } from '@notrecode/storage'
-import { Clock, Effect, Queue, Schema } from 'effect'
+import { Clock, Duration, Effect, Latch, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { DurationBuckets } from './duration-buckets.ts'
 import type { FinishedSpan, SpanExporter } from './tracer-exporter.ts'
@@ -136,6 +136,8 @@ export interface TraceStoreOptions {
   readonly maxDurationsAgeMillis?: number
   /** Spans waiting for their write; beyond it new spans are dropped and counted. Default 4096. */
   readonly maxQueue?: number
+  /** How long ended spans wait for a fuller batch; a read writes what waits first. Default 1000, 0 writes at once. */
+  readonly writeIntervalMillis?: number
   /** Told when a write fails, when spans were dropped, and when writes work again. */
   readonly onOutcome?: (outcome: TraceStoreOutcome) => Effect.Effect<void>
 }
@@ -144,6 +146,9 @@ export type TraceStoreOutcome =
   | { readonly _tag: 'Written'; readonly afterFailure: boolean }
   | { readonly _tag: 'Failed'; readonly error: string }
   | { readonly _tag: 'Dropped'; readonly spans: number }
+
+/** Spans that end the wait early: a batch this large already shares its pages, and a burst must not fill the queue. */
+const fullBatch = 512
 
 const maxAttributes = 32
 const maxValue = 256
@@ -359,6 +364,9 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   const maxDurationsAgeMillis = Math.max(1, options.maxDurationsAgeMillis ?? 30 * 24 * 3_600_000)
   const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
   const report = options.onOutcome ?? (() => Effect.void)
+  const interval = Duration.millis(Math.max(0, options.writeIntervalMillis ?? 1_000))
+  const wakeAt = Math.min(fullBatch, Math.max(1, Math.floor((options.maxQueue ?? 4_096) / 2)))
+  const due = Latch.makeUnsafe(false)
   let failing = false
   let dropped = 0
 
@@ -393,27 +401,40 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   })
 
   const write = (spans: ReadonlyArray<FinishedSpan>) =>
-    Effect.gen(function* () {
-      if (dropped > 0) {
-        const reported = report({ _tag: 'Dropped', spans: dropped })
-        dropped = 0
-        yield* reported
-      }
-      if (spans.length === 0) return
-      const writes = Effect.all(
-        [
-          Effect.forEach(spans, insert, { discard: true }),
-          Effect.forEach(hourlyTotals(spans), total, { discard: true }),
-          Effect.forEach(hourlyDurations(spans), summarize, { discard: true }),
-        ],
-        { discard: true },
+    Effect.all(
+      [
+        Effect.forEach(spans, insert, { discard: true }),
+        Effect.forEach(hourlyTotals(spans), total, { discard: true }),
+        Effect.forEach(hourlyDurations(spans), summarize, { discard: true }),
+        retain,
+      ],
+      { discard: true },
+    )
+
+  // The queue empties inside the transaction, and transactions run one at a time: a read that finds nothing waiting
+  // has waited for the batch another fiber was writing.
+  const flush = Effect.gen(function* () {
+    if (dropped > 0) {
+      const reported = report({ _tag: 'Dropped', spans: dropped })
+      dropped = 0
+      yield* reported
+    }
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const spans = yield* Queue.clear(pending)
+          if (spans.length > 0) yield* write(spans)
+
+          return spans.length
+        }),
       )
-      yield* sql.withTransaction(Effect.andThen(writes, retain)).pipe(
+      .pipe(
         Effect.matchCauseEffect({
-          onSuccess: () => {
-            const written = report({ _tag: 'Written', afterFailure: failing })
+          onSuccess: written => {
+            if (written === 0) return Effect.void
+            const outcome = report({ _tag: 'Written', afterFailure: failing })
             failing = false
-            return written
+            return outcome
           },
           onFailure: cause => {
             failing = true
@@ -421,11 +442,20 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
           },
         }),
       )
-    }).pipe(Effect.uninterruptible)
+  }).pipe(Effect.uninterruptible)
 
   // Registered before the writer: finalizers run in reverse, so the writer stops first and this writes the rest.
-  yield* Effect.addFinalizer(() => Effect.flatMap(Queue.clear(pending), write))
-  yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.takeAll(pending), write)))
+  yield* Effect.addFinalizer(() => flush)
+  // A commit writes every page it touches, so a span alone costs about 54 KB and one in a batch of 500 about 2.5 KB.
+  // The spans stay in the queue while the batch fills: a read or the finalizer can write them meanwhile. A process that
+  // is killed loses at most this wait; a failed span ends it, so the span that explains a crash is written at once.
+  const writeBatch = Effect.gen(function* () {
+    yield* Queue.peek(pending)
+    yield* Effect.raceFirst(Effect.sleep(interval), due.await)
+    due.closeUnsafe()
+    yield* flush
+  })
+  yield* Effect.forkScoped(Effect.forever(writeBatch))
 
   const columns = sql`span_id AS "spanId", trace_id AS "traceId", parent_span_id AS "parentSpanId", name, status, start_us AS "startUs", end_us AS "endUs", attributes`
   const spansOf = SqlSchema.findAll({
@@ -472,21 +502,25 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   })
 
   const list = (query: TraceListQuery) =>
-    summaries({
-      runId: query.runId ?? null,
-      thread: query.thread ?? null,
-      operation: query.operation ?? null,
-      correlationId: query.correlationId ?? null,
-      errors: query.errors ?? false,
-      sinceUs: query.since === undefined ? null : query.since * 1_000,
-      limit: query.limit ?? 50,
-    }).pipe(
+    Effect.andThen(
+      flush,
+      summaries({
+        runId: query.runId ?? null,
+        thread: query.thread ?? null,
+        operation: query.operation ?? null,
+        correlationId: query.correlationId ?? null,
+        errors: query.errors ?? false,
+        sinceUs: query.since === undefined ? null : query.since * 1_000,
+        limit: query.limit ?? 50,
+      }),
+    ).pipe(
       Effect.map(rows => rows.map(summaryOf)),
       Effect.mapError(toStoreError),
     )
 
   const get = (traceId: string): Effect.Effect<TraceDetail, TraceStoreError | TraceNotFound> =>
     Effect.gen(function* () {
+      yield* flush
       const rows = yield* spansOf(traceId).pipe(Effect.mapError(toStoreError))
       if (rows.length === 0) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
       const [summary] = yield* summaryOne(traceId).pipe(Effect.mapError(toStoreError))
@@ -498,7 +532,8 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   const exporter: SpanExporter = {
     export: span => {
       if (!Queue.offerUnsafe(pending, span)) dropped++
+      if (span.status !== 'ok' || Queue.sizeUnsafe(pending) >= wakeAt) due.openUnsafe()
     },
   }
-  return { exporter, list, get }
+  return { exporter, list, get, flush }
 })

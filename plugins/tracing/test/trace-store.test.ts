@@ -115,6 +115,68 @@ describe('local trace store', () => {
     }).pipe(Effect.provide(services())),
   )
 
+  const storedSpans = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const [row] = yield* sql<{ readonly spans: number }>`SELECT COUNT(*) AS spans FROM trace_spans`
+
+    return row?.spans ?? 0
+  })
+
+  const ask = (kernel: KernelShape) => kernel.invoke(chatInvoke, { prompt: 'p', costMicros: 1 })
+
+  it.effect('spans that end within the write interval share one commit', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([makeTracingPlugin({ store: { writeIntervalMillis: 1_000 } }), usagePlugin, chatPlugin])
+        yield* ask(kernel)
+        yield* TestClock.adjust('900 millis')
+        yield* ask(kernel)
+        assert.strictEqual(yield* storedSpans, 0)
+        yield* TestClock.adjust('100 millis')
+        assert.strictEqual(yield* storedSpans, 4)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.effect('a read answers with the spans still waiting for their write', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([makeTracingPlugin({ store: {} }), usagePlugin, chatPlugin])
+        yield* ask(kernel)
+        const { traces } = yield* kernel.invoke(tracesList, {})
+        assert.deepStrictEqual(
+          traces.map(trace => [trace.name, trace.spans]),
+          [['op chat.invoke', 2]],
+        )
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.effect('a failed call is written at once, so the span that explains a crash is kept', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([makeTracingPlugin({ store: { writeIntervalMillis: 60_000 } }), usagePlugin, chatPlugin])
+        yield* ask(kernel)
+        yield* TestClock.adjust(0)
+        assert.strictEqual(yield* storedSpans, 0)
+        yield* Effect.ignore(kernel.invoke(chatInvoke, { prompt: 'fail', costMicros: 0 }))
+        yield* TestClock.adjust(0)
+        assert.strictEqual(yield* storedSpans, 3)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.effect('a burst that half fills the queue is written before the interval ends, so no span is dropped', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([makeTracingPlugin({ store: { maxQueue: 16, writeIntervalMillis: 60_000 } }), usagePlugin, chatPlugin])
+        yield* Effect.forEach(Array.from({ length: 20 }), () => Effect.andThen(ask(kernel), TestClock.adjust(0)), { discard: true })
+        const { traces } = yield* kernel.invoke(tracesList, { limit: 100 })
+        assert.strictEqual(traces.length, 20)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
   it.effect('repairs an hourly totals table left on the old key so its upsert writes again', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

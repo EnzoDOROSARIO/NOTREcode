@@ -95,12 +95,15 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
       if (store !== undefined) {
         const traces = yield* makeTraceStore({ ...store, onOutcome: storeHealth(report) })
         exporters.push(traces.exporter)
+        const sql = yield* SqlClient.SqlClient
+        const operations = operationAnalytics(sql)
+        const skills = skillAnalytics(sql)
         contributions.push(
           contribute(tracesList).impl({ name: 'store', run: input => Effect.map(traces.list(input), found => ({ traces: found })) }),
           contribute(tracesGet).impl({ name: 'store', run: input => traces.get(input.traceId) }),
           contribute(runsInspect).impl({ name: 'store', run: input => inspectRun({ runId: input.runId, list: traces.list, get: traces.get }) }),
-          contribute(analyticsOperations).impl({ name: 'store', run: operationAnalytics(yield* SqlClient.SqlClient) }),
-          contribute(analyticsSkills).impl({ name: 'store', run: skillAnalytics(yield* SqlClient.SqlClient) }),
+          contribute(analyticsOperations).impl({ name: 'store', run: input => Effect.andThen(traces.flush, operations(input)) }),
+          contribute(analyticsSkills).impl({ name: 'store', run: input => Effect.andThen(traces.flush, skills(input)) }),
           // The activity kind exists only while the store does: with tracing off, `trace` is reported unavailable.
           ...tracesActivity,
         )

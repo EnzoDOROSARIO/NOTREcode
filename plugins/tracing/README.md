@@ -25,7 +25,7 @@ bench); when tracing is on it installs its own exporting tracer around each call
 
 1. **Tracing is a plugin.** Without `tracingPlugin`, `kernel.explain(op).direct` stays `true`; an operation nobody extends compiles to its implementation.
 2. **Spans carry identities, not payloads**: operation id, participant, correlation, scope, `plan.identity` of the pin that served a durable run.
-3. **The SQL store migrates itself** and keeps `maxSpans`, `maxAgeHours` and `maxQueue` bounds; failed writes and dropped spans report to `@notrecode/health`.
+3. **The SQL store migrates itself** and keeps `maxSpans`, `maxAgeHours` and `maxQueue` bounds; ended spans wait `writeIntervalMillis` (1 s) for a fuller batch, because a commit writes every page it touches (54 KB for a lone span, 2.5 KB each in a batch of 500), and every read writes what waits first; failed writes and dropped spans report to `@notrecode/health`.
 4. **OTLP: adopt the encoding, own the batcher.** Effect 4.1's OTLP/HTTP JSON wire format, with a bounded batcher (`maxQueue` dropping queue, one request in flight, bounded retries) that reports failed batches and dropped spans to `health.report` and flushes on unload. Header values are `secret:ALIAS` references resolved server-side when the plugin loads.
 5. **`effect/sql` spans are dropped by default** (`includeDatabase: false`).
 6. **The run inspector joins by identity, not payload**: traces by `run.id`, verdicts by the traces' `correlation.id`, usage from the run thread over the run's lifetime.
