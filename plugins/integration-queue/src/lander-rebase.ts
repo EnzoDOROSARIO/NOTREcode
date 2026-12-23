@@ -85,9 +85,10 @@ const resolve = Effect.fn('lander rebase resolve')(function* (input: {
             ),
           ),
         )
-  const outcomes = yield* Effect.forEach(unmerged, file =>
+  // Each answer is a Node start that only reads, so they run side by side; git's index takes one writer, so the sides do not.
+  const kinds = yield* Effect.forEach(unmerged, file => classify(file).pipe(Effect.map(kind => ({ file, kind }))), { concurrency: 4 })
+  const outcomes = yield* Effect.forEach(kinds, ({ file, kind }) =>
     Effect.gen(function* () {
-      const kind = yield* classify(file)
       const target = { work: input.work, file }
       if (kind === 'main' || kind === 'capture' || kind === 'main-regen') return { kind, handled: yield* takeMain(target) }
       // Rebuilding the lockfile is only safe when it is the stop's one conflict: beside another path it stays a refusal.
