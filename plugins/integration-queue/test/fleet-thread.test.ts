@@ -12,7 +12,7 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { workspacesGet } from '@notrecode/workspace/contracts'
-import { Duration, Effect, Fiber, FileSystem, Layer, Path, Ref, Schedule, Stream } from 'effect'
+import { Clock, Context, Duration, Effect, Fiber, FileSystem, Layer, Path, Ref, Schedule, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
 import { type IntegrationEntry, integrationsCancel, integrationsEnqueue, integrationsList } from '../src/contracts.ts'
@@ -23,7 +23,9 @@ import { readyFolder, withoutMaintenance } from './ready-folder.ts'
 
 /**
  * R5a: a thread of the fleet's own repository lands through the fleet ledger, and settles from the verdict the ledger
- * records for its seq. Real jj workspaces and bare origins; the lander is the test, appending verdict rows as it would.
+ * records for its seq. The lander is the test, appending verdict rows as it would. A case about the hand-over itself
+ * runs on real jj workspaces and bare origins (`world`); a case about what follows starts from the state a hand-over
+ * leaves (`fleet().handed`), which the first case compares with a real one.
  */
 
 const alice = human('alice', { correlationId: 'test' })
@@ -146,29 +148,40 @@ const messagesFixture = (posted: Ref.Ref<ReadonlyArray<{ readonly thread: string
     ]),
   })
 
-/** One scratch world: the fleet's repo with four threads and an empty ledger. `other` adds a second project with one thread. */
-const world = Effect.fn('fleet test world')(function* (input: { readonly other?: boolean; readonly settleSeconds?: number } = {}) {
+type EntryStore = ReturnType<typeof makeEntryStore>
+
+/** An empty ledger, a database and the kernel booted on them, for the fleet repo at `repo`. */
+const fleetIn = Effect.fn('fleet test ledger')(function* (input: {
+  readonly directory: string
+  readonly repo: string
+  readonly paths: ReadonlyMap<string, string>
+  readonly settleSeconds?: number | undefined
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-thread-' })
-  const fleetRepo = yield* projectIn(directory, 'fleet')
-  const other = input.other === true ? yield* projectIn(directory, 'other') : undefined
-  const ledger = path.join(directory, 'landq', 'ledger.tsv')
-  const queue = path.join(directory, 'landq', 'land-queue.txt')
+  const ledger = path.join(input.directory, 'landq', 'ledger.tsv')
+  const queue = path.join(input.directory, 'landq', 'land-queue.txt')
   yield* fs.makeDirectory(path.dirname(ledger), { recursive: true })
   yield* fs.writeFileString(ledger, '')
   yield* fs.writeFileString(queue, '')
-  const paths = new Map([...fleetRepo.workspaces, ...(other?.workspaces ?? [])].map(([thread, workspace]) => [thread, workspace.path]))
   const posted = yield* Ref.make<ReadonlyArray<{ readonly thread: string; readonly text: string }>>([])
-  const filename = path.join(directory, 'integrations.db')
-  const fleet = { queue, ledger, repo: fleetRepo.repo, settleSeconds: input.settleSeconds ?? 5 }
-  // The database lives as long as the caller's scope, like the kernel booted on it.
+  const stored = yield* Ref.make(0)
+  const filename = path.join(input.directory, 'integrations.db')
+  const settings = { queue, ledger, repo: input.repo, settleSeconds: input.settleSeconds ?? 5 }
+  // The database lives as long as the caller's scope, like the kernel booted on it. `store` writes through that kernel's
+  // own connection: a second one would find the database locked while the kernel is in a transaction.
   const boot = (options: { readonly paused?: boolean } = {}) =>
-    Effect.flatMap(Layer.build(SqlitePlatform.node({ filename })), database =>
-      makeKernel([runsPlugin(), workspacesFixture(paths), messagesFixture(posted), integrationQueuePlugin({ paused: options.paused ?? false, fleet })]).pipe(
-        Effect.provideContext(database),
-      ),
-    )
+    Effect.gen(function* () {
+      const database = yield* Layer.build(SqlitePlatform.node({ filename }))
+      const kernel = yield* makeKernel([
+        runsPlugin(),
+        workspacesFixture(input.paths),
+        messagesFixture(posted),
+        integrationQueuePlugin({ paused: options.paused ?? false, fleet: settings }),
+      ]).pipe(Effect.provideContext(database))
+
+      return { kernel, store: makeEntryStore(Context.get(database, SqlClient.SqlClient)) }
+    })
   const verdict = (seq: number, bookmark: string, state: string, detail: string) =>
     fs.writeFileString(ledger, `${String(seq)}\t2026-12-22 10:00:00\t${bookmark}\t${state}\t${detail}\n`, { flag: 'a' })
   const rows = Effect.map(fs.readFileString(ledger), text =>
@@ -177,9 +190,64 @@ const world = Effect.fn('fleet test world')(function* (input: { readonly other?:
       .filter(line => line !== '')
       .map(line => line.split('\t')),
   )
+
+  /** The entry an enqueue stores before its hand-over. */
+  const held = Effect.fn('fleet test held entry')(function* (store: EntryStore, thread: string) {
+    const now = yield* Clock.currentTimeMillis
+    const entry: IntegrationEntry = {
+      id: `stored-${String(yield* Ref.updateAndGet(stored, count => count + 1))}`,
+      thread,
+      project: '/repo',
+      base: 'main',
+      target: '/repo#main',
+      status: 'queued',
+      attempts: 0,
+      runId: null,
+      description: `Land thread ${thread}`,
+      requestedBy: { id: 'alice', kind: 'human', installation: null },
+      enqueuedAt: now,
+      startedAt: null,
+      settledAt: null,
+      checkRunId: null,
+      conflicts: [],
+      failedChecks: [],
+      note: null,
+      expectedSourceCommit: null,
+    }
+    yield* store.dismiss(thread, now)
+    yield* store.insertFleet(entry, { bookmark: `t-${thread.slice(0, 8)}`, sourceCommit: 'c'.repeat(40) })
+
+    return entry
+  })
+
+  /** What a hand-over leaves, with no push: the ledger's `queued` row naming the entry, and the entry running under its seq. */
+  const handed = Effect.fn('fleet test handed entry')(function* (store: EntryStore, thread: string) {
+    const entry = yield* held(store, thread)
+    const seq = Math.max(0, ...(yield* rows).map(row => Number(row[0]))) + 1
+    yield* verdict(seq, `t-${thread.slice(0, 8)}`, 'queued', `by=thread-${thread} entry=${entry.id}`)
+    const running = yield* store.handedOver(entry.id, seq, yield* Clock.currentTimeMillis)
+
+    return running ?? (yield* Effect.die(new Error(`the entry of ${thread} was not handed over`)))
+  })
+
+  return { ledger, posted, filename, boot, verdict, rows, held, handed, directory: input.directory }
+})
+
+const scratch = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-thread-' }))
+
+/** The fleet for a case that hands nothing over: no repository and no workspace, so a jj or git call there fails. */
+const fleet = (input: { readonly settleSeconds?: number } = {}) =>
+  Effect.flatMap(scratch, directory => fleetIn({ directory, repo: `${directory}/no-repository`, paths: new Map(), settleSeconds: input.settleSeconds }))
+
+/** The fleet with its real repo and four threads. `other` adds a second project with one thread. */
+const world = Effect.fn('fleet test world')(function* (input: { readonly other?: boolean } = {}) {
+  const directory = yield* scratch
+  const fleetRepo = yield* projectIn(directory, 'fleet')
+  const other = input.other === true ? yield* projectIn(directory, 'other') : undefined
+  const paths = new Map([...fleetRepo.workspaces, ...(other?.workspaces ?? [])].map(([thread, workspace]) => [thread, workspace.path]))
   const originRef = (bookmark: string) => sh('git', ['--git-dir', fleetRepo.origin, 'rev-parse', '--verify', '--quiet', `refs/heads/${bookmark}`], directory)
 
-  return { fleetRepo, other, ledger, posted, filename, boot, verdict, rows, originRef, directory }
+  return { ...(yield* fleetIn({ directory, repo: fleetRepo.repo, paths })), fleetRepo, other, originRef }
 })
 
 const entryOf = (kernel: KernelShape, thread: string) => Effect.map(kernel.invoke(integrationsList, { thread }), entries => entries.at(-1))
@@ -204,7 +272,11 @@ const messagesOf = (posted: ReadonlyArray<{ readonly thread: string; readonly te
 /** Real files, git and jj; the ledger's settle timer and its one-second debounce take the time they need, not real time. */
 const waiting = IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))
 
-/** The cases share nothing: each has its own directory, origin, database and ledger. They compute rather than wait, so they run one by one. */
+/**
+ * The cases share nothing: each has its own directory, origin, database and ledger. They compute rather than wait, so
+ * they run one by one. Those that stay above 250 ms are about the hand-over, which runs jj and git, or about the ledger
+ * watch, which waits its real one-second debounce.
+ */
 describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
   it.live(
     '(a, g) hands over the tip staged at enqueue and settles each verdict: pushed, refused, cancelled; a host failure is no verdict',
@@ -212,9 +284,22 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const w = yield* world()
-        const kernel = yield* w.boot()
+        const { kernel, store } = yield* w.boot()
         const threads = ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd']
-        const entries = yield* Effect.forEach(threads, thread => enqueue(kernel, thread))
+        const first = yield* enqueue(kernel, 't1aaaaaaaa')
+        const entries = [first, ...(yield* Effect.forEach(threads.slice(1), thread => w.handed(store, thread)))]
+        // What the other cases start from is what this real hand-over left, but for its own names and times.
+        const own = { id: '', thread: '', description: '', enqueuedAt: 0, startedAt: 0 }
+        assert.deepStrictEqual({ ...entries[1], ...own }, { ...first, ...own })
+        const lines = yield* Effect.forEach(entries.slice(0, 2), entry => store.fleetLine(entry.id))
+        assert.deepStrictEqual(
+          lines.map(line => [line?.bookmark, line?.seq]),
+          [
+            ['t-t1aaaaaa', 1],
+            ['t-t2bbbbbb', 2],
+          ],
+        )
+        assert.strictEqual(lines[0]?.source_commit, w.fleetRepo.workspaces.get('t1aaaaaaaa')?.tip)
         assert.deepStrictEqual(
           entries.map(entry => entry.status),
           ['running', 'running', 'running', 'running'],
@@ -224,7 +309,10 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
           queued.map(row => [row[0], row[2]]),
           threads.map((thread, index) => [String(index + 1), `t-${thread.slice(0, 8)}`]),
         )
-        assert.match(queued[0]?.[4] ?? '', new RegExp(`^by=thread-t1aaaaaaaa entry=${entries[0]?.id ?? ''}$`, 'u'))
+        assert.deepStrictEqual(
+          queued.map(row => row[4]),
+          entries.map(entry => `by=thread-${entry.thread} entry=${entry.id}`),
+        )
 
         // (g) The thread moves on: the bookmark on origin stays at the tip the enqueue staged.
         const t1 = w.fleetRepo.workspaces.get('t1aaaaaaaa')
@@ -260,9 +348,9 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(b, c, d) settles once across a restart, a crash before the seq was stored, and a verdict seen twice',
     () =>
       Effect.gen(function* () {
-        const w = yield* world()
-        // (b) Enqueued under one server, the verdict arrives while it is down, the next one settles it once.
-        const first = yield* Effect.scoped(Effect.flatMap(w.boot(), kernel => enqueue(kernel, 't1aaaaaaaa')))
+        const w = yield* fleet()
+        // (b) Handed over under one server, the verdict arrives while it is down, the next one settles it once.
+        const first = yield* Effect.scoped(Effect.flatMap(w.boot(), ({ store }) => w.handed(store, 't1aaaaaaaa')))
         assert.strictEqual(first.status, 'running')
         yield* w.verdict(1, 't-t1aaaaaa', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')
 
@@ -280,12 +368,12 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const store = makeEntryStore(yield* SqlClient.SqlClient)
-            yield* store.insertFleet(crashed, { bookmark: 't-t2bbbbbb', sourceCommit: w.fleetRepo.workspaces.get('t2bbbbbbbb')?.tip ?? '' })
+            yield* store.insertFleet(crashed, { bookmark: 't-t2bbbbbb', sourceCommit: 'c'.repeat(40) })
           }).pipe(Effect.provide(SqlitePlatform.node({ filename: w.filename }))),
         )
         yield* w.verdict(2, 't-t2bbbbbb', 'queued', `by=thread-t2bbbbbbbb entry=${crashed.id}`)
 
-        const kernel = yield* w.boot()
+        const { kernel, store } = yield* w.boot()
         assert.strictEqual((yield* until(kernel, 't1aaaaaaaa', entry => entry?.status === 'landed'))?.status, 'landed')
         const resumed = yield* until(kernel, 't2bbbbbbbb', entry => entry?.status === 'running')
         assert.strictEqual(resumed?.attempts, 1)
@@ -294,10 +382,13 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
           ['queued'],
         )
 
-        // (d) The same verdict again (a watch event and a timer tick both read it): still one settle, one message. An
-        // enqueue runs a full settle pass before it answers, so the duplicate has been read once it returns.
+        // (d) The same verdict again (a watch event and a timer tick both read it): still one settle, one message. The
+        // pass that lands seq 3 reads the ledger with the duplicate in it, and a cancel returns only after that pass.
         yield* w.verdict(1, 't-t1aaaaaa', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')
-        assert.strictEqual((yield* enqueue(kernel, 't3cccccccc')).status, 'running')
+        yield* w.handed(store, 't3cccccccc')
+        yield* w.verdict(3, 't-t3cccccc', 'pushed', '(git batch of 1) 9b4d2e1f gate 2m01s')
+        yield* until(kernel, 't3cccccccc', entry => entry?.status === 'landed')
+        yield* cancel(kernel, (yield* w.handed(store, 't4dddddddd')).id)
         const landed = (yield* Ref.get(w.posted)).filter(message => message.thread === 't1aaaaaaaa' && message.text.startsWith('landed'))
         assert.strictEqual(landed.length, 1)
       }).pipe(Effect.scoped, Effect.provide(waiting)),
@@ -309,8 +400,8 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     () =>
       Effect.gen(function* () {
         const w = yield* world()
-        const kernel = yield* w.boot()
-        const queued = yield* enqueue(kernel, 't1aaaaaaaa')
+        const { kernel, store } = yield* w.boot()
+        const queued = yield* w.handed(store, 't1aaaaaaaa')
         const dropped = yield* cancel(kernel, queued.id)
         assert.strictEqual(dropped.status, 'cancelled')
         assert.deepStrictEqual(
@@ -358,7 +449,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
         yield* fs.makeDirectory(path.dirname(hook), { recursive: true })
         yield* fs.writeFileString(hook, `#!/bin/sh\ncat >/dev/null\ntouch '${started}'\nwhile [ ! -f '${go}' ]; do sleep 0.05; done\n`)
         yield* fs.chmod(hook, 0o755)
-        const kernel = yield* w.boot()
+        const { kernel } = yield* w.boot()
         const enqueuing = yield* Effect.forkChild(enqueue(kernel, 't1aaaaaaaa'))
         yield* fs.exists(started).pipe(Effect.repeat({ until: Boolean, schedule: Schedule.spaced('50 millis') }))
         const entry = yield* entryOf(kernel, 't1aaaaaaaa')
@@ -384,9 +475,9 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(f) a cancel after a crash between the ledger write and the store write cancels the seq the ledger names',
     () =>
       Effect.gen(function* () {
-        const w = yield* world()
-        const kernel = yield* w.boot({ paused: true })
-        const entry = yield* enqueue(kernel, 't1aaaaaaaa')
+        const w = yield* fleet()
+        const { kernel, store } = yield* w.boot({ paused: true })
+        const entry = yield* w.held(store, 't1aaaaaaaa')
         assert.strictEqual(entry.status, 'queued')
         yield* w.verdict(1, 't-t1aaaaaa', 'queued', `by=thread-t1aaaaaaaa entry=${entry.id}`)
         assert.strictEqual((yield* cancel(kernel, entry.id)).status, 'cancelled')
@@ -399,16 +490,10 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(f) a held queue cancels one line without handing over the others',
     () =>
       Effect.gen(function* () {
-        const w = yield* world()
-        const kernel = yield* w.boot({ paused: true })
-        const first = yield* enqueue(kernel, 't1aaaaaaaa')
-        yield* enqueue(kernel, 't2bbbbbbbb')
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            yield* makeEntryStore(yield* SqlClient.SqlClient).handedOver(first.id, 1, 0)
-          }).pipe(Effect.provide(SqlitePlatform.node({ filename: w.filename }))),
-        )
-        yield* w.verdict(1, 't-t1aaaaaa', 'queued', `by=thread-t1aaaaaaaa entry=${first.id}`)
+        const w = yield* fleet()
+        const { kernel, store } = yield* w.boot({ paused: true })
+        const first = yield* w.handed(store, 't1aaaaaaaa')
+        yield* w.held(store, 't2bbbbbbbb')
         yield* w.verdict(1, 't-t1aaaaaa', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')
         assert.strictEqual((yield* cancel(kernel, first.id)).status, 'landed')
         assert.deepStrictEqual(statesOf(yield* w.rows, 't-t2bbbbbb'), [])
@@ -421,15 +506,15 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     'a refusal the consumer excuses reopens the entry, and settles it with the verdict that follows, unless a newer entry exists',
     () =>
       Effect.gen(function* () {
-        const w = yield* world()
-        const kernel = yield* w.boot()
-        yield* enqueue(kernel, 't1aaaaaaaa')
-        const older = yield* enqueue(kernel, 't2bbbbbbbb')
+        const w = yield* fleet()
+        const { kernel, store } = yield* w.boot()
+        yield* w.handed(store, 't1aaaaaaaa')
+        const older = yield* w.handed(store, 't2bbbbbbbb')
         yield* w.verdict(1, 't-t1aaaaaa', 'refused', 'red tests reds=tests; first new: apps/a.test.ts > breaks')
         yield* w.verdict(2, 't-t2bbbbbb', 'refused', 'red tests reds=tests; first new: apps/b.test.ts > breaks')
         yield* until(kernel, 't1aaaaaaaa', entry => entry?.status === 'refused')
         yield* until(kernel, 't2bbbbbbbb', entry => entry?.status === 'refused')
-        const newer = yield* enqueue(kernel, 't2bbbbbbbb')
+        const newer = yield* w.handed(store, 't2bbbbbbbb')
         assert.strictEqual(newer.status, 'running')
 
         yield* w.verdict(1, 't-t1aaaaaa', 'queued', 'excused: main red? apps/a.test.ts > breaks')
@@ -460,18 +545,18 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     'a refusal excused while the server is down still reopens and lands after the restart',
     () =>
       Effect.gen(function* () {
-        const w = yield* world()
+        const w = yield* fleet()
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const kernel = yield* w.boot()
-            yield* enqueue(kernel, 't1aaaaaaaa')
+            const { kernel, store } = yield* w.boot()
+            yield* w.handed(store, 't1aaaaaaaa')
             yield* w.verdict(1, 't-t1aaaaaa', 'refused', 'red tests reds=tests; first new: apps/a.test.ts > breaks')
             yield* until(kernel, 't1aaaaaaaa', entry => entry?.status === 'refused')
           }),
         )
         yield* w.verdict(1, 't-t1aaaaaa', 'queued', 'excused: main red? apps/a.test.ts > breaks')
         yield* w.verdict(1, 't-t1aaaaaa', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')
-        const kernel = yield* w.boot()
+        const { kernel } = yield* w.boot()
         assert.strictEqual((yield* until(kernel, 't1aaaaaaaa', entry => entry?.status === 'landed'))?.status, 'landed')
       }).pipe(Effect.scoped, Effect.provide(waiting)),
     60_000,
@@ -482,10 +567,10 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const w = yield* world()
-        const kernel = yield* w.boot()
-        yield* enqueue(kernel, 't1aaaaaaaa')
-        yield* enqueue(kernel, 't2bbbbbbbb')
+        const w = yield* fleet()
+        const { kernel, store } = yield* w.boot()
+        yield* w.handed(store, 't1aaaaaaaa')
+        yield* w.handed(store, 't2bbbbbbbb')
         yield* w.verdict(1, 't-t1aaaaaa', 'refused', 'red tests reds=tests; first new: apps/a.test.ts > breaks')
         yield* until(kernel, 't1aaaaaaaa', entry => entry?.status === 'refused')
 
@@ -495,7 +580,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
         yield* w.verdict(2, 't-t2bbbbbb', 'pushed', '(git batch of 1) 7e2b1a0c gate 3m12s')
         yield* until(kernel, 't2bbbbbbbb', entry => entry?.status === 'landed')
         // A cancel takes the settle permit, so it returns only after that pass is over.
-        yield* cancel(kernel, (yield* enqueue(kernel, 't3cccccccc')).id)
+        yield* cancel(kernel, (yield* w.handed(store, 't3cccccccc')).id)
 
         assert.strictEqual((yield* entryOf(kernel, 't1aaaaaaaa'))?.status, 'refused')
         assert.strictEqual(messagesOf(yield* Ref.get(w.posted), 't1aaaaaaaa', 'The fleet took'), 0)
@@ -509,7 +594,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const w = yield* world()
-        const kernel = yield* w.boot({ paused: true })
+        const { kernel } = yield* w.boot({ paused: true })
         const at = (thread: string) => w.fleetRepo.workspaces.get(thread)?.path ?? ''
 
         // A conflicted commit: B rewrites base.txt on top of A, which rewrote it too.
@@ -563,17 +648,12 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     () =>
       Effect.gen(function* () {
         const w = yield* world({ other: true })
-        const kernel = yield* w.boot({ paused: true })
+        const { kernel, store } = yield* w.boot({ paused: true })
         const entry = yield* enqueue(kernel, 'o1eeeeeeee')
         assert.strictEqual(entry.status, 'queued')
         assert.deepStrictEqual(yield* w.rows, [])
         // The queue is paused, so only the stored line tells the two routes apart.
-        const line = yield* Effect.scoped(
-          Effect.gen(function* () {
-            return yield* makeEntryStore(yield* SqlClient.SqlClient).fleetLine(entry.id)
-          }).pipe(Effect.provide(SqlitePlatform.node({ filename: w.filename }))),
-        )
-        assert.isUndefined(line)
+        assert.isUndefined(yield* store.fleetLine(entry.id))
         const listed = yield* sh('git', ['--git-dir', w.other?.origin ?? '', 'for-each-ref', '--format=%(refname)'], w.directory)
         assert.strictEqual(listed, '')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -584,9 +664,9 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(e) a verdict settles the entry on the ledger watch, long before the timer',
     () =>
       Effect.gen(function* () {
-        const w = yield* world({ settleSeconds: 3600 })
-        const kernel = yield* w.boot()
-        yield* enqueue(kernel, 't1aaaaaaaa')
+        const w = yield* fleet({ settleSeconds: 3600 })
+        const { kernel, store } = yield* w.boot()
+        yield* w.handed(store, 't1aaaaaaaa')
         // Written again every two seconds: the watch gives no sign that it has started, and it waits for one quiet second.
         const writing = yield* Effect.forkChild(
           w.verdict(1, 't-t1aaaaaa', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s').pipe(Effect.repeat(Schedule.spaced('2 seconds'))),
