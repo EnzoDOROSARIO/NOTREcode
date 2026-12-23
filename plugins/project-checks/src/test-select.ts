@@ -1381,7 +1381,6 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   because(quarantineReaders, 'quarantine')
   because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
   const selectedAll = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
-  const { unrecorded } = selectedAll
   // Land's carry at the granularity of functions: a file only an import selected, whose recorded run executed none of
   // the code that moved, keeps its pass.
   // Only beside a read trace: the import record cannot see a file a test opens (a generated file it compares), and the
@@ -1391,8 +1390,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       ? yield* carriedOf({ why: selectedAll.why, coverage: input.coverage.value, after: input.after })
       : []
 
-  const files = selectedAll.files.filter(file => !carried.includes(file))
-  const why = new Map([...selectedAll.why].filter(([file]) => !carried.includes(file)))
+  // Records are folded over many runs, so they still name test files that were deleted or renamed since.
+  const kept = new Set(universe).difference(new Set(carried))
+  const files = selectedAll.files.filter(file => kept.has(file))
+  const unrecorded = selectedAll.unrecorded.filter(file => kept.has(file))
+  const why = new Map([...selectedAll.why].filter(([file]) => kept.has(file)))
   const selected = {
     _tag: 'Selected' as const,
     files,
