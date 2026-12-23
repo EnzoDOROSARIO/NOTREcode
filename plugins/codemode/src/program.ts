@@ -3,6 +3,7 @@ import { ApprovalRequired, WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
+import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
 import { Effect, Match, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'
@@ -74,7 +75,7 @@ export const makeProgramRunner = (options: {
       const calls: Array<ProgramCall> = []
 
       const live = (operation: AnyOperation, operationInput: Json, grantFor: ApprovalGrant | undefined) => {
-        const invoked = kernel.invokeEncoded(operation.id, operationInput)
+        const invoked = kernel.invokeEncoded(operation.id, operationInput).pipe(Effect.provideService(AwaitedResult, true))
         return (grantFor === undefined ? invoked : withApproval(grantFor)(invoked)).pipe(
           Effect.flatMap(toJson),
           Effect.map((value): CallReply => ({ ok: true, value })),

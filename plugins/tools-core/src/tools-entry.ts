@@ -52,7 +52,7 @@ export const toolsPlugins = (config: ToolsConfig) => {
         readRoots: config.readRoots,
         localParticipant: participant,
         turnContext: { project },
-        ...(config.shellTimedOutToBackground === undefined ? {} : { shell: { timedOutToBackground: config.shellTimedOutToBackground } }),
+        shell: { timedOutToBackground: config.shellTimedOutToBackground, detachAfterMs: config.shellDetachAfterMs },
         ...(config.shellMaxBackgroundJobs === undefined ? {} : { limits: { shellMaxBackgroundJobs: config.shellMaxBackgroundJobs } }),
       }
       const plugin = toolsCorePlugin(config.sandbox === undefined ? settings : { ...settings, sandbox: config.sandbox })

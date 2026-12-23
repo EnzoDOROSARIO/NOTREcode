@@ -1,7 +1,8 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { type WireError } from '@notrecode/kernel/errors'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Config, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -132,6 +133,12 @@ interface Job {
   readonly stderr: Tail
   status: ShellStatus
   exitCode: number | null
+  /** The thread's agent read the job's end or stopped the job itself, so nothing is left to tell it. */
+  seen: boolean
+  /** Agent reads that wait for the end right now: they answer with it. */
+  waiting: number
+  /** A person stopped the job, which its agent does not know. */
+  stoppedByPerson: boolean
   readonly done: Deferred.Deferred<void>
   fiber: Fiber.Fiber<void> | undefined
 }
@@ -199,6 +206,44 @@ const recordJob = Effect.fn('job record')(function* (job: { readonly id: string;
 /** Drops the record of a job that exited or was killed: nothing outlives the owner that asked for it. */
 const forgetJob = (id: string) => Kernel.pipe(Effect.flatMap(kernel => ledgerWrite(kernel.invokeEncoded('leftovers.disown', { id }))))
 
+/** How a job ended, in the words its thread reads. */
+const endOf = (job: Job): string => {
+  if (job.status === 'exited') return `ended with exit code ${String(job.exitCode)}`
+  if (job.status === 'timedOut') return 'was stopped at its timeout'
+  if (job.status === 'killed') return 'was stopped by a person'
+  return 'could not start'
+}
+
+/**
+ * Tells the thread whose agent started a job that it ended: one queued message, sent at once on an idle thread and after
+ * the running turn otherwise (`agent.queue.add`, called by id: without the agent loop the job is only read with
+ * shell.output). Silent when the agent already knows the end, and when the server stopping is what killed the job.
+ */
+const announceEnd = Effect.fn('job end announce')(function* (job: Job, startedAt: number) {
+  yield* Deferred.await(job.done)
+  if (job.seen || job.waiting > 0 || (job.status === 'killed' && !job.stoppedByPerson)) return
+  const kernel = yield* Kernel
+  const invocation = yield* CurrentInvocation
+  const command = job.command.length <= 200 ? job.command : `${job.command.slice(0, 199)}…`
+  yield* kernel
+    .invokeEncoded('agent.queue.add', {
+      threadId: job.thread,
+      text: `Background job ${job.id} ${endOf(job)}: ${command}\n\nRead its output with shell.output (jobId "${job.id}").`,
+      clientId: `shell-job:${job.id}@${startedAt}`,
+    })
+    .pipe(
+      withInvocation({
+        participant: { id: 'tools-core', kind: 'automation', onBehalfOf: invocation.participant },
+        scope: invocation.scope,
+        correlationId: `shell-job:${job.id}`,
+      }),
+      Effect.provideService(CallerGrant, undefined),
+      Effect.catchCause(cause =>
+        Effect.logWarning(`shell.run: the end of ${job.id} could not be posted to its thread; read it with shell.output`, { cause: String(cause) }),
+      ),
+    )
+})
+
 /** Names that usually hold credentials. The shell gets everything else, so tools behave as in the user's terminal. */
 const secretName = /SECRET|TOKEN|PASSW|PASSPHRASE|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL|AUTH|COOKIE|SESSION|DSN/iu
 /** Matches the pattern but carries a socket path, not a secret: version control over SSH needs it. */
@@ -219,7 +264,14 @@ export interface ShellOptions {
   readonly shell: boolean | string
   /** A foreground command past its timeout keeps running as a background job instead of being killed. Default false. */
   readonly timedOutToBackground?: boolean | undefined
+  /**
+   * How long a foreground command of an agent's turn holds that turn before it goes on as a background job, in
+   * milliseconds; 0 never moves one. Default 30 s, as for Claude Code (`agent-runtimes.claudeDetachAfterMs`).
+   */
+  readonly detachAfterMs?: number | undefined
 }
+
+const defaultDetachAfterMs = 30_000
 
 export const shellContributions = Effect.fn('shell contributions')(function* (options: {
   readonly resolve: Resolver
@@ -354,6 +406,9 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         stderr: params.stderr,
         status: 'running',
         exitCode: null,
+        seen: false,
+        waiting: 0,
+        stoppedByPerson: false,
         done: yield* Deferred.make<void>(),
         fiber: undefined,
       }
@@ -393,8 +448,30 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         Effect.forkIn(registry.scope),
       )
 
-      return { job, spawned, failure: () => failure }
+      return { job, startedAt, spawned, failure: () => failure }
     })
+
+  /** Keeps a job for shell.output and shell.kill, and tells the thread of the agent that started it when it ends. */
+  const keepJob = (start: { readonly job: Job; readonly startedAt: number }) =>
+    Effect.gen(function* () {
+      registry.jobs.set(start.job.id, start.job)
+      const { participant } = yield* CurrentInvocation
+      if (participant.kind === 'agent' && start.job.thread !== null) yield* Effect.forkIn(announceEnd(start.job, start.startedAt), registry.scope)
+    })
+
+  /**
+   * How long this foreground call may hold its turn, or `undefined` when it holds it to its end. Only an agent's turn is
+   * moved on: a person, or a program whose next step reads the result, waits for what it asked for. `onTimeout: "kill"`
+   * keeps a command in the foreground, and one whose own timeout comes first has nothing to move.
+   */
+  const detachOf = Effect.fnUntraced(function* (input: typeof shellRun.input.Type) {
+    const invocation = yield* CurrentInvocation
+    const after = options.shell?.detachAfterMs ?? defaultDetachAfterMs
+    const inTurn = invocation.participant.kind === 'agent' && invocation.scope.thread !== undefined
+    if (!inTurn || after === 0 || input.onTimeout === 'kill' || (yield* AwaitedResult)) return undefined
+    const own = timeoutOf(input.timeoutMs, undefined)
+    return own !== undefined && own <= after ? undefined : after
+  })
 
   const runShell = contribute(shellRun).impl({
     name: 'run',
@@ -404,35 +481,42 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const cwd = (yield* resolve(input.cwd ?? '.')).absolute
         const tails = { stdout: makeTail(limits.shellOutputBytes), stderr: makeTail(limits.shellOutputBytes) }
         const keepOnTimeout = (input.onTimeout ?? (options.shell?.timedOutToBackground === true ? 'background' : 'kill')) === 'background'
-        if (input.background !== true && !keepOnTimeout) {
+        const detachMs = yield* detachOf(input)
+        if (input.background !== true && !keepOnTimeout && detachMs === undefined) {
           const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) })
           return { _tag: 'Completed', ...outcome, ...output(tails) } as const
         }
         if (input.background !== true) {
-          const start = yield* startJob({ command: input.command, cwd, ...tails, timeoutMs: undefined })
-          const timeoutMs = timeoutOf(input.timeoutMs, limits.shellTimeoutMs)
-          const settled =
-            timeoutMs === undefined
-              ? Option.some(yield* Deferred.await(start.job.done))
-              : yield* Effect.timeoutOption(Deferred.await(start.job.done), Duration.millis(timeoutMs))
-          if (Option.isSome(settled)) {
+          const timeoutMs = timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? limits.shellMaxTimeoutMs
+          // The wait and the deadline are two things: a command that is moved keeps the timeout its caller named, and one
+          // whose caller named none is no longer held to the foreground's default.
+          const deadlineMs = keepOnTimeout ? undefined : timeoutOf(input.timeoutMs, undefined)
+          const waitMs = detachMs === undefined ? timeoutMs : Math.min(timeoutMs, detachMs)
+          const start = yield* startJob({ command: input.command, cwd, ...tails, timeoutMs: deadlineMs })
+          const stop = Effect.suspend(() => (start.job.fiber === undefined ? Effect.void : Fiber.interrupt(start.job.fiber)))
+          // Until it is kept as a job the command belongs to this call: a stopped turn stops it.
+          const settle = (ms: number) => Effect.timeoutOption(Deferred.await(start.job.done), Duration.millis(ms)).pipe(Effect.onInterrupt(() => stop))
+          const completed = Effect.gen(function* () {
             const failure = start.failure()
             if (failure !== undefined) return yield* failure
             const outcome: Outcome = { status: start.job.status, exitCode: start.job.exitCode }
             yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
             if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
             return { _tag: 'Completed', ...outcome, ...output(tails) } as const
-          }
+          })
+          if (Option.isSome(yield* settle(waitMs))) return yield* completed
           const capacity = yield* registry.lock.withPermit(
-            Effect.sync(() => {
+            Effect.gen(function* () {
               const running = runningJobs()
               if (running >= limits.shellMaxBackgroundJobs) return { kept: false as const, running }
-              registry.jobs.set(start.job.id, start.job)
+              yield* keepJob(start)
               return { kept: true as const, running }
             }),
           )
           if (!capacity.kept) {
-            if (start.job.fiber !== undefined) yield* Fiber.interrupt(start.job.fiber)
+            // No room for one more job: a command moved early stays in the foreground for the rest of its timeout.
+            if (waitMs < timeoutMs && Option.isSome(yield* settle(timeoutMs - waitMs))) return yield* completed
+            yield* stop
             start.job.stderr.push(new TextEncoder().encode(`\n${jobLimitError(capacity.running).hint}\n`))
             return { _tag: 'Completed', status: 'timedOut', exitCode: null, ...output(tails) } as const
           }
@@ -448,7 +532,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             const failure = start.failure()
             if (failure !== undefined && !(yield* Deferred.isDone(start.spawned))) return yield* failure
 
-            registry.jobs.set(start.job.id, start.job)
+            yield* keepJob(start)
             return { _tag: 'Started', jobId: start.job.id } as const
           }),
         )
@@ -476,10 +560,26 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
-        if (input.wait === true) yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0))
+        const invocation = yield* CurrentInvocation
+        const job = yield* findJob({ jobId: input.jobId, invocation })
+        const byAgent = invocation.participant.kind === 'agent'
+        if (input.wait === true) {
+          if (byAgent) job.waiting++
+          yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0)).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (!byAgent) return
+                job.waiting--
+                // Said in the same step, so the announcement never finds a waiter gone and its answer not yet given.
+                if (job.status !== 'running') job.seen = true
+              }),
+            ),
+          )
+        }
+        const read = snapshot(job)
+        if (byAgent && read.status !== 'running') job.seen = true
 
-        return snapshot(job)
+        return read
       }),
   })
 
@@ -488,7 +588,11 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
+        const invocation = yield* CurrentInvocation
+        const job = yield* findJob({ jobId: input.jobId, invocation })
+        // Said before the job ends: its announcement reads who stopped it.
+        if (invocation.participant.kind === 'agent') job.seen = true
+        else if (job.status === 'running') job.stoppedByPerson = true
         if (job.fiber !== undefined) yield* Fiber.interrupt(job.fiber)
         // A fiber interrupted before its first step runs no handlers: settle the job here too.
         if (job.status === 'running') job.status = 'killed'

@@ -298,8 +298,12 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
       const runCommand = (verification: Extract<Verification, { readonly _tag: 'Command' }>) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const shell =
-            verification.timeoutMs === undefined ? { command: verification.command } : { command: verification.command, timeoutMs: verification.timeoutMs }
+          const shell = {
+            command: verification.command,
+            // The verdict is this command's exit code, so it is never moved to the background.
+            onTimeout: 'kill',
+            ...(verification.timeoutMs === undefined ? {} : { timeoutMs: verification.timeoutMs }),
+          }
           const raw = yield* kernel
             .invokeEncoded('shell.run', shell)
             .pipe(Effect.mapError(failure('shell.run', 'Load tools-core (it runs the verification command), or verify with a reviewer agent.')))

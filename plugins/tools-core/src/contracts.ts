@@ -564,7 +564,7 @@ export const shellEnvironment = defineOperation({
 export const shellRun = defineOperation({
   id: 'shell.run',
   kind: 'mutation',
-  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is killed, unless \`onTimeout: "background"\` (or the \`shellTimedOutToBackground\` setting) keeps it running as a background job and returns its job id and output so far. With \`background: true\` it returns a job id at once: read it with shell.output, stop it with shell.kill. ${mutates}`,
+  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is killed, unless \`onTimeout: "background"\` (or the \`shellTimedOutToBackground\` setting) keeps it running as a background job and returns its job id and output so far. In an agent's turn a command still running after 30 s (the \`shellDetachAfterMs\` setting) becomes such a job by itself unless \`onTimeout: "kill"\`: go on with other work, its end is posted to this thread, so do not poll or start it again. With \`background: true\` it returns a job id at once: read it with shell.output, stop it with shell.kill. ${mutates}`,
   input: Schema.Struct({
     command: Schema.String,
     cwd: Schema.optionalKey(RelativePath),

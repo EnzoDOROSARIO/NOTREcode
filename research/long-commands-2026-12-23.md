@@ -35,7 +35,8 @@ sign-in was not available to this session), so this is one outside opinion, not 
 2. **Claude Code moves the command itself**, by its own setting. We start nothing twice and keep no shell of our own in
    front of it.
 3. **4 h** for a moved command, on Claude Code's side and on ours, which stopped both at 30 min.
-4. **What does not detach**: a terminal's interactive programs, and calls by scripts, automations and people.
+4. **What does not detach**: a terminal's interactive programs, a person's own commands, a program whose next step reads the result, and
+   a check whose verdict is the exit code.
 5. **Codex** is left as it is. Antigravity, Copilot, OpenCode, Pi and Vibe: unknown, nobody checked.
 
 ## Next

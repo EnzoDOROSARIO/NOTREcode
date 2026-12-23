@@ -1165,7 +1165,6 @@ Each row is an item of [runtime hardening](work/runtime-hardening.md), named by 
 | ---- | ------ | --- | ---- |
 | A person's message releases a running command at once (`x2pabn6r`) | DEFERRED | The first slice only sets Claude Code's own wait, so a message waits up to 30 s | 2026-12-23 |
 | The page names the running command and its duration beside a waiting message (`1a2kkdm9`) | DEFERRED | Needs screenshots and the visual council | 2026-12-23 |
-| `shell.run` hands a long command over as a job whose end wakes the thread (`ec9pt5cx`) | DEFERRED | A job has no wake today, so detaching first would lose its end | 2026-12-23 |
 | A command job survives a server restart (`nesm15m2`) | DEFERRED | Jobs live in the server's memory | 2026-12-23 |
 | A real Claude Code turn proves the move (`wepda1cs`) | DEFERRED | It spends subscription tokens and an hour of clock; the unit tests prove only what we pass and read | 2026-12-23 |
 | The other CLIs (`4j6j3qc0`) | OPEN | Nobody checked whether a command holds their turn | 2026-12-23 |
