@@ -88,14 +88,18 @@ const preflight = Effect.fn('remote tests preflight')(function* (input: { readon
       runHere({ request: input.request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal: false, root }),
     ),
   )
+  if (plan.left !== undefined) yield* Console.log(plan.left)
   if (code === 0) {
-    const stamp = yield* PreflightStamp.write({ root, identity, steps: files.length === 0 ? ['preflight'] : ['unit', 'preflight'] })
-    yield* Console.error(`[preflight] green: stamped ${path.relative(root, stamp)}`)
+    const written = yield* PreflightStamp.write({ root, identity, steps: files.length === 0 ? ['preflight'] : ['unit', 'preflight'] })
+    yield* Console.error(
+      written.stamp === undefined
+        ? `[preflight] green: every check passed on ${tested}. No stamp, because main@origin moved to ${written.movedTo.slice(0, 12)} meanwhile. No need to run it again: queue the line, its gate tests it on the new main (only an enqueue with LANDQ_PREFLIGHT_STAMP=enforce asks for a new run).`
+        : `[preflight] green: stamped ${path.relative(root, written.stamp)}`,
+    )
   } else
     yield* Console.error(
       `[preflight] no stamp for ${tested}: a red that main has too comes from main. After a fix run the same command again; to repeat it on this same tree: node --run test:remote -- preflight --fresh`,
     )
-  if (plan.left !== undefined) yield* Console.log(plan.left)
 
   return code
 })

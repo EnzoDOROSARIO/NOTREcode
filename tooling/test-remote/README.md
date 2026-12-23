@@ -13,8 +13,9 @@ Beside it runs the gate's test plan: the unit files `checks.select` picks since
 the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
 Both run on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. The output
 names the line and the main@origin it was merged onto. A line that conflicts with main stops before anything is sent, with the files and the
-rebase to run, and when main or the line moved meanwhile no stamp is written. Its
-typecheck covers the packages the line can reach, as the landing gate's does.
+rebase to run, and when the line changed meanwhile no stamp is written. When only main moved, the run still exits 0 without a stamp: its
+last line says the checks were green, on which main, and that it need not run again. The typecheck
+covers the packages the line can reach, as the landing gate's does.
 
 | File                   | What it owns                                                                                                                                                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

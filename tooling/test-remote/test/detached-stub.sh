@@ -251,9 +251,9 @@ fi
 if want preflight; then
 out=$(remote preflight); rc=$?
 check "green: tests and static checks ran, each step is named, and the stamp names the line's tree" '[ $rc = 0 ] && [ "$(ran new.test)" = 1 ] && grep -q "^--at-once [1-9]" "$T/static" && echo "$out" | grep -q "^fix fmt" && [ "$(cat "$T/stamp-$(git rev-parse "HEAD^{tree}")")" = unit,preflight ] && [ "$(readlink "$T/a/d/lanes/1/link")" = t/one.test.ts ]'
-touch "$T/move-main"; remote preflight >/dev/null; rc=$?; once=$(statics); before=$(stamps); remote preflight --fresh >/dev/null; again=$?; rm "$T/move-main"
+tested=$(git rev-parse --short=12 refs/remotes/origin/main); touch "$T/move-main"; remote preflight >/dev/null; rc=$?; once=$(statics); before=$(stamps); remote preflight --fresh >/dev/null; again=$?; rm "$T/move-main"
 check "the same command again takes the answers, and --fresh runs both again" '[ $rc = 0 ] && [ $once = 1 ] && [ "$(statics)" = 2 ] && [ "$(ran new.test)" = 2 ]'
-check "green, but main moved while it ran: no stamp, and why" '[ $again != 0 ] && grep -q "main@origin moved while the preflight ran" "$T/err" && [ "$(stamps)" = "$before" ]'
+check "green, but main moved while it ran: exit 0, no stamp, and the last line says green, on which main, and not to run it again" '[ $again = 0 ] && tail -1 "$T/err" | grep -q "green: every check passed on line .* merged onto main@origin $tested.*No stamp.*moved to $(git rev-parse --short=12 refs/remotes/origin/main).*No need to run it again" && [ "$(stamps)" = "$before" ]'
 line=$(git rev-parse HEAD); git checkout -q --detach HEAD~1 && echo '// theirs' >t/new.test.ts && git add -A && git commit -qm theirs && git update-ref refs/remotes/origin/main HEAD && git checkout -q "$line"
 count=$(statics); remote preflight >/dev/null; rc=$?
 check "a line that conflicts with main stops before anything is sent, with the files and the next command" '[ $rc != 0 ] && grep -q "conflicts with main@origin .* in: t/new.test.ts$" "$T/err" && grep -q "jj rebase" "$T/err" && [ "$(statics)" = "$count" ]'

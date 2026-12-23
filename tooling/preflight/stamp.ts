@@ -102,7 +102,7 @@ const present = Effect.fn('preflight files present')(function* (input: {
 
 type Identity = Effect.Success<ReturnType<typeof identify>>
 
-/** Writes the stamp for a green run through the queue's writer, or says why not when `@` or main@origin moved while it ran. */
+/** Writes the stamp for a green run through the queue's writer. A main@origin that moved while it ran is the answer `movedTo`; a changed `@` fails. */
 const write = Effect.fn('preflight stamp write')(function* (input: {
   readonly root: string
   readonly identity: Identity
@@ -116,13 +116,9 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
     })
   const identity = input.identity
   const main = yield* commitOf(input.root, 'main@origin')
-  if (main !== identity.base)
-    return yield* new RemoteTestFailure({
-      message: `main@origin moved while the preflight ran (${identity.base.slice(0, 12)} → ${main.slice(0, 12)}): no stamp written`,
-      hint: `Run \`${command}\` again: it tests the line on the new main.`,
-    })
+  if (main !== identity.base) return { movedTo: main, stamp: undefined }
 
-  return yield* output({
+  const stamp = yield* output({
     root: input.root,
     command: 'node',
     args: [
@@ -142,6 +138,8 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
       input.steps.join(','),
     ],
   })
+
+  return { movedTo: undefined, stamp }
 })
 
 export const PreflightStamp = { merge, identify, present, write }
