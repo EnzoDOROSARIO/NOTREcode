@@ -356,6 +356,14 @@ and is not closed:
 | Core and web-only type checks | open ask `^htc0rewb`: `hot-typecheck` queues built-in plugin packages only; a core save hands over, and an `apps/web/src` save builds but is never checked. Wiring both needs the core edit to enqueue its package before the handover and the CLI web watcher to report through the same checker | `plans/work/asks.md` |
 | `l-hot-indicator` (land-queue entry 2488) | open, not this workstream's: thread `8d8a32ab` owns the status chip that shows `--hot` and where its web rebuild stands; nudged 2026-12-20 | `landing entry 2488` |
 
+## A reload says what it replaced (2026-12-23)
+
+| State | Decision | Guard |
+| --- | --- | --- |
+| DECIDED (orchestrator, 2026-12-23) | A package's imports of itself by name are its own files: the content hash follows them, so a save of one reloads (Vite already re-read them). Six entries (fleet, workstream-github and four compute adapters) load their plugin that way so a core-only bundle can leave it out, and their edits were ignored without a word. | `packages/plugin-host/test/module-graph-own-name.test.ts`, `closure.test.ts`, `served-hot-reload-plugins.system.test.ts` |
+| DECIDED (orchestrator, 2026-12-23) | An update restarts when another package holds a changed file (`HotSources.covers`, `packages/runtime/src/hot-holders.ts`): the reload replaces the package's own copy only. Node cannot list the ES modules it loaded, so the answer comes from the imports on disk reachable from the CLI and every built-in entry, lazy ones included: it errs towards a restart. | `packages/runtime/test/hot-gate.test.ts` |
+| DECIDED (orchestrator, 2026-12-23) | A direct save still reloads in place, and the output names what it did not reach: a file the running plugin does not import (nothing reloaded), or one other packages keep an earlier copy of (`restart-needed`, with the restart command). | `served-hot-reload-plugins.system.test.ts` |
+
 ## Resume here
 
 Resume here: every slice is landed on main and each one has its guard there; what is left of HMR is the round-5 open items

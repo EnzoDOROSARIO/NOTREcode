@@ -25,18 +25,18 @@ const maxDepth = 16
 
 const specifier = /(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]/gu
 
+/** Every specifier one module's source imports, each once: static, re-exported and `import('…')` ones. */
+export const importSpecifiers = (source: string): ReadonlyArray<string> => [
+  ...new Set([...source.matchAll(specifier)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))),
+]
+
+const isRelative = (name: string) => name.startsWith('./') || name.startsWith('../')
+
 /**
  * The relative specifiers one module's source imports: `import x from './a.ts'`, `import './b.ts'`,
  * `export * from './c.ts'` and `import('./d.ts')`. A bare name (`effect`, `@notrecode/kernel`) is left to Node.
  */
-export const relativeSpecifiers = (source: string): ReadonlyArray<string> => {
-  const found: Array<string> = []
-  for (const match of source.matchAll(specifier)) {
-    const name = match[1]
-    if (name !== undefined && (name.startsWith('./') || name.startsWith('../')) && !found.includes(name)) found.push(name)
-  }
-  return found
-}
+export const relativeSpecifiers = (source: string): ReadonlyArray<string> => importSpecifiers(source).filter(isRelative)
 
 /** What a relative specifier may name on disk: the file itself, then the extension a TypeScript import may leave out. */
 const candidates = (name: string): ReadonlyArray<string> => [
@@ -59,6 +59,11 @@ export interface ImportClosureOptions {
    * `ui.module` serves: `.js`, `.mjs`, `.css`, `.html`) is part of the version, so a rebuilt island reloads its panel.
    */
   readonly list?: (directory: string) => Effect.Effect<ReadonlyArray<string>, unknown>
+  /**
+   * The absolute file a package's import of itself by name reaches (`@notrecode/fleet/builtin-plugin` inside fleet), or
+   * nothing for any other bare name. Given, that file and its graph are followed like a relative import.
+   */
+  readonly own?: (specifier: string) => string | undefined
 }
 
 /** The files under `ui/` that `ui.module` serves (`@notrecode/runtime-contracts/ui-host`). */
@@ -97,11 +102,13 @@ export const importClosure = Effect.fn('import closure')(function* (options: Imp
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a graph walk is ordered, and its hash covers the order
     for (const current of level) {
       if (current.depth >= maxDepth) continue
-      for (const name of relativeSpecifiers(current.source)) {
+      for (const name of importSpecifiers(current.source)) {
         if (seen.size >= maxFiles) break
+        const target = isRelative(name) ? name : options.own?.(name)
+        if (target === undefined) continue
         const directory = path.dirname(current.file)
         let found: { readonly file: string; readonly source: string } | undefined
-        for (const candidate of candidates(name)) {
+        for (const candidate of candidates(target)) {
           // The first candidate that exists is the file: the order is the resolution order.
           const text = yield* Effect.option(options.read(path.resolve(directory, candidate)))
           if (Option.isSome(text)) {

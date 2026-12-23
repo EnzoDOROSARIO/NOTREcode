@@ -199,7 +199,8 @@ export interface HotSources {
   /**
    * Whether the hot watchers really cover every changed file of a land: `root` is the checkout it moved and `files` are
    * its paths relative to it. Only the built-in packages a watcher actually watches, and the web sources while the web
-   * watcher runs, count; anything else needs the restart.
+   * watcher runs, count, and only while no other package this server loads imports the file (a reload replaces the
+   * package's own copy, never the one another package holds); anything else needs the restart.
    */
   readonly covers: (input: { readonly root: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<boolean>
 }

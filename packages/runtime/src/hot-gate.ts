@@ -1,4 +1,4 @@
-import { Effect, Path, Ref } from 'effect'
+import { Effect, FileSystem, Path, Ref } from 'effect'
 import type { HotSources } from '@notrecode/runtime-contracts/services'
 
 /**
@@ -15,6 +15,7 @@ export interface HotGate extends HotSources {
 
 export const makeHotGate = Effect.gen(function* () {
   const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
   const held = yield* Ref.make(false)
   const resume = yield* Ref.make<(input: { readonly reload: boolean }) => Effect.Effect<void>>(() => Effect.void)
   const watched = yield* Ref.make<ReadonlyArray<{ readonly directory: string; readonly sourceFiles: boolean }>>([])
@@ -35,18 +36,28 @@ export const makeHotGate = Effect.gen(function* () {
         ...input.directories.map(directory => ({ directory: path.resolve(directory), sourceFiles: input.sourceFiles })),
       ]),
     covers: input =>
-      Effect.map(
-        Ref.get(watched),
-        watches =>
-          input.files.length > 0 &&
-          input.files.every(file => {
-            const absolute = path.resolve(input.root, file)
-            return watches.some(entry => {
-              if (!absolute.startsWith(`${entry.directory}${path.sep}`)) return false
-              return !entry.sourceFiles || sourceFile(absolute.slice(entry.directory.length + path.sep.length))
-            })
-          }),
-      ),
+      Effect.gen(function* () {
+        const watches = yield* Ref.get(watched)
+        const files = input.files.map(file => path.resolve(input.root, file))
+        const served =
+          files.length > 0 &&
+          files.every(file =>
+            watches.some(entry => {
+              if (!file.startsWith(`${entry.directory}${path.sep}`)) return false
+              return !entry.sourceFiles || sourceFile(file.slice(entry.directory.length + path.sep.length))
+            }),
+          )
+        if (!served) return false
+        const { otherHolders } = yield* Effect.promise(() => import('./hot-holders.ts'))
+
+        return yield* otherHolders(input.root).pipe(
+          Effect.map(holders => files.every(file => holders(file).length === 0)),
+          // A checkout whose imports cannot be read proves nothing: the restart is the answer that is always right.
+          Effect.orElseSucceed(() => false),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(FileSystem.FileSystem, fs),
+        )
+      }),
   }
 
   return gate

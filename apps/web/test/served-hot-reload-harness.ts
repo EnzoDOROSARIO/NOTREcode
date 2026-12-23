@@ -45,6 +45,12 @@ export const kernelEntry = `${repoRoot}/packages/kernel/src/kernel.ts`
 export const hotPluginsModule = `${repoRoot}/packages/runtime/src/hot-plugins.ts`
 export const workflowsPlugin = `${repoRoot}/plugins/workflows/src/plugin.ts`
 export const diagramsMetadata = `${repoRoot}/plugins/diagrams/src/ui-metadata.ts`
+/** Reached from fleet's built-in entry only through the package's own name (`@notrecode/fleet/builtin-plugin`). */
+export const fleetCoordinator = `${repoRoot}/plugins/fleet/src/coordinator.ts`
+/** A contract the workflows plugin and the CLI import by name, beside delegation's own server code. */
+export const delegationContracts = `${repoRoot}/plugins/delegation/src/contracts.ts`
+/** A process of its own reads this file; the server's integration-queue plugin never imports it. */
+export const landerMain = `${repoRoot}/plugins/integration-queue/src/lander-main.ts`
 export const agentsView = `${repoRoot}/plugins/agents/src/ui/agents.ts`
 /** A design token: CSS-only in intent, core code in the watcher's eyes, because every view imports its module. */
 export const designTokens = `${repoRoot}/packages/design/src/tokens.ts`

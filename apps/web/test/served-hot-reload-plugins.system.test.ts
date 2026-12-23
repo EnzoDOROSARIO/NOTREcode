@@ -5,9 +5,12 @@ import {
   Said,
   checkoutFile,
   contributionsSay,
+  delegationContracts,
   diagramsMetadata,
   eventually,
+  fleetCoordinator,
   greetPlugin,
+  landerMain,
   launcherDescription,
   launcherMetadata,
   launcherPlugin,
@@ -237,6 +240,40 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
             contributionsSay(served.call, edited).pipe(Effect.orElseSucceed(() => false)),
             '30 seconds',
             served.failure('the edited diagrams entry to be served'),
+          )
+        }).pipe(Effect.scoped),
+      300_000,
+    )
+
+    it.effect(
+      'a built-in save says what it replaced: its own code behind its own name, a copy another package keeps, or nothing',
+      () =>
+        Effect.gen(function* () {
+          const coordinator = yield* checkoutFile(fleetCoordinator)
+          const contracts = yield* checkoutFile(delegationContracts)
+          const lander = yield* checkoutFile(landerMain)
+          const served = yield* servedHome({ args: ['--hot'] })
+          const says = (line: RegExp, what: string) =>
+            eventually(
+              Effect.map(served.serve.stderr, text => line.test(text)),
+              '30 seconds',
+              served.failure(what),
+            )
+          yield* says(/hot: watching the sources/u, 'the watchers')
+
+          yield* coordinator.write(`${coordinator.original}\n// saved by a test\n`)
+          yield* says(/hot: reloaded @notrecode\/fleet@hot\./u, 'the reload of a file fleet reaches by its own name')
+
+          yield* lander.write(`${lander.original}\n// saved by a test\n`)
+          yield* says(/lander-main\.ts saved; the running plugin does not import it, so nothing was reloaded/u, 'the save that replaced nothing')
+          assert.notInclude(yield* served.serve.stderr, 'hot: reloaded @notrecode/integration-queue')
+
+          yield* contracts.write(`${contracts.original}\n// saved by a test\n`)
+          yield* says(/delegation\/src\/contracts\.ts: .*@notrecode\/workflows still run the earlier copy; notre serve --restart/u, 'the copy others keep')
+          yield* eventually(
+            Effect.map(served.call('runtime.info', {}), body => body.includes('"restart-needed"')),
+            '30 seconds',
+            served.failure('the last hot change to say the contract needs a restart'),
           )
         }).pipe(Effect.scoped),
       300_000,

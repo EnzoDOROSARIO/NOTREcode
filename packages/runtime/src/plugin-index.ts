@@ -109,7 +109,10 @@ export class PluginSources {
     sources.filter(isInstalledSource).map(source => source.name.slice('installed-'.length))
 }
 
-const PackageExports = Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)]))])
+export const PackageExports = Schema.Union([
+  Schema.String,
+  Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)])),
+])
 
 const PackageJson = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
@@ -126,7 +129,7 @@ const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(PluginMa
 type Found = Omit<PluginIndexRow, 'configJsonSchema'>
 
 /** `./builtin` → the file the package's `exports` map it to, preferring `import`, then `default`. */
-const exportTarget = (exports: PackageJson['exports'], subpath: string): string | undefined => {
+export const exportTarget = (exports: PackageJson['exports'], subpath: string): string | undefined => {
   if (exports === undefined || typeof exports === 'string') return subpath === '.' && typeof exports === 'string' ? exports : undefined
   const target = exports[subpath]
   if (target === undefined || typeof target === 'string') return target

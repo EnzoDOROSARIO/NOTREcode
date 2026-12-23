@@ -63,6 +63,29 @@ describe.concurrent('import closure', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect("follows a package's import of itself by name when told which file it is, and leaves every other bare name", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const hash = yield* hashOf
+      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${(yield* Random.next).toString(36).slice(2)}`)
+      yield* fs.makeDirectory(root, { recursive: true })
+      yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+      const entry = path.join(root, 'builtin.ts')
+      yield* fs.writeFileString(entry, "import 'effect'\nexport const load = () => import('@scratch/self/plugin')\n")
+      yield* fs.writeFileString(path.join(root, 'plugin.ts'), "export { answer } from './deep.ts'\n")
+      yield* fs.writeFileString(path.join(root, 'deep.ts'), 'export const answer = 1\n')
+      const read = (file: string) => fs.readFileString(file)
+      const own = (specifier: string) => (specifier === '@scratch/self/plugin' ? path.join(root, 'plugin.ts') : undefined)
+
+      assert.deepStrictEqual((yield* importClosure({ entry, read, hash })).files, ['builtin.ts'])
+      const first = yield* importClosure({ entry, read, hash, own })
+      assert.deepStrictEqual(first.files, ['builtin.ts', 'deep.ts', 'plugin.ts'])
+      yield* fs.writeFileString(path.join(root, 'deep.ts'), 'export const answer = 2\n')
+      assert.notStrictEqual((yield* importClosure({ entry, read, hash, own })).hash, first.hash, 'an edit behind the own name is a new version')
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('the built UI beside a plugin file is part of its version: a rebuilt island is a new version', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

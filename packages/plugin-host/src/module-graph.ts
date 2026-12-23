@@ -40,10 +40,9 @@ export interface ModuleGraphOptions {
   /** Where Vite keeps its transform cache; never inside the source directory a person edits. */
   readonly cacheDir: string
   /**
-   * Runs every bare import (`@notrecode/kernel`, `effect`, another workspace package) through Node's own loader, so the graph
-   * re-reads only the files under `root` and shares every other module with the process. `notre serve --hot` sets it: a
-   * built-in package must reach the same kernel and Effect instances the server runs, and Vite would otherwise inline a
-   * linked workspace package into a second copy.
+   * Runs an installed package's JavaScript (`effect`) through Node's own loader, so the graph shares it with the process.
+   * `notre serve --hot` sets it. Vite leaves only JavaScript files to Node (`canExternalizeFile`, Vite 8): a workspace
+   * package's TypeScript, the package under `root` imported by its own name included, is a copy of this graph's.
    */
   readonly externalPackages?: boolean
 }
