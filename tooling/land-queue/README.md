@@ -258,6 +258,10 @@ from the gated tree.
 Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/notrecode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.
 
+A lander without GNU `timeout` (macOS) writes its own to `land-timeout/` beside its known reds and puts it on the
+gate's PATH: a step that passes its limit ends with 124, with every process group under it (KILL after 5 s for what
+ignores TERM). Before that no step on such a host had a limit. `tooling/land-queue/test/own-timeout-stub.sh` proves it.
+
 ## Precheck before queueing
 
 A refused gate costs a full landing slot (374 of 620 gate-minutes on 2026-12-07) and a helper roundtrip. So a line is

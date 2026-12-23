@@ -63,7 +63,73 @@ export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDE
 # write its reruns or its leak check (2026-12-08: 30 reds on main that pass on the gate volume, two refused lines).
 # LANDER_LOCAL_TMP names a directory on that volume; unset keeps the host's own temp root.
 [ -n "${LANDER_LOCAL_TMP:-}" ] && { mkdir -p "$LANDER_LOCAL_TMP" && export TMPDIR=$LANDER_LOCAL_TMP; }
-command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS hosts ship no coreutils timeout
+# macOS ships no coreutils `timeout`, and a no-op in its place let a stuck step hold the m1 lane until somebody looked.
+# The gate writes its own beside its state and puts it on PATH, so every caller below it has the limit too, bash children
+# and shard-unit.ts included. perl comes with macOS. Same contract as GNU's: the command's own exit code, 124 on the
+# limit, 126/127 for a command that does not start; the command runs in its own process group. Two things more: every
+# group under the command ends with it (a nested timeout's, a detached child's), and what ignores TERM gets KILL after
+# LAND_TIMEOUT_GRACE seconds (5). LAND_TIMEOUT=perl uses it on a host that has GNU's, for its test.
+own_timeout() { # own_timeout <dir>: writes <dir>/timeout and puts <dir> first on PATH
+  local dir=$1
+  [ -x /usr/bin/perl ] || { echo "land-git: this host has neither timeout nor /usr/bin/perl: no step has a time limit; install GNU coreutils" >&2; timeout() { shift; "$@"; }; return 0; }
+  mkdir -p "$dir" && cat >"$dir/timeout.$$" <<'PERL' && chmod +x "$dir/timeout.$$" && mv -f "$dir/timeout.$$" "$dir/timeout" && export PATH=$dir:$PATH
+#!/usr/bin/perl
+# timeout <seconds> <command> [args...], written by land-git.sh (own_timeout) on a host without GNU timeout.
+use strict;
+my $limit = shift @ARGV;
+if (!defined $limit || $limit !~ /^\d+$/ || !@ARGV) { print STDERR "usage: timeout <seconds> <command> [args...]\n"; exit 125 }
+my $grace = $ENV{LAND_TIMEOUT_GRACE} || 5;
+my $mine = getpgrp(0);
+my ($pid, %seen, %group);
+sub look { # every group of the command's tree; a pid seen once stays a root, its children outlive it as init's
+  my (%kids, %pgid);
+  for (`ps -A -o pid=,ppid=,pgid=`) { my ($p, $pp, $g) = split; push @{$kids{$pp}}, $p; $pgid{$p} = $g }
+  my @todo = keys %seen;
+  while (defined(my $p = shift @todo)) {
+    $group{$pgid{$p}} = 1 if $pgid{$p} && $pgid{$p} != $mine;
+    for my $k (@{$kids{$p} || []}) { push @todo, $k unless $seen{$k}++ }
+  }
+}
+sub finish {
+  my $code = shift;
+  exit $code unless $pid;
+  $SIG{$_} = 'IGNORE' for qw(TERM INT HUP ALRM);
+  $seen{$pid} = $group{$pid} = 1;
+  look();
+  kill 'TERM', map { -$_ } keys %group;
+  for (1 .. $grace * 5) {
+    waitpid $pid, 1;
+    look();
+    last unless grep { kill 0, -$_ } keys %group;
+    select undef, undef, undef, 0.2;
+  }
+  kill 'KILL', map { -$_ } keys %group;
+  look();
+  kill 'KILL', map { -$_ } keys %group;
+  waitpid $pid, 0;
+  exit $code;
+}
+my %code = (TERM => 143, INT => 130, HUP => 129);
+for my $s (keys %code) { $SIG{$s} = sub { finish($code{$s}) } unless ($SIG{$s} || '') eq 'IGNORE' }
+$SIG{ALRM} = sub { finish(124) };
+$pid = fork;
+defined $pid or exit 125;
+if (!$pid) {
+  setpgrp 0, 0;
+  { no warnings; exec { $ARGV[0] } @ARGV }
+  my $missing = $!{ENOENT};
+  print STDERR "timeout: $ARGV[0]: $!\n";
+  exit($missing ? 127 : 126);
+}
+setpgrp $pid, $pid;
+alarm $limit;
+waitpid $pid, 0;
+my $status = $?;
+alarm 0;
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
+PERL
+}
+{ [ "${LAND_TIMEOUT:-}" != perl ] && command -v timeout >/dev/null; } || own_timeout "${LANDER_KNOWN_REDS%/*}/land-timeout"
 R=$LANDER_CLONE; W=${LAND_W:-$LANDER_WT}; G=${LAND_G:-$LANDER_GATES}
 # helper <name> <tree dir>: a fleet helper deployed beside this script, else the gated tree's copy.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
