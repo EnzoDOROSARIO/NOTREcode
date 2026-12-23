@@ -13,6 +13,7 @@ import { capture, makeLandingHostSteps, output, unpushedBranches } from './landi
 import { HookRules } from './landing-detach.ts'
 import type { HostLedger } from './landing-ledger.ts'
 import { openLandingLedger, shareQueue, unshareQueue } from './landing-shared-queue.ts'
+import { readLauncherCopy } from './landing-scripts.ts'
 import { makeLandingStaging } from './landing-staging.ts'
 import { readRedLog } from './landing-red-log.ts'
 import { WorkStamp } from './work-stamp.ts'
@@ -92,9 +93,6 @@ const positional = (args: ReadonlyArray<string>) => {
   return out
 }
 
-/** A path as one POSIX shell word, for a command to copy. */
-const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
-
 const row = (r: { seq: number; at: string; branch: string; state: string; detail: string }) => `${String(r.seq)}\t${r.at}\t${r.branch}\t${r.state}\t${r.detail}`
 
 /** landq.conf and the `LANDQ_*` overrides, decoded once. */
@@ -123,24 +121,14 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
   return decoded
 })
 
-/**
- * landq.conf's folder holds a copy of landq.sh the owner's commands go through. Nothing refreshes that copy, and an old one
- * silently lacks what the repository's gained: until 2026-12-23 the copy had no `base-status`, so its records were never made.
- */
+/** An old copy of landq.sh beside landq.conf lacks the newer commands: until 2026-12-23 it had no `base-status`, so its records were never made. */
 const launcherDrift = Effect.fnUntraced(function* (config: QueueConfig) {
-  if (Option.isNone(config.launcher) || Option.isNone(config.checkout)) return Option.none<string>()
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const copy = config.launcher.value
-  // Only the copy beside landq.conf: a thread's own checkout may hold a newer launcher on purpose.
-  if (path.dirname(copy) !== path.dirname(path.resolve(config.conf))) return Option.none<string>()
-  const current = path.join(config.checkout.value, 'tooling/land-queue/landq.sh')
-  const text = (file: string) => fs.readFileString(file).pipe(Effect.option)
-  const [mine, theirs] = [yield* text(copy), yield* text(current)]
-  if (Option.isNone(mine) || Option.isNone(theirs) || mine.value === theirs.value) return Option.none<string>()
+  const copy = yield* readLauncherCopy(config)
 
-  return Option.some(
-    `WARNING landq: ${copy} differs from the repository's launcher, so newer commands may be missing: cp ${shellWord(current)} ${shellWord(copy)} (settings such as batch= belong in ${config.conf})`,
+  return Option.map(
+    Option.filter(copy, found => found.state === 'outdated'),
+    found =>
+      `WARNING landq: ${found.file} differs from the checkout's launcher, so newer commands may be missing; the consumer updates it before its next landing, or now: notre landing install-scripts (settings such as batch= belong in ${config.conf})`,
   )
 })
 

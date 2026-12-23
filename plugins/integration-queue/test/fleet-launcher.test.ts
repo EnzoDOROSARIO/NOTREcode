@@ -8,6 +8,7 @@ import { BaseStatusRules, capture, DeferredSystemRules, MainCheckRules, MainSyst
 import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { type Answering, answeredPrograms } from './answered-programs.ts'
+import { deployLanderIn } from './deploy-lander-fake.ts'
 
 /**
  * The thin launcher (integration-queue-step2): `landq.conf` decoded as setup-lander.ts writes it, the queue host's steps
@@ -410,35 +411,7 @@ describe('fleet launcher notre versions', () => {
 })
 
 describe('fleet launcher lane-2 auto-deploy', () => {
-  // Answers for deploy-lander.ts: `--drift` compares each host's sha file to main's, a deploy writes main's sha to the
-  // hosts LANDER_DEPLOY_HOSTS names (or fails when `fail-<host>` exists) and records which hosts it was given.
-  const deployLanderIn = (fs: FileSystem.FileSystem, path: Path.Path, dir: string): Answering =>
-    Effect.fnUntraced(function* ({ args, env }) {
-      const main = 'a'.repeat(64)
-      const given = (env['LANDER_DEPLOY_HOSTS'] ?? '').trim()
-      const hosts = given.split(' ').map(spec => spec.split(',')[0] ?? '')
-      if (args[1] === '--drift') {
-        const gone = yield* Effect.filter(hosts, host => fs.exists(path.join(dir, `gone-${host}`)))
-        const shas = yield* Effect.forEach(hosts, host => fs.readFileString(path.join(dir, `sha-${host}`)).pipe(Effect.orElseSucceed(() => 'b'.repeat(64))))
-        const lines = hosts.map((host, at) =>
-          gone.includes(host)
-            ? `skip ${host}: unreachable`
-            : shas[at] === main
-              ? `ok ${host}`
-              : `skip ${host}: land-git.sh ${(shas[at] ?? '').slice(0, 12)} != main ${main.slice(0, 12)}`,
-        )
-
-        return { code: shas.includes(main) ? 0 : 3, stdout: `${[`main ${main}`, ...lines].join('\n')}\n` }
-      }
-      yield* fs.writeFileString(path.join(dir, 'deploys'), `${given}\n`, { flag: 'a' })
-      const failing = yield* Effect.filter(hosts, host => fs.exists(path.join(dir, `fail-${host}`)))
-      if (failing.length > 0) return { code: 1, stderr: 'deploy-lander: copy failed\n' }
-      yield* Effect.forEach(hosts, host => fs.writeFileString(path.join(dir, `sha-${host}`), main), { discard: true })
-
-      return {}
-    }, Effect.orDie)
-
-  const lane = (autoDeploy: boolean) =>
+  const lane = (autoDeploy: boolean, bundled = false, never: ReadonlyArray<string> = []) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -449,7 +422,20 @@ describe('fleet launcher lane-2 auto-deploy', () => {
       const base = configOf(
         `fleet=${fleet}\nhost m1,ssh=m1.invalid,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\nhost cachy,ssh=cachy.invalid,config=/c/lander.conf,cmd=bash /c/land-git.sh`,
       )
-      const config: QueueConfig = { ...base, landGitDrift: true, autoDeploy, deployLander, guard: { ...base.guard, on: false } }
+      const checkout = path.join(fleet, 'checkout')
+      if (bundled) {
+        yield* fs.makeDirectory(path.join(checkout, 'tooling/land-queue'), { recursive: true })
+        yield* fs.writeFileString(path.join(checkout, 'tooling/land-queue/deploy-lander.ts'), '')
+      }
+      const config: QueueConfig = {
+        ...base,
+        landGitDrift: true,
+        autoDeploy,
+        never,
+        deployLander: bundled ? path.join(fleet, 'none/deploy-lander.ts') : deployLander,
+        checkout: bundled ? Option.some(checkout) : base.checkout,
+        guard: { ...base.guard, on: false },
+      }
       yield* fs.makeDirectory(path.join(config.directory, 'probe'), { recursive: true })
       const at = String(Math.floor((yield* Clock.currentTimeMillis) / 1000))
       for (const host of ['m1', 'cachy']) {
@@ -475,7 +461,7 @@ describe('fleet launcher lane-2 auto-deploy', () => {
         assert.isFalse(yield* t.fs.exists(t.path.join(t.fleet, 'sha-m1')))
         assert.include(
           (yield* t.ledger.rows).map(row => row.detail),
-          "auto-deployed main's land-git.sh; landing on cachy",
+          'auto-deployed the current land script; landing on cachy',
         )
       }),
     ),
@@ -512,8 +498,8 @@ describe('fleet launcher lane-2 auto-deploy', () => {
     ),
   )
 
-  // The planted fault: a lander updated only when none is current (the rule until 2026-12-24) keeps cachy on its old gate.
-  it.effect('updates an older lander before landing although another one is current, and copies nothing the next time', () =>
+  // Planted fault: updating a lander only when none is current (the rule until 2026-12-24) leaves cachy on its old gate.
+  it.effect('updates an outdated lander before landing although another one is current, and copies nothing the next time', () =>
     run(
       Effect.gen(function* () {
         const t = yield* lane(true)
@@ -526,8 +512,8 @@ describe('fleet launcher lane-2 auto-deploy', () => {
     ),
   )
 
-  // The planted fault: without the lanes' own list the file changes on a host another lane is gating on.
-  it.effect('leaves the older lander another lane holds alone', () =>
+  // Planted fault: dropping the `exclude` filter replaces the script under a gate that is running it.
+  it.effect('leaves the outdated lander another lane holds alone', () =>
     run(
       Effect.gen(function* () {
         const t = yield* lane(true)
@@ -538,15 +524,17 @@ describe('fleet launcher lane-2 auto-deploy', () => {
     ),
   )
 
-  it.effect('tries a failing update once, names the host in the log and lands on the current lander', () =>
+  // Planted fault: forgetting the failed install retries the copy before every batch.
+  it.effect('tries a failing update once while another lander is current, names the host in the log, and lands there', () =>
     run(
       Effect.gen(function* () {
         const t = yield* lane(true)
         yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
         yield* t.fs.writeFileString(t.path.join(t.fleet, 'fail-cachy'), '1\n')
-        for (const seq of [9, 10])
-          assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(seq, 'l-y', Option.none(), []), Option.some({ lander: 'm1', driftOk: true }))
-        assert.strictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
+        const first = yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), [])
+        const second = yield* t.steps.ports.chooseFirst(10, 'l-z', Option.none(), [])
+        assert.deepStrictEqual([first, second], [Option.some({ lander: 'm1', driftOk: true }), Option.some({ lander: 'm1', driftOk: true })])
+        assert.deepStrictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
         assert.lengthOf(
           (yield* t.text('land-queue.log')).split('\n').filter(line => line.startsWith('WARNING auto-deploy to cachy exited 1')),
           1,
@@ -555,15 +543,66 @@ describe('fleet launcher lane-2 auto-deploy', () => {
     ),
   )
 
-  it.effect('sends nothing to a lander that does not answer, and names it in the log', () =>
+  // Planted fault: reading "unreachable" as an outdated script sends an install to a host that is off (emi-wsl, 2026-12-24).
+  it.effect('skips a lander that does not answer, says so on the line, and lands on the next one', () =>
     run(
       Effect.gen(function* () {
         const t = yield* lane(true)
-        yield* t.fs.writeFileString(t.path.join(t.fleet, 'gone-cachy'), '')
-        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
-        assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), []), Option.some({ lander: 'm1', driftOk: true }))
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'gone-m1'), '')
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-cachy'), 'a'.repeat(64))
+        const chosen = yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), [])
+        assert.deepStrictEqual(chosen, Option.some({ lander: 'cachy', driftOk: true }))
         assert.strictEqual(yield* t.text('deploys'), '')
-        assert.include(yield* t.text('land-queue.log'), 'skip cachy: unreachable')
+        assert.deepStrictEqual(
+          (yield* t.ledger.rows).map(row => [row.state, row.detail]),
+          [['queued', 'lander m1 skipped: unreachable']],
+        )
+      }),
+    ),
+  )
+
+  // Planted faults: comparing a `never=` host updates the script of a machine that must not be touched; dropping `never` lands on it.
+  it.effect('neither updates nor lands on a host that never lands, although it comes first and answers', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true, false, ['m1'])
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-cachy'), 'a'.repeat(64))
+        assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), []), Option.some({ lander: 'cachy', driftOk: true }))
+        assert.strictEqual(yield* t.text('deploys'), '')
+      }),
+    ),
+  )
+
+  // Planted fault: looking only beside the running code turns the check off in a bundled server, which has no tooling folder.
+  it.effect('compares the landers with the script of the checkout landq.conf names when none is beside the code', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true, true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
+        const chosen = yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), [])
+        assert.deepStrictEqual(chosen, Option.some({ lander: 'm1', driftOk: true }))
+        assert.strictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
+        assert.notInclude(yield* t.text('land-queue.log'), 'drift gate off')
+      }),
+    ),
+  )
+
+  // Planted fault: treating "nobody answered" as a verdict refuses a line no host has read.
+  it.effect('keeps the line queued, never refused, when no lander answers', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        for (const host of ['m1', 'cachy']) yield* t.fs.writeFileString(t.path.join(t.fleet, `gone-${host}`), '')
+        assert.isTrue(Option.isNone(yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), [])))
+        assert.isTrue(Option.isNone(yield* t.steps.ports.chooseSecond(10, 'l-z', [])))
+        assert.strictEqual(yield* t.text('deploys'), '')
+        assert.deepStrictEqual(
+          (yield* t.ledger.rows).map(row => [row.state, row.detail]),
+          [
+            ['queued', 'lander m1 skipped: unreachable'],
+            ['queued', 'lander cachy skipped: unreachable'],
+          ],
+        )
       }),
     ),
   )

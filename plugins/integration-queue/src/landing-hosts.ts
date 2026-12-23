@@ -138,7 +138,8 @@ export class ProbeRules {
     if (why.startsWith('no-node-pnpm'))
       return `no-node-pnpm (install node+pnpm on ${host.name}, or set its LANDER_PATH with node tooling/land-queue/setup-lander.ts --path)`
     if (why.startsWith('missing-scripts:tooling')) return `${why} (deploy main: the gate runs its helpers from the gated tree)`
-    if (why.startsWith('missing-scripts')) return `${why} (copy the land command's script to ${host.name})`
+    if (why.startsWith('missing-scripts'))
+      return `${why} (the queue installs land-git.sh and land-project.sh itself before its next landing, or now: notre landing install-scripts; any other land command is yours to put on ${host.name})`
     return why
   }
 }

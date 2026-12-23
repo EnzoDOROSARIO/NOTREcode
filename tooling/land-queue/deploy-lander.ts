@@ -5,26 +5,27 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { QueueConfRules } from './conf.ts'
 
 /**
- * `node tooling/land-queue/deploy-lander.ts [--dry-run] [--when-idle] [--drift]`: put main@origin's
- * `tooling/land-queue/land-git.sh` on every lander. The queue consumer runs `--drift` before it picks a lander and the
- * plain deploy for each lander whose copy is old (`landing-host-steps.ts`); this file is the one place that knows the
- * sha256 and where each lander's copy lives.
+ * `node tooling/land-queue/deploy-lander.ts [--dry-run] [--when-idle] [--drift]`: put the land command's script on every
+ * lander. The queue consumer runs `--drift` before it picks a lander and the plain deploy for a host whose copy is old
+ * (`landing-host-steps.ts`); `landing.scripts` and `landing.installScripts` run the same two. This file is the one place
+ * that knows the sha256 and where each lander's copy lives.
  *
- * `deployedFiles` is the whole list of files a host runs from a copy. A host whose command names any other file is left
- * out: a helper such as `orphan-sweep.ts` runs from the gate's own checkout, and a copy beside land-git.sh would be taken
- * instead of that one and fail, because its imports are not there.
+ * Which script: the one the host's `cmd=` runs. `land-git.sh` is main@origin's in LANDER_DEPLOY_REPO (`jj file show`, else
+ * `git cat-file origin/main:` when that is a bare repo). `land-project.sh` is the file beside this one, because
+ * the repository such a queue lands is another project's. These two are the whole list of files a host runs from a copy: a
+ * `cmd=` or `dest=` that names any other file is left out. A helper such as `orphan-sweep.ts` runs from the gate's own
+ * checkout, and a copy beside land-git.sh would be taken instead of that one and fail, because its imports are not there.
  *
- * Source: `jj file show` at main@origin in LANDER_DEPLOY_REPO, else `git cat-file origin/main:` when that is a bare repo.
- * A source that fails `bash -n` refuses the whole deploy (exit 2) before any host is touched. Each lander keeps
- * `land-git.sh.bak-<stamp>` and gets the new file through a same-directory temp file, whose sha256 is compared before the
- * `mv`: a copy that breaks off leaves the old file whole. A lander that already has main's file is not written to.
+ * A source that fails `bash -n` refuses the whole deploy (exit 2) before any host is touched. A host whose copy is
+ * already current is left alone; else it keeps `<script>.bak-<stamp>` and gets the new file through a same-directory temp
+ * file, whose sha256 is compared before the `mv`: a copy that breaks off leaves the old file whole.
  *
  * A busy lander is skipped, never interrupted: a batch `running` on it (`<fleet>/landq.sh status`) or a live
  * `/tmp/land-git.lock/pid` on it. `--when-idle` waits for those to clear instead (poll LANDER_DEPLOY_POLL_MS, at most
  * LANDER_DEPLOY_MAX_WAIT_MS). An unreachable host is skipped at once. A reached host whose sha256 then differs exits 1.
  *
- * `--drift` is read-only: `main <sha>`, then `ok <host>` or `skip <host>: <why>` per host. Exit 0 when one lander
- * matches, 3 when none does, 4 when none answered, 2 when main is unreadable.
+ * `--drift` is read-only: `main <sha> <script>` per script in use, then `ok <host>` or `skip <host>: <why>` per host.
+ * Exit 0 when one lander matches, 3 when none does, 4 when none answered, 2 when a source is unreadable.
  *
  * Every location comes from the environment, nothing names a machine:
  *   LANDER_DEPLOY_REPO     jj checkout or bare repo main@origin is read from (required)
@@ -34,9 +35,7 @@ import { QueueConfRules } from './conf.ts'
  *   LANDER_DEPLOY_LOCK     the lock a running gate holds on its host (default /tmp/land-git.lock)
  */
 
-const sourcePath = 'tooling/land-queue/land-git.sh'
-/** The files a host runs from a deployed copy. Everything else a gate runs comes from the gated checkout. */
-const deployedFiles: ReadonlyArray<string> = ['land-git.sh']
+const folder = 'tooling/land-queue'
 const sshOptions = ['-o', 'ConnectTimeout=6', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=15']
 const usage = 'usage: deploy-lander.ts [--dry-run] [--when-idle] [--drift]'
 
@@ -44,12 +43,29 @@ export interface LanderHost {
   readonly name: string
   readonly ssh: string
   readonly dest: string
+  /** The versioned script `dest` is a copy of. */
+  readonly script: LanderScript
+}
+
+type LanderScript = 'land-git.sh' | 'land-project.sh'
+
+interface Source {
+  readonly script: LanderScript
+  readonly text: string
+  readonly sha: string
+  /** Where the text was read, for a person. */
+  readonly from: string
+}
+
+interface Target {
+  readonly host: LanderHost
+  readonly source: Source
 }
 
 type Busy = { readonly kind: 'batch' | 'down'; readonly why: string }
 
 export class DeployLanderRules {
-  /** One host spec; undefined for a placeholder name, or a destination that is not one of `deployedFiles`. */
+  /** One host spec; undefined for a placeholder name, or a file that is not one of the two versioned scripts. */
   static spec = (spec: string): LanderHost | undefined => {
     const host = QueueConfRules.host(spec)
     const dest = spec
@@ -57,10 +73,11 @@ export class DeployLanderRules {
       .slice(1)
       .find(pair => pair.startsWith('dest='))
       ?.slice('dest='.length)
-    const path = dest ?? host.command.replace(/^bash\s+/u, '').split(/\s+/u)[0] ?? ''
-    if (host.name === '' || host.name === 'local' || !deployedFiles.includes(path.split('/').at(-1) ?? '')) return undefined
+    const path = dest ?? host.command.split(/\s+/u).find(word => word.endsWith('.sh')) ?? ''
+    const file = path.split('/').at(-1) ?? ''
+    if (host.name === '' || host.name === 'local' || (file !== 'land-git.sh' && file !== 'land-project.sh')) return undefined
 
-    return { name: host.name, ssh: host.ssh, dest: path }
+    return { name: host.name, ssh: host.ssh, dest: path, script: file }
   }
 
   /** The hosts to compare: LANDER_DEPLOY_HOSTS when set, else landq.conf's host lines minus `never=`. Last spec wins. */
@@ -120,7 +137,7 @@ const exec = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<s
 
 /** One command on a lander; `ssh=local` is this host itself. */
 const ssh = (host: string, command: string, stdin?: string) =>
-  exec(host === 'local' ? 'bash' : 'ssh', host === 'local' ? ['-c', command] : [...sshOptions, host, command], stdin === undefined ? {} : { stdin })
+  exec(...QueueConfRules.shell({ ssh: host, script: command, options: sshOptions }), stdin === undefined ? {} : { stdin })
 
 export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -150,15 +167,31 @@ export const program = Effect.gen(function* () {
   const hosts = DeployLanderRules.hosts({ specs, conf })
   const stamp = DeployLanderRules.stamp(yield* Clock.currentTimeMillis)
 
-  const fromJj = yield* exec('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', sourcePath, '-r', 'main@origin'], { cwd: repo })
-  const fromGit =
-    fromJj.code === 0 && fromJj.stdout.trim() !== '' ? fromJj : yield* exec('git', ['--git-dir', repo, 'cat-file', 'blob', `origin/main:${sourcePath}`])
-  if (fromGit.code !== 0 || fromGit.stdout.trim() === '') {
-    yield* Console.error(`deploy-lander: cannot read ${sourcePath} at main@origin from ${repo}`)
-    return 2
+  /** `land-git.sh` at main@origin, `land-project.sh` beside this file; none when it cannot be read. */
+  const read = Effect.fnUntraced(function* (script: LanderScript) {
+    if (script === 'land-project.sh') {
+      const file = path.join(import.meta.dirname, script)
+      return { text: yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')), from: file }
+    }
+    const file = `${folder}/${script}`
+    const fromJj = yield* exec('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', file, '-r', 'main@origin'], { cwd: repo })
+    const found = fromJj.code === 0 && fromJj.stdout.trim() !== '' ? fromJj : yield* exec('git', ['--git-dir', repo, 'cat-file', 'blob', `origin/main:${file}`])
+
+    return { text: found.code === 0 ? found.stdout : '', from: `${file} at main@origin` }
+  })
+  const sources = new Map<LanderScript, Source>()
+  for (const script of new Set(hosts.map(host => host.script))) {
+    const { text, from } = yield* read(script)
+    if (text.trim() === '') {
+      yield* Console.error(`deploy-lander: cannot read ${from}${script === 'land-git.sh' ? ` from ${repo}` : ''}`)
+      return 2
+    }
+    sources.set(script, { script, text, from, sha: yield* DeployLanderRules.sha256(text) })
   }
-  const source = fromGit.stdout
-  const mainSha = yield* DeployLanderRules.sha256(source)
+  const targets = hosts.flatMap(host => {
+    const source = sources.get(host.script)
+    return source === undefined ? [] : [{ host, source }]
+  })
 
   const reachable = (host: LanderHost) => Effect.map(ssh(host.ssh, 'true'), result => result.code === 0)
   const remoteSha = (host: LanderHost, file = host.dest) =>
@@ -170,39 +203,45 @@ export const program = Effect.gen(function* () {
   const gateRuns = `p=$(cat '${lock}/pid' 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null`
 
   if (drift) {
-    yield* Console.log(`main ${mainSha}`)
-    let matched = 0
-    let answered = 0
-    for (const host of hosts) {
-      if (!(yield* reachable(host))) {
-        yield* Console.log(`skip ${host.name}: unreachable`)
-        continue
-      }
-      answered += 1
-      const sha = yield* remoteSha(host)
-      if (sha === '') yield* Console.log(`skip ${host.name}: cannot read the sha256 of ${host.dest}`)
-      else if (sha === mainSha) {
-        matched += 1
-        yield* Console.log(`ok ${host.name}`)
-      } else yield* Console.log(`skip ${host.name}: land-git.sh ${sha.slice(0, 12)} != main ${mainSha.slice(0, 12)}`)
-    }
+    for (const source of sources.values()) yield* Console.log(`main ${source.sha} ${source.script}`)
+    const answers = yield* Effect.forEach(
+      targets,
+      ({ host, source }) =>
+        Effect.gen(function* () {
+          if (!(yield* reachable(host))) return { answered: 0, matched: 0, line: `skip ${host.name}: unreachable` }
+          const sha = yield* remoteSha(host)
+          if (sha === '') return { answered: 1, matched: 0, line: `skip ${host.name}: cannot read the sha256 of ${host.dest}` }
+          if (sha === source.sha) return { answered: 1, matched: 1, line: `ok ${host.name}` }
 
-    return DeployLanderRules.driftCode({ matched, answered })
+          return { answered: 1, matched: 0, line: `skip ${host.name}: ${source.script} ${sha.slice(0, 12)} != main ${source.sha.slice(0, 12)}` }
+        }),
+      { concurrency: 4 },
+    )
+    for (const answer of answers) yield* Console.log(answer.line)
+
+    return DeployLanderRules.driftCode({
+      matched: answers.reduce((sum, answer) => sum + answer.matched, 0),
+      answered: answers.reduce((sum, answer) => sum + answer.answered, 0),
+    })
   }
 
   const work = yield* fs.makeTempDirectoryScoped({ prefix: 'deploy-lander-' })
-  const src = path.join(work, 'land-git.sh')
-  yield* fs.writeFileString(src, source)
-  if ((yield* exec('bash', ['-n', src])).code !== 0) {
-    yield* Console.error(`deploy-lander: ${sourcePath} at main@origin fails bash -n; nothing deployed`)
-    return 2
+  for (const source of sources.values()) {
+    const file = path.join(work, source.script)
+    yield* fs.writeFileString(file, source.text)
+    if ((yield* exec('bash', ['-n', file])).code !== 0) {
+      yield* Console.error(`deploy-lander: ${source.from} fails bash -n; nothing deployed`)
+      return 2
+    }
   }
 
   if (dryRun) {
-    yield* Console.log(`deploy-lander: plan (dry-run), source ${sourcePath} at main@origin`)
-    yield* Console.log(`  source sha256 ${mainSha}`)
-    for (const host of hosts) {
-      yield* Console.log(`  ${host.name}: would copy to ${host.dest} (backup land-git.sh.bak-${stamp}) after the reachability and busy checks`)
+    for (const source of sources.values()) {
+      yield* Console.log(`deploy-lander: plan (dry-run), source ${source.from}`)
+      yield* Console.log(`  source sha256 ${source.sha}`)
+    }
+    for (const { host } of targets) {
+      yield* Console.log(`  ${host.name}: would copy to ${host.dest} (backup ${host.script}.bak-${stamp}) after the reachability and busy checks`)
     }
     if (whenIdle) yield* Console.log(`  busy hosts: waited for (poll ${String(pollMs / 1000)}s, max ${String(maxWaitMs / 3_600_000)} h)`)
     yield* Console.log('deploy-lander: dry-run: nothing copied')
@@ -221,19 +260,19 @@ export const program = Effect.gen(function* () {
       if (!(yield* reachable(host))) return Option.some<Busy>({ kind: 'down', why: `unreachable (${host.ssh})` })
       const gate = yield* ssh(host.ssh, gateRuns)
 
-      return gate.code === 0 ? Option.some<Busy>({ kind: 'batch', why: `its land-git gate is running (${lock})` }) : Option.none<Busy>()
+      return gate.code === 0 ? Option.some<Busy>({ kind: 'batch', why: `its gate is running (${lock})` }) : Option.none<Busy>()
     })
 
   /** Re-checks busy right before the write, so a gate that started since the poll keeps the host pending. */
-  const deployHost = (host: LanderHost, running: ReadonlyArray<string>) =>
+  const deployHost = ({ host, source }: Target, running: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const held = yield* busy(host, running)
       if (Option.isSome(held)) {
         yield* Console.log(`skip ${host.name}: ${held.value.why}`)
         return held.value.kind === 'batch' ? 'busy' : 'skip'
       }
-      if ((yield* remoteSha(host)) === mainSha) {
-        yield* Console.log(`${host.name}: ${mainSha} OK (already current)`)
+      if ((yield* remoteSha(host)) === source.sha) {
+        yield* Console.log(`${host.name}: ${source.sha} OK (already current)`)
         return 'ok'
       }
       const tmp = `${host.dest}.tmp.${String(process.pid)}`
@@ -245,8 +284,8 @@ export const program = Effect.gen(function* () {
           return 'fail'
         })
       if ((yield* ssh(host.ssh, `mkdir -p '${path.dirname(host.dest)}'`)).code !== 0) return yield* giveUp(`cannot create ${path.dirname(host.dest)}`)
-      if ((yield* ssh(host.ssh, `cat > '${tmp}'`, source)).code !== 0) return yield* giveUp(`copying to ${tmp} failed`)
-      if ((yield* remoteSha(host, tmp)) !== mainSha) return yield* giveUp(`${tmp} did not arrive whole`)
+      if ((yield* ssh(host.ssh, `cat > '${tmp}'`, source.text)).code !== 0) return yield* giveUp(`copying to ${tmp} failed`)
+      if ((yield* remoteSha(host, tmp)) !== source.sha) return yield* giveUp(`${tmp} did not arrive whole`)
       // One command, so no gate starts between the last look at its lock and the rename.
       const swap = yield* ssh(
         host.ssh,
@@ -263,8 +302,8 @@ export const program = Effect.gen(function* () {
         yield* Console.log(`fail ${host.name}: cannot read the sha256 of ${host.dest}`)
         return 'fail'
       }
-      if (sha !== mainSha) {
-        yield* Console.log(`${host.name}: ${sha} MISMATCH (main ${mainSha})`)
+      if (sha !== source.sha) {
+        yield* Console.log(`${host.name}: ${sha} MISMATCH (main ${source.sha})`)
         return 'fail'
       }
       yield* Console.log(`${host.name}: ${sha} OK`)
@@ -272,18 +311,19 @@ export const program = Effect.gen(function* () {
       return 'ok'
     })
 
-  yield* Console.log(`main: ${mainSha} (${sourcePath} at main@origin)`)
+  for (const source of sources.values()) yield* Console.log(`main: ${source.sha} (${source.from})`)
   let failed = false
-  const pending = new Map<string, LanderHost>()
+  const pending = new Map<string, Target>()
   const running = yield* runningHosts
-  for (const host of hosts) {
+  for (const target of targets) {
+    const { host } = target
     const held = yield* busy(host, running)
     if (Option.isNone(held)) {
-      if ((yield* deployHost(host, running)) === 'fail') failed = true
+      if ((yield* deployHost(target, running)) === 'fail') failed = true
       continue
     }
     yield* Console.log(`skip ${host.name}: ${held.value.why}`)
-    if (whenIdle && held.value.kind === 'batch') pending.set(host.name, host)
+    if (whenIdle && held.value.kind === 'batch') pending.set(host.name, target)
   }
   if (pending.size > 0) {
     yield* Console.log(
@@ -293,7 +333,8 @@ export const program = Effect.gen(function* () {
     while (pending.size > 0 && (yield* Clock.currentTimeMillis) < deadline) {
       yield* Effect.sleep(pollMs)
       const now = yield* runningHosts
-      for (const host of pending.values()) {
+      for (const target of pending.values()) {
+        const { host } = target
         const held = yield* busy(host, now)
         if (Option.isSome(held) && held.value.kind === 'batch') continue
         pending.delete(host.name)
@@ -302,12 +343,12 @@ export const program = Effect.gen(function* () {
           continue
         }
         yield* Console.log(`${host.name}: idle, deploying`)
-        const result = yield* deployHost(host, now)
-        if (result === 'busy') pending.set(host.name, host)
+        const result = yield* deployHost(target, now)
+        if (result === 'busy') pending.set(host.name, target)
         else if (result === 'fail') failed = true
       }
     }
-    for (const host of pending.values()) {
+    for (const { host } of pending.values()) {
       yield* Console.log(`skip ${host.name}: still busy after ${String(Math.round(maxWaitMs / 60_000))} min (--when-idle)`)
       failed = true
     }

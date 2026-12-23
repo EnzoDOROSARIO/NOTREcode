@@ -10,7 +10,7 @@ import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { connectionEnv } from './landing-git-connection.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { tellHostReds } from './landing-host-reds.ts'
-import { type LanderHost, makeLandingHosts, ProbeRules, type QueueHost } from './landing-hosts.ts'
+import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { heldIn, LedgerFormat, type HostLedger } from './landing-ledger.ts'
@@ -18,6 +18,7 @@ import type { SharedLeases } from './landing-ledger-shared.ts'
 import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { makeLaneCandidates } from './lane-candidates.ts'
+import { deployScript, installLauncher, LandingScripts, noDeployScript, readLauncherCopy, type ScriptDrift } from './landing-scripts.ts'
 import { makeNextPush } from './next-push.ts'
 import { PostMergeRules } from './post-merge.ts'
 import { makeRefusedNotes } from './refused.ts'
@@ -157,32 +158,6 @@ export class MainSystemRules {
    */
   static retryWall(every: number, retry: number) {
     return Math.min(every, retry)
-  }
-}
-
-/** The drift check's answer: each candidate's reason when it runs an older land-git.sh, and whether none matched. */
-class DriftRules {
-  static read(text: string, code: number) {
-    const reasons = new Map<string, string>()
-    const log: Array<string> = []
-    let main = ''
-    for (const line of text.split('\n')) {
-      if (line === '') continue
-      if (line.startsWith('main ')) main = line.slice('main '.length).trim()
-      if (line.startsWith('skip ')) {
-        const host = line.slice('skip '.length).split(':')[0] ?? ''
-        reasons.set(host, line.slice(`skip ${host}: `.length))
-        log.push(line)
-      } else if (line.startsWith('ok ')) reasons.set(line.slice('ok '.length), '')
-      else if (!line.startsWith('main ')) log.push(`land-git.sh drift gate: ${line}`)
-    }
-
-    return { reasons, main, stale: code === 3, log, broken: code !== 0 && code !== 3 }
-  }
-
-  /** Whether the reason is an older copy, which a deploy repairs; a host that does not answer or has no copy is not. */
-  static outdated(reason: string | undefined) {
-    return reason !== undefined && reason.startsWith('land-git.sh ')
   }
 }
 
@@ -456,57 +431,72 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     return config.hold.mode === 'on' ? yield* hold.order(lines) : lines
   }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
-  /** The candidates the drift check and the deploy compare: every lander that may land. */
-  const specsOf = (hosts: ReadonlyArray<string>) =>
-    hosts
-      .map(host => {
-        const command = hostOf(host).command
-        return `${host},ssh=${hostOf(host).ssh},dest=${command.slice(command.indexOf(' ') + 1)}`
-      })
-      .join(' ')
-  const envOf = (specs: string) => ({ LANDER_DEPLOY_FLEET: config.fleet, LANDER_DEPLOY_HOSTS: ` ${specs}`, LANDER_DEPLOY_REPO: config.deployRepo })
-  // Another project's land command is not main's land-git.sh: nothing to compare it with, nothing to deploy over it.
-  const deploySpecs = specsOf(Array.filter(config.landers, host => !config.never.includes(host) && ProbeRules.runsLandGit(hostOf(host).command)))
-  const deployEnv = envOf(deploySpecs)
+  /** The candidates whose land command runs a versioned script: another script is that host's own, never compared or replaced. */
+  const scripted = config.landers.flatMap(name => (config.never.includes(name) || !LandingScripts.installs(hostOf(name).command) ? [] : [hostOf(name)]))
 
-  /** `land_git_read_drift`: which candidates run main@origin's land-git.sh; an unreadable check leaves the gate open. */
+  /** `land_git_read_drift`: which candidates run the versioned land script; an unreadable check leaves the gate open. */
   const drift = Effect.gen(function* () {
-    const none = { reasons: new Map<string, string>(), main: '', stale: false }
-    if (!config.landGitDrift || deploySpecs === '') return none
-    if (!(yield* exists(config.deployLander))) {
-      yield* log(`WARNING land-git.sh drift gate off: no ${config.deployLander} (deploy it with node ${config.deployLander})`)
+    const none: ScriptDrift = { reasons: new Map(), main: '', stale: false, log: [], broken: false }
+    if (!config.landGitDrift || scripted.length === 0) return none
+    const script = yield* local(deployScript(config))
+    if (Option.isNone(script)) {
+      yield* log(`WARNING land script drift gate off: ${noDeployScript}`)
       return none
     }
-    const driftAnswer = Option.getOrElse(
-      yield* readWithReason({ what: 'deploy-lander --drift', effect: local(capture('node', [config.deployLander, '--drift'], deployEnv)) }),
+    const answer = Option.getOrElse(
+      yield* readWithReason({
+        what: 'deploy-lander --drift',
+        effect: local(capture('node', [script.value, '--drift'], LandingScripts.env(config, scripted))),
+      }),
       () => ({ ok: false, code: -1, output: '' }),
     )
-    const drifted = DriftRules.read(driftAnswer.output, driftAnswer.code)
+    const drifted = LandingScripts.drift(answer.output, answer.code)
     for (const line of drifted.log) yield* log(line)
     if (drifted.broken) {
       yield* log(
-        `WARNING land-git.sh drift gate off: deploy-lander.ts --drift exited ${String(driftAnswer.code)}; landing on whatever answers (see node ${config.deployLander} --dry-run)`,
+        `WARNING land script drift gate off: deploy-lander.ts --drift exited ${String(answer.code)}; landing on whatever answers (see node ${script.value} --dry-run)`,
       )
     }
 
-    return { reasons: drifted.reasons, main: drifted.main, stale: drifted.stale }
+    return drifted
   })
 
-  /** `<main sha> <host>` of each deploy that failed: one try each, so a failing copy is not retried every pass. */
-  const failedDeploys = new Set<string>()
+  /** `<host> <versioned hashes> <reason>` of each install that failed: one try each, so a failing copy is not retried every pass. */
+  const failedInstalls = new Set<string>()
+  const installKey = (host: string, seen: ScriptDrift) => `${host} ${seen.main} ${seen.reasons.get(host) ?? ''}`
 
-  /** Main's land-git.sh put on one lander; false when it did not get there. The old file stays whole then. */
-  const deployTo = Effect.fnUntraced(function* (host: string, main: string, why: string) {
+  /** The versioned land script put on one lander; false when it did not get there, so its next try waits for a new version. */
+  const install = Effect.fnUntraced(function* (host: string, seen: ScriptDrift, why: string) {
     yield* log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: ${host} ${why}`)
-    const deployed = yield* readWithReason({ what: `deploy-lander ${host}`, effect: local(capture('node', [config.deployLander], envOf(specsOf([host])))) })
-    if (Option.isSome(deployed) && deployed.value.output !== '') yield* log(deployed.value.output)
-    if (Option.exists(deployed, answer => answer.ok)) return true
-    failedDeploys.add(`${main} ${host}`)
-    const how = Option.match(deployed, { onNone: () => 'did not answer in time', onSome: answer => `exited ${String(answer.code)}` })
-    yield* log(`WARNING auto-deploy to ${host} ${how}; it keeps its old land-git.sh, and no other try until main's changes`)
+    const script = Option.getOrElse(yield* local(deployScript(config)), () => config.deployLander)
+    const answer = yield* readWithReason({
+      what: `deploy-lander ${host}`,
+      effect: local(capture('node', [script], LandingScripts.env(config, [hostOf(host)]))),
+    })
+    if (Option.isSome(answer) && answer.value.output !== '') yield* log(answer.value.output)
+    if (!Option.exists(answer, said => said.ok)) {
+      failedInstalls.add(installKey(host, seen))
+      const how = Option.match(answer, { onNone: () => 'did not answer in time', onSome: said => `exited ${String(said.code)}` })
+      yield* log(`WARNING auto-deploy to ${host} ${how}; no other try until the script changes`)
+      return false
+    }
+    // The probe kept `missing-scripts` for a host that had no copy.
+    if (LandingScripts.state(seen.reasons.get(host) ?? '') === 'missing') yield* hosts.probe(landerOf(host), true)
 
-    return false
+    return true
   })
+
+  /** The copy of landq.sh beside landq.conf, refreshed from the checkout this consumer runs. */
+  const refreshLauncher = local(
+    Effect.gen(function* () {
+      const copy = yield* readLauncherCopy(config)
+      if (Option.isNone(copy) || copy.value.state !== 'outdated') return
+      const kept = yield* installLauncher(copy.value)
+      yield* log(
+        `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${copy.value.file} updated to the checkout's launcher${Option.match(kept, { onNone: () => '', onSome: file => ` (the old one: ${file})` })}`,
+      )
+    }),
+  ).pipe(Effect.catch(error => log(`WARNING landq.sh beside ${config.conf} is out of date and was not updated: ${error.message}`)))
 
   /** The landers not on the notre the queue host's serve probated, as skip reasons (fleet-versions.tsv). */
   const behind = Effect.map(fs.readFileString(queueFile(FleetVersionRules.file)).pipe(Effect.orElseSucceed(() => '')), text =>
@@ -560,39 +550,43 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     })
 
   /**
-   * `choose_lander`: every lander on an older land-git.sh that no lane holds gets main's copy first, then the first lane's
-   * lander is picked, then the stale fallback. Until 2026-12-24 a lander was updated only when none was current, so a
-   * spare one stayed on an old gate for as long as another was fine.
+   * `choose_lander`: every lander no lane holds gets the versioned land script first, then the first lane's lander is
+   * picked, then the stale fallback. Until 2026-12-24 a lander was updated only when none was current, so a spare one
+   * stayed on an old gate for as long as another was fine.
    */
   const chooseFirst: ConsumerPorts['chooseFirst'] = (seq, branch, affinity, exclude) =>
     local(
       Effect.gen(function* () {
         const base = { seq, branch, exclude, requireIdle: false, affinity }
+        if (config.autoDeploy) yield* refreshLauncher
         const [first] = yield* Effect.all([drift, probeAhead(affinity, exclude)], { concurrency: 2 })
         let seen = first
         const late = yield* behind
-        // With no current lander at all a failed deploy is tried again: the alternative is an old gate.
+        // With no current lander at all, a failed install is tried again: the alternative is an old gate.
         const old = config.autoDeploy
           ? Array.filter(
               config.landers,
-              host => DriftRules.outdated(first.reasons.get(host)) && !exclude.includes(host) && (first.stale || !failedDeploys.has(`${first.main} ${host}`)),
+              host =>
+                LandingScripts.repairs(first.reasons.get(host) ?? '') &&
+                !exclude.includes(host) &&
+                (first.stale || !failedInstalls.has(installKey(host, first))),
             )
           : []
-        const deployed = yield* Effect.forEach(
+        const installed = yield* Effect.forEach(
           old,
-          host => deployTo(host, first.main, `runs an older land-git.sh; deploying main's copy to it before batch ${String(seq)}`),
+          host => install(host, first, `runs an older land script (${first.reasons.get(host) ?? ''}); updating it before batch ${String(seq)}`),
           { concurrency: 4 },
         )
-        if (deployed.includes(true)) seen = yield* drift
+        if (installed.includes(true)) seen = yield* drift
         let chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late), allowDrift: false, quiet: false })
         if (Option.exists(chosen.lander, lander => old.includes(lander)))
           yield* ledger
-            .append(seq, branch, 'queued', `auto-deployed main's land-git.sh; landing on ${Option.getOrElse(chosen.lander, () => '')}`)
+            .append(seq, branch, 'queued', `auto-deployed the current land script; landing on ${Option.getOrElse(chosen.lander, () => '')}`)
             .pipe(Effect.ignore)
         if (Option.isNone(chosen.lander) && seen.stale) {
           const skipped = chosen.skips.join(', ')
           yield* log(
-            `WARNING no lander runs main@origin's land-git.sh (${skipped}); landing anyway on a stale host with old gate budgets — run: node ${config.deployLander} --when-idle`,
+            `WARNING no lander runs the current land script (${skipped}); landing anyway on a stale host with an old gate: run \`notre landing install-scripts\``,
           )
           chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: true, quiet: true })
         }
@@ -615,22 +609,22 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     )
 
   /**
-   * The first lane's auto-deploy never runs while it keeps gating, so a lane past the first refused every idle lander
+   * The first lane's installs never run while it keeps gating, so a lane past the first refused every idle lander
    * on an older land-git.sh for as long as it gated (2026-12-22, from 04:56: 35 lines waited on lane 2). The first idle
-   * host held back only by that drift gets main's copy, never a host a lane holds.
+   * host held back only by that drift gets the current copy, never a host a lane holds.
    */
-  const deployIdle = (input: {
+  const installIdle = (input: {
     readonly seq: number
     readonly exclude: ReadonlyArray<string>
-    readonly reasons: ReadonlyMap<string, string>
-    readonly main: string
+    readonly seen: ScriptDrift
     readonly late: ReadonlyMap<string, string>
   }) =>
     Effect.gen(function* () {
-      if (!config.autoDeploy || input.main === '') return false
+      const { seen } = input
+      if (!config.autoDeploy || seen.main === '') return false
       const drifted = Array.filter(
         config.landers,
-        host => DriftRules.outdated(input.reasons.get(host)) && !input.late.has(host) && !failedDeploys.has(`${input.main} ${host}`),
+        host => LandingScripts.repairs(seen.reasons.get(host) ?? '') && !input.late.has(host) && !failedInstalls.has(installKey(host, seen)),
       )
       const idle = yield* pass({
         landers: drifted,
@@ -645,10 +639,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       })
       if (Option.isNone(idle.lander)) return false
 
-      return yield* deployTo(idle.lander.value, input.main, `is idle on an older land-git.sh; deploying main's copy to it before batch ${String(input.seq)}`)
+      return yield* install(idle.lander.value, seen, `is idle on an older land script; updating it before batch ${String(input.seq)}`)
     })
 
-  /** `choose_lane_lander`: a lander for a lane past the first, idle, on main's land-git.sh, never one a running lane holds. */
+  /** `choose_lane_lander`: a lander for a lane past the first, idle, on the current land script, never one a running lane holds. */
   const chooseSecond: ConsumerPorts['chooseSecond'] = (seq, branch, exclude) =>
     local(
       Effect.gen(function* () {
@@ -656,11 +650,11 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         let seen = yield* drift
         const late = yield* behind
         let chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late) })
-        if (Option.isNone(chosen.lander) && (yield* deployIdle({ seq, exclude, reasons: seen.reasons, main: seen.main, late }))) {
+        if (Option.isNone(chosen.lander) && (yield* installIdle({ seq, exclude, seen, late }))) {
           seen = yield* drift
           chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late) })
           if (Option.isSome(chosen.lander))
-            yield* ledger.append(seq, branch, 'queued', `auto-deployed main's land-git.sh; landing on ${chosen.lander.value}`).pipe(Effect.ignore)
+            yield* ledger.append(seq, branch, 'queued', `auto-deployed the current land script; landing on ${chosen.lander.value}`).pipe(Effect.ignore)
         }
         yield* fs.writeFileString(queueFile('lander2'), `${Option.getOrElse(chosen.lander, () => 'none')}\n`).pipe(Effect.ignore)
 

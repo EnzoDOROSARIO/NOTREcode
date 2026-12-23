@@ -43,6 +43,8 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
       LANDER_DEPLOY_REPO: dir,
       LANDER_DEPLOY_FLEET: dir,
       LANDER_DEPLOY_HOSTS: hosts,
+      // This test may itself run inside a gate, which holds the real lock.
+      LANDER_DEPLOY_LOCK: path.join(dir, 'gate.lock'),
       LANDQ_CONFIG: '',
     })
     const run = (args: ReadonlyArray<string>, hosts: string) => runCoded(Effect.scoped(program), { args, cwd: dir, env: environment(hosts) })
@@ -119,12 +121,21 @@ describe('deploy-lander rules', () => {
         conf: 'host z,cmd=bash /z',
       }),
       [
-        { name: 'a', ssh: 'a', dest: '/g/land-git.sh' },
-        { name: 'b', ssh: 'b', dest: '/e/land-git.sh' },
+        { name: 'a', ssh: 'a', dest: '/g/land-git.sh', script: 'land-git.sh' },
+        { name: 'b', ssh: 'b', dest: '/e/land-git.sh', script: 'land-git.sh' },
       ],
     )
     const conf = 'never=c\\ d\nhost a,ssh=s,config=/x,cmd=bash /a/land-git.sh --flag\nhost c,cmd=bash /c/land-git.sh\nhost e\n'
-    assert.deepStrictEqual(DeployLanderRules.hosts({ specs: '', conf }), [{ name: 'a', ssh: 's', dest: '/a/land-git.sh' }])
+    assert.deepStrictEqual(DeployLanderRules.hosts({ specs: '', conf }), [{ name: 'a', ssh: 's', dest: '/a/land-git.sh', script: 'land-git.sh' }])
+  })
+
+  // The planted fault: land-git.sh compared with, and written over, whatever script a host's cmd= names.
+  it("gives a host the script its cmd= runs, and never touches a host's own script", () => {
+    const conf = 'host web,cmd=bash /p/land-project.sh\nhost own,cmd=bash /p/our-land.sh --fast\nhost git,cmd=bash -x /p/land-git.sh\n'
+    assert.deepStrictEqual(DeployLanderRules.hosts({ specs: '', conf }), [
+      { name: 'web', ssh: 'web', dest: '/p/land-project.sh', script: 'land-project.sh' },
+      { name: 'git', ssh: 'git', dest: '/p/land-git.sh', script: 'land-git.sh' },
+    ])
   })
 
   it('reads the landers a batch runs on and the drift exit code', () => {
@@ -179,7 +190,7 @@ describe('deploy-lander on a host', () => {
         const t = yield* lander({ text: 'echo old\n' })
         yield* t.fs.writeFileString(t.path.join(t.lock, 'pid'), String(process.pid))
         const result = yield* t.deploy(`a,dest=${t.file} down,dest=${t.file}`)
-        assert.match(result.stdout, /skip a: its land-git gate is running/u)
+        assert.match(result.stdout, /skip a: its gate is running/u)
         assert.match(result.stdout, /skip down: unreachable/u)
         assert.strictEqual(yield* t.text, 'echo old\n')
         assert.deepStrictEqual(yield* t.files, ['land-git.sh'])
@@ -206,7 +217,7 @@ describe('deploy-lander', () => {
         const f = yield* fixture({ source: 'true\n', remote: 'true\n' })
         const result = yield* f.run(['--drift'], 'ok,dest=/l/land-git.sh down,dest=/l/land-git.sh')
         assert.strictEqual(result.code, 0, result.stderr)
-        assert.match(result.stdout, /^main [0-9a-f]{64}\nok ok\nskip down: unreachable\n$/u)
+        assert.match(result.stdout, /^main [0-9a-f]{64} land-git\.sh\nok ok\nskip down: unreachable\n$/u)
 
         const stale = yield* fixture({ source: 'true\n', remote: 'false\n' })
         const answer = yield* stale.start(['--drift'], 'old,dest=/l/land-git.sh')
@@ -224,6 +235,38 @@ describe('deploy-lander', () => {
         const result = yield* f.run(['--drift'], `here,ssh=local,dest=${f.remoteFile}`)
         assert.strictEqual(result.code, 0, result.stderr)
         assert.match(result.stdout, /\nok here\n$/u)
+        assert.strictEqual(yield* f.sshLog, '')
+      }),
+    ),
+  )
+
+  // The planted faults: land-git.sh (here `false`) written over another project's land command; a copy made of a file that is current.
+  it.effect('installs land-project.sh where the host runs it, keeps the old copy, and leaves a current host alone', () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const f = yield* fixture({ source: 'false\n', remote: 'true\n' })
+        const bin = path.join(path.dirname(f.remoteFile), 'lander')
+        yield* fs.makeDirectory(bin)
+        yield* fs.writeFileString(path.join(bin, 'land-project.sh'), 'old\n')
+        const host = `here,ssh=local,dest=${path.join(bin, 'land-project.sh')}`
+        const stale = yield* f.run(['--drift'], host)
+        assert.strictEqual(stale.code, 3, stale.stderr)
+        assert.match(stale.stdout, /^main [0-9a-f]{64} land-project\.sh\nskip here: land-project\.sh [0-9a-f]{12} != main [0-9a-f]{12}\n$/u)
+
+        const first = yield* f.run([], host)
+        assert.strictEqual(first.code, 0, first.stderr)
+        const versioned = yield* fs.readFileString(new URL('../land-project.sh', import.meta.url).pathname)
+        assert.strictEqual(yield* fs.readFileString(path.join(bin, 'land-project.sh')), versioned)
+        const kept = (yield* fs.readDirectory(bin)).toSorted()
+        assert.strictEqual(kept.length, 2)
+        assert.match(kept[1] ?? '', /^land-project\.sh\.bak-/u)
+        assert.strictEqual(yield* fs.readFileString(path.join(bin, kept[1] ?? '')), 'old\n')
+
+        const again = yield* f.run([], host)
+        assert.match(again.stdout, /here: [0-9a-f]{64} OK \(already current\)/u)
+        assert.deepStrictEqual((yield* fs.readDirectory(bin)).toSorted(), kept)
         assert.strictEqual(yield* f.sshLog, '')
       }),
     ),
