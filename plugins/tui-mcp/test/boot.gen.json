@@ -1,0 +1,3 @@
+{
+  "test/pairing-controller.test.ts": ["threads.watch","tui.call","tui.offers","tui.pair","tui.tools","ui.contributions","ui.statusItems"]
+}

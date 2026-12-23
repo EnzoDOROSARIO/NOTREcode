@@ -1,0 +1,3 @@
+{
+  "test/kernel.test.ts": ["health.list","runs.recover","secrets.used"]
+}
