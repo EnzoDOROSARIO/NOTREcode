@@ -36,9 +36,6 @@ import { makeDefectMeter } from './defect-meter.ts'
 import { type ClosureOf, type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
 import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
 
-/** Waits between the looks at a source after its watcher armed; events were lost for under 10 ms (macOS 27, Node 24). */
-const settleReads: ReadonlyArray<Duration.Input> = ['100 millis', '400 millis', '1500 millis']
-
 export interface PluginHostOptions {
   readonly kernel: KernelShape
   /** Watched directories of `*.plugin.ts` modules, e.g. the installation's and the project's. Names must be unique. */
@@ -290,8 +287,6 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const meter = yield* makeDefectMeter
   const lock = yield* Semaphore.make(1)
   const debounce = options.debounce ?? '30 millis'
-  /** What the last reload read from disk, loaded or refused, so a later look can tell whether anything landed since. */
-  const lastRead = yield* Ref.make('')
   const serving = yield* Ref.make<Option.Option<Serving>>(Option.none())
   /** Imported modules by `key@hash`. Node never unloads them, so serving one again costs no import. */
   const cache = new Map<string, LoadedPlugin>()
@@ -879,9 +874,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
    * lands while it arms fires no event, so the person who dropped it in had to save it a second time (the pairing test,
    * 2026-12-14, and the reload tests' re-apply loop before it). The install is the signal (`onReady`), and one reload on
    * it reads what is already there — a no-op once the generation it builds matches the one serving.
-   *
-   * On macOS that signal is early: `fs.watch` returns a few milliseconds before events flow, so a file landing right
-   * after the read is lost too (the pairing test, 2026-12-23). `settleReads` look again until the watcher surely reports.
+   * A file that lands after that read but before events flow (macOS) is `watchTree`'s to report.
    */
   const watchSource = (source: PluginSource) =>
     Stream.unwrap(
@@ -894,7 +887,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           Stream.debounce(debounce),
           Stream.mapEffect(() => reload),
         )
-        return Stream.merge(events, Stream.fromEffect(Effect.andThen(armed.await, reconcileSettling)))
+        return Stream.merge(events, Stream.fromEffect(Effect.andThen(armed.await, reconcileArmed)))
       }),
     )
 
@@ -915,7 +908,6 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     yield* activate
     const started = yield* Clock.currentTimeMillis
     const disk = yield* history.snapshot
-    yield* Ref.set(lastRead, yield* history.manifestOf(disk.files, disk.imports))
     const current = yield* Ref.get(serving)
     const served: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
     const refusals = yield* history.refusals
@@ -992,28 +984,6 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
    * watcher), while a file that landed before the watcher could buffer still reports what it loaded.
    */
   const reconcileArmed = settle(lock.withPermit(reloadNow), { quietUnchanged: true })
-
-  /** Whether the sources differ from what the last reload read. A failed look counts, so the reload reports why. */
-  const landedSince = Effect.gen(function* () {
-    const disk = yield* history.snapshot
-    const now = yield* history.manifestOf(disk.files, disk.imports)
-
-    return now !== (yield* Ref.get(lastRead))
-  }).pipe(Effect.orElseSucceed(() => true))
-
-  /**
-   * The arm-time read, then the looks that cover a watcher whose events start late. A look reloads only for a file no
-   * reload has read, and only once it is still unread a debounce later: its event, when there is one, goes first.
-   */
-  const reconcileSettling = Effect.gen(function* () {
-    yield* reconcileArmed
-    for (const wait of settleReads) {
-      yield* Effect.sleep(wait)
-      if (!(yield* landedSince)) continue
-      yield* Effect.sleep(debounce)
-      if (yield* landedSince) yield* reconcileArmed
-    }
-  })
 
   /** Re-evaluates source trust and reloads, so a grant applies to this host without a restart. */
   const refreshSources = settle(lock.withPermit(reloadNow))

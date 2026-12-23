@@ -1,7 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, FileSystem, Path, Queue, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Queue, Stream } from 'effect'
 import { watchTree } from '../src/watch-tree.ts'
+
+/** macOS for the first milliseconds of an `fs.watch`, made permanent: ready is reported, and a write fires nothing. */
+const silent = FileSystem.WatchBackend.of({
+  register: (_directory, _stat, options) => Option.some(Stream.unwrap(Effect.sync(() => (options?.onReady?.(), Stream.never)))),
+})
 
 /**
  * Breaker finding B7 (plans/work/true-hmr.md): Node's recursive `fs.watch` keeps the replaced inode after an editor's
@@ -57,5 +62,67 @@ describe('watchTree', () => {
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,
+  )
+
+  it.live('reports what changed after it said ready and before events flow, once each, and nothing that did not change', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-watch-tree-' })
+        const at = (...names: ReadonlyArray<string>) => path.join(root, ...names)
+        yield* fs.makeDirectory(at('src'))
+        for (const name of ['kept.ts', 'saved.ts', 'gone.ts']) yield* fs.writeFileString(at('src', name), 'const first = 1\n')
+        const events = yield* Queue.unbounded<string>()
+        const ready = yield* Deferred.make<void>()
+        yield* Stream.runForEach(watchTree({ root, recursive: true, onReady: () => Deferred.doneUnsafe(ready, Effect.void) }), event =>
+          Queue.offer(events, `${event._tag} ${path.relative(root, event.path)}`),
+        ).pipe(Effect.provideService(FileSystem.WatchBackend, silent), Effect.forkScoped)
+        yield* Deferred.await(ready)
+
+        yield* fs.writeFileString(at('src', 'saved.ts'), 'const second = 22\n')
+        yield* fs.remove(at('src', 'gone.ts'))
+        yield* fs.makeDirectory(at('src', 'new'))
+        yield* fs.writeFileString(at('src', 'new', 'n.ts'), 'const added = 3\n')
+
+        const seen = yield* Queue.takeN(events, 4).pipe(Effect.timeout('8 seconds'))
+        assert.deepStrictEqual(seen.toSorted(), ['Create src/new', 'Create src/new/n.ts', 'Remove src/gone.ts', 'Update src/saved.ts'])
+
+        // A second change after the first was passed on: the later looks repeat none of the four.
+        yield* fs.writeFileString(at('src', 'later.ts'), 'const later = 4\n')
+        assert.strictEqual(yield* Queue.take(events).pipe(Effect.timeout('8 seconds')), 'Create src/later.ts')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a look that cannot read the tree reports no removal', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-watch-tree-' })
+        yield* fs.writeFileString(path.join(root, 'kept.ts'), 'const kept = 1\n')
+        const reads = yield* Queue.unbounded<void>()
+        // The scan reads; the first look finds the process out of file handles; the next ones read again.
+        let read = 0
+        const failing = FileSystem.make({
+          ...fs,
+          readDirectoryEntries: directory =>
+            Effect.andThen(
+              Queue.offer(reads, undefined),
+              Effect.suspend(() => ((read += 1) === 2 ? fs.readDirectoryEntries(path.join(directory, 'none')) : fs.readDirectoryEntries(directory))),
+            ),
+        })
+        const events = yield* Queue.unbounded<string>()
+        yield* Stream.runForEach(watchTree({ root }), event => Queue.offer(events, `${event._tag} ${path.relative(root, event.path)}`)).pipe(
+          Effect.provideService(FileSystem.FileSystem, failing),
+          Effect.provideService(FileSystem.WatchBackend, silent),
+          Effect.forkScoped,
+        )
+        // The third read starts only once everything the failed look found was passed on.
+        yield* Queue.takeN(reads, 3).pipe(Effect.timeout('8 seconds'))
+        assert.deepStrictEqual(yield* Queue.clear(events), [])
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   )
 })
