@@ -199,8 +199,8 @@ describe('fleet lanes', () => {
     yield* commit('fits-too', 'list.md', edited('five', 'fits'))
     yield* commit('free', 'free.md', 'free\n')
     const { lanes, asked } = yield* fixture({ clone, files: { clash: 'list.md', fits: 'list.md', 'fits-too': 'list.md', free: 'free.md' } })
-    const next = (queued: ReadonlyArray<string>, onTopOf?: ReadonlyArray<string>) =>
-      lanes.next({ queued, lander: none, exclude: none, excludeFiles: Option.some(['list.md']), onTopOf, filesHost: Option.some('host-a') })
+    const next = (queued: ReadonlyArray<string>, onTopOf?: ReadonlyArray<string>, elsewhere?: ReadonlyArray<string>) =>
+      lanes.next({ queued, lander: none, exclude: none, excludeFiles: Option.some(['list.md']), onTopOf, elsewhere, filesHost: Option.some('host-a') })
 
     return { next, asked }
   })
@@ -215,6 +215,7 @@ describe('fleet lanes', () => {
         assert.strictEqual(yield* next(['1:clash'], ['fits', 'under']), 'selected\nclash clash under\n', 'it must merge with every line of the batch')
         assert.strictEqual(yield* next(['1:fits']), '', 'on main it waits as before')
         assert.strictEqual(yield* next(['1:fits'], ['gone']), '', 'a branch the clone does not have')
+        assert.strictEqual(yield* next(['1:fits'], ['under'], ['list.md']), '', 'a batch on another host changes that file too')
       }),
     ),
   )

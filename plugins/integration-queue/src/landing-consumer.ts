@@ -1,6 +1,7 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from './landing-checkout.ts'
 import { LedgerFormat, LedgerWait, type HostLedger } from './landing-ledger.ts'
+import type { SharedLeases } from './landing-ledger-shared.ts'
 import { LaneBoard, type Lanes, makeFileQueueState } from './landing-queue-state.ts'
 
 /**
@@ -39,6 +40,8 @@ export interface ConsumerPorts {
       readonly files?: ReadonlyArray<string> | undefined
       /** The running batch's branches when the picked lines can gate on top of it: one that shares files with it may go. */
       readonly onTopOf?: ReadonlyArray<string> | undefined
+      /** The files other hosts' batches change: no gate here stands on those, so one that shares them waits all the same. */
+      readonly elsewhere?: ReadonlyArray<string> | undefined
     }>,
   ) => Effect.Effect<string>
   /** `queued_lines`: the queued lines in order, held excuses aside, as `<seq>:<branch>`. */
@@ -89,6 +92,8 @@ export interface ConsumerPorts {
 interface ConsumerSettings {
   readonly directory: string
   readonly ledger: Ledger
+  /** The shared queue's leases (S5): this host gates only the lines it claimed. None while the queue is this host's own. */
+  readonly leases?: Option.Option<SharedLeases> | undefined
   readonly ports: ConsumerPorts
   /** Where the lanes are kept (R3b-3): the `lane<n>` files when absent, plugin storage with the files as export otherwise. */
   readonly board?: Lanes | undefined
@@ -230,6 +235,17 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   // A held line (main red on what it touches) is still pending: the consumer stays up to wake it when main recovers.
   const pending = Effect.map(ledger.latest, rows => Array.filter(rows, row => row.state === 'queued' || row.state === 'held').length)
 
+  /** The shared queue's leases (S5); undefined while this queue is one host's own. */
+  const leases = Option.getOrUndefined(input.leases ?? Option.none())
+  /** The seqs of the leases a former consumer of this host left; none when the store does not answer: they end by themselves. */
+  const recovered = Effect.fnUntraced(function* (shared: SharedLeases) {
+    return yield* shared.recover.pipe(
+      Effect.catch(error =>
+        Effect.as(ports.log(`WARNING landq: the shared store did not answer for this host's leases: ${error.message}`), [] as ReadonlyArray<number>),
+      ),
+    )
+  })
+
   /** The gates a take-over re-attaches to, consumed by the loop's first turn. */
   const orphans = yield* Ref.make<ReadonlyArray<Orphan>>([])
 
@@ -270,14 +286,19 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     // re-makes the lock: the lanes it last wrote are reconciled before its orphans are read from them.
     yield* board.reconcile
     const gone = owner.split(' ').slice(0, 2).join(' ')
-    const found = Array.getSomes(yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), orphanOf))
+    const running = Array.getSomes(yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), orphanOf))
+    // A gate whose lease ended meanwhile may not push, and its lines may gate on another host already: it is stopped.
+    const leased = leases === undefined ? undefined : new Set(yield* recovered(leases))
+    const found = leased === undefined ? running : running.filter(orphan => orphan.lines.every(line => leased.has(line.seq)))
     yield* ports.stopOwner(
       owner,
       found.map(orphan => orphan.lander),
     )
     const kept = new Set(found.flatMap(orphan => orphan.lines.map(line => line.seq)))
+    // On a shared queue the end of their lease puts the lines back, and other hosts' running lines are not this one's.
+    if (leases !== undefined) yield* leases.giveBack([...kept])
     yield* Effect.forEach(
-      Array.filter(yield* ledger.latest, row => row.state === 'running' && !kept.has(row.seq)),
+      leases === undefined ? Array.filter(yield* ledger.latest, row => row.state === 'running' && !kept.has(row.seq)) : [],
       row => ledger.append(row.seq, row.branch, 'queued', `requeued: consumer ${gone} gone`).pipe(Effect.ignore),
       { discard: true },
     )
@@ -320,6 +341,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     if (made) {
       yield* claim
       yield* board.reconcile
+      // No consumer ran here, so no gate of this host is anyone's: what its last one still leased waits for a host again.
+      if (leases !== undefined && !Array.isReadonlyArrayEmpty(yield* recovered(leases))) yield* leases.giveBack([])
       return Option.none<string>()
     }
     const owner = (yield* read('consumer.lock/owner')).trim()
@@ -393,6 +416,57 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const events = (lines: ReadonlyArray<BatchLine>, state: 'queued' | 'running', detail: string) =>
     Effect.forEach(lines, line => ledger.append(line.seq, line.branch, state, detail).pipe(Effect.ignore), { discard: true })
 
+  /** What was last said of a line on a shared queue: a word about this host's landers is its log's, not every host's row. */
+  const said = new Map<number, string>()
+  /** Why a line waits here: its own `queued` row, or one log line per reason on a shared queue. */
+  const waits = Effect.fnUntraced(function* (line: BatchLine, why: string) {
+    if (leases === undefined) return yield* ledger.append(line.seq, line.branch, 'queued', why).pipe(Effect.ignore)
+    if (said.get(line.seq) === why) return
+    said.set(line.seq, why)
+    yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${String(line.seq)} ${line.branch}: ${why}`)
+  })
+
+  /** The lines of a picked batch this host may gate, marked running: on a shared queue those its claim was granted. */
+  const grantedOf = Effect.fnUntraced(function* (lines: ReadonlyArray<BatchLine>, lander: string, detail: (count: number) => string) {
+    const mine = leases === undefined ? lines : yield* leases.claim(lines, lander)
+    yield* events(mine, 'running', detail(mine.length))
+
+    return mine
+  })
+
+  /** The files these lines change, as `host` answers them; none for a line it cannot say. */
+  const filesOf = (host: string, lines: ReadonlyArray<BatchLine>) =>
+    Effect.forEach(lines, line =>
+      Effect.map(
+        ports.lineFiles(host, line.branch),
+        Option.map(text => Array.filter(text.split('\n'), name => name !== '')),
+      ),
+    )
+
+  /** The picker's `exclude`: a line that changes one of these files is passed over. */
+  const excluding = Effect.fnUntraced(function* (host: string, files: ReadonlyArray<string>) {
+    if (!board.stored) yield* write('lanes.files', `${files.join('\n')}\n`)
+
+    return { file: file('lanes.files'), host, files: board.stored ? files : undefined }
+  })
+
+  /**
+   * The files of the batches other hosts gate now: a batch that shares one would gate again once theirs landed, or
+   * conflict. One this host cannot read is let through: a gate again costs less than a host that stands still.
+   */
+  const filesElsewhere = Effect.fnUntraced(function* (host: string) {
+    if (leases === undefined) return []
+    const answers = yield* filesOf(host, yield* leases.elsewhere)
+
+    return Array.dedupe(Array.flatten(Array.getSomes(answers))).sort()
+  })
+
+  /** One lane's gate; on a shared queue its lease lives while it runs and ends with its verdicts. */
+  const leasing = (lane: number, lines: ReadonlyArray<BatchLine>, gate: Effect.Effect<void>) =>
+    leases === undefined
+      ? gate
+      : leases.during({ lane, lines, gate, mine: Effect.map(read('consumer.lock/owner'), owner => owner.trim().split(' ')[0] === input.pid) })
+
   /**
    * Why a queued line lane 2 passed over waits: a `queued` row naming a file it shares with lane 1's batch, written once
    * per reason. Only the lines ahead of lane 2's last pick (all of them when it took none): a later line was never asked.
@@ -416,12 +490,16 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       const files = yield* ports.lineFiles(options.host, line.branch)
       const note = Option.flatMap(files, text => ConsumerRules.sharedNote(shared, text, options.lanes, options.clashes.get(line.branch)))
       if (Option.isNone(note) || latest.find(row => row.seq === line.seq)?.detail === note.value) continue
-      yield* ledger.append(line.seq, line.branch, 'queued', note.value).pipe(Effect.ignore)
+      yield* waits(line, note.value)
     }
   })
 
-  /** What every queued line waits for while the queue updates itself; none once that is over, on the lines that still say so. */
+  /**
+   * What every queued line waits for while the queue updates itself; none once that is over, on the lines that still say so.
+   * On a shared queue another host may take those lines meanwhile: the update stays in this host's log.
+   */
   const noteUpdate = Effect.fnUntraced(function* (note: Option.Option<string>) {
+    if (leases !== undefined) return
     const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
     const queued = ConsumerRules.batch(`selected\n${(yield* ports.queued).join('\n')}`).lines
     const wrong = Array.filter(queued, line => {
@@ -440,7 +518,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const start = Effect.fnUntraced(function* (lane: number, lander: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, driftOk: boolean) {
     const done = yield* Ref.make(false)
     yield* ports.syncTo(lander)
-    yield* Effect.forkDetach(ports.lane(lane, lander, mode, lines).pipe(Effect.ensuring(Ref.set(done, true))))
+    yield* Effect.forkDetach(leasing(lane, lines, ports.lane(lane, lander, mode, lines)).pipe(Effect.ensuring(Ref.set(done, true))))
     yield* board.write(lane, `${lander}\t${String(yield* seconds)}\t${ConsumerRules.items(lines).join(' ')}\n`)
 
     return { lander, lines, driftOk, done } satisfies RunningLane
@@ -449,7 +527,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   /** A re-attached gate on its lane: no sync, no launch; its lane file stays as the dead owner wrote it. */
   const resume = Effect.fnUntraced(function* (orphan: Orphan) {
     const done = yield* Ref.make(false)
-    yield* Effect.forkDetach(ports.attach(orphan.lane, orphan.lander, orphan.lines, orphan.gate).pipe(Effect.ensuring(Ref.set(done, true))))
+    const gate = ports.attach(orphan.lane, orphan.lander, orphan.lines, orphan.gate)
+    yield* Effect.forkDetach(leasing(orphan.lane, orphan.lines, gate).pipe(Effect.ensuring(Ref.set(done, true))))
     yield* ports.log(
       `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} take-over: re-attached lane ${String(orphan.lane)} to gate ${orphan.gate.token} on ${orphan.lander}`,
     )
@@ -475,6 +554,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     let skipped = ''
     /** What starts the next turn before its poll: a row in the ledger, or a lane that finished. */
     const look = Effect.gen(function* () {
+      if (leases !== undefined) yield* leases.refresh
       const done = yield* Effect.forEach(lanes, lane => (lane === undefined ? Effect.succeed(false) : Ref.get(lane.done)))
 
       return `${yield* LedgerWait.size(fs, ledger.file)} ${done.join(' ')}`
@@ -483,6 +563,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     while (true) {
       if (yield* Ref.get(lost)) return
       if ((yield* assertLease()) === 'foreign') return
+      if (leases !== undefined) yield* leases.refresh
       const size = yield* LedgerWait.size(fs, ledger.file)
       const stopping = input.drain === undefined ? false : yield* input.drain
       // The take-over's re-attached gates, on the first turn this consumer holds the lease.
@@ -538,7 +619,10 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       if (lanes[1] === undefined && Option.isNone(draining) && !stopping) {
         stalled = false
         lastTry = 0
-        const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.none()))
+        const reader = Option.getOrElse(lastLander, () => input.landers[0] ?? '')
+        const elsewhere = yield* filesElsewhere(reader)
+        const exclude = Array.isReadonlyArrayEmpty(elsewhere) ? Option.none() : Option.some(yield* excluding(reader, elsewhere))
+        const batch = ConsumerRules.batch(yield* ports.next(lastLander, exclude))
         const head = batch.lines[0]
         if (head !== undefined) {
           const affinity = batch.lines.length === 1 ? yield* ports.affinity(head.branch) : Option.none<string>()
@@ -552,12 +636,14 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           const chosen = yield* ports.chooseFirst(head.seq, head.branch, affinity, held)
           if (Option.isSome(chosen)) {
             lastLander = Option.some(chosen.value.lander)
-            yield* events(batch.lines, 'running', `batch of ${String(batch.lines.length)} on ${chosen.value.lander} (lane 1) mode=${batch.mode}${batch.heavy}`)
-            lanes[1] = yield* start(1, chosen.value.lander, batch.mode, batch.lines, chosen.value.driftOk)
+            const { lander, driftOk } = chosen.value
+            const mine = yield* grantedOf(batch.lines, lander, count => `batch of ${String(count)} on ${lander} (lane 1) mode=${batch.mode}${batch.heavy}`)
+            if (!Array.isReadonlyArrayEmpty(mine)) lanes[1] = yield* start(1, lander, batch.mode, mine, driftOk)
           } else {
             stalled = true
             lastLander = Option.none()
-            yield* events(batch.lines, 'queued', `no lander can land it (${input.landers.join(' ')}: ${(yield* read('lander.skipped')).trim()})`)
+            const why = `no lander can land it (${input.landers.join(' ')}: ${(yield* read('lander.skipped')).trim()})`
+            yield* Effect.forEach(batch.lines, line => waits(line, why), { discard: true })
           }
         }
       }
@@ -583,20 +669,19 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           const lines = running.flatMap(entry => entry.lane.lines)
           const key = `${host} ${ConsumerRules.items(lines).join(' ')}`
           if (held.key !== key) {
-            const answers = yield* Effect.forEach(lines, line => ports.lineFiles(host, line.branch))
-            const files = Array.dedupe(Array.flatMap(Array.getSomes(answers), text => Array.filter(text.split('\n'), name => name !== ''))).sort()
+            const answers = yield* filesOf(host, lines)
+            const files = Array.dedupe(Array.flatten(Array.getSomes(answers))).sort()
             held = { key, files: Array.some(answers, Option.isNone) ? Option.none() : Option.some(files) }
           }
           const shared = Option.getOrElse(held.files, () => [])
           if (Option.isSome(held.files) && !Array.isReadonlyArrayEmpty(shared)) {
-            if (!board.stored) yield* write('lanes.files', `${shared.join('\n')}\n`)
             // On top of one batch only: with two lanes running, the other one's files still keep a line out.
             const onTop = running.length === 1 && (yield* ports.stackable(free.value))
+            const elsewhere = yield* filesElsewhere(host)
             const exclude = {
-              file: file('lanes.files'),
-              host,
-              files: board.stored ? shared : undefined,
+              ...(yield* excluding(host, Array.dedupe([...shared, ...elsewhere]).sort())),
               onTopOf: onTop ? lines.map(line => line.branch) : undefined,
+              elsewhere,
             }
             const text = yield* ports.next(lastLander, Option.some(exclude))
             const batch = ConsumerRules.batch(text)
@@ -609,8 +694,12 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
             })
             if (!Array.isReadonlyArrayEmpty(batch.lines)) {
               const lane = free.value
-              yield* events(batch.lines, 'running', `batch of ${String(batch.lines.length)} on ${host} (lane ${String(lane)}) mode=${batch.mode}${batch.heavy}`)
-              lanes[lane] = yield* start(lane, host, batch.mode, batch.lines, true)
+              const mine = yield* grantedOf(
+                batch.lines,
+                host,
+                count => `batch of ${String(count)} on ${host} (lane ${String(lane)}) mode=${batch.mode}${batch.heavy}`,
+              )
+              if (!Array.isReadonlyArrayEmpty(mine)) lanes[lane] = yield* start(lane, host, batch.mode, mine, true)
             }
           }
         }

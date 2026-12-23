@@ -305,6 +305,8 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
      * that shares files with it and merges with each of them is taken, alone.
      */
     readonly onTopOf?: ReadonlyArray<string> | undefined
+    /** The excluded files that batches of other hosts change (a shared queue): a line that meets one is not taken on top either. */
+    readonly elsewhere?: ReadonlyArray<string> | undefined
     readonly filesHost: Option.Option<string>
   }) {
     let readHost = options.filesHost
@@ -321,6 +323,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       : Option.none<ReadonlyArray<string>>()
     const named = Option.orElse(options.excludeFiles ?? Option.none(), () => listed)
     const excluded = Option.isSome(named) ? new Set(Array.filter(named.value, line => line !== '')) : undefined
+    const elsewhere = new Set(options.elsewhere ?? [])
     const busy = Option.isSome(readHost) ? yield* running() : []
     let picked: Array<string> = []
     const sharing: Array<string> = []
@@ -341,8 +344,9 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
         if (Option.isNone(options.filesHost)) break
         const files = yield* lineFiles(options.filesHost.value, branch)
         if (Option.isNone(files)) continue
-        if (excluded.size > 0 && Array.some(files.value.split('\n'), file => excluded.has(file))) {
-          sharing.push(line)
+        const changed = files.value.split('\n')
+        if (excluded.size > 0 && Array.some(changed, file => excluded.has(file))) {
+          if (!Array.some(changed, file => elsewhere.has(file))) sharing.push(line)
           continue
         }
       }

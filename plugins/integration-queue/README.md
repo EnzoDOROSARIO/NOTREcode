@@ -294,8 +294,8 @@ The consumer keeps itself on main the way the auto-deploy keeps the landers (`sr
 `LANDQ_SELF_UPDATE_EVERY` seconds (60) it compares main@origin with the commit its checkout had when it started, also
 while nothing waits (a line that arrives then finds the move done), so a checkout moved by hand still leads to a fresh
 consumer. When main changed the queue's own code (`plugins/integration-queue`, `tooling/land-queue`, `tooling/land-line`)
-or a package it runs with, it starts no new batch, and the waiting lines say `the queue updates itself: waits for lane 2`.
-When main changed only a file the queue imports from another package, the lanes go on, and it updates when both happen to
+or a package it runs with, it starts no new batch, and the waiting lines say `the queue updates itself: waits for lane 2`
+(on a shared queue only this host's log says it). When main changed only a file the queue imports from another package, the lanes go on, and it updates when both happen to
 be idle, or holds new batches back after `LANDQ_SELF_UPDATE_LIMIT` seconds (7200). A new `pnpm-lock.yaml` counts only when
 it gives the queue's imports, or anything they depend on, another version or content
 (`tooling/land-queue/consumer-packages.ts` compares both lockfiles); one that cannot be compared counts. Once both lanes

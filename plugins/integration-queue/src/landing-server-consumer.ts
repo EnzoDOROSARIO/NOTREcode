@@ -4,7 +4,7 @@ import { makeLandingConsumer } from './landing-consumer.ts'
 import { HookRules } from './landing-detach.ts'
 import { makeLandingHostSteps, output } from './landing-host-steps.ts'
 import { LaneBoard } from './landing-queue-state.ts'
-import { type LandingDeps, ledgerOf, queueConfigOf } from './landing.ts'
+import { type LandingDeps, ledgerOf, queueConfigOf, sharedLedgerOf } from './landing.ts'
 
 /**
  * R3b-2: the fleet consumer inside `notre serve`, for `fleet.state: storage`. It is the consumer `landq.sh run` starts,
@@ -47,7 +47,10 @@ export const startServerConsumer = Effect.fn('landing server consumer start')(fu
   }
   // The table is the source of truth: before any consume (and any import, which would read a shorter export as a
   // rotation), rows the export lacks are appended to it. A mismatch inside the shared lines is named, never rewritten.
-  if (deps.mirror !== undefined) {
+  // One instance for the whole run: it holds the leases of the batches its lanes gate.
+  const shared = yield* sharedLedgerOf(deps)
+  // On a shared queue the file follows the store, not the table: rows of the ledger it replaced must not come back into it.
+  if (deps.mirror !== undefined && Option.isNone(shared)) {
     const reconciled = yield* deps.mirror.reconcile.pipe(Effect.option)
     if (Option.isNone(reconciled))
       yield* Effect.logWarning('integration queue: the server consumer could not compare the ledger table with its export; it consumes anyway')
@@ -60,7 +63,8 @@ export const startServerConsumer = Effect.fn('landing server consumer start')(fu
         )
     }
   }
-  const ledger = yield* ledgerOf(deps)
+  const ledger = Option.isSome(shared) ? shared.value : yield* ledgerOf(deps)
+  const leases = Option.map(shared, found => found.leases)
   const hostname = yield* provide(output('hostname', ['-s']))
   // R3b-3: the lanes as rows of plugin storage, `lane<n>` their export; reconciled on every lease take.
   // The rows export beside the ledger: a landq.conf whose queue folder is elsewhere keeps its lanes in files.
@@ -70,7 +74,7 @@ export const startServerConsumer = Effect.fn('landing server consumer start')(fu
       `integration queue: ${config.conf} names the queue folder ${config.directory}, not the ledger's; the lanes stay in its files. Point the fleet setting's ledger at ${config.directory}/ledger.tsv to keep them in storage.`,
     )
   const board = deps.queueState === undefined || !beside ? undefined : LaneBoard.of(deps.queueState, { lanes: config.limits.lanes, stored: true })
-  const steps = yield* provide(makeLandingHostSteps({ config, ledger, pid: input.pid, hostname, board }))
+  const steps = yield* provide(makeLandingHostSteps({ config, ledger, pid: input.pid, hostname, board, leases }))
   const draining = yield* Ref.make(false)
   const retry = Duration.seconds(Math.max(config.limits.heartbeat, 1))
 
@@ -83,6 +87,7 @@ export const startServerConsumer = Effect.fn('landing server consumer start')(fu
           directory: config.directory,
           ledger,
           board,
+          leases,
           landers: config.landers,
           lanes: config.limits.lanes,
           laneMinPending: config.limits.laneMinPending,

@@ -11,7 +11,8 @@ import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output, unpushedBranches } from './landing-host-steps.ts'
 import { HookRules } from './landing-detach.ts'
-import { makeLandingLedger } from './landing-ledger.ts'
+import type { HostLedger } from './landing-ledger.ts'
+import { openLandingLedger, shareQueue, unshareQueue } from './landing-shared-queue.ts'
 import { makeLandingStaging } from './landing-staging.ts'
 import { readRedLog } from './landing-red-log.ts'
 import { WorkStamp } from './work-stamp.ts'
@@ -60,6 +61,8 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers
   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
+  landq.sh share [--replace]                  put this queue on the store landing_store names, so several hosts land from it
+  landq.sh unshare [--offline]                leave that store: this host's copy of the ledger is the queue again
   landq.sh landers                            probe each candidate and print whether it can land, and why not
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
@@ -82,7 +85,7 @@ const positional = (args: ReadonlyArray<string>) => {
   const out: string[] = []
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? ''
-    if (arg === '--json' || arg === '--all') continue
+    if (arg === '--json' || arg === '--all' || arg === '--replace' || arg === '--offline') continue
     if (arg.startsWith('--')) index++
     else out.push(arg)
   }
@@ -216,7 +219,7 @@ const stampWork = Effect.fnUntraced(function* (input: { readonly config: QueueCo
 /** One intake for `enqueue` and `stage`: a ledger entry, the intake stamp the `landing.enqueue` operation also writes, a started consumer. */
 const enqueueBranches = Effect.fnUntraced(function* (input: {
   readonly config: QueueConfig
-  readonly ledger: Effect.Success<ReturnType<typeof makeLandingLedger>>
+  readonly ledger: HostLedger
   readonly branches: ReadonlyArray<string>
   readonly by: string
 }) {
@@ -249,8 +252,29 @@ export const program = Effect.gen(function* () {
   const config = yield* configFrom(conf)
   const fs = yield* FileSystem.FileSystem
   yield* fs.makeDirectory(config.directory, { recursive: true })
-  const ledger = yield* makeLandingLedger({ directory: config.directory })
   const by = flag(args, 'by') ?? (yield* Config.String('USER').pipe(Config.withDefault('unknown')))
+
+  if (command === 'share') {
+    const result = yield* shareQueue(config, { replace: args.includes('--replace'), by })
+    yield* Console.log(
+      result._tag === 'AlreadyShared'
+        ? 'landq: this queue is already on the shared store'
+        : result._tag === 'Joined'
+          ? 'landq: this host follows the shared store; `landq.sh run` lands from it'
+          : `landq: ${String(result.lines)} waiting line(s) moved to the shared store, the next number is ${String(result.nextSeq)}; \`landq.sh run\` lands from it`,
+    )
+    return
+  }
+  if (command === 'unshare') {
+    const result = yield* unshareQueue(config, { offline: args.includes('--offline') })
+    yield* Console.log(
+      result._tag === 'NotShared'
+        ? 'landq: this queue is on its own ledger already'
+        : `landq: this queue is on its own ledger again${result.requeued === 0 ? '' : `, ${String(result.requeued)} running line(s) queued again`}; remove landing_store from ${config.conf}`,
+    )
+    return
+  }
+  const { ledger, leases } = yield* openLandingLedger(config)
 
   if (command === 'enqueue') {
     if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]', hint: usageHint })
@@ -459,7 +483,7 @@ export const program = Effect.gen(function* () {
 
   const hostname = yield* output('hostname', ['-s'])
   const pid = flag(args, 'pid') ?? (yield* Config.String('LANDQ_CONSUMER_PID').pipe(Config.withDefault('')))
-  const steps = yield* makeLandingHostSteps({ config, ledger, pid, hostname })
+  const steps = yield* makeLandingHostSteps({ config, ledger, pid, hostname, leases })
 
   if (command === 'status' || command === 'run') {
     const drift = yield* launcherDrift(config)
@@ -535,6 +559,7 @@ export const program = Effect.gen(function* () {
     const make = makeLandingConsumer({
       directory: config.directory,
       ledger,
+      leases,
       landers: config.landers,
       lanes: config.limits.lanes,
       laneMinPending: config.limits.laneMinPending,

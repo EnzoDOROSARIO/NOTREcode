@@ -13,6 +13,7 @@ import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hos
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { heldIn, LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import type { SharedLeases } from './landing-ledger-shared.ts'
 import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { makeLaneCandidates } from './lane-candidates.ts'
@@ -29,7 +30,7 @@ import { makeLandingVerdicts } from './landing-verdicts.ts'
  * lane's batch with its post-record steps (main-check and retake hooks, the lander's known reds, flakes and gate records,
  * the mirror), the mirror pushed to a failover lander, the main sha the guard keys on, legacy intake, held-excuse expiry
  * and the R5b affinity. A host is reached over ssh with the queue's options, and `ssh=local` names this host itself: its
- * gates run here, without a connection.
+ * gates run here, without a connection (S5: one worker per landing host).
  */
 
 type Ledger = HostLedger
@@ -252,6 +253,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   readonly hostname: string
   /** The lanes in plugin storage (R3b-3); absent, the `lane<n>` files are read. */
   readonly board?: Lanes | undefined
+  /** The shared queue's leases (S5): a lane pushes only in its batch's turn. None while the queue is this host's own. */
+  readonly leases?: Option.Option<SharedLeases> | undefined
 }) {
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const fs = yield* FileSystem.FileSystem
@@ -788,6 +791,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           alive: pid => local(Effect.map(capture('kill', ['-0', pid]), answer => answer.ok)),
           pushWaitSeconds: config.limits.pushWait,
           held: heldIn(ledger),
+          turn: Option.getOrUndefined(Option.map(input.leases ?? Option.none(), leases => leases.turn(number))),
         })
         const landing = yield* makeLandingLane({
           directory: config.directory,
@@ -1056,6 +1060,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             exclude: Option.flatMap(exclude, value => (value.files === undefined ? Option.some(value.file) : Option.none())),
             excludeFiles: Option.flatMap(exclude, value => Option.fromNullishOr(value.files)),
             onTopOf: Option.getOrUndefined(exclude)?.onTopOf,
+            elsewhere: Option.getOrUndefined(exclude)?.elsewhere,
             filesHost: Option.map(exclude, value => value.host),
           })
         }).pipe(Effect.orElseSucceed(() => '')),
