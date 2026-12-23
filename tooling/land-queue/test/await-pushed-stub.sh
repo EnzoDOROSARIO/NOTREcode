@@ -4,6 +4,7 @@
 # queue host is a background loop that pushes a commit once land() printed it, as the lane's publishReady does.
 set -u
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
+unset LAND_PUSH_WAIT # the lane sets it for a batch, and this test runs inside such a gate
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/await-pushed.XXXXXX"); trap 'rm -rf "$T"' EXIT
