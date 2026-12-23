@@ -429,7 +429,8 @@ const stateOn = (input: { readonly file: string; readonly state: object }) =>
     yield* fs.writeFileString(input.file, JSON.stringify(input.state))
   })
 
-describe('the throttle command', () => {
+// Side by side: each case waits on its own children, in its own folder.
+describe.concurrent('the throttle command', () => {
   it.effect(
     'says nothing new and starts nothing when main is the tested commit',
     () =>

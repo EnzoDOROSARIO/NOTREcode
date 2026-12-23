@@ -80,7 +80,8 @@ const session = Effect.gen(function* () {
   }
 })
 
-describe('MCP errors guide the agent', () => {
+// Side by side: each case waits on a server of its own.
+describe.concurrent('MCP errors guide the agent', () => {
   it.live(
     'a failing tool names the cause and its next step, never a raw JSON dump',
     () =>

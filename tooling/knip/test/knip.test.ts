@@ -52,7 +52,8 @@ const fixture = {
   'knip.jsonc': `${JSON.stringify({ includeEntryExports: true })}\n`,
 }
 
-describe('knip gate', () => {
+// Side by side: each case waits on its own children, in its own folder.
+describe.concurrent('knip gate', () => {
   // Spawns knip twice per step on a fresh fixture repository; a cold knip start takes about a second on a loaded machine.
   it.effect(
     'a planted unused export fails the gate with its file and line, --write never raises a cap, removing it passes again',

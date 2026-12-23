@@ -162,7 +162,8 @@ const onMain = { GITHUB_REF: 'refs/heads/main' }
 const onGithub = { provider: 'github' }
 const onCircle = { provider: 'circleci' }
 
-describe.skipIf(jqAbsent)('ci lane switch', () => {
+// Side by side: each case waits on its own children, in its own folder.
+describe.skipIf(jqAbsent)('ci lane switch', { concurrent: true }, () => {
   it.effect('a forced lane runs on its own provider only, and an explicit dispatch runs where it was asked', () =>
     Effect.gen(function* () {
       const github = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push' })

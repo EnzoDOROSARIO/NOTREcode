@@ -140,6 +140,9 @@ const scratch = (input: { readonly workers: boolean; readonly ci: boolean }) =>
     )
   })
 
+// Both run a real preflight in a folder of their own, so they wait side by side.
+const realRun = { concurrent: true, timeout: 60_000 }
+
 it.live(
   'sends its typecheck to the fleet on a machine with a worker list, and says that command failed it',
   () =>
@@ -150,7 +153,7 @@ it.live(
       expect(result.stderr).toContain('red typecheck')
       expect(result.code).toBe(1)
     }).pipe(Effect.provide(NodeServices.layer)),
-  60_000,
+  realRun,
 )
 
 it.live(
@@ -162,5 +165,5 @@ it.live(
       expect(result.stderr).not.toContain('ran test:remote')
       expect(result.code).toBe(1)
     }).pipe(Effect.provide(NodeServices.layer)),
-  60_000,
+  realRun,
 )
