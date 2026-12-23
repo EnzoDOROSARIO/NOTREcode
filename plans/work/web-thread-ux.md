@@ -181,7 +181,7 @@ Lead's order (2026-12-03): thread items first (since you left, @ and / menus in 
 
 | 24    | ◐     | `web-ux-29-gallery` | The image gallery: a sent image's thumbnail opens it at full size in a plain dialog; ← → and the side buttons walk the thread's images in the order they were sent, "2 of 5 · name", Close, Escape or a press outside shut it; `page.thread.image.{open,step,close}` and an `items.gallery` snapshot row. Found: two separate pastes can reach the message in either order (each file is read on its own); the test pastes both in one event. |
 
-| 25    | ◐     | `web-ux-picker-sheet` | On a phone the composer's agent, model and effort picker is a bottom sheet (DSH): the whole width on the bottom edge over a dimmed page, rounded top, room for the home bar, a head with its name and a 44 px Close (the same close Escape sends); rows and efforts stay 44 px. A touch screen does not focus the search on open. Desktop popover unchanged; every pick and close is still the picker's page command. Proof: picker-sheet.system (390 px touch and desktop). |
+| 25    | ◐     | `web-ux-picker-sheet` | On a phone the composer's agent, model and effort picker is a bottom sheet (DSH): the whole width on the bottom edge over a dimmed page, rounded top, room for the home bar, a head with its name and a 44 px Close (the same close Escape sends); rows and efforts stay 44 px. A touch screen does not focus the search on open. Desktop popover unchanged; every pick and close is still the picker's page command. Proof: popovers.system (390 px touch and desktop). |
 
 The lead's thread list is done: every row of the parity review is at DSH parity or deferred with its reason (plans/31), and the in-row confirms below ask the page dialog.
 

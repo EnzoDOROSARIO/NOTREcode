@@ -16,7 +16,7 @@ import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 /**
  * Rail polish (owner round 12): a rail icon's × hides it in one click; a ⌘- or Ctrl-drag opens a second instance where it
  * drops and leaves the icon where it was (VS Code's split of one editor, Finder's copy-drag cursor); a sidebar's new tab is
- * the rail's compact list; a press outside a rail popover closes it (the kit's Popover, pressed in `bar-popovers.system.test.ts`); a phone's More sheet lists the rail's folders as sections.
+ * the rail's compact list; a press outside a rail popover closes it (the kit's Popover, pressed in `popovers.system.test.ts`); a phone's More sheet lists the rail's folders as sections.
  */
 
 const setup = async () => {

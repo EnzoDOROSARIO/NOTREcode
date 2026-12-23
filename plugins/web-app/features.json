@@ -132,7 +132,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/web-app/test/composer-popover.system.test.ts",
+          "file": "plugins/web-app/test/popovers.system.test.ts",
           "test": "opens upward from the chip inside the window, unclipped and off the composer, on a short desktop; a phone keeps its sheet"
         },
         {

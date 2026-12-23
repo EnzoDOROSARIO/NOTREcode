@@ -1,5 +1,5 @@
 import { describe, it } from '@effect/vitest'
-import { desktop, notreCli, openSession, phone, platform, runPageCommand, seeVisible, shootInto } from '@notrecode/web-testing'
+import { desktop, liveTimeout, openLiveSession, phone, platform, runPageCommand, seeText, seeVisible, shootInto } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 
@@ -9,19 +9,7 @@ import { Effect, FileSystem, Path } from 'effect'
  * "No folder" as before. The chip is what the person reads, so the test reads it.
  * Red-first: the chip said "No folder" whatever project was scoped.
  */
-const folderChip = (page: Page) => page.locator('[id^="thread-folder"]:visible').first()
-
-const seeFolder = (page: Page, expected: string) =>
-  Effect.promise(() =>
-    page.waitForFunction(
-      want => {
-        const chip = [...document.querySelectorAll('[id^="thread-folder"]')].find(node => node.getClientRects().length > 0)
-        return chip?.textContent?.trim() === want
-      },
-      expected,
-      { timeout: 30_000 },
-    ),
-  ).pipe(Effect.tapError(() => Effect.promise(() => folderChip(page).textContent())))
+const seeFolder = (page: Page, expected: string) => seeText(page, '[id^="thread-folder"]:visible', expected)
 
 describe('web: a new thread opens on the scoped project', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -31,14 +19,14 @@ describe('web: a new thread opens on the scoped project', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, home, invoke } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const project = path.join(home, '..', 'app')
           const other = path.join(home, '..', 'lib')
           for (const folder of [project, other]) {
             yield* fs.makeDirectory(folder, { recursive: true })
-            yield* notreCli(home, ['projects', 'add', folder])
+            yield* invoke('projects.add', { path: folder })
           }
-          yield* notreCli(home, ['plugins', 'enable', 'bubblify'])
+          yield* invoke('plugins.enable', { id: 'bubblify' })
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
           const shot = shootInto({ directory: path.join(root, 'plugins', 'bubblify', 'artifacts') })
 
@@ -67,7 +55,7 @@ describe('web: a new thread opens on the scoped project', () => {
           yield* seeFolder(narrow, 'lib')
           yield* shot(narrow, 'new-thread-folder-phone.png')
         }),
-      300_000,
+      liveTimeout,
     )
   })
 })

@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 /**
  * The one popover contract (golden rule 15, owner rounds 17 and 22): a popover a trigger opens closes on a press
  * outside it and on Escape, and Escape gives the focus back to its trigger. Shared by the walk over every status-bar,
- * rail and header popover (`bar-popovers.system.test.ts`) and the tests that need a state the walk cannot reach (a remote
+ * rail and header popover (`popovers.system.test.ts`) and the tests that need a state the walk cannot reach (a remote
  * client in `server-clients.system.test.ts`).
  */
 
