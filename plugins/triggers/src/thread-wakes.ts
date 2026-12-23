@@ -25,6 +25,9 @@ const wordsOf = (trigger: Trigger): string => {
   return trigger.summary
 }
 
+/** Any message starts an idle thread anyway, so a wake on a thread's own messages is nothing that thread waits for. */
+const onOwnMessages = (trigger: Trigger, thread: string) => trigger.source.type === 'thread' && Template.fieldOf(trigger.source.config, 'threadId') === thread
+
 /**
  * The wake each thread is parked on, by thread: an enabled trigger that will wake it once (a reminder, a landing, a merged
  * pull request, "all these runs"), or one naming runs that still go. A repeating timer, a cron, or a standing watch on a
@@ -34,7 +37,7 @@ const armedWakes = (input: { readonly stored: ReadonlyArray<StoredTrigger>; read
   const wakes = new Map<string, ThreadWake>()
   for (const { trigger, cursor } of input.stored) {
     const thread = wakeThreadOf(trigger.action)
-    if (thread === null || !trigger.enabled) continue
+    if (thread === null || !trigger.enabled || onOwnMessages(trigger, thread)) continue
     const targets = targetsOf(trigger)
     if (targets.length > 0 ? !targets.some(id => input.going.has(id)) : !trigger.once) continue
     const at = TimeSchedule.nextFireAt({ ...trigger, cursor, now: input.now })

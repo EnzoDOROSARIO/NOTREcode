@@ -166,8 +166,9 @@ export const runSource = triggerSource({
 
 const ThreadConfig = Schema.Struct({
   threadId: Schema.NonEmptyString,
-  authors: Schema.optionalKey(Schema.Array(Schema.Literals(participantKinds))).annotate({
-    description: 'Author kinds that count. Default: human (an agent replying to its own wake would otherwise wake it again).',
+  authors: Schema.optionalKey(Schema.Array(Schema.Literals([...participantKinds, 'mail']))).annotate({
+    description:
+      "Author kinds that count; mail is another agent's mail. Default: human and mail (an agent replying to its own wake would otherwise wake it again).",
   }),
   match: Schema.optionalKey(Schema.String).annotate({ description: 'A regular expression the message text must match.' }),
   mention: Schema.optionalKey(Schema.String).annotate({ description: 'Only messages mentioning @<mention>.' }),
@@ -182,7 +183,7 @@ const textOf = (message: Message) =>
 /** A message posted in a thread, by the listed author kinds, optionally matching a pattern or a mention. */
 export const threadSource = triggerSource({
   type: 'thread',
-  description: 'A message was posted in a thread (by default by a human), optionally matching text or an @mention.',
+  description: 'A message was posted in a thread (by default by a human or as agent mail), optionally matching text or an @mention.',
   config: ThreadConfig,
   eventData: Schema.Struct({
     messageId: Schema.String,
@@ -197,7 +198,7 @@ export const threadSource = triggerSource({
     summary: `message in thread ${config.threadId}${config.mention === undefined ? '' : ` mentioning @${config.mention}`}${config.match === undefined ? '' : ` matching /${config.match}/`}`,
   }),
   events: (config, context) => {
-    const authors: ReadonlyArray<string> = config.authors ?? ['human']
+    const authors: ReadonlyArray<string> = config.authors ?? ['human', 'mail']
     const pattern = config.match === undefined ? null : Template.safeRegExp(config.match)
     const since = numberAt(Template.objectOf(context.cursor), 'seq')
     const ownAuthor = `trigger:${context.triggerId}`
@@ -205,7 +206,7 @@ export const threadSource = triggerSource({
       const text = textOf(message)
       const cursor = { seq: message.seq }
       const counts =
-        authors.includes(message.author.kind) &&
+        (authors.includes(message.author.kind) || (authors.includes('mail') && message.author.id.startsWith('mail:'))) &&
         message.author.id !== ownAuthor &&
         (pattern === null || pattern.test(text)) &&
         (config.mention === undefined || new RegExp(`(^|\\s)@${config.mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'iu').test(text))

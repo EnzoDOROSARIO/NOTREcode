@@ -44,7 +44,7 @@ default agent's allowlist.
 | `timer`     | exactly one of `after` (`30m`), `at` (ISO / epoch ms), `every` (`1h`)                                                 | `timer:<due>`                         |
 | `cron`      | `expression`, `tz?` (Effect `Cron`; only the latest missed occurrence fires)                                          | `timer:<due>`                         |
 | `run`       | `runIds?` + `all?` (one batched "all done" event), `kind?`, `threadId?`, `states?` (default terminal)                 | `run:<id>:<state>`, `runs:all:<ids>`  |
-| `thread`    | `threadId`, `authors?` (default `human`), `match?`, `mention?`                                                        | `message:<id>`                        |
+| `thread`    | `threadId`, `authors?` (default `human`, `mail`), `match?`, `mention?`                                                | `message:<id>`                        |
 | `process`   | `name`, `on: exit \| output`, `match?` (`processes.follow`)                                                           | `process:<name>:<startedAt>:<status>` |
 | `operation` | `operation`, `outcome?` — any operation call finished (tapped only while watched)                                     | `op:<id>:<correlation>:<at>`          |
 | `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                                           | `tests:<correlation>:<at>`            |
@@ -104,7 +104,7 @@ notre wake <thread> on pr astahmer/notrecode#12 --event merged     # gh pr view,
 notre wake <thread> on script ./check.sh                         # each stdout line wakes the agent
 notre wake <thread> on run <runId>                               # when that run completes/fails
 notre wake <thread> on landing <bookmark>                        # queue the next pushed/refused verdict
-notre wake <thread> on thread <other thread>                     # when another thread's agent or a person posts
+notre wake <thread> on thread <other thread>                     # when a person, that thread's agent or a mail posts there
 notre wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
 notre triggers list | show <id> | history [id] | sources | enable | disable | remove <id> --confirm
 notre triggers fire <id> [--data '{…}'] [--dry-run]               # test it through the real pipeline

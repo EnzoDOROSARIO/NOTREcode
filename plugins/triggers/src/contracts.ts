@@ -450,7 +450,7 @@ export const wakeMe = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (message), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook, landing (`target`: fleet bookmark, queues its next push or refusal). Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the user or agent asked.',
+    'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (a new message; on your own thread the next one a person writes or an agent mails), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook, landing (`target`: fleet bookmark, queues its next push or refusal). Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the user or agent asked.',
   input: WakeInput,
   output: Schema.Struct({ trigger: Trigger, summary: Schema.String }),
   error: TriggerError,

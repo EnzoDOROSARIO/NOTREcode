@@ -472,6 +472,39 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect("a wake on the thread's own messages hears an agent's mail once, and does not make the thread wait", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-mail-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const root = yield* kernel.invoke(threadsCreate, { title: 'root' })
+          const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })
+          const fires = yield* Queue.unbounded<Fire>()
+          yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+          const { trigger } = yield* kernel.invoke(wakeMe, { threadId: child.id, on: 'thread', target: child.id, model: 'scripted/default' })
+          const facts = yield* kernel.invoke(threadsFacts, { threads: [child.id] })
+          assert.strictEqual(facts.facts[0]?.state, 'idle', 'any message wakes an idle thread: this wake is nothing to wait for')
+
+          yield* TestClock.adjust('2 minutes')
+          const post = (text: string, by: Invocation) =>
+            kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(by))
+          yield* post('a scheduled note', automation)
+          // Agent mail is posted by the mailer, an automation acting for the agent that wrote it.
+          yield* post('The answer is A.', { ...automation, participant: { id: 'mail:agent:lead', kind: 'automation', onBehalfOf: agent('lead').participant } })
+          const fire = yield* Queue.take(fires)
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          assert.include(fire.event.summary, 'The answer is A.')
+          const [stored] = yield* kernel.invoke(triggersList, {})
+          assert.deepInclude(stored, { id: trigger.id, enabled: false, fires: 1 })
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect("a CLI's own wake naming a bare model runs that model on the CLI that serves the thread", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -669,7 +702,11 @@ describe('wake', () => {
       once: true,
     })
     assert.deepStrictEqual(spec({ on: 'thread', target: 't1' }), {
-      source: { type: 'thread', config: { threadId: 't1', authors: ['human'] } },
+      source: { type: 'thread', config: { threadId: 't1', authors: ['human', 'mail'] } },
+      once: true,
+    })
+    assert.deepStrictEqual(spec({ on: 'thread', target: 't2' }), {
+      source: { type: 'thread', config: { threadId: 't2', authors: ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'worker', 'mail'] } },
       once: undefined,
     })
     assert.deepStrictEqual(spec({ on: 'process', target: 'web', match: 'ready' }), {

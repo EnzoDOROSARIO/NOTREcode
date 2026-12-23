@@ -8,8 +8,8 @@ export type Expanded = { readonly _tag: 'Spec'; readonly spec: TriggerSpec } | {
 
 const invalid = (message: string, hint: string): Expanded => ({ _tag: 'Invalid', message, hint })
 
-/** Every author kind except automations: a wake on another thread hears agents and people, never trigger posts. */
-const conversationalAuthors = participantKinds.filter(kind => kind !== 'automation')
+/** Everyone but automations, and agents' mail: a wake on another thread hears agents and people, never trigger posts. */
+const conversationalAuthors = [...participantKinds.filter(kind => kind !== 'automation'), 'mail']
 
 /**
  * `wake <thread> on <source> <target> [flags]` → a trigger spec whose action wakes the thread's agent. Pure, so the CLI,
@@ -51,8 +51,9 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
           ? need('a thread id')
           : source(
               'thread',
-              // Waking on your own thread hears people only; another thread's agents are what you wait for.
-              Template.present({ threadId: target, authors: target === threadId ? ['human'] : conversationalAuthors, match: input.match }),
+              // On your own thread the next answer counts, a person's or an agent's mail; another thread's agents are what you watch.
+              Template.present({ threadId: target, authors: target === threadId ? ['human', 'mail'] : conversationalAuthors, match: input.match }),
+              target === threadId ? true : undefined,
             )
       case 'process':
         return target === ''
