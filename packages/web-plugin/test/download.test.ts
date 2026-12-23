@@ -23,6 +23,30 @@ describe('startDownload', () => {
     }),
   )
 
+  // A page can run on another address than its server (`pnpm dev`, another machine's server): there `/plugins/…` is the page's own
+  // HTML, which the browser saved under the file's name.
+  it.effect('downloads from the server the page is connected to when the page runs on another address', () =>
+    Effect.gen(function* () {
+      const meta = document.createElement('meta')
+      meta.name = 'notrecode-server'
+      meta.content = 'http://127.0.0.1:4123'
+      yield* Effect.acquireRelease(
+        Effect.sync(() => document.head.append(meta)),
+        () => Effect.sync(() => meta.remove()),
+      )
+      const hrefs: Array<string> = []
+      const onClick = (event: MouseEvent) => {
+        event.preventDefault()
+        if (event.target instanceof HTMLAnchorElement) hrefs.push(event.target.href)
+      }
+      document.addEventListener('click', onClick)
+      const started = yield* startDownload('/plugins/tools-core/download/site.zip?ticket=ab12')
+      document.removeEventListener('click', onClick)
+      assert.isTrue(started)
+      assert.deepStrictEqual(hrefs, ['http://127.0.0.1:4123/plugins/tools-core/download/site.zip?ticket=ab12'])
+    }),
+  )
+
   it.effect('follows no link outside the plugin streams, another origin included', () =>
     Effect.gen(function* () {
       let clicks = 0

@@ -10,14 +10,23 @@ import { Effect } from 'effect'
 const pluginStreams = '/plugins/'
 
 /**
- * Starts the download of `url`, a link on this page's origin under `/plugins/`, saved under the name its last segment
+ * `url` on the server this page is connected to. A served page and its server share one address; `pnpm dev` and a page
+ * connected to another machine name theirs in the `notrecode-server` meta, and there the page's own `/plugins/…` is its HTML.
+ */
+const onServer = (url: string): string => {
+  const server = document.querySelector('meta[name="notrecode-server"]')?.getAttribute('content') ?? ''
+  return URL.canParse(url, server) ? new URL(url, server).href : url
+}
+
+/**
+ * Starts the download of `url`, a link of this page's server under `/plugins/`, saved under the name its last segment
  * spells; `false` for any other link, which this never follows.
  */
 export const startDownload = (url: string): Effect.Effect<boolean> =>
   Effect.sync(() => {
     if (!url.startsWith(pluginStreams)) return false
     const link = document.createElement('a')
-    link.href = url
+    link.href = onServer(url)
     link.download = ''
     link.rel = 'noopener'
     link.style.display = 'none'
