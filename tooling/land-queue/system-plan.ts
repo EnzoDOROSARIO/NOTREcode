@@ -3,10 +3,10 @@ import { Option, Schema } from 'effect'
 /**
  * The gate's system step plan (plan item 51): which of the system files a stack reaches run in its gate and which go to
  * the main-system run after the push (fix forward, as Chromium's CQ leaves its slow suites to the post-submit bots). The
- * always files and the line's own changed system files (a new test is never deferred unproven) run whatever the wall;
- * every other file is packed longest first onto the least loaded of `lanes` vitest workers while each lane stays inside
- * `wallSeconds`. A file over `maxFileSeconds` on its own is `slow` and a file that no longer fits is `over-wall`; both
- * are named in the gate note. The book is `<file>\t<millis>[,<millis>…]` lines, the last `kept` runs of each file
+ * always files run whatever the wall. The line's own changed system files come next and the other reached files last, each
+ * group packed longest first onto the least loaded of `lanes` vitest workers while each lane stays inside `wallSeconds`
+ * (2026-12-23, line 3151: 70 own files ran 662 s with no wall and the queue cut the gate). A reached file over
+ * `maxFileSeconds` on its own is `slow` and a file that no longer fits is `over-wall`; both are named in the gate note. The book is `<file>\t<millis>[,<millis>…]` lines, the last `kept` runs of each file
  * folded from each gate's vitest JSON report.
  *
  * Prices are pessimistic (PR #36, 2026-12-18: 27 files planned at 300 s ran 432 s beside the unit and static steps and
@@ -18,7 +18,7 @@ import { Option, Schema } from 'effect'
 interface PlanInput {
   readonly files: ReadonlyArray<string>
   readonly always: ReadonlyArray<string>
-  /** The system files the line itself changed: they run whatever the wall, like the always files. */
+  /** The system files the line itself changed: first to get a place inside the wall, and never too slow for one. */
   readonly own: ReadonlyArray<string>
   /** The milliseconds of each file's last kept runs, from the book. */
   readonly durations: ReadonlyMap<string, ReadonlyArray<number>>
@@ -39,10 +39,14 @@ interface Deferred {
   readonly file: string
   readonly seconds: number
   readonly why: 'slow' | 'over-wall'
+  /** The line changed this file itself: the verdict names it as untested. */
+  readonly own: boolean
 }
 
 interface Plan {
   readonly run: ReadonlyArray<string>
+  /** The always and own files of `run`: the step runs them first and to completion. */
+  readonly floor: ReadonlyArray<string>
   readonly deferred: ReadonlyArray<Deferred>
   /** The busiest lane's predicted seconds. */
   readonly wallSeconds: number
@@ -78,23 +82,64 @@ export class SystemPlan {
     }
     const fits = (seconds: number) => Math.min(...loads) + seconds <= input.wallSeconds
     const wanted = [...new Set([...input.always, ...input.files])]
-    const mandatory = new Set([...input.always, ...input.own])
-    const optional: Array<{ readonly file: string; readonly seconds: number; readonly timed: boolean }> = []
+    const always = new Set(input.always)
+    const changed = new Set(input.own)
+    const optional: Array<{ readonly file: string; readonly seconds: number; readonly timed: boolean; readonly own: boolean }> = []
     const deferred: Array<Deferred> = []
     for (const file of wanted) {
       const timed = SystemPlan.price(input.durations.get(file))
       const seconds = (timed ?? unknown) * input.contention
-      if (mandatory.has(file)) place(seconds)
-      else optional.push({ file, seconds, timed: timed !== undefined })
+      if (always.has(file)) place(seconds)
+      else optional.push({ file, seconds, timed: timed !== undefined, own: changed.has(file) })
     }
-    for (const { file, seconds, timed } of [...optional].sort((a, b) => b.seconds - a.seconds)) {
-      if (timed && seconds > input.maxFileSeconds * input.contention) deferred.push({ file, seconds: Math.round(seconds), why: 'slow' })
-      else if (!fits(seconds)) deferred.push({ file, seconds: Math.round(seconds), why: 'over-wall' })
+    for (const { file, seconds, timed, own } of optional.toSorted((a, b) => Number(b.own) - Number(a.own) || b.seconds - a.seconds)) {
+      if (!own && timed && seconds > input.maxFileSeconds * input.contention) deferred.push({ file, seconds: Math.round(seconds), why: 'slow', own })
+      else if (!fits(seconds)) deferred.push({ file, seconds: Math.round(seconds), why: 'over-wall', own })
       else place(seconds)
     }
     const left = new Set(deferred.map(entry => entry.file))
 
-    return { run: wanted.filter(file => !left.has(file)), deferred, wallSeconds: Math.round(Math.max(...loads)) }
+    const run = wanted.filter(file => !left.has(file))
+
+    return { run, floor: run.filter(file => always.has(file) || changed.has(file)), deferred, wallSeconds: Math.round(Math.max(...loads)) }
+  }
+
+  /** The verdict's clause for the line's own files the wall left out: empty when it left none. */
+  static untested(plan: Plan) {
+    const own = plan.deferred.filter(entry => entry.own)
+    if (own.length === 0) return ''
+
+    return `untested ${String(own.length)} system file(s) this line changed, over the wall (LAND_SYSTEM_WALL), main-system owns them: ${own.map(entry => entry.file).join(', ')}`
+  }
+
+  /** `file` as the repository names it: vitest reports a real path, and a lander's checkout can sit behind a symlink. */
+  static relative(file: string, roots: ReadonlyArray<string>) {
+    const root = roots.map(each => (each.endsWith('/') ? each : `${each}/`)).find(each => file.startsWith(each))
+
+    return root === undefined ? file : file.slice(root.length)
+  }
+
+  /**
+   * The book as the plan reads it: absolute names an older gate wrote become repository names, and a moved file keeps its
+   * old path's runs until it has its own.
+   */
+  static named(input: {
+    readonly durations: ReadonlyMap<string, ReadonlyArray<number>>
+    readonly roots: ReadonlyArray<string>
+    /** New path to old path. */
+    readonly moved: ReadonlyMap<string, string>
+  }) {
+    const next = new Map<string, ReadonlyArray<number>>()
+    for (const [file, runs] of input.durations) {
+      const name = SystemPlan.relative(file, input.roots)
+      next.set(name, [...(next.get(name) ?? []), ...runs].slice(-kept))
+    }
+    for (const [file, old] of input.moved) {
+      const runs = next.get(old)
+      if (runs !== undefined && !next.has(file)) next.set(file, runs)
+    }
+
+    return next
   }
 
   /** The gate note: empty when the plan defers nothing. */
@@ -129,14 +174,13 @@ export class SystemPlan {
     return [...durations].map(([file, runs]) => `${file}\t${runs.map(millis => String(Math.round(millis))).join(',')}\n`).join('')
   }
 
-  /** The book with one gate's report folded in: files named relative to `root`; a report that does not decode changes nothing. */
-  static record(input: { readonly durations: ReadonlyMap<string, ReadonlyArray<number>>; readonly results: string; readonly root: string }) {
+  /** The book with one gate's report folded in: files named relative to `roots`; a report that does not decode changes nothing. */
+  static record(input: { readonly durations: ReadonlyMap<string, ReadonlyArray<number>>; readonly results: string; readonly roots: ReadonlyArray<string> }) {
     const next = new Map(input.durations)
     const report = decodeReport(input.results)
     if (Option.isNone(report)) return next
-    const prefix = input.root.endsWith('/') ? input.root : `${input.root}/`
     for (const result of report.value.testResults) {
-      const file = result.name.startsWith(prefix) ? result.name.slice(prefix.length) : result.name
+      const file = SystemPlan.relative(result.name, input.roots)
       if (result.endTime >= result.startTime) next.set(file, [...(next.get(file) ?? []), result.endTime - result.startTime].slice(-kept))
     }
 

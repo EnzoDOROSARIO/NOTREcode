@@ -423,18 +423,25 @@ CPU for the unit shard, not gate wall time.
 
 ## The system step fits its wall and stops at its deadline
 
-`tooling/land-queue/system-plan.ts` picks the system files a gate runs: the always files (the CLI bundle smoke) and the
-system files the line itself changed run whatever the wall; every other reached file is packed longest first over
-`LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL` (300 s) and the rest goes to main-system, named in the gate
-note. A file costs its slowest of the last three runs the lander's book (`$HOME/fleet/system-durations.tsv`) keeps,
-times `LAND_SYSTEM_CONTENTION` (1.4: the unit and static steps share the host); a file the book never timed costs the
-book's 75th percentile.
+`tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the
+files an earlier gate of the line saw red run whatever the wall. The system files the line itself changed come next, then
+every other reached file, each group packed longest first over `LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL`
+(300 s). What does not fit goes to main-system: a reached file is named in the gate note, a changed one as
+`untested N system file(s) this line changed`. A file costs its slowest of the last three runs the lander's book
+(`$HOME/fleet/system-durations.tsv`) keeps, times `LAND_SYSTEM_CONTENTION` (1.4: the unit and static steps share the
+host); a file the book never timed costs the book's 75th percentile, and a moved file keeps its old path's price.
 
-The step runs its floor (always + own files) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
+A file counts as changed only when the test itself did. `system-own.ts` parses the file before and after the line: when
+only its path or its module specifiers differ (`import`, `export … from`, `import(…)`), it is planned like a reached one.
+Everything else is the line's own: a changed assertion or comment, a path in a plain string, a file that does not parse.
+2026-12-23, line 3151: a package move edited 70 system files, all of them ran first with no wall for 662 s, and the queue
+cut the gate.
+
+The step runs its floor (always files, earlier reds, the changed files the plan kept) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
 `LAND_GATE_DEADLINE`, 300 s) after the step started, or when the queue writes `landq.deadline`, the rest is stopped and
 the gate lands with `untested N system file(s)`, which main-system runs. A red floor still refuses. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
-`test/system-deadline-stub.sh [<land-git.sh>]` proves the cut against the real `gates()`.
+`test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
 
 ## The unit floor starts with the files most likely red
 

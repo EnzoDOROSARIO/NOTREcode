@@ -986,10 +986,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     timeout 1800 pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/$report" "$@"
   }
   system_tests() { # the floor to completion, then the rest of the plan, which the deadline may stop (fast_wait)
-    local f floor="" extra="" rc
+    local f floor="" extra="" rc first="$SYSTEM_ALWAYS $SYSTEM_OWN"
+    [ -f "$G/system.floor.files" ] && first=$(tr '\n' ' ' <"$G/system.floor.files")
     date +%s >"$G/system.start"
     for f in $SYSTEM_RUN; do
-      case " $SYSTEM_ALWAYS $SYSTEM_OWN " in *" $f "*) floor="$floor $f" ;; *) extra="$extra $f" ;; esac
+      case " $first " in *" $f "*) floor="$floor $f" ;; *) extra="$extra $f" ;; esac
     done
     rc=0; [ -n "$floor" ] && { system_vitest system.floor.vitest.json $floor; rc=$?; }
     echo "$rc" >"$G/system.floor.rc"
@@ -1098,16 +1099,26 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
   # on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
-  # The line's own system files: the ones the stack changed, not the ones it only reaches through an import.
+  # The line's own system files: the ones the stack changed, not the ones it only reaches through an import. The planner
+  # drops from them a file whose path or module specifiers alone changed, and packs the others inside the wall before any
+  # reached file; one past the wall is named `untested N system file(s)` (2026-12-23, line 3151: 70 own files, 662 s, and
+  # the queue cut the gate). A file an earlier gate saw red (PRIOR_RED) runs whatever the wall. $G/system.floor.files is
+  # what the step runs to completion; without it (no answer, or a gated tree with an older planner) every changed file is.
   SYSTEM_OWN=$(git diff --name-only --no-renames --diff-filter=AM "$BASE" HEAD -- '*.system.test.ts' 2>/dev/null | tr '\n' ' ')
-  for t in ${PRIOR_RED:-}; do case $t in *.system.test.ts) SYSTEM_OWN="$SYSTEM_OWN $t" ;; esac; done
+  local prior_system=""
+  for t in ${PRIOR_RED:-}; do case $t in *.system.test.ts) prior_system="$prior_system $t" ;; esac; done
+  SYSTEM_OWN="$SYSTEM_OWN$prior_system"
+  rm -f "$G/system.floor.files" "$G/system.own-untested"
   SYSTEM_BOOK=${LAND_SYSTEM_BOOK:-$HOME/fleet/system-durations.tsv}
   if ! regate_runs system; then regate_reuse system
   elif [ "$GATE_SYSTEM_ALWAYS" = 0 ] && [ -z "$SYSTEM_REACHED" ]; then step_skip system
   else
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
-      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
-      -- $SYSTEM_REACHED 2>"$G/system.plan-err") && [ -n "$SYSTEM_RUN" ] || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; : >"$G/system.plan-note"; }
+      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" \
+      --base "$BASE" --prior "$prior_system" --floor "$G/system.floor.files" --untested "$G/system.own-untested" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
+      -- $SYSTEM_REACHED 2>"$G/system.plan-err") && { [ -n "$SYSTEM_RUN" ] || [ -f "$G/system.floor.files" ]; } \
+      || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; rm -f "$G/system.floor.files" "$G/system.own-untested"; : >"$G/system.plan-note"; }
+    [ -s "$G/system.own-untested" ] && UNTESTEDNOTE="$UNTESTEDNOTE; $(cat "$G/system.own-untested")"
     gm system system_tests
   fi
   fast_wait
