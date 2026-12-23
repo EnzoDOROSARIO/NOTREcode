@@ -1,5 +1,6 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import type { Selection } from '@notrecode/project-checks/contracts'
 import { ChangedFiles } from '../changed.ts'
 
@@ -150,5 +151,28 @@ describe('the unit files a change needs', () => {
       assert.include(answer.left ?? '', 'node --run test:select')
       assert.notInclude(answer.left ?? '', 'far-699')
     }),
+  )
+})
+
+describe("main's test map", () => {
+  // The preflight went without it: one new shell script then meant "everything", and the cut dropped a test that reads a
+  // changed package.json (2026-12-23). The folder is no checkout, so the selection itself stops right after the copy.
+  it.effect.each(['touched', 'all'] as const)('is copied before the selection is asked, guards: %s', guards =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const map = yield* fs.makeTempDirectoryScoped()
+      for (const [file, text] of [
+        ['sha', 'a'.repeat(40)],
+        ['dependencies.json', '{"projects":{}}'],
+        ['reads.json', '{}'],
+      ] as const)
+        yield* fs.writeFileString(path.join(map, file), text)
+      yield* Effect.exit(ChangedFiles.of({ root, guards })).pipe(
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ NOTRECODE_TEST_MAP: map })),
+      )
+      assert.isTrue(yield* fs.exists(path.join(root, 'node_modules/.vitest/reads.json')))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

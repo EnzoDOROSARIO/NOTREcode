@@ -174,7 +174,7 @@ const changedFiles = Effect.fn('remote tests changed files')(function* (input: {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const read = (file: string) => fs.readFileString(path.join(input.root, file)).pipe(Effect.orElseSucceed(() => ''))
-  if (input.guards === 'touched') yield* Console.error(FleetMap.describe(yield* FleetMap.ensure(input.root)))
+  yield* Console.error(FleetMap.describe(yield* FleetMap.ensure(input.root)))
   const answer = yield* select({ directory: input.root, base: stackBase })
   const seconds = parseDurations({ text: yield* read(FleetMap.resultsFile), project: 'unit' })
   const chosen = yield* filesFor({

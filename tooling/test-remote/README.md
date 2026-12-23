@@ -84,8 +84,9 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 
 ### A narrowed run
 
-`unit --changed` first copies main's test map from a host, at most once an hour (`tooling/test-select/fleet-map.ts`), so
-`checks.select` can say which files a change reaches. An agent waits for the answer, so of those files it runs:
+`unit --changed` and the preflight first copy main's test map from a host, at most once an hour
+(`tooling/test-select/fleet-map.ts`), so `checks.select` can say which files a change reaches. An agent waits for the answer
+of `unit --changed`, so of those files it runs:
 
 - the tree rules, once (`tooling/tree-rules/test/tree-rules.test.ts`, the verdicts of `node --run tree:check`);
 - the tree guards the change touches: a guard recorded to read or import a changed file, an edited guard, and a guard with no recorded
