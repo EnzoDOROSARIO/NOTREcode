@@ -237,6 +237,8 @@ export type SkillHistory = typeof SkillHistory.Type
 export const skillsHistory = defineOperation({
   id: 'skills.history',
   kind: 'query',
+  // The repository is the workspace plugin's: without it a skill in a checkout answered `source: unknown`.
+  callsOthersById: ['vcs.log'],
   exposure: ['default'],
   description:
     'The recent commits that changed one skill, newest first (commit, title, author, time), read from the checkout its folder lives in, else from the repository its pack declared (a read-only partial clone). A skill with neither answers `source: unknown` with the reason, never an empty list. Read-only.',
@@ -254,6 +256,7 @@ export type SkillDiff = typeof SkillDiff.Type
 export const skillsDiff = defineOperation({
   id: 'skills.diff',
   kind: 'query',
+  callsOthersById: ['vcs.diff', 'vcs.log', 'vcs.show'],
   exposure: ['default'],
   description:
     "What one commit changed in one skill's folder, as a unified patch limited to that folder's files (`truncated` says a file's patch was cut). Take the commit from skills.history. Read-only.",

@@ -1047,6 +1047,8 @@ export type ThreadReplay = typeof ThreadReplay.Type
 export const threadsReplay = defineOperation({
   id: 'threads.replay',
   kind: 'query',
+  // A tool call is an edit when its operation is a write, read from every registered operation: one left out reads as no edit.
+  callsOthersById: true,
   exposure: ['default'],
   description:
     "What happened in a thread, oldest first, as replay markers: turns, tool calls (start, end, failed), file edits, model switches and approvals, each with who did it and the last message seq the transcript holds at it. Read as the caller, through the same redactions as `messages.list`. `through` is the last seq read, the replay's frozen end. Read-only.",

@@ -3,14 +3,14 @@ import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
-import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Schema, Stdio, type Stream, type Terminal } from 'effect'
+import { Config, Context, Effect, FileSystem, Option, type Path, Schema, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
 import { diskConfig } from './disk-config.ts'
 import { type CliServices, SharedRuntime } from './shared-runtime.ts'
 import { commandEntry } from './command-table.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
-import { narrowWatch, watchedKernel } from './exposed/watched-kernel.ts'
+import { narrowWatch, onNarrowed } from './exposed/watched-kernel.ts'
 import { settleNarrowed, unlessWidened } from './exposed/widened.ts'
 import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
@@ -200,7 +200,7 @@ const bootNarrowed = <A, E>(options: {
     const exit = yield* Effect.exit(
       Effect.flatMap(options.narrowed, layer =>
         boot(layer, options.project, services =>
-          Effect.andThen(Ref.set(watch.entered, true), options.use({ ...services, kernel: watchedKernel(services.kernel, watch) })),
+          onNarrowed({ kernel: services.kernel, watch, operations: options.boot.operations, use: kernel => options.use({ ...services, kernel }) }),
         ),
       ),
     )

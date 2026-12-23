@@ -88,7 +88,7 @@ describe('the boot set a hand-written command derives', () => {
   )
 
   it.live(
-    'an operation that calls other plugins by id boots every built-in because its contract says so, never a list here',
+    'an operation that calls other plugins by id boots the plugins its contract names, or every built-in when it names none',
     () =>
       onScratch(dirs =>
         Effect.gen(function* () {
@@ -96,36 +96,69 @@ describe('the boot set a hand-written command derives', () => {
           // email set-address` stopped on "config.set is not registered" (M51), the bundled test mail never printed the
           // router's answer, and the owner's `notre multiplayer exposure` came back empty with every source "not loaded"
           // (M56). `notre sessions search` said "no sessions matched" for a thread that existed (2026-12-23). Each contract
-          // declares `callsOthersById`, so its manifest row records no boot set at all.
+          // declares `callsOthersById`: the row of one that names them holds their plugins, and one that says `true` no set.
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
           yield* fs.writeFileString(
             path.join(dirs.home, 'config.json'),
-            JSON.stringify({ sharing: true, profile: { default: 'team' }, plugins: { builtin: { inbox: { config: { email: relay } } } } }),
+            JSON.stringify({
+              sharing: true,
+              profile: { default: 'team' },
+              // The plugins a contract below names are on, so each name is found and its plugin is expected in the set.
+              plugins: {
+                builtin: { inbox: { config: { email: relay } }, policies: { enabled: true }, 'share-links': { enabled: true }, tunnel: { enabled: true } },
+              },
+            }),
           )
           const written = yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
-          const callers = [
-            'inbox.email.setAddress',
-            'inbox.email.test',
-            'multiplayer.exposure',
-            'multiplayer.revoke',
-            'multiplayer.revokeAll',
-            'multiplayer.status',
-            'multiplayer.summary',
-            'sessions.import',
-            'sessions.index',
-            'sessions.search',
-            'sessions.settings.preview',
-            'sessions.show',
-            'sessions.sources',
-          ]
-          for (const operation of callers) {
+          const setOf = (operation: string) => {
             const row = written.find(each => each.operation === operation)
             assert.isDefined(row, `${operation} is exposed on this installation`)
-            assert.isUndefined(row?.builtins, `${operation} calls other plugins by id and must not narrow`)
             assert.notInclude(knownWidened, operation, `${operation} is declared by its plugin, not listed in apps/`)
+            return row?.builtins
           }
+          // The last five gather from whatever is registered, so a plugin left out is no missing name: the card list came back
+          // empty and the feature map read our own features as absent (all 268 narrowed reads compared, 2026-12-23).
+          for (const operation of [
+            'inbox.email.setAddress',
+            'inbox.email.test',
+            'multiplayer.revoke',
+            'multiplayer.revokeAll',
+            'threads.replay',
+            'ui.contextCards',
+            'ui.statusItems',
+            'watchtower.diff',
+            'watchtower.featuremap',
+          ])
+            assert.isUndefined(setOf(operation), `${operation} cannot name what it calls and must not narrow`)
+          const named: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+            ['multiplayer.exposure', ['multiplayer', 'config', 'invites', 'members', 'participants', 'share-links', 'threads', 'tunnel', 'web-auth']],
+            ['multiplayer.status', ['multiplayer', 'config', 'invites', 'members', 'participants', 'share-links', 'threads', 'tunnel', 'web-auth']],
+            ['multiplayer.summary', ['multiplayer', 'config', 'invites', 'members', 'share-links', 'web-auth']],
+            ['reviews.threadDiff', ['reviews', 'workspace']],
+            ['sessions.import', ['sessions', 'ai-accounts', 'threads']],
+            ['sessions.index', ['sessions', 'ai-accounts', 'threads']],
+            ['sessions.search', ['sessions', 'ai-accounts', 'threads']],
+            ['sessions.settings.preview', ['sessions', 'config', 'mcp', 'models', 'policies']],
+            ['sessions.show', ['sessions', 'threads']],
+            ['sessions.sources', ['sessions', 'ai-accounts']],
+            ['skills.diff', ['skills', 'workspace']],
+            ['skills.history', ['skills', 'workspace']],
+          ]
+          for (const [operation, plugins] of named) {
+            const builtins = setOf(operation)
+            // No set is right too, only slower: a plugin it names may be one no set can bound.
+            if (builtins !== undefined) assert.includeMembers([...builtins], [...plugins], `${operation} boots what it names`)
+          }
+          // A name no contract declares would be ignored as a plugin that is off, and the command would answer with less.
+          const operations = yield* withCliRuntime(({ kernel }) => kernel.operations)
+          const declared = new Set(operations.map(operation => operation.id))
+          const unknown = operations.flatMap(operation => {
+            const calls = operation.callsOthersById
+            return calls === undefined || calls === true ? [] : calls.filter(id => !declared.has(id)).map(id => `${operation.id} names ${id}`)
+          })
+          assert.deepStrictEqual(unknown, [], 'callsOthersById names an operation no contract declares')
           assert.isDefined(written.find(each => each.operation === 'inbox.email.status')?.builtins, 'a read that calls nobody still narrows')
         }),
       ),

@@ -159,6 +159,56 @@ describe('narrowed one-shot query boot', () => {
     }),
   )
 
+  for (const handled of ['option', 'exit'] as const)
+    live(`a query that answers without a built-in left out (${handled}) reruns on every built-in, named operations and plugins that are off aside`, () =>
+      Effect.gen(function* () {
+        const setups = yield* Ref.make(0)
+        const probing = (id: string, looksUp: string, names: ReadonlyArray<string>) =>
+          defineOperation({
+            id,
+            kind: 'query',
+            description: `fixture: says whether ${looksUp} is there, and handles its absence itself`,
+            input: Schema.Struct({}),
+            output: Schema.Boolean,
+            ...(names.length === 0 ? {} : { callsOthersById: names }),
+          })
+        const quiet = probing('fixture.quiet', decisionsRecent.id, [])
+        const named = probing('fixture.named', 'fixture.gone', ['fixture.gone'])
+        const plugin = definePlugin({
+          id: 'fixture-quiet',
+          version: '1.0.0',
+          operations: [quiet, named],
+          setup: Effect.gen(function* () {
+            yield* Ref.update(setups, count => count + 1)
+            const has = (id: string) =>
+              Effect.flatMap(Kernel, kernel =>
+                handled === 'option'
+                  ? Effect.map(Effect.option(kernel.operation(id)), Option.isSome)
+                  : Effect.map(Effect.exit(kernel.operation(id)), exit => exit._tag === 'Success'),
+              )
+
+            return [
+              contribute(quiet).impl({ name: 'quiet', run: () => has(decisionsRecent.id) }),
+              contribute(named).impl({ name: 'named', run: () => has('fixture.gone') }),
+            ]
+          }),
+        })
+        const ask = (operation: string) =>
+          withNarrowedRuntime({
+            only: ['threads', 'runs', 'plugin-manager'],
+            runtime: { capabilities: [], plugins: [plugin] },
+            command: operation,
+            operations: [operation],
+            use: kernel => Effect.orDie(kernel.invokeEncoded(operation, {})),
+          })
+        assert.strictEqual(yield* ask(quiet.id), true, 'the answer of the full boot, not of the one that left decisions out')
+        assert.strictEqual(yield* Ref.get(setups), 2, 'one narrowed boot, then one full boot')
+        yield* Ref.set(setups, 0)
+        assert.strictEqual(yield* ask(named.id), false, 'a named operation this installation lacks is an ordinary absence')
+        assert.strictEqual(yield* Ref.get(setups), 1, 'nothing was left out: one boot')
+      }),
+    )
+
   live('a write reaching a built-in left out after it began stops once, names the plugin, and boots whole next time', () =>
     Effect.gen(function* () {
       const writes = yield* Ref.make(0)
@@ -202,6 +252,62 @@ describe('narrowed one-shot query boot', () => {
       assert.isTrue(Option.isSome(yield* unlessWidened({ operations: ['threads.list'], only: Option.some(only) })), 'only that operation widens')
     }),
   )
+
+  // `exit`: the implementation catches even the stop, writes again and answers. The command still fails, and still ran once.
+  for (const { handled, steps } of [
+    { handled: 'option', steps: ['before'] },
+    { handled: 'exit', steps: ['before', 'after'] },
+  ] as const)
+    live(`a write that names what it calls and already changed something stops at a name it left out and never runs twice (${handled})`, () =>
+      Effect.gen(function* () {
+        const setups = yield* Ref.make(0)
+        const writes = yield* Ref.make<ReadonlyArray<string>>([])
+        const write = defineOperation({
+          id: 'fixture.listed',
+          kind: 'mutation',
+          description: 'fixture: writes, handles the absence of the decisions built-in itself, then writes again',
+          input: Schema.Struct({}),
+          output: Schema.Boolean,
+          callsOthersById: ['threads.list'],
+        })
+        const note = (step: string) => Ref.update(writes, steps => [...steps, step])
+        const writer = definePlugin({
+          id: 'fixture-listed',
+          version: '1.0.0',
+          operations: [write],
+          setup: Effect.as(
+            Ref.update(setups, count => count + 1),
+            [
+              contribute(write).impl({
+                name: 'write',
+                run: () =>
+                  Effect.gen(function* () {
+                    const kernel = yield* Kernel
+                    yield* note('before')
+                    const lookup = kernel.operation(decisionsRecent.id)
+                    const found = handled === 'option' ? Option.isSome(yield* Effect.option(lookup)) : (yield* Effect.exit(lookup))._tag === 'Success'
+                    yield* note('after')
+
+                    return found
+                  }),
+              }),
+            ],
+          ),
+        })
+        const failed = yield* Effect.flip(
+          withNarrowedRuntime({
+            only: ['threads', 'runs', 'plugin-manager'],
+            runtime: { capabilities: [], plugins: [writer] },
+            command: 'fixture listed',
+            operations: [write.id],
+            use: kernel => Effect.mapError(kernel.invokeEncoded(write.id, {}), cliErrors.renderError),
+          }),
+        )
+        assert.include(failed.message, 'it needs decisions.recent (plugin decisions)')
+        assert.deepStrictEqual(yield* Ref.get(writes), [...steps], 'the write was not run a second time')
+        assert.strictEqual(yield* Ref.get(setups), 1, 'no second boot was made for it')
+      }),
+    )
 
   live('a write whose own entry was left out runs once on every built-in', () =>
     Effect.gen(function* () {

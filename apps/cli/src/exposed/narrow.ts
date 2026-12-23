@@ -1,9 +1,9 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Option, Ref } from 'effect'
+import { Effect, Option } from 'effect'
 import type { CliFailure } from '../errors.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import type { ExposedOperation } from './manifest.ts'
-import { narrowWatch, watchedKernel } from './watched-kernel.ts'
+import { narrowWatch, onNarrowed } from './watched-kernel.ts'
 import { settleNarrowed } from './widened.ts'
 
 /**
@@ -31,7 +31,7 @@ export const withNarrowedRuntime = <A>(options: {
     const { withCliRuntime } = yield* Effect.promise(() => import('../runtime.ts'))
     const watch = yield* narrowWatch
     const exit = yield* Effect.exit(
-      withCliRuntime(({ kernel }) => Effect.andThen(Ref.set(watch.entered, true), options.use(watchedKernel(kernel, watch))), {
+      withCliRuntime(({ kernel }) => onNarrowed({ kernel, watch, operations: options.operations, use: options.use }), {
         ...options.runtime,
         onlyBuiltins: options.only,
       }),

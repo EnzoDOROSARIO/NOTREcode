@@ -90,6 +90,9 @@ describe('narrowed query boot from the bundle', () => {
           yield* archive(['index', '--source', 'codex'])
           assert.match((yield* archive(['import', 'codex:codex-1'])).stdout, /^imported codex:codex-1 as thread \S+: /m)
 
+          // The names on the contracts hold everything these commands look up: none had to start over on every built-in.
+          assert.isFalse(yield* fs.exists(path.join(home, 'cache', 'cli-boot-widened.json')), 'a sessions command looked up an operation it does not name')
+
           yield* notre(['ops', 'exposed', '--refresh'])
           const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')
           const manifestBefore = yield* fs.readFileString(manifestFile)
