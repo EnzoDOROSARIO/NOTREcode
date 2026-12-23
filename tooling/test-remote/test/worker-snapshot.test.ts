@@ -90,7 +90,7 @@ const runWorker = <A>(
       const seed = yield* spawn('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'seeded'])
       yield* seed.exitCode
     }
-    const handle = yield* spawn('bash', [path.join(repoRoot, script), ...(input.argv ?? ['unit', '--shard=1/1'])])
+    const handle = yield* spawn('bash', [path.join(repoRoot, script), ...(input.argv ?? ['system', '--shard=1/1'])])
     const [code, stdout, stderr] = yield* Effect.all(
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },

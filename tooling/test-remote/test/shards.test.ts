@@ -76,7 +76,6 @@ describe('the split across workers', () => {
 
 describe('when a job is finished', () => {
   it('asks Vitest for its summary only from a Vitest project, never from typecheck or preflight', () => {
-    assert.isTrue(jobNeedsVitestSummary('unit'))
     assert.isTrue(jobNeedsVitestSummary('system'))
     assert.isTrue(jobNeedsVitestSummary('acceptance'))
     assert.isFalse(jobNeedsVitestSummary('typecheck'))
@@ -250,12 +249,11 @@ describe('a shard wall clock', () => {
   it('gives the system and acceptance projects 90 minutes: browsers and served processes fit neither 30 nor 60', () => {
     assert.equal(shardTimeoutMs({ project: 'system' }), 90 * 60_000)
     assert.equal(shardTimeoutMs({ project: 'acceptance' }), 90 * 60_000)
-    assert.equal(shardTimeoutMs({ project: 'unit' }), 30 * 60_000)
     assert.equal(shardTimeoutMs({ project: 'typecheck' }), 30 * 60_000)
   })
 
   it('lets one call override its wall, and ignores an empty, zero or junk override', () => {
-    assert.equal(shardTimeoutMs({ project: 'unit', overrideSeconds: 45 }), 45_000)
+    assert.equal(shardTimeoutMs({ project: 'acceptance', overrideSeconds: 45 }), 45_000)
     assert.equal(shardTimeoutMs({ project: 'system', overrideSeconds: 3600 }), 3_600_000)
     assert.isUndefined(shardTimeoutSeconds(''))
     assert.isUndefined(shardTimeoutSeconds(undefined))

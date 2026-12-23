@@ -1,34 +1,36 @@
 /* oxlint-disable antislop/no-export-bag -- one routing seam: the entry point and the tests share the parser, the selection mapping, the fallback and the typecheck worker pick. */
 import { Array } from 'effect'
-import type { Selection } from '../../plugins/project-checks/src/contracts.ts'
 import type { RemoteWorker } from './worker.ts'
 
 /**
  * What one `test:remote` run asks for and where it runs when no worker answers: it refuses by default, naming the
  * workers it tried, and runs here only when `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL` explicitly asks for a
- * unit batch or typecheck. `system`, `acceptance` and `preflight` never run on this machine.
+ * run. Only the preflight never runs on this machine, whatever was allowed.
  */
 
 export const usage = [
-  'Usage: node --run test:remote -- <unit|system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [--allow-local] [file filters]',
+  'Usage: node --run test:remote -- unit [--typecheck] [--allow-local] <file filters>',
+  '       node --run test:remote -- <system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [--allow-local] <file filters>',
   '       node --run test:remote -- unit --changed [--typecheck] [--allow-local]',
   '       node --run test:remote -- typecheck [--allow-local]',
   '       node --run test:remote -- preflight',
   '',
-  '--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin)',
+  '--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin); when the record cannot',
+  '               answer, the tree guards and the tests nearest the change, and the last line says how many were left to main',
   '--typecheck    the whole-repository typecheck too, beside the tests',
   '--shards N     plan N small shards pulled from one work queue as worker slots free up (`auto` sizes the baseline)',
   '--state <f>    write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
   '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
   '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
   '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
+  'Unit files and the typecheck wait in a queue on the hosts (`run`, below) and survive a cut command; the same command joins them.',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a shard rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows the system run rewrites come back the same way',
   "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
   '             (checks.select files and every tree guard) sharded; green writes .notrecode/preflight/<merged tree>.json,',
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
-  'With no worker answering a run refuses and names the workers it tried; system, acceptance and preflight never run here.',
+  'With no worker answering a run refuses and names the workers it tried; the preflight never runs here.',
   'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
   "--nightly-main  the queue host's nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main",
 ].join('\n')
@@ -116,6 +118,12 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
+  if (first === 'unit' && [shards, stateFile, durations, yieldLane].some(option => option !== undefined))
+    return {
+      _tag: 'Usage',
+      message:
+        '--shards, --state, --durations and --yield-lane are for system and acceptance. For unit files run `node --run test:remote -- unit <test files>` without them: the queue on the hosts splits the files and keeps the results',
+    }
   if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: "--nightly-main is the queue host's nightly system run on main alone" }
   if (!changed && !nightlyMain && files.length === 0)
     return {
@@ -141,19 +149,31 @@ interface ChosenRun {
   readonly note: string
 }
 
-/**
- * What `--changed` runs, from the answer `checks.select` gave: its files, the whole unit project when it chose a full run
- * (no filter is the whole project), and no test at all when the change selects nothing — the typecheck alone, if asked.
- */
-export const fromSelection = (input: { readonly request: TestRequest; readonly selection: Selection }): ChosenRun => {
-  if (input.selection._tag === 'Full')
-    return { request: { ...input.request, files: [] }, note: `[remote] checks.select chose the whole unit project (${input.selection.reason})` }
-  if (input.selection.files.length === 0)
-    return { request: { ...input.request, project: 'none', files: [] }, note: '[remote] checks.select selected no unit file' }
+/** What `--changed` runs: the chosen files, or no test at all when the change needs none (the typecheck alone, if asked). */
+export const fromSelection = (input: { readonly request: TestRequest; readonly files: ReadonlyArray<string> }): ChosenRun => {
+  if (input.files.length === 0) return { request: { ...input.request, project: 'none', files: [] }, note: '[remote] checks.select selected no unit file' }
+
   return {
-    request: { ...input.request, files: input.selection.files },
-    note: `[remote] checks.select selected ${input.selection.files.length} unit file${input.selection.files.length === 1 ? '' : 's'}`,
+    request: { ...input.request, files: input.files },
+    note: `[remote] ${String(input.files.length)} unit file${input.files.length === 1 ? '' : 's'} for this change`,
   }
+}
+
+/**
+ * A run ends at the host's 10-minute limit; this many unit files stay under it on one worker beside a gate. Measured on
+ * 2026-12-23 (cachyos, load 19): such a worker got through 63 files of a tooling change in 577 s, and a run of 150 was cut.
+ */
+const unitFilesPerRun = 50
+
+/** Unit files as runs of the detached queue. */
+export const unitRuns = (files: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> =>
+  Array.chunksOf(files, unitFilesPerRun).map(chunk => ['unit', ...chunk])
+
+/** The runs of the detached queue that answer this request; none for system, acceptance and preflight, which run as shards. */
+export const queuedRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
+  if (request.project !== 'unit' && request.project !== 'none') return []
+
+  return [...unitRuns(request.files), ...(request.typecheck ? [['typecheck']] : [])]
 }
 
 type Route = { readonly _tag: 'Local'; readonly note: string } | { readonly _tag: 'Refuse'; readonly message: string; readonly hint: string }
@@ -190,7 +210,7 @@ export const routeWithoutWorkers = (input: {
     if (input.allowLocal === true) return { _tag: 'Local', note: `[remote] ${prefix}: running here instead (local fallback explicitly allowed)` }
     return {
       _tag: 'Refuse',
-      message: `${prefix}; ${input.request.project} tests never run on this machine`,
+      message: `${prefix}; ${input.request.project} tests do not run on this machine by default`,
       hint: `${baseHint}\n${localOptInHint}`,
     }
   }

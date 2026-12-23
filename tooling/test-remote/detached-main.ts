@@ -1,6 +1,7 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Clock, Config, Console, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
 import { ChildProcess } from 'effect/process'
 import { HostRoster } from '../../plugins/fleet/src/index.ts'
 import { type HostStatus, joins, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
@@ -12,6 +13,13 @@ import { parseRemoteWorkers, type RemoteWorker, withoutPaused } from './worker.t
  * agent and their time limits. `wait` collects it, now or later, from any workspace. host.sh is the other half.
  */
 class DetachedFailure extends Schema.TaggedError<DetachedFailure>()('DetachedFailure', { message: Schema.String, hint: Schema.String }) {}
+
+/** No host can take the run now: none is configured, none answered, or each is paused or full. The one case `--allow-local` is for. */
+class NoHostTakesIt extends Schema.TaggedError<NoHostTakesIt>()('NoHostTakesIt', {
+  message: Schema.String,
+  hint: Schema.String,
+  tried: Schema.Array(Schema.String),
+}) {}
 
 export const detachedVerbs: ReadonlyArray<string> = ['submit', 'run', 'wait', 'stop', 'ls']
 
@@ -25,9 +33,9 @@ export const detachedUsage = [
   'The same files on the same tree run once: a second request gets the first answer. --fresh runs them again.',
 ].join('\n')
 
-/** Under the 290 s an agent's shell command lives, so the wait always answers before it is cut. */
-const defaultWaitSeconds = 240
 const exitStillRunning = 75
+/** A held run stops asking after this many rounds in a row in which no host said how it stands. */
+const silentRounds = 3
 /** A typecheck is one job over the whole tree; this name stands where a test run lists its files. */
 const typecheckEntry = 'typecheck'
 /** tooling/typecheck's own default; the host gives it fewer when it has less room. */
@@ -128,6 +136,8 @@ const snapshotCommit = Effect.fn('detached snapshot')(function* () {
   return { sha, base, changed: changed.length }
 }, Effect.scoped)
 
+type Snapshot = Effect.Success<ReturnType<typeof snapshotCommit>>
+
 const sshArgs = (worker: RemoteWorker, command: string) => [
   '-T',
   '-o',
@@ -141,7 +151,16 @@ const sshArgs = (worker: RemoteWorker, command: string) => [
   command,
 ]
 
-export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArray<string>) {
+/** What an older verb asks for, `unit <files>` beside `typecheck`: every run is on the hosts before the first is waited for. */
+export interface HeldRuns {
+  readonly runs: ReadonlyArray<ReadonlyArray<string>>
+  /** What the caller left out of these unit files and why (`changed.ts`): kept with each run, so no verdict reads as a plain green. */
+  readonly note?: string | undefined
+}
+
+/** The words after `test:remote --`, or runs this process holds until each has ended. */
+export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyArray<string> | HeldRuns) {
+  const args = 'runs' in asked ? [] : asked
   const startedAt = yield* Clock.currentTimeMillis
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -156,6 +175,8 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
     root: Config.String('NOTRECODE_TEST_DETACHED_ROOT').pipe(Config.withDefault('')),
     launcher: Config.String('NOTRECODE_TEST_DETACHED_LAUNCHER').pipe(Config.withDefault('')),
     owner: Config.String('NOTRECODE_TEST_DETACHED_OWNER').pipe(Config.withDefault('')),
+    // Under the 290 s an agent's shell command lives, so the wait always answers before it is cut.
+    waitSeconds: Config.Number('NOTRECODE_TEST_DETACHED_WAIT_SECONDS').pipe(Config.withDefault(240)),
   })
   const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
   const home = installationHomeOf({ env: { NOTRECODE_HOME: env.notrecodeHome, HOME: env.home }, path })
@@ -167,6 +188,7 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
     userFile: home === undefined ? undefined : yield* readList(path.join(home, 'test-workers.json')),
     joinTimeoutSeconds: undefined,
   })
+  if (parsed._tag === 'Unconfigured') return yield* new NoHostTakesIt({ message: parsed.message, hint: parsed.hint, tried: [] })
   if (parsed._tag !== 'Workers') return yield* new DetachedFailure({ message: parsed.message, hint: parsed.hint })
   // A host a person paused in the fleet roster takes no new run; `wait` still asks it for what it already holds.
   const now = yield* Clock.currentTimeMillis
@@ -187,7 +209,7 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
   const everyWorker = <A, E, R>(workers: ReadonlyArray<RemoteWorker>, run: (worker: RemoteWorker) => Effect.Effect<A, E, R>) =>
     Effect.forEach(workers, worker => run(worker).pipe(Effect.timeout('12 seconds'), Effect.result), { concurrency: 'unbounded' })
 
-  const collect = Effect.fn('detached collect')(function* (id: string, seconds: number) {
+  const collect = Effect.fn('detached collect')(function* (id: string, seconds: number, known?: string) {
     const answers = yield* Effect.forEach(
       parsed.workers,
       worker =>
@@ -217,36 +239,49 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
     for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
     if (verdict._tag === 'Unknown' && answers.some(answer => answer._tag === 'Failure')) {
       yield* Console.error(`Not every host answered, so whether ${id} ended is not known. Ask again: node --run test:remote -- wait ${id}`)
-      return exitStillRunning
+      return { code: exitStillRunning, state: 'silent' } as const
     }
     if (verdict._tag === 'Unknown') {
       yield* Console.error(`No host knows ${id}. Submit it again: node --run test:remote -- submit <project> <files>`)
-      return 2
+      return { code: 2, state: 'ended' } as const
     }
     if (verdict._tag === 'Waiting') {
       yield* Console.error(
         `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. Collect it with: node --run test:remote -- wait ${id}`,
       )
-      return verdict.reds.length === 0 ? exitStillRunning : 1
+      return { code: verdict.reds.length === 0 ? exitStillRunning : 1, state: 'waiting' } as const
     }
     if (verdict._tag === 'Incomplete')
       yield* Console.log(`${String(verdict.missing.length)} requested files never finished: ${verdict.missing.slice(0, 20).join(' ')}`)
     if (verdict.unheard > 0)
       yield* Console.log(`${String(verdict.unheard)} requested files are on a host that did not answer. Ask again with: node --run test:remote -- wait ${id}`)
     const project = reports.find(part => part.project !== '')?.project ?? '<project>'
+    // The caller of a held run says what it left out; `wait` reads it from the run itself.
+    const note = project === 'unit' ? (known ?? reports.find(part => part.note !== '')?.note ?? '') : ''
     const redFiles = [...new Set(verdict.reds.map(red => red.split(' > ')[0] ?? red))]
     const repeat = [
       `node --run test:remote -- run ${project} --fresh`,
       ...(project === typecheckEntry ? [] : redFiles.length === 0 || redFiles.length > repeatFiles ? ['<test files>'] : redFiles),
     ].join(' ')
     yield* Console.log(
-      `${verdict._tag}: ${String(verdict.files)} files, ${String(verdict.tests)} tests, ${String(verdict.reds.length)} red, ${String(verdict.missing.length)} never finished (${id})${verdict._tag === 'Green' ? '' : `. Run it again: ${repeat}`}`,
+      `${verdict._tag}${note === '' ? '' : ' (narrowed)'}: ${String(verdict.files)} files, ${String(verdict.tests)} tests, ${String(verdict.reds.length)} red, ${String(verdict.missing.length)} never finished (${id})${verdict._tag === 'Green' ? '' : `. Run it again: ${repeat}`}`,
     )
+    if (known === undefined && note !== '') yield* Console.log(note)
 
-    return verdict._tag === 'Green' ? 0 : 1
+    return { code: verdict._tag === 'Green' ? 0 : 1, state: 'ended' } as const
+  })
+  /** Asks until the run has ended: an older verb's caller reads its exit code once. The run itself is safe if this is cut. */
+  const hold = Effect.fn('detached hold')(function* (id: string, note: string) {
+    for (let silent = 0; silent < silentRounds;) {
+      const answer = yield* collect(id, env.waitSeconds, note)
+      if (answer.state === 'ended') return answer.code
+      silent = answer.state === 'silent' ? silent + 1 : 0
+    }
+
+    return exitStillRunning
   })
 
-  if (verb === 'wait') return yield* collect(rest[0] ?? '', Number(rest[1] ?? defaultWaitSeconds))
+  if (verb === 'wait') return (yield* collect(rest[0] ?? '', Number(rest[1] ?? env.waitSeconds))).code
   if (verb === 'stop' || verb === 'ls') {
     const answers = yield* everyWorker(parsed.workers, worker =>
       call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${answer}`)),
@@ -254,7 +289,126 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
     for (const answer of answers) if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
     return 0
   }
-  const fresh = rest.includes('--fresh')
+  const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '') {
+    const fresh = words.includes('--fresh')
+    const [project = '', ...filters] = words.filter(word => word !== '--fresh')
+    const listed = (yield* execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', snapshot.sha] })).split('\0')
+    const tests = listed.filter(
+      file =>
+        file.endsWith('.test.ts') &&
+        file.endsWith('.system.test.ts') === (project === 'system') &&
+        file.startsWith('verification/acceptance/') === (project === 'acceptance'),
+    )
+    const files =
+      project === typecheckEntry
+        ? [typecheckEntry]
+        : [...new Set(filters.flatMap(filter => (tests.includes(filter) ? [filter] : tests.filter(file => file.includes(filter)))))].sort()
+    const nothing = filters.filter(filter => !tests.some(file => file.includes(filter)))
+    if (nothing.length > 0)
+      return yield* new DetachedFailure({
+        message: `no ${project} test file matches ${nothing.join(', ')}`,
+        hint: 'Name a test file of this workspace, or part of its path.',
+      })
+    const id = (yield* digest.digestHex(Digest.sha256, utf8.encode([snapshot.sha, project, ...files].join('\n')))).slice(0, 16)
+    const fileList = utf8.encode(`${files.join('\n')}\n`)
+    const synced = yield* Clock.currentTimeMillis
+    for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
+    const hosts: Array<HostStatus> = []
+    for (const [at, outcome] of (yield* everyWorker(pauses.kept, worker =>
+      call(worker, ['status', id, snapshot.base], fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
+    )).entries()) {
+      if (outcome._tag === 'Success' && outcome.success.lacks === undefined) hosts.push(outcome.success)
+      else if (outcome._tag === 'Success')
+        yield* Console.error(
+          `[remote] ${outcome.success.workerId} has no ${outcome.success.lacks ?? ''}, which its queue needs: install it there (util-linux; on macOS \`brew install ${outcome.success.lacks ?? ''}\`)`,
+        )
+      else yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer; the others take its share`)
+    }
+    if (hosts.length === 0)
+      return yield* new NoHostTakesIt({
+        message: 'no host can take a run',
+        tried: parsed.workers.map(worker => worker.workerId),
+        hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or do what the lines above name.`,
+      })
+    const asked = yield* Clock.currentTimeMillis
+    if (joins({ hosts, files: files.length, fresh }))
+      yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
+    else {
+      const held = hosts.flatMap(host => (host.known === undefined ? [] : [{ workerId: host.workerId, attempt: host.known.attempt }]))
+      // Newer than any part a host nobody asked still holds (paused, or not answering): the verdict reads the newest only.
+      const attempt = Math.max(Math.floor(asked / 1000), ...held.map(part => part.attempt + 1))
+      if (held.length > 0)
+        yield* Console.error(`[remote] replacing the earlier run of these files: ${fresh ? 'asked with --fresh' : 'it can give no whole answer'}`)
+      const drop = (of: (workerId: string) => number | undefined) =>
+        everyWorker(pauses.kept, worker => {
+          const old = of(worker.workerId)
+          return old === undefined ? Effect.void : call(worker, ['drop', id, String(old)])
+        })
+      yield* drop(workerId => held.find(part => part.workerId === workerId)?.attempt)
+      const usable = hosts.filter(host => !host.diskFull)
+      if (usable.length === 0)
+        return yield* new NoHostTakesIt({
+          message: 'every host is under its free-disk floor',
+          hint: 'Make room there (`df -h ~/.cache`), then run it again.',
+          tried: hosts.map(host => host.workerId),
+        })
+      const parts = planParts({ files, hosts: usable }).map(part => (project === typecheckEntry ? { ...part, workers: typecheckWorkers } : part))
+      yield* Effect.forEach(
+        parts,
+        part =>
+          Effect.gen(function* () {
+            const host = hosts.find(candidate => candidate.workerId === part.workerId)
+            const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
+            if (host === undefined || worker === undefined) return
+            // Only what the host lacks travels: everything since the base, or since the newest main it has.
+            const have = host.hasBase ? [snapshot.base] : host.tip === '' ? [] : [host.tip]
+            const revs = [snapshot.sha, ...have.map(sha => `^${sha}`)].join('\n')
+            const pack = yield* exec({
+              binary: 'git',
+              args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
+              stdin: utf8.encode(`${revs}\n`),
+            })
+            const mine = utf8.encode(`${part.files.join('\n')}\n`)
+            const owner = (env.owner === '' ? path.basename(path.resolve('.')) : env.owner).replaceAll(/[^\w.-]/gu, '-')
+            yield* call(
+              worker,
+              [
+                'submit',
+                id,
+                snapshot.sha,
+                snapshot.base,
+                owner,
+                project,
+                String(part.workers),
+                String(mine.length),
+                String(files.length),
+                String(attempt),
+                note === '' ? '-' : Base64Url.encode(note),
+              ],
+              concat(mine, pack),
+            )
+            yield* Console.error(
+              `[remote] ${part.workerId}: ${String(part.files.length)} files on ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
+            )
+          }),
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.tapError(() => drop(() => attempt)))
+    }
+    yield* Console.error(
+      `[remote] ${String(snapshot.changed)} changed paths; snapshot ${String(synced - startedAt)} ms, hosts ${String(asked - synced)} ms, submit ${String((yield* Clock.currentTimeMillis) - asked)} ms`,
+    )
+    yield* Console.log(id)
+
+    return id
+  })
+  if ('runs' in asked) {
+    const snapshot = yield* snapshotCommit()
+    const ids = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
+    yield* Console.error(`[remote] this waits until it ends; if it is cut, nothing is lost: node --run test:remote -- wait <id> (${ids.join(', ')})`)
+    const codes = yield* Effect.forEach(ids, id => hold(id, asked.note ?? ''))
+
+    return codes.find(code => code !== 0 && code !== exitStillRunning) ?? Math.max(0, ...codes)
+  }
   const [project = '', ...filters] = rest.filter(word => word !== '--fresh')
   const wellFormed = project === typecheckEntry ? filters.length === 0 : ['unit', 'system', 'acceptance'].includes(project) && filters.length > 0
   if ((verb !== 'submit' && verb !== 'run') || !wellFormed || filters.some(filter => filter.startsWith('--'))) {
@@ -262,97 +416,8 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
     return 2
   }
 
-  const snapshot = yield* snapshotCommit()
-  const listed = (yield* execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', snapshot.sha] })).split('\0')
-  const tests = listed.filter(
-    file =>
-      file.endsWith('.test.ts') &&
-      file.endsWith('.system.test.ts') === (project === 'system') &&
-      file.startsWith('verification/acceptance/') === (project === 'acceptance'),
-  )
-  const files =
-    project === typecheckEntry
-      ? [typecheckEntry]
-      : [...new Set(filters.flatMap(filter => (tests.includes(filter) ? [filter] : tests.filter(file => file.includes(filter)))))].sort()
-  const nothing = filters.filter(filter => !tests.some(file => file.includes(filter)))
-  if (nothing.length > 0)
-    return yield* new DetachedFailure({
-      message: `no ${project} test file matches ${nothing.join(', ')}`,
-      hint: 'Name a test file of this workspace, or part of its path.',
-    })
-  const id = (yield* digest.digestHex(Digest.sha256, utf8.encode([snapshot.sha, project, ...files].join('\n')))).slice(0, 16)
-  const fileList = utf8.encode(`${files.join('\n')}\n`)
-  const synced = yield* Clock.currentTimeMillis
-  for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
-  const hosts: Array<HostStatus> = []
-  for (const [at, outcome] of (yield* everyWorker(pauses.kept, worker =>
-    call(worker, ['status', id, snapshot.base], fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
-  )).entries()) {
-    if (outcome._tag === 'Success' && outcome.success.lacks === undefined) hosts.push(outcome.success)
-    else if (outcome._tag === 'Success')
-      yield* Console.error(
-        `[remote] ${outcome.success.workerId} has no ${outcome.success.lacks ?? ''}, which its queue needs: install it there (util-linux; on macOS \`brew install ${outcome.success.lacks ?? ''}\`)`,
-      )
-    else yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer; the others take its share`)
-  }
-  if (hosts.length === 0)
-    return yield* new DetachedFailure({
-      message: 'no host can take a run',
-      hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or do what the lines above name.`,
-    })
-  const asked = yield* Clock.currentTimeMillis
-  if (joins({ hosts, files: files.length, fresh }))
-    yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
-  else {
-    const held = hosts.flatMap(host => (host.known === undefined ? [] : [{ workerId: host.workerId, attempt: host.known.attempt }]))
-    // Newer than any part a host nobody asked still holds (paused, or not answering): the verdict reads the newest only.
-    const attempt = Math.max(Math.floor(asked / 1000), ...held.map(part => part.attempt + 1))
-    if (held.length > 0)
-      yield* Console.error(`[remote] replacing the earlier run of these files: ${fresh ? 'asked with --fresh' : 'it can give no whole answer'}`)
-    const drop = (of: (workerId: string) => number | undefined) =>
-      everyWorker(pauses.kept, worker => {
-        const old = of(worker.workerId)
-        return old === undefined ? Effect.void : call(worker, ['drop', id, String(old)])
-      })
-    yield* drop(workerId => held.find(part => part.workerId === workerId)?.attempt)
-    const usable = hosts.filter(host => !host.diskFull)
-    if (usable.length === 0)
-      return yield* new DetachedFailure({ message: 'every host is under its free-disk floor', hint: 'Make room there (`df -h ~/.cache`), then run it again.' })
-    const parts = planParts({ files, hosts: usable }).map(part => (project === typecheckEntry ? { ...part, workers: typecheckWorkers } : part))
-    yield* Effect.forEach(
-      parts,
-      part =>
-        Effect.gen(function* () {
-          const host = hosts.find(candidate => candidate.workerId === part.workerId)
-          const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
-          if (host === undefined || worker === undefined) return
-          // Only what the host lacks travels: everything since the base, or since the newest main it has.
-          const have = host.hasBase ? [snapshot.base] : host.tip === '' ? [] : [host.tip]
-          const revs = [snapshot.sha, ...have.map(sha => `^${sha}`)].join('\n')
-          const pack = yield* exec({
-            binary: 'git',
-            args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
-            stdin: utf8.encode(`${revs}\n`),
-          })
-          const mine = utf8.encode(`${part.files.join('\n')}\n`)
-          const owner = (env.owner === '' ? path.basename(path.resolve('.')) : env.owner).replaceAll(/[^\w.-]/gu, '-')
-          yield* call(
-            worker,
-            ['submit', id, snapshot.sha, snapshot.base, owner, project, String(part.workers), String(mine.length), String(files.length), String(attempt)],
-            concat(mine, pack),
-          )
-          yield* Console.error(
-            `[remote] ${part.workerId}: ${String(part.files.length)} files on ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
-          )
-        }),
-      { concurrency: 'unbounded' },
-    ).pipe(Effect.tapError(() => drop(() => attempt)))
-  }
-  yield* Console.error(
-    `[remote] ${String(snapshot.changed)} changed paths; snapshot ${String(synced - startedAt)} ms, hosts ${String(asked - synced)} ms, submit ${String((yield* Clock.currentTimeMillis) - asked)} ms`,
-  )
-  yield* Console.log(id)
+  const id = yield* send(yield* snapshotCommit(), rest)
   if (verb === 'submit') return 0
 
-  return yield* collect(id, defaultWaitSeconds)
+  return (yield* collect(id, env.waitSeconds, '')).code
 })

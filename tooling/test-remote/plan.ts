@@ -17,8 +17,6 @@ const fallbackSeconds = (project: string) => {
       return 40
     case 'acceptance':
       return 20
-    case 'unit':
-      return 3
     default:
       return 10
   }
@@ -34,7 +32,6 @@ export const projectFiles = (project: string, files: ReadonlyArray<string>): Rea
         /^(packages|plugins|apps|deploy|docs|tooling|verification)\/[^/]+\/test\/.*\.system\.test\.ts$/u.test(file),
     )
   if (project === 'acceptance') return files.filter(file => /^verification\/acceptance\/test\/.*\.test\.ts$/u.test(file))
-  if (project === 'unit') return files.filter(file => file.endsWith('.test.ts') && !file.endsWith('.system.test.ts'))
   return files
 }
 

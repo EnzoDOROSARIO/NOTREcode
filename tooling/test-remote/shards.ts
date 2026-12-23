@@ -35,7 +35,7 @@ export const planShards = (input: {
 export const shardArgs = (shard: Shard): ReadonlyArray<string> => (shard.total > 1 ? [`--shard=${shard.index}/${shard.total}`, '--passWithNoTests'] : [])
 
 /**
- * How long one shard may run before the coordinator kills it. The unit project fits half an hour on any fleet worker; the
+ * How long one shard may run before the coordinator kills it. The typecheck and the preflight fit half an hour on any worker; the
  * `system` and `acceptance` projects drive real browsers, servers and CLIs and do not (2026-12-14: the system baseline's
  * two shards were both killed at 30 minutes, so `main-system/reds.txt` was never written and every gate counted main's
  * system reds as new). Their shard wall is 90 minutes, inside `main-system.ts`'s own `timeout 7200`: the run that first

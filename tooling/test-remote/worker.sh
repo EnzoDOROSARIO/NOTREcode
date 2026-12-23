@@ -2,6 +2,14 @@
 set -euo pipefail
 umask 077
 
+case ${1:-} in
+  system | acceptance | typecheck | preflight) ;;
+  *)
+    printf '[remote] worker.sh runs system, acceptance, typecheck and preflight, not "%s": unit files run through host.sh\n' "${1:-}" >&2
+    exit 2
+    ;;
+esac
+
 cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/notrecode/test-remote
 mkdir -p -- "$cache"
 # Take a test slot before the dependency cache, git commit or anything else: a busy host answers at once (exit 75) so the

@@ -137,22 +137,6 @@ const unknown = (arg: string) =>
     message: `test-select: unknown argument \`${arg}\``,
     hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead, --related, --red-before and --durations.',
   })
-/** Why the whole project runs, in the user's words, and what to do about it. */
-const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
-  switch (selection.reason) {
-    case 'toolchain':
-      return `${selection.paths.join(', ')} decides which files run, so nothing can be carried.`
-    case 'added':
-      return `${selection.paths.join(', ')} is new: no record can name a test file that loaded it.`
-    case 'deleted':
-      return `${selection.paths.join(', ')} is gone, and every record that read it is stale.`
-    case 'unrecorded-input':
-      return `${selection.paths.join(', ')} is not a module any record names, and a test file may read it without importing it.`
-    case 'no-record':
-      return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
-  }
-}
-
 /**
  * What the answer adds beyond the record, in the words the `Selection` uses: a change that touches a contributed command
  * or a generated table selects the files that read it, and the line says so, because those files have no recorded edge
@@ -166,7 +150,7 @@ const added = (selection: Extract<Selection, { _tag: 'Selected' }>) =>
 const summary = (selection: Selection) =>
   selection._tag === 'Full'
     ? [
-        `test-select: the whole unit project runs — ${reason(selection)}`,
+        `test-select: the whole unit project runs — ${TestSelectCore.fullReason(selection)}`,
         selection.reason === 'no-record'
           ? 'Record the map once with `node --run test:record`, or run `node --run test:select --run`.'
           : 'Run the whole project: `node --run test:select --run`.',
@@ -180,7 +164,9 @@ const summary = (selection: Selection) =>
           `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)${added(selection)}`,
           ...(selection.bounded === undefined
             ? []
-            : [`test-select: bounded, not the whole project — ${reason({ _tag: 'Full', reason: selection.bounded.reason, paths: selection.bounded.paths })}`]),
+            : [
+                `test-select: bounded, not the whole project — ${TestSelectCore.fullReason({ _tag: 'Full', reason: selection.bounded.reason, paths: selection.bounded.paths })}`,
+              ]),
           ...(selection.estimate === undefined
             ? []
             : [

@@ -272,7 +272,7 @@ report() { # ID
   [[ -f $dir/rc ]] && echo "rc $(cat "$dir/rc")"
   [[ -f $dir/workers ]] && echo "workers $(cat "$dir/workers")"
   [[ -f $dir/load ]] && echo "load $(sed 's/.*average[s]*: *//' "$dir/load")"
-  echo "whole $(cat "$dir/whole")"; echo "attempt $(cat "$dir/attempt")"; echo "project $(cat "$dir/project")"
+  echo "whole $(cat "$dir/whole")"; echo "attempt $(cat "$dir/attempt")"; echo "project $(cat "$dir/project")"; echo "note $(cat "$dir/note" 2>/dev/null || echo -)"
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids queued | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
@@ -298,7 +298,7 @@ case $verb in
     touch "$root/durations.tsv"; awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
     exit 0;;
   submit)
-    # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT; stdin: the file list, then the pack.
+    # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -); stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
     command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
     id=$1; valid_id "$id"; dir=$runs/$id
@@ -309,7 +309,7 @@ case $verb in
     git -C "$root/repo.git" index-pack --stdin --fix-thin >/dev/null || exit 73
     git -C "$root/repo.git" update-ref "refs/runs/$id" "$2" || exit 73
     git -C "$root/repo.git" merge-base --is-ancestor refs/heads/main "$3" 2>/dev/null || ! git -C "$root/repo.git" rev-parse -q --verify refs/heads/main >/dev/null && git -C "$root/repo.git" update-ref refs/heads/main "$3"
-    printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"
+    printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
     now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo queued >"$part/state"
     # The rename is the admission: a second identical request finds the folder and joins it. `mv -T` is GNU only.
     if perl -e 'exit(rename($ARGV[0], $ARGV[1]) ? 0 : 1)' "$part" "$dir"; then echo submitted

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Stream } from 'effect'
+import { Base64Url } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { joins, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
 
@@ -98,6 +99,12 @@ describe('the verdict of a detached run', () => {
     assert.include(verdictOf([green, twice]), { _tag: 'Incomplete', unheard: 1 })
   })
 
+  it('keeps what a narrowed run left out, and reads a run without a note as whole', () => {
+    assert.strictEqual(report('one', ['state done', `note ${Base64Url.encode('Narrowed: 1 file')}`]).note, 'Narrowed: 1 file')
+    assert.strictEqual(report('one', ['state done', 'note -']).note, '')
+    assert.strictEqual(green.note, '')
+  })
+
   it('names each red test', () => {
     const red = report('two', ['state done', 'rc 1', 'whole 2', 'want b.test.ts', done('b.test.ts', 'failed'), '@@log', 'AssertionError'])
     assert.deepStrictEqual(verdictOf([green, red]).reds, ['b.test.ts > breaks'])
@@ -106,7 +113,7 @@ describe('the verdict of a detached run', () => {
 })
 
 /** The stub's parts and their checks: about 40 client and host processes, too many for one row on a loaded host. */
-const parts = { verdict: 12, queue: 6, gate: 3, hosts: 9 }
+const parts = { verdict: 12, queue: 6, gate: 3, hosts: 9, verbs: 8 }
 
 describe.concurrent('the detached client and its host script', () => {
   // `queue` has a real `stop` and a real time limit: each gives a run 2 s to end by itself.

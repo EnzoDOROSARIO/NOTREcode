@@ -2,7 +2,7 @@
 # detached-stub.sh [<part>]: the real client (main.ts submit, wait, stop) and the real host.sh over a fake `ssh` that runs the
 # command on this machine with a home per host, and a fake `pnpm` whose install writes a small vitest. That vitest reads
 # the test files it is given: RED fails, HOLD waits for a file, SILENT ends green without a word about the file. Every
-# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts) share
+# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts, verbs) share
 # nothing, so the test runs them side by side; without one all run.
 set -u
 PART=${1:-}
@@ -18,6 +18,8 @@ finish() {
   rm -rf "$T"
 }
 trap finish EXIT
+# This test may itself run inside a detached run, whose switches would reach the queue under test.
+unset ${!NOTRECODE_TEST_DETACHED_@}
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none
 mkdir -p "$T/bin" "$T/w/t" "$T/w/tooling/test-remote"
 cat >"$T/bin/ssh" <<'E'
@@ -31,6 +33,11 @@ E
 cat >"$T/vitest.mjs" <<'E'
 import fs from 'node:fs'
 let rc = 0
+if (process.argv[2] === 'list') {
+  const files = fs.readdirSync('t').map(name => ({ file: `${process.cwd()}/t/${name}` }))
+  fs.writeFileSync(process.argv.find(arg => arg.startsWith('--json=')).slice(7), JSON.stringify(files))
+  process.exit(0)
+}
 for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))) {
   const text = fs.readFileSync(file, 'utf8'), at = Date.now(), red = text.includes('RED')
   fs.appendFileSync(`${process.env.STUB}/ran`, `${file}\n`)
@@ -145,5 +152,30 @@ for _ in $(seq 1 200); do grep -q repacked "$T/a/d/drain.log" 2>/dev/null && bre
 check "the packs become one when nothing runs, and ls says the size" 'grep -q "now 1 packs" "$T/a/d/drain.log" && remote ls | grep -q "MB in 1 packs"'
 out=$(remote run unit t/one.test.ts t/two.test.ts); rc=$?
 check "and the next run still finds its commits" '[ $rc = 0 ]'
+fi
+
+if want verbs; then
+hosts a=a; : >"$T/ran"; echo '// verbs' >t/one.test.ts
+out=$(remote unit t/one.test.ts t/two.test.ts --typecheck); rc=$?
+check "the older verb runs on the queue, with the typecheck beside it" '[ $rc = 0 ] && [ "$(echo "$out" | grep -c "^Green")" = 2 ]'
+again=$(remote unit t/one.test.ts t/two.test.ts); rc=$?
+check "and the same command again takes the answer it left" '[ $rc = 0 ] && [ "$(ran one.test)" = 1 ] && echo "$again" | grep -q "^Green: 2 files, 2 tests"'
+touch type-error; out=$(remote unit t/one.test.ts --typecheck); rc=$?; rm type-error
+check "green tests beside a red typecheck are red" '[ $rc = 1 ] && echo "$out" | grep -q "^Green: 1 files, 1 tests" && echo "$out" | grep -q "error TS1"'
+out=$(remote unit t/silent.test.ts --typecheck); rc=$?
+check "and so is a file that never finished beside a green typecheck" '[ $rc = 1 ] && echo "$out" | grep -q "^Incomplete" && echo "$out" | grep -q "^Green: 1 files"'
+NOTRECODE_TEST_DETACHED_WAIT_SECONDS=0 remote unit t/hold.test.ts >"$T/held" & held=$!
+for _ in $(seq 1 200); do [ "$(grep -c "Still running" "$T/err")" -ge 2 ] && break; sleep 0.05; done
+kill -0 $held; alive=$?; touch "$T/go"; wait $held; rc=$?; rm "$T/go"
+check "it holds through every wait that ends first, and answers once" '[ $alive = 0 ] && [ $rc = 0 ] && grep -q "^Green: 1 files" "$T/held"'
+hosts a=a,b=b; touch "$T/off-a" "$T/off-b"; echo '// nobody' >t/one.test.ts; remote unit t/one.test.ts >/dev/null; rc=$?
+check "no host takes it: refused by default, with the way to run it here" '[ $rc != 0 ] && grep -q "workers tried: a, b" "$T/err" && grep -q -- "--allow-local" "$T/err" && [ "$(ran one.test)" = 2 ]'
+mkdir -p node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; remote unit t/one.test.ts --allow-local >/dev/null; rc=$?
+check "and runs here when that was asked for" '[ $rc = 0 ] && grep -q "running here instead" "$T/err" && [ "$(ran one.test)" = 3 ]'
+# A new module: no record can say who loads it, so the selector answers "everything" and the run is narrowed.
+rm "$T/off-a" "$T/off-b"; hosts a=a; mkdir -p .jj; echo .jj >>.git/info/exclude; echo '// new' >t/new.test.ts; : >mod.ts
+printf '#!/usr/bin/env bash\ncase "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; esac\n' "$T/w" >"$T/bin/jj"; chmod +x "$T/bin/jj"
+out=$(remote unit --changed); rc=$?; id=$(echo "$out" | head -1); later=$(remote wait "$id" 20)
+check "a change no record can answer for runs the new test alone, and the last line counts the rest, also for a later wait" '[ $rc = 0 ] && echo "$out" | grep -q "^Green (narrowed): 1 files" && echo "$out" | tail -1 | grep -q "^Narrowed: 1 unit files in this run, 5 left" && [ "$(echo "$later" | tail -1)" = "$(echo "$out" | tail -1)" ] && [ "$(ran new.test)" = 1 ]'
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

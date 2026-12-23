@@ -3,15 +3,16 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Cause, Clock, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
+import { Cause, Clock, Config, Console, Effect, Fiber, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, HostRoster, makeCoordinator } from '../../plugins/fleet/src/index.ts'
 import { PreflightStamp } from '../preflight/stamp.ts'
 import { bootstrap, bootstrapInput } from './bootstrap.ts'
+import { ChangedFiles } from './changed.ts'
 import { detached, detachedUsage, detachedVerbs } from './detached-main.ts'
-import { select, TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
-import { allowLocalFrom, fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, usage } from './route.ts'
+import { TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
+import { allowLocalFrom, fromSelection, localSteps, parseRequest, queuedRuns, routeWithoutWorkers, type TestRequest, unitRuns, usage } from './route.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
 import { parseDurations, planShardCount, projectFiles } from './plan.ts'
 import { runShardQueue } from './queue.ts'
@@ -145,40 +146,27 @@ const runHere = Effect.fn('remote tests local fallback')(function* (input: {
   return exitCode
 })
 
-/** The stack `node --run check` reads: everything since this workspace left main, committed or not. */
-const stackBase = 'fork_point(@ | main@origin)'
-
-/** `--changed`: the files `checks.select` answers for the stack, the same selector the landing's affected gate asks. */
-const selectChanged = Effect.fn('remote tests select')(function* (input: { readonly request: TestRequest; readonly root: string }) {
-  const answer = yield* select({ directory: input.root, base: stackBase }).pipe(
-    Effect.mapError(failure => new RemoteTestFailure({ message: failure.message, hint: failure.hint })),
-  )
-  const chosen = fromSelection({ request: input.request, selection: answer.selection })
-  yield* Console.error(chosen.note)
-
-  return chosen.request
-})
-
 const selectFailure = (failure: { readonly message: string; readonly hint?: string }) =>
   new RemoteTestFailure({ message: failure.message, hint: failure.hint ?? 'Run `node --run test:select` here to see why the selection cannot be read.' })
 
-/**
- * The preflight's test plan, the one a landing gate runs: the files `checks.select` picks for the stack, plus every tree
- * guard. A full selection is the one answer a gate never runs whole (it runs a floor within its `--wall` budget), so the
- * preflight runs the guards and leaves the rest to the gate.
- */
+/** `--changed`: the unit files the workspace's change needs, and what was left out of them. */
+const selectChanged = Effect.fn('remote tests select')(function* (input: { readonly request: TestRequest; readonly root: string }) {
+  const changed = yield* ChangedFiles.of({ root: input.root, over: 'refuse' }).pipe(Effect.mapError(selectFailure))
+  const chosen = fromSelection({ request: input.request, files: changed.files })
+  yield* Console.error(chosen.note)
+
+  return { request: chosen.request, left: changed.left }
+})
+
+/** The preflight's test plan: the unit files the change needs, cut as a landing gate cuts them, plus every tree guard. */
 const gatePlan = Effect.fn('remote tests preflight plan')(function* (root: string) {
-  const answer = yield* select({ directory: root, base: stackBase }).pipe(Effect.mapError(selectFailure))
-  const selected = answer.selection._tag === 'Selected' ? answer.selection.files : []
+  const { files: selected, left } = yield* ChangedFiles.of({ root, over: 'cut' }).pipe(Effect.mapError(selectFailure))
   const picked = TestSelectCore.treeGuardsIn(selected)
   const guards = picked.length > 0 ? picked : TestSelectCore.treeGuardsIn(yield* TestSelectCore.unitFiles(root).pipe(Effect.mapError(selectFailure)))
   const files = [...new Set([...selected, ...guards])]
-  const note =
-    answer.selection._tag === 'Full'
-      ? `[preflight] checks.select chose the whole unit project (${answer.selection.reason}): running the ${guards.length} tree guards, the landing gate runs its budgeted floor`
-      : `[preflight] the gate's test plan: ${selected.length} selected unit file${selected.length === 1 ? '' : 's'} and ${guards.length} tree guards (${files.length} files)`
+  const note = `[preflight] the gate's test plan: ${String(files.length)} unit files, ${String(guards.length)} of them tree guards`
 
-  return { files, guards, note }
+  return { files, guards, note, left }
 })
 
 const taskKey = (label: string, shard: Shard) => `${label}:${String(shard.index)}/${String(shard.total)}`
@@ -203,15 +191,13 @@ const program = Effect.gen(function* () {
     yieldLane: parsedRequest.yieldLane,
     allowLocal: parsedRequest.allowLocal,
   }
-  const request = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : asked
+  const { request, left } = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : { request: asked, left: undefined }
   if (request.project === 'none' && !request.typecheck) return 0
   const preflight = request.project === 'preflight'
   // The preflight also runs the gate's test plan, and its identity is read now, before any file is synced.
   const plan = preflight ? yield* gatePlan(root) : undefined
   if (plan !== undefined) yield* Console.error(plan.note)
   const identity = plan === undefined ? undefined : yield* PreflightStamp.identify({ root, plan })
-  const testProject = plan === undefined ? request.project : 'unit'
-  const testFiles = plan === undefined ? request.files : plan.files
   const shardTimeoutOverride = shardTimeoutSeconds(yield* Config.String('NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS').pipe(Config.withDefault('')))
   const configured = yield* Config.all({
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
@@ -224,6 +210,23 @@ const program = Effect.gen(function* () {
     workerBusyGiveUpMs: Config.Number('NOTRECODE_TEST_REMOTE_BUSY_GIVE_UP_MS').pipe(Config.withDefault(90_000)),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
+  if (request.project === 'unit' && (configured.screenshots !== '' || configured.commandBudget !== ''))
+    return yield* new RemoteTestFailure({
+      message: 'a unit run brings no recorded file (screenshot, command budget) back from the host',
+      hint: 'Record that one file here: `pnpm exec vitest run --project unit <test file>` with the same variable. A system or acceptance test that records still runs on a host: `node --run test:remote -- system <test file>`.',
+    })
+  const queued = queuedRuns(request)
+  if (queued.length > 0) {
+    const code = yield* detached({ runs: queued, note: left }).pipe(
+      Effect.catchTag('NoHostTakesIt', none => runHere({ request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal, root })),
+    )
+    if (left !== undefined) yield* Console.log(left)
+
+    return code
+  }
+  // The gate's test plan waits in the queue on the hosts while the static checks run as this command's one job.
+  const planned =
+    plan === undefined || plan.files.length === 0 ? undefined : yield* detached({ runs: unitRuns(plan.files), note: plan.left }).pipe(Effect.forkScoped)
   const { parsed, home } = yield* configuredWorkers(root)
   if (parsed._tag === 'Unconfigured') {
     return yield* runHere({ request, reason: parsed.message, workersTried: [], contextHint: parsed.hint, allowLocal, root })
@@ -297,7 +300,8 @@ const program = Effect.gen(function* () {
       root,
     })
   }
-  const hasTests = plan === undefined ? request.project !== 'none' : plan.files.length > 0
+  const hasTests = !preflight
+  const testProject = request.project
   const priorText = request.stateFile === undefined ? '' : yield* fs.readFileString(request.stateFile).pipe(Effect.orElseSucceed(() => ''))
   const prior = priorText === '' ? undefined : parseBaselineState(priorText)
   let totalShards = 1
@@ -325,7 +329,7 @@ const program = Effect.gen(function* () {
   }
   const single = preflight ? 'preflight' : 'typecheck'
   const jobEntries: Array<{ readonly label: string; readonly shard: Shard; readonly job: ReadonlyArray<string> }> = [
-    ...pendingTestShards.map(shard => ({ label: testProject, shard, job: [testProject, ...testFiles] })),
+    ...pendingTestShards.map(shard => ({ label: testProject, shard, job: [testProject, ...request.files] })),
     ...(request.typecheck || preflight ? [{ label: single, shard: { index: 1, total: 1 }, job: [single] }] : []),
   ]
   const jobByKey = new Map(jobEntries.map(entry => [taskKey(entry.label, entry.shard), entry.job]))
@@ -506,10 +510,15 @@ const program = Effect.gen(function* () {
     if (worker.success.code !== 0)
       return yield* new RemoteTestFailure({ message: `SSH cleanup on ${worker.success.workerId} returned ${worker.success.code}`, hint: sshHint })
   }
+  if (planned !== undefined) {
+    const code = yield* Fiber.join(planned)
+    if (exitCode === 0) exitCode = code
+  }
   if (identity !== undefined && exitCode === 0) {
-    const stamp = yield* PreflightStamp.write({ root, identity, steps: labels })
+    const stamp = yield* PreflightStamp.write({ root, identity, steps: planned === undefined ? labels : ['unit', ...labels] })
     yield* Console.error(`[preflight] green: stamped ${path.relative(root, stamp)}`)
   }
+  if (plan?.left !== undefined) yield* Console.log(plan.left)
 
   return exitCode
 })

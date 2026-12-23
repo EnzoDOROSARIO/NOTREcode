@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { allowLocalFrom, fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, typecheckWorker, usage } from '../route.ts'
+import { allowLocalFrom, fromSelection, localSteps, parseRequest, queuedRuns, routeWithoutWorkers, type TestRequest, typecheckWorker, usage } from '../route.ts'
 
 describe('what a test:remote run asks for', () => {
   it('takes the unit project, file filters and --typecheck in any order', () => {
@@ -152,20 +152,46 @@ describe('what --changed runs, from the answer checks.select gave', () => {
   const request: TestRequest = { project: 'unit', typecheck: true, files: [] }
 
   it('runs the selected files', () => {
-    const chosen = fromSelection({ request, selection: { _tag: 'Selected', files: ['a.test.ts', 'b.test.ts'], recorded: 2, unrecorded: [] } })
+    const chosen = fromSelection({ request, files: ['a.test.ts', 'b.test.ts'] })
     assert.deepEqual(chosen.request, { project: 'unit', typecheck: true, files: ['a.test.ts', 'b.test.ts'] })
     assert.include(chosen.note, '2 unit files')
   })
 
-  it('runs the whole unit project when the selector chose a full run', () => {
-    const chosen = fromSelection({ request, selection: { _tag: 'Full', reason: 'no-record', paths: [] } })
-    assert.deepEqual(chosen.request, { project: 'unit', typecheck: true, files: [] })
-    assert.include(chosen.note, 'no-record')
+  it('runs no test when nothing is selected, and keeps the typecheck', () => {
+    const chosen = fromSelection({ request, files: [] })
+    assert.deepEqual(chosen.request, { project: 'none', typecheck: true, files: [] })
+  })
+})
+
+describe('the requests the detached queue takes', () => {
+  const unit: TestRequest = { project: 'unit', typecheck: true, files: ['a.test.ts'] }
+
+  it('takes named unit files and the typecheck, as one run each', () => {
+    assert.deepEqual(queuedRuns(unit), [['unit', 'a.test.ts'], ['typecheck']])
+    assert.deepEqual(queuedRuns({ project: 'none', typecheck: true, files: [] }), [['typecheck']])
   })
 
-  it('runs no test when nothing is selected, and keeps the typecheck', () => {
-    const chosen = fromSelection({ request, selection: { _tag: 'Selected', files: [], recorded: 0, unrecorded: [] } })
-    assert.deepEqual(chosen.request, { project: 'none', typecheck: true, files: [] })
+  it('splits many files into runs that each end in time, and drops none', () => {
+    const files = Array.from({ length: 101 }, (_, index) => `${String(index)}.test.ts`)
+    const runs = queuedRuns({ ...unit, typecheck: false, files })
+    assert.deepEqual(
+      runs.map(run => run.length - 1),
+      [50, 50, 1],
+    )
+    assert.deepEqual(
+      runs.flatMap(run => run.slice(1)),
+      files,
+    )
+  })
+
+  it('leaves system, acceptance and preflight to the shards', () => {
+    for (const project of ['system', 'acceptance', 'preflight'] as const) assert.deepEqual(queuedRuns({ ...unit, project }), [])
+  })
+
+  it('refuses the shard options on a unit run: the queue splits it', () => {
+    for (const option of ['--shards', '--state', '--durations', '--yield-lane'])
+      assert.equal(parseRequest(['unit', 'a.test.ts', option, option === '--shards' ? '2' : 'f'])._tag, 'Usage')
+    assert.equal(parseRequest(['system', 'a.test.ts', '--shards', '2'])._tag, 'Request')
   })
 })
 

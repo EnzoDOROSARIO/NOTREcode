@@ -194,7 +194,6 @@
     "tooling/test-remote/detached-main.ts → ../../plugins/fleet/src/index.ts",
     "tooling/test-remote/main.ts → ../../plugins/fleet/src/index.ts",
     "tooling/test-remote/main.ts → ../../plugins/project-checks/src/test-select.ts",
-    "tooling/test-remote/route.ts → ../../plugins/project-checks/src/contracts.ts",
     "tooling/test-remote/runner.ts → ../../plugins/fleet/src/index.ts",
     "tooling/test-remote/snapshot.ts → ../../plugins/fleet/src/snapshot.ts",
     "tooling/test-remote/test/runner.test.ts → ../../../plugins/fleet/test/cluster.ts",

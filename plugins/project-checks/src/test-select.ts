@@ -1516,6 +1516,22 @@ export class QuarantineSelect {
   static readonly released = quarantineReleased
 }
 
+/** Why the whole project runs, in the user's words, and what to do about it. */
+const fullReason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
+  switch (selection.reason) {
+    case 'toolchain':
+      return `${selection.paths.join(', ')} decides which files run, so nothing can be carried.`
+    case 'added':
+      return `${selection.paths.join(', ')} is new: no record can name a test file that loaded it.`
+    case 'deleted':
+      return `${selection.paths.join(', ')} is gone, and every record that read it is stale.`
+    case 'unrecorded-input':
+      return `${selection.paths.join(', ')} is not a module any record names, and a test file may read it without importing it.`
+    case 'no-record':
+      return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
+  }
+}
+
 /** The selector's pure core and its readers, for a caller that brings its own change and record (verification/bench/test-select). */
 export class TestSelectCore {
   static readonly textAt = textAt
@@ -1523,6 +1539,7 @@ export class TestSelectCore {
   static readonly unitFiles = unitFiles
   /** The tree guards among a list of unit files: what the preflight adds to a selection that carries none. */
   static readonly treeGuardsIn = treeGuardsIn
+  static readonly fullReason = fullReason
   static readonly answer = answer
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces

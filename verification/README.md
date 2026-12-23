@@ -33,9 +33,9 @@ node --run test:remote -- acceptance 13
 
 Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
 wrote them, ends with one merged report (a status line and the tail of each worker's transcript) and returns the first
-failing shard's exit code. When no worker answers the run refuses and names the workers it tried; `system`,
-`acceptance` and `preflight` never run on this machine, and a `unit` batch or `typecheck` runs here only with an
-explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`).
+failing shard's exit code. When no worker answers the run refuses and names the workers it tried; nothing
+runs on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`). A `system` or
+`acceptance` run drives browsers and served processes, so allow it here only for a file you name; `preflight` never runs here.
 
 ### Unit batches off a loaded machine
 
@@ -46,9 +46,12 @@ node --run test:remote -- typecheck
 ```
 
 `--changed` asks `checks.select` (the selector the landing's affected gate uses) which unit files the stack since
-`fork_point(@ | main@origin)` must run; a full-run answer sends the whole unit project, an empty one sends only the
-typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the worker with the most `slots`, beside the
-shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
+`fork_point(@ | main@origin)` must run; an empty answer sends only the
+typecheck. When the workspace's record cannot answer (a new module, a toolchain file, a workspace that ran only a few
+tests), it runs the touched tests, the tree guards and the tests nearest the change, and the last line says how many
+files were left to the unit run on main, and why. A change that reaches more than 600 files is refused: name the files. `--typecheck` runs the whole-repository typecheck beside the tests. Unit files and the typecheck wait in a queue
+on the hosts and survive a cut command: run the same command again to join them
+([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)). For `system` and `acceptance`, each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
 default 2), whichever machine sent them; the next run waits for a free slot. A host paused on this installation's
 fleet (`notre fleet pause <host>`) takes no run until it is resumed or its pause ends: `"host": "<fleet host id>"`
 names it when the worker's `name` differs, and the run prints each worker it skipped. When no worker is configured, none answers

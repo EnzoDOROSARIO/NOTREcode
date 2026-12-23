@@ -50,6 +50,11 @@ interface BudgetInput {
   readonly maxFileSeconds: number
   /** What one more file costs beyond its recorded time (import, transform, setup). */
   readonly fileOverheadSeconds: number
+  /**
+   * Leaves tier 6 out however much budget is left (default: it fills the budget). For a run an agent waits for: when the
+   * record cannot answer, that tier is the whole project, and nothing connects it to the change.
+   */
+  readonly deferOthers?: boolean | undefined
   /** A test file's source, by path relative to the checkout (`''` when unreadable). */
   readonly text: (file: string) => Effect.Effect<string>
 }
@@ -179,7 +184,9 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
     } else deferred.push(file)
   }
   let spent = 0
-  for (const file of [...shortestFirst(redBefore), ...shortestFirst(near), ...shortestFirst(importers), ...shortestFirst(others)]) {
+  if (input.deferOthers === true) deferred.push(...others)
+  const fill = [redBefore, near, importers, input.deferOthers === true ? [] : others]
+  for (const file of fill.flatMap(shortestFirst)) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)
       spent += costOf(file)

@@ -1,5 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- the detached run's pure half: the entry point and the tests share the split, the host's answer and the verdict. */
-import { Option, Schema } from 'effect'
+import { Option, Result, Schema } from 'effect'
+import { Base64Url } from 'effect/encoding'
 
 interface KnownPart {
   readonly attempt: number
@@ -164,6 +165,8 @@ export interface PartReport {
   readonly project: string
   /** Counts the times this request was sent again; a part of an older one says nothing about the newest. */
   readonly attempt: number
+  /** What a narrowed run left out and why; empty for a run of exactly the files somebody named. */
+  readonly note: string
   readonly results: ReadonlyArray<FileReport>
   readonly log: ReadonlyArray<string>
 }
@@ -206,6 +209,7 @@ export const parseReport = (workerId: string, text: string): PartReport => {
     whole: Number(fields.get('whole') ?? 0),
     project: fields.get('project') ?? '',
     attempt: Number(fields.get('attempt') ?? 0),
+    note: Result.getOrElse(Base64Url.decodeString((fields.get('note') ?? '-').replace(/^-$/u, '')), () => ''),
     results,
     log: logAt === -1 ? [] : lines.slice(logAt + 1),
   }

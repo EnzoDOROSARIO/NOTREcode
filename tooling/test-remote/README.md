@@ -3,11 +3,11 @@
 `node --run test:remote -- <unit|system|acceptance> [--typecheck] [--changed] [--allow-local] [file filters]` runs a test
 project (and the typecheck) on other machines. This directory is
 that harness; [verification/README.md](../../verification/README.md#run-heavy-tests-on-a-remote-worker) is what a user
-runs. With no worker answering, the run refuses and names the workers it tried and how to retry; a `unit` batch or
-`typecheck` runs on this machine only with explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`),
-while `system`, `acceptance` and `preflight` never run here. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
+runs. With no worker answering, the run refuses and names the workers it tried and how to retry; nothing runs
+on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`), and `preflight` never
+does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
 named, the steps the lander regenerates reported apart) as one job on the roomiest worker, and never on this machine.
-Beside it, the gate's test plan runs sharded over every worker: the unit files `checks.select` picks since
+Beside it, the gate's test plan runs in the hosts' queue ([below](#a-run-that-outlives-its-caller)): the unit files `checks.select` picks since
 `fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). When both are green it writes
 `.notrecode/preflight/<merged tree>.json` (keyed by `@` merged onto main@origin), the stamp `notre landing enqueue` asks for (`LANDQ_PREFLIGHT_STAMP=0` skips that check:
 the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
@@ -16,7 +16,8 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.ts`      | the run: inventory the workspace, enroll each configured worker, queue the planned shards (and typecheck/preflight job), stream every attempt, merge one report, write the partial state, exit with the first failure                                                                                           |
 | `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle, points the worker at the host's shared blob cache (`$XDG_CACHE_HOME/notrecode/test-remote/blobs`) and stops that worker when the sender's stdin closes                                                                                     |
-| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`, `--allow-local`), and where it runs when no worker answers: refuses by default naming the workers tried; local opt-in runs only a unit batch or typecheck, `system`/`acceptance`/`preflight` never                                |
+| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`, `--allow-local`), and where it runs when no worker answers: refuses by default naming the workers tried; the local opt-in runs anything but `preflight`                                                                           |
+| `changed.ts`   | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                                                                                                     |
 | `worker.ts`    | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and each worker's join timeout (60 s default, `joinTimeoutSeconds` in the file, `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS` overrides); no machine is named in the repository |
 | `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                                                                                                                        |
 | `plan.ts`      | `--shards auto` sizing (recorded durations, else file count; about 15 minutes of wall per shard) and the duration parser                                                                                                                                                                                        |
@@ -28,6 +29,11 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 | `test/`        | the unit tests for those pieces                                                                                                                                                                                                                                                                                 |
 
 ## A run that outlives its caller
+
+`unit <files>`, `unit --changed`, `typecheck` and the preflight's test plan all run this way: the command submits, waits
+until every run has ended and exits with the first red. If it is cut, the same command again joins the runs it left. More
+than 50 unit files become several runs, so none meets the time limit. `system`, `acceptance` and the preflight's static
+checks still run as shards through `worker.sh`.
 
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
 later, from any workspace: exit 0 green, 1 red, 75 still running. `run` does both. An agent whose command is cut, or
@@ -49,16 +55,28 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
   Runs that had started before keep their workers.
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
-  runs. `test:remote -- ls` says how big they are.
-- A host paused in the fleet roster (`notre fleet pause`) takes no new run; `wait` still reads what it holds.
+  runs. `test:remote -- ls` says how big they are. Only the stub test has exercised this so far: it has not yet run on a real host.
+- A host a person paused in the fleet roster takes no new run; `wait` still collects what it already holds.
 - A host needs `flock`; one without it is left out by name, with what to install.
 - **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not
   answer makes the verdict `Incomplete`.
 - A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
-  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), and nothing starts under 3 GB of free disk (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`).
+  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), one wait lasts 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 3 GB of free disk (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`).
 
 `detached-main.ts` is the client, `detached.ts` the split over hosts and the verdict, `detached-reporter.ts` the line each
 finished file writes.
+
+### A narrowed run
+
+`unit --changed` and the preflight take the files `checks.select` picks. It can only say "everything" when the change adds
+or deletes a module, touches the toolchain, or when the workspace's own record knows few files, which is the usual case.
+Then `changed.ts` makes the landing gate's cut (900 recorded seconds): the touched test files, a new one always, the tree
+guards, the tests of a touched package and the tests that import a changed module by name. Unlike the gate it does not
+fill the budget with files nothing connects to the change. **A test that reaches the change only through other modules, in
+another package, is left to the unit run on main.** The verdict says so: `Green (narrowed)`, then a last line with the
+files that ran, the files left and why. `wait <id>` prints that line too. The 40 changes landed before 2026-12-23 need 66
+to 292 of 3,104 unit files this way. Above 600 files `--changed` refuses and says to name them; the preflight cuts to the
+gate's budget instead.
 
 ## The snapshot has no history, so the worker commits it
 
@@ -95,7 +113,7 @@ whole wall waiting. A wall or host failure is retried once on another worker. Wi
 partial result (reds of finished shards, shards not run) and the next tick runs only the missing shards. The worker's
 own kill is only a backstop an hour past that wall.
 
-`unit` and `typecheck` shards are killed after 30 minutes; `system` and `acceptance` get 90 minutes, because they drive
+`typecheck` and `preflight` jobs are killed after 30 minutes; `system` and `acceptance` get 90 minutes, because they drive
 real browsers, served processes and CLIs (2026-12-14: both `system` shards of the baseline run were killed at 30, then the
 outer 60-minute `timeout` in `main-system.ts` killed the 60-minute retry one second before its shards' own wall, with both
 still going after 59 minutes, so `main-system/reds.txt` was never written and every gate counted main's system reds as

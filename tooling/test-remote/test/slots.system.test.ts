@@ -58,7 +58,7 @@ describe('the runs one host takes at once', () => {
 
         const script = yield* path.fromFileUrl(worker)
         const run = yield* spawner.spawn(
-          ChildProcess.make('bash', [script, 'unit'], {
+          ChildProcess.make('bash', [script, 'system'], {
             cwd: workspace,
             env: {
               XDG_CACHE_HOME: path.join(root, 'cache-home'),
@@ -110,7 +110,7 @@ describe('a host whose lander is gating', () => {
       yield* fs.makeDirectory(gateShards)
       if (input.gateShardPid !== undefined) yield* fs.writeFileString(path.join(gateShards, input.gateShardPid), '')
       const run = yield* spawner.spawn(
-        ChildProcess.make('bash', [yield* path.fromFileUrl(worker), 'unit'], {
+        ChildProcess.make('bash', [yield* path.fromFileUrl(worker), 'system'], {
           cwd: workspace,
           env: {
             XDG_CACHE_HOME: path.join(root, 'cache-home'),
