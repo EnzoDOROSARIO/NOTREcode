@@ -5,8 +5,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * Publication (integration-queue-step2 S4): the queue host's half of a landing, decision for decision as `landq.sh`
  * (`push_lock_*`, `push_mutex_*`, `fetch_verified`, `push_verified`, `verify_landing`). A lander never pushes main: it
  * prints `LANDED <token> <sha>` and leaves the commit in its clone. This host checks the token against the lane's push
- * lock and its own consumer lock, fetches each verified commit, proves main is its ancestor and pushes fast-forward only,
- * one batch at a time under the push mutex. Nothing is ever forced; a main that moved re-gates instead of refusing.
+ * lock and its own consumer lock, fetches each verified commit and pushes fast-forward only, one batch at a time under the
+ * push mutex. Nothing is ever forced; a main that moved re-gates instead of refusing.
  */
 
 /** Why a verified commit was not pushed: the shell's PUSH_WHY words, which the ledger and the requeue read. */
@@ -214,23 +214,31 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return error
   })
 
-  /** `push_verified`: fetch main, prove it is an ancestor of the commit, push fast-forward only. */
+  /**
+   * `push_verified`: a push without force is the proof that main is an ancestor of the commit (git refuses it otherwise,
+   * and origin moves main only from the commit git compared with), so main is read only to say why a push failed. When
+   * main is still an ancestor, the push most likely lost its connection: one more try, because a new gate costs minutes.
+   */
   const pushVerified = Effect.fn('landing push publish')(function* (sha: string): Effect.fn.Return<Option.Option<PushWhy>> {
     if (!(yield* ensureRepo())) return Option.some('no-push-repo')
-    if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', 'main'])).ok) return Option.some('cannot-fetch-origin')
-    // Already on main: a consumer that restarted between its push and its ledger write verifies the same gate again.
-    if ((yield* inRepo(['merge-base', '--is-ancestor', sha, 'origin/main'])).ok) return Option.none()
-    if (!(yield* inRepo(['merge-base', '--is-ancestor', 'origin/main', sha])).ok) return Option.some('main-moved')
-    if (!(yield* inRepo(['push', '-q', 'origin', `${sha}:refs/heads/main`])).ok) return Option.some('push-refused')
+    const attempt = Effect.gen(function* (): Effect.fn.Return<Option.Option<PushWhy>> {
+      if ((yield* inRepo(['push', '-q', 'origin', `${sha}:refs/heads/main`])).ok) return Option.none()
+      if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', 'main'])).ok) return Option.some('cannot-fetch-origin')
+      // Already on main: this push moved it and lost the answer, or a consumer restarted between its push and its ledger row.
+      if ((yield* inRepo(['merge-base', '--is-ancestor', sha, 'origin/main'])).ok) return Option.none()
 
-    return Option.none()
+      return Option.some((yield* inRepo(['merge-base', '--is-ancestor', 'origin/main', sha])).ok ? 'push-refused' : 'main-moved')
+    })
+    const why = yield* attempt
+
+    return Option.contains(why, 'push-refused') ? yield* attempt : why
   })
 
   /**
    * A verified commit pushed while its gate still runs: a split batch prints each green half's commit as soon as that half
    * is green, and the rest can take ten minutes more, in which the other lane pushes and the green half is gated again
    * (2026-12-22: 21 of 40 green commits waited over a minute for their push). The same proofs as `verify`, in the same
-   * order: the token, the lease, main an ancestor, fast-forward only. One try and no wait, because `verify` handles the
+   * order: the token, the lease, fast-forward only. One try and no wait, because `verify` handles the
    * commit again once the gate ended, and records it there. True once main holds the commit.
    */
   const publish = Effect.fn('landing push publish early')(function* (output: string, sha: string, token: string, remote: string) {

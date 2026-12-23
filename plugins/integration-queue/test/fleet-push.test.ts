@@ -156,6 +156,77 @@ describe.concurrent('fleet push', () => {
     ),
   )
 
+  /** A fixture whose origin answers as its hooks say, and one verified commit after another to land on it. */
+  const hooked = Effect.gen(function* () {
+    const made = yield* fixture
+    const { run, root, queue, lander, origin, own, push } = made
+    const fs = yield* FileSystem.FileSystem
+    const repo = `${queue}/git`
+    yield* run(root, ['init', '-q', '--bare', repo])
+    yield* run(root, ['--git-dir', repo, 'remote', 'add', 'origin', origin])
+    yield* own('100')
+    const pusher = yield* push('100')
+    const token = yield* pusher.begin(9, 'host-a', 'l-x', 900)
+
+    return {
+      ...made,
+      repo,
+      land: (sha: string) => pusher.verify(`LANDED ${token} ${sha}`, token, lander),
+      hook: Effect.fnUntraced(function* (name: string, script: string) {
+        yield* fs.makeDirectory(`${origin}/hooks`, { recursive: true })
+        yield* fs.writeFileString(`${origin}/hooks/${name}`, `#!/bin/sh\n${script}\n`)
+        yield* fs.chmod(`${origin}/hooks/${name}`, 0o755)
+      }),
+    }
+  })
+
+  it.live('pushes without reading main first, so an origin that cannot be read still takes a landing', () =>
+    live(
+      Effect.gen(function* () {
+        const { run, root, repo, verified, originMain, land, hook } = yield* hooked
+        yield* run(root, ['--git-dir', repo, 'config', 'remote.origin.uploadpack', `${root}/no-such-program`])
+        const first = yield* verified('i.txt')
+        assert.deepStrictEqual((yield* land(first)).why, Option.none())
+        assert.strictEqual(yield* originMain, first)
+        assert.strictEqual(yield* run(root, ['--git-dir', repo, 'rev-parse', 'origin/main']), first, 'the drift check reads main here')
+        // A push that fails there cannot say why.
+        yield* hook('pre-receive', 'exit 1')
+        assert.deepStrictEqual((yield* land(yield* verified('j.txt'))).why, Option.some('cannot-fetch-origin'))
+        assert.strictEqual(yield* originMain, first)
+      }),
+    ),
+  )
+
+  it.live('takes one dropped connection without another gate, and pushes nothing to an origin that keeps refusing', () =>
+    live(
+      Effect.gen(function* () {
+        const { root, verified, originMain, land, hook } = yield* hooked
+        const sha = yield* verified('i.txt')
+        const before = yield* originMain
+        yield* hook('pre-receive', 'exit 1')
+        assert.deepStrictEqual((yield* land(sha)).why, Option.some('push-refused'))
+        assert.strictEqual(yield* originMain, before)
+        yield* hook('pre-receive', `[ -f ${root}/tried ] && exit 0; : > ${root}/tried; exit 1`)
+        assert.deepStrictEqual((yield* land(sha)).why, Option.none())
+        assert.strictEqual(yield* originMain, sha)
+      }),
+    ),
+  )
+
+  it.live('knows a push whose answer was lost: the commit is on main, so it is not gated again', () =>
+    live(
+      Effect.gen(function* () {
+        const { root, verified, originMain, land, hook } = yield* hooked
+        const sha = yield* verified('i.txt')
+        // The first try never arrives, the second moves main and loses its answer.
+        yield* hook('pre-receive', `[ -f ${root}/tried ] && exit 0; : > ${root}/tried; exit 1`)
+        yield* hook('post-receive', 'kill -9 $PPID')
+        assert.deepStrictEqual((yield* land(sha)).why, Option.none())
+        assert.strictEqual(yield* originMain, sha)
+      }),
+    ),
+  )
+
   it("names a running gate's commits only from whole lines, and only once a READY verdict names them", () => {
     const verdict = 'VERDICT agent-imp-l-x READY (git batch of 1) abc123 gate 1m'
     const ready = (output: string) => LandedOutput.ready(LandedOutput.whole(output))
