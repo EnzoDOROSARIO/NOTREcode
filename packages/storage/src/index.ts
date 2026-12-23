@@ -92,9 +92,14 @@ const stillHolds = (made: ReadonlyArray<Migration>, now: ReadonlyArray<Migration
   return next === made.length
 }
 
-/** A database copied from other migrations than the ones this plugin has now would test the old schema: refuse it. */
+/**
+ * A database copied from other migrations than the ones this plugin has now would test the old schema: refuse it. A plugin
+ * may migrate in separate lists, each on first use: a list the copy holds no step of was not run by the recorded boot, and
+ * applies on top. So a list whose ids were all renamed since the copy was made is not refused.
+ */
 const refuseStaleCopy = (sql: SqlClient.SqlClient, options: Migrated) => {
-  const made = copies.get(sql)?.filter(call => call.plugin === options.plugin) ?? []
+  const ids = new Set(options.migrations.map(step => step.id))
+  const made = copies.get(sql)?.filter(call => call.plugin === options.plugin && call.migrations.some(step => ids.has(step.id))) ?? []
   if (made.length === 0 || made.some(call => stillHolds(call.migrations, options.migrations))) return Effect.void
 
   return Effect.die(

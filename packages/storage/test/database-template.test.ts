@@ -179,6 +179,27 @@ describe('a home that starts from a migrated copy', () => {
   )
 
   live(
+    'a plugin that migrates in separate lists is not refused for the list the recorded boots never used',
+    Effect.gen(function* () {
+      const { migrations } = notes()
+      const plugin = 'template-separate-lists'
+      const later: ReadonlyArray<Migration> = [
+        { id: '003-later', run: Effect.flatMap(SqlClient.SqlClient, sql => sql`CREATE TABLE later (id INTEGER PRIMARY KEY)`) },
+      ]
+      yield* boot({ plugin, migrations, filename: yield* home, body: 'first' })
+      yield* boot({ plugin, migrations, filename: yield* home, body: 'second' })
+      const request: FreshDatabaseRequest = { filename: yield* home, plugins: [plugin], distributed: [], open: filename => sqliteDriver.open({ filename }) }
+      const found = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* migrate({ plugin, migrations: later })
+
+        return yield* sql`SELECT name FROM sqlite_master WHERE name IN ('notes', 'later') ORDER BY name`
+      }).pipe(Effect.provide(openFromTemplate(request)))
+      assert.deepStrictEqual(found, [{ name: 'later' }, { name: 'notes' }])
+    }),
+  )
+
+  live(
     'a migration that reads what a boot wrote leaves every home to migrate itself',
     Effect.gen(function* () {
       const plugin = 'template-boot-row'
