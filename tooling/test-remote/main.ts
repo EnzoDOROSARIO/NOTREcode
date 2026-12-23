@@ -127,7 +127,15 @@ const runHere = Effect.fn('remote tests local fallback')(function* (input: {
   yield* Console.error(route.note)
   let exitCode = 0
   for (const step of localSteps(input.request)) {
-    const child = yield* ChildProcess.make(step.binary, [...step.args], { cwd: input.root, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' })
+    const child = yield* ChildProcess.make(step.binary, [...step.args], {
+      cwd: input.root,
+      // The opt-in that led here, for the child's own guard (`tooling/vitest/full-run-guard.ts`): Vitest takes no `--allow-local`.
+      env: { NOTRECODE_TEST_REMOTE_ALLOW_LOCAL: '1' },
+      extendEnv: true,
+      stdin: 'ignore',
+      stdout: 'inherit',
+      stderr: 'inherit',
+    })
     const code = Number(yield* child.exitCode)
     yield* Console.error(`[local] ${step.label} exited ${code}`)
     if (exitCode === 0) exitCode = code

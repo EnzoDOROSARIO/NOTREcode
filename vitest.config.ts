@@ -73,7 +73,7 @@ const redFirst = RedFirst.named(process.env['LAND_RED_FIRST'])
  */
 const failureLoadReport = process.env['NOTRECODE_TEST_LOAD_REPORT'] === '0' ? [] : [new FailureLoadReporter()]
 
-FullRunGuard.assertAllowed({ argv: process.argv, ci: Boolean(process.env['CI']) })
+await FullRunGuard.assertAllowed({ argv: process.argv, ci: Boolean(process.env['CI']), cwd: process.cwd() })
 
 /**
  * The heavy work this machine hosts is queued before it starts (orchestrator's decision, 2026-12-22; the owner may veto):
