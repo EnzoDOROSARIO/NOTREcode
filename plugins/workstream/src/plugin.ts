@@ -1336,12 +1336,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const now = input.now ?? (yield* Clock.currentTimeMillis)
           const since = input.since ?? now - 7 * day
           const changelog = input.changelog !== false
-          const page = Option.flatMap(yield* readOptional('threads.list', { includeArchived: true, limit: 200 }), decodeThreadPage)
-          const known = new Map(Option.match(page, { onNone: () => [], onSome: value => value.threads.map(thread => [thread.id, thread] as const) }))
           const links = yield* store.all()
-          // A thread that works on nothing reads no repository: its card stays away for free.
+          // A thread that works on nothing reads no repository and no thread: its card stays away for free.
           if (input.threadId !== undefined && !links.some(link => link.threadId === input.threadId))
             return { projects: [], threads: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
+          const page = Option.flatMap(yield* readOptional('threads.list', { includeArchived: true, limit: 200 }), decodeThreadPage)
+          const known = new Map(Option.match(page, { onNone: () => [], onSome: value => value.threads.map(thread => [thread.id, thread] as const) }))
           const named = yield* Effect.gen(function* () {
             if (input.threadId !== undefined) {
               const linkedIn = [...new Set(links.filter(link => link.threadId === input.threadId && link.root !== '').map(link => link.root))]
