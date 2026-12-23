@@ -118,20 +118,33 @@ export interface SignalQuery {
  */
 export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly maxEvents: number; readonly tablesReady: Effect.Effect<void, unknown> }) => {
   const sql = options.sql
+  // Ranking every row costs more than an insert, so a large ledger is pruned once per hundredth of its size.
+  const pruneEvery = Math.ceil(options.maxEvents / 100)
+  let untilPrune = 0
   const fail = <A, E>(effect: Effect.Effect<A, E>) => Effect.mapError(Effect.andThen(options.tablesReady, effect), storageFailure)
 
   const filters = (query: { readonly kind?: string | undefined; readonly since?: number | undefined }) =>
     sql.and([...(query.kind === undefined ? [] : [sql`kind = ${query.kind}`]), ...(query.since === undefined ? [] : [sql`at >= ${query.since}`])])
 
   return {
-    /** Inserts one event and drops the oldest beyond `maxEvents`, so the table stays bounded. */
+    /**
+     * Inserts one event and keeps the table near `maxEvents` (at most a hundredth over). Beyond it the signal with the
+     * most events loses its oldest first: one failure repeated thousands of times must not push the rare ones out.
+     */
     insertEvent: (event: FrictionEvent) =>
       fail(
         Effect.gen(function* () {
           yield* sql`INSERT INTO self_improve_events (id, key, kind, operation_id, thread, participant_kind, excerpt, duration_ms, at)
             VALUES (${event.id}, ${event.key}, ${event.kind}, ${event.operationId}, ${event.thread}, ${event.participantKind}, ${event.excerpt}, ${event.durationMs}, ${event.at})`
+          if (untilPrune > 0) {
+            untilPrune -= 1
+            return
+          }
+          untilPrune = pruneEvery - 1
           yield* sql`DELETE FROM self_improve_events WHERE id IN (
-            SELECT id FROM self_improve_events ORDER BY at DESC, id DESC LIMIT -1 OFFSET ${options.maxEvents})`
+            SELECT id FROM (
+              SELECT id, at, ROW_NUMBER() OVER (PARTITION BY key ORDER BY at DESC, id DESC) AS place FROM self_improve_events)
+            ORDER BY place ASC, at DESC, id DESC LIMIT -1 OFFSET ${options.maxEvents})`
         }),
       ),
 

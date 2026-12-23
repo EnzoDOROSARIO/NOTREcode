@@ -71,9 +71,9 @@ export const SelfImproveOptions = Schema.Struct({
   }),
   /** A call slower than this counts as friction. Default 30 000 ms. */
   slowMs: Schema.optionalKey(PositiveInt).annotate({ description: 'A call slower than this counts as friction. Default 30 000 ms.', default: 30_000 }),
-  /** Events kept; the oldest are dropped beyond it. Default 5 000. */
+  /** Events kept; beyond it the signal with the most events loses its oldest. Default 5 000. */
   maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 1_000_000 }))).annotate({
-    description: 'Events kept; the oldest are dropped beyond it. Default 5 000.',
+    description: 'Events kept; beyond it the signal with the most events loses its oldest, so a repeated failure never pushes a rare one out. Default 5 000.',
     default: 5_000,
   }),
   /**

@@ -162,6 +162,28 @@ describe('collectors', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // 2026-12-23: one refused `agent.run` held 4,747 of the 5,000 events, and the week's other failures were gone.
+  it.effect('a flood of one signal drops its own oldest events, never a rare older signal', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeSelfImprovePlugin({ maxEvents: 10 })])
+      const report = (key: string) => Effect.andThen(TestClock.adjust(1), kernel.invoke(improveRecord, { kind: 'reported', key, excerpt: key }))
+      yield* report('reported:rare')
+      yield* Effect.forEach(
+        Array.from({ length: 30 }, () => 'reported:flood'),
+        report,
+        { discard: true },
+      )
+      const result = yield* kernel.invoke(improveSignals, { limit: 200 })
+      assert.deepStrictEqual(
+        result.signals.map(signal => [signal.key, signal.hits]),
+        [
+          ['reported:flood', 9],
+          ['reported:rare', 1],
+        ],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('redacts credential shapes and clips excerpts', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([selfImprovePlugin])
