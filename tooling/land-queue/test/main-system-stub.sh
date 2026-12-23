@@ -68,7 +68,7 @@ printf 'main_system_workers=%s\n' "$T/workers.json" >>"$T/landq.conf"
 echo red >"$T/scenario"; run
 check "test:remote runs on the main_system_workers list" 'cmp -s "$T/workers.json" "$T/fleet/main-system/wt/.notrecode/test-workers.json"'
 check "a complete run records main's system reds, ids clean" '[ "$(cat "$T/rc")" = 0 ] && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$(printf "%s\n%s" "$R1" "$R2")" ]'
-check "it ran test:remote system in its own worktree of the queue repo at main's tip" 'grep -q "^node --run test:remote -- system --shards auto --state" "$T/calls" && [ "$(git -C "$T/fleet/main-system/wt" rev-parse HEAD)" = "$MAIN" ]'
+check "it ran test:remote system in its own worktree of the queue repo at main's tip" 'grep -q "^node --run test:remote -- system --nightly-main --shards auto --state" "$T/calls" && [ "$(git -C "$T/fleet/main-system/wt" rev-parse HEAD)" = "$MAIN" ]'
 check "every lander's known reds gain them and keep their rows" 'grep -qxF "red $R2" "$T/kr-l1" && grep -qxF "red plugins/x/test/old.test.ts > old" "$T/kr-l1" && grep -qxF "red $R1" "$T/kr-l2" && head -1 "$T/kr-l2" | grep -q "^main 0000"'
 check "checked <file> only where the list is on this main" 'grep -qxF "checked apps/tui/test/boot.system.test.ts" "$T/kr-l1" && ! grep -q "^checked apps" "$T/kr-l2"'
 check "a when=unreachable host is no lander, and the ssh alias is used" '[ ! -e "$T/kr-l3" ] && grep -qx "ssh a1" "$T/calls" && grep -qx "ssh l2" "$T/calls"'
