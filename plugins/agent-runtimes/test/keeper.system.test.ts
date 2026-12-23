@@ -207,6 +207,35 @@ describe('keeper', () => {
   )
 
   it.live(
+    'every line a CLI printed just before it exited is kept, however long the keeper takes over them',
+    () =>
+      Effect.gen(function* () {
+        const printed = 30_000
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000, script: `awk 'BEGIN { for (i = 1; i <= ${printed}; i++) print i }'` })
+        let last = ''
+        let read = 0
+        const result = yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: null, end: true },
+          onAttached: () => Effect.void,
+          onLine: line =>
+            Effect.sync(() => {
+              read += 1
+              last = line.text
+            }),
+        }).pipe(Effect.scoped)
+        assert.strictEqual(result.exitCode, 0)
+        assert.strictEqual(last, String(printed), 'the last line, which for a real CLI is its answer')
+        assert.strictEqual(read, printed)
+        yield* KeeperClient.finish({ home: turn.home, runId: 'run-keeper-test' })
+        yield* exited(turn.record.pid)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A keeper starts as a node process from source, then appends each line to its spool: tens of seconds on a loaded machine.
+    60_000,
+  )
+
+  it.live(
     'a Kill stops a CLI that ignores SIGTERM, its whole process group, and the keeper leaves',
     () =>
       Effect.gen(function* () {

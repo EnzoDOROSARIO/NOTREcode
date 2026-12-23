@@ -84,8 +84,12 @@ const stderrLines = 20
 
 /** How long a stopped CLI's process group has after SIGTERM before it gets SIGKILL: a CLI may trap or ignore SIGTERM. */
 const killGrace = Duration.seconds(3)
-/** How long the CLI's output may stay open after it exited, held by a process it left behind, before its end is reported. */
+/**
+ * How long the CLI's output may stay open and silent after it exited, held by a process it left behind, before its end is
+ * reported. Lines still arriving restart it, up to `outputDrainLimit` for a process that never stops printing.
+ */
 const outputDrain = Duration.seconds(2)
+const outputDrainLimit = Duration.seconds(20)
 
 /** Stops the CLI's whole process group (it leads one): SIGTERM, then SIGKILL after `killGrace`, and waits for it. */
 const stopCli = (child: ChildProcessSpawner.ChildProcessHandle) => Effect.ignore(child.kill({ forceKillAfter: killGrace }))
@@ -156,9 +160,9 @@ const program = Effect.gen(function* () {
    * whose server and keeper both died still finds its lines and its end. One writer at a time keeps the order.
    */
   const spoolLock = yield* Semaphore.make(1)
-  const appendSpool = (entry: SpoolEntry) =>
+  const appendSpool = (...entries: ReadonlyArray<SpoolEntry>) =>
     spoolLock
-      .withPermits(1)(fs.writeFileString(spec.spool, `${encodeSpoolEntry(entry)}\n`, { flag: 'a', mode: 0o600 }))
+      .withPermits(1)(fs.writeFileString(spec.spool, entries.map(entry => `${encodeSpoolEntry(entry)}\n`).join(''), { flag: 'a', mode: 0o600 }))
       .pipe(
         // A spool that cannot be written loses the crash recovery, not the turn: the live connection still carries every line.
         Effect.catch(error => Effect.logWarning('the keeper could not write its spool', { error: error.message })),
@@ -194,13 +198,15 @@ const program = Effect.gen(function* () {
     const pump = yield* child.stdout.pipe(
       Stream.decodeText(),
       Stream.splitLines,
-      Stream.runForEach(line =>
+      // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
+      // printed a lot just before it exited lost its last lines to the drain below.
+      Stream.runForEachArray(arrived =>
         Effect.suspend(() => {
-          lines.push(line)
-          const seq = lines.length
-          return (spec.session === null ? Effect.void : countTurn(line, seq)).pipe(
-            Effect.andThen(appendSpool({ _tag: 'Line', seq, text: line })),
-            Effect.andThen(SubscriptionRef.set(printed, seq)),
+          const before = lines.length
+          for (const line of arrived) lines.push(line)
+          return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1), { discard: true })).pipe(
+            Effect.andThen(appendSpool(...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })))),
+            Effect.andThen(SubscriptionRef.set(printed, lines.length)),
             Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
           )
         }),
@@ -230,9 +236,15 @@ const program = Effect.gen(function* () {
         if (spec.session !== null && !(yield* wasAsked)) yield* tools.end({ cli: child.pid, grace: killGrace })
         // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
         // open for hours: the end waits only a short drain for it.
-        yield* Effect.forEach([pump, pumpErr], fiber => Fiber.join(fiber).pipe(Effect.timeoutOption(outputDrain), Effect.andThen(Fiber.interrupt(fiber))), {
-          discard: true,
-        })
+        const silent = Effect.suspend(() => {
+          const before = lines.length
+          return Effect.as(Effect.sleep(outputDrain), before)
+        }).pipe(Effect.repeat({ until: before => before === lines.length }))
+        yield* Effect.forEach(
+          [pump, pumpErr],
+          fiber => Effect.raceFirst(Fiber.await(fiber), silent).pipe(Effect.timeoutOption(outputDrainLimit), Effect.andThen(Fiber.interrupt(fiber))),
+          { discard: true },
+        )
         yield* appendSpool({ _tag: 'Exit', exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
         yield* Deferred.succeed(ended, exit)
       }),
