@@ -96,7 +96,7 @@ const seeDrawn = (page: Page, selector: string) =>
 const membersAt = (viewport: Viewport) =>
   Effect.gen(function* () {
     const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
-    const { paths, open, pageErrors } = yield* openSession(script)
+    const { paths, open, pageErrors } = yield* openSession(script, { env: { NOTRECODE_WEB_ENABLE: 'members' } })
     const page = yield* open(viewport)
     const shoot = (name: string) => paths.shoot(page, `members-${viewport.name}-${name}.png`)
 
@@ -154,6 +154,7 @@ const membersAt = (viewport: Viewport) =>
     // Remove: the row is gone from the roster the island reloads.
     if (viewport.touch === true) yield* seeTouchTarget(page, '[data-member="bea"] [data-members-action="remove"]')
     yield* Effect.promise(() => page.locator('[data-member="bea"] [data-members-action="remove"]').click())
+    yield* Effect.promise(() => page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click())
     yield* Effect.promise(() => page.waitForFunction(() => document.querySelector('[data-member="bea"]') === null, undefined, { timeout: 30_000 }))
     assert.strictEqual(yield* Effect.promise(() => page.locator('[data-member="bea"]').count()), 0, 'Remove takes the member out of the roster')
 

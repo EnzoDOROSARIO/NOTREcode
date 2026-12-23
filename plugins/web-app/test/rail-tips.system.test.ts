@@ -79,9 +79,10 @@ describe('web: the rail foot tips', () => {
           yield* seeAttached(page, '#copy-url[data-copy-url="copied"]')
           yield* paths.shoot(page, 'rail-foot/rail-foot-link-copied-desktop.png')
           yield* seeAttached(page, '#copy-url[data-copy-url="idle"]')
-          // The QR beside it opens dshfiles' popover with the code drawn inline.
+          // The QR beside it opens dshfiles' popover. No phone reaches a test's loopback server, so it draws no code here;
+          // what it draws is web-auth's own tests' (`pair-phone-ui.effect.test.ts`).
           yield* Effect.promise(() => page.locator('#pair-phone').click())
-          yield* seeVisible(page, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)
+          yield* seeVisible(page, '[data-pair-phone="popover"]', 15_000)
           yield* paths.shoot(page, 'rail-foot/rail-foot-qr-popover-desktop.png')
           yield* Effect.promise(() => page.close())
 
@@ -91,7 +92,7 @@ describe('web: the rail foot tips', () => {
           assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar #copy-url').textContent()), 'Copy the NOTREcode URL')
           yield* paths.shoot(small, 'rail-foot/rail-foot-link-phone.png')
           yield* Effect.promise(() => small.locator('#sidebar #pair-phone').click())
-          yield* seeVisible(small, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)
+          yield* seeVisible(small, '[data-pair-phone="popover"]', 15_000)
           yield* paths.shoot(small, 'rail-foot/rail-foot-qr-popover-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
