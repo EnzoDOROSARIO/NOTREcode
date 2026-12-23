@@ -458,6 +458,16 @@
         },
         {
           "kind": "system",
+          "file": "plugins/plugin-manager/test/restart-across-generations.system.test.ts",
+          "test": "runs once when a reload retires the generation a called update runs in"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/restart-across-generations.system.test.ts",
+          "test": "runs when a reload retires the generation that follows a land by itself, and the update still ends"
+        },
+        {
+          "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
           "test": "stashes a git checkout's edits or drops them only when confirmed, then the update fast-forwards"
         },

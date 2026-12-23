@@ -6,8 +6,8 @@ import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentat
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Clock, Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore, SubscriptionRef } from 'effect'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
 import { reportHealth } from '@notrecode/runtime-contracts/health'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
@@ -19,6 +19,8 @@ import {
   LandingReading,
   watchLands,
   LandPolicy,
+  type PendingLands,
+  PendingRestart,
   restartWhenIdle,
   UpdateHold,
   type HeldSince,
@@ -574,6 +576,21 @@ const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
 
 const configJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
+/** The lands each runtime of this process waits to restart for, whichever generation or copy of this module built them. */
+const pendingLandsByRuntime = processState({
+  key: '@notrecode/plugin-manager/plugin#pendingLands',
+  make: () => new WeakMap<PluginControl['Service'], SubscriptionRef.SubscriptionRef<PendingLands | null>>(),
+})
+
+const pendingLandsOf = Effect.fn('pending lands of')(function* (runtime: PluginControl['Service']) {
+  const known = pendingLandsByRuntime.get(runtime)
+  if (known !== undefined) return known
+  const made = yield* SubscriptionRef.make<PendingLands | null>(null)
+  pendingLandsByRuntime.set(runtime, made)
+
+  return made
+})
+
 /**
  * Plugin management as operations: list, info, install (local, git, npm) with a lockfile, update, sync, remove,
  * enable, disable, configure, packs and onboarding. Every change is written to the config files and applied as one
@@ -625,19 +642,17 @@ export const makePluginManagerPlugin = (options: {
       // The installed checkout is the one `updates.checkout` names, and only while this server runs from it.
       const installed =
         options.updates.checkout !== undefined && runningCheckout !== null && path.resolve(options.updates.checkout) === path.resolve(runningCheckout)
-      // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
-      const pendingRestart = yield* FiberHandle.make<void>()
       const autoRestart = options.updates.autoRestart ?? 'idle'
       // This process's start is its last restart, not the config edit that rebuilt this generation; the oldest land
       // still waiting is cleared only by the restart, which ends this process.
-      const oldestPendingLand = yield* Ref.make<{ readonly oldestLandAt: number; readonly newestLandAt: number } | null>(null)
+      const pendingLands = yield* pendingLandsOf(control)
       const startedAt = globalThis.performance.timeOrigin
       const checkoutDirectory = options.updates.checkout ?? runningCheckout
       const checkoutUpdate = yield* CheckoutUpdate.make({
         checkout: checkoutDirectory,
         remote: options.updates.remote ?? 'origin',
         branch: followedBranch,
-        restartPlan: Effect.map(Ref.get(oldestPendingLand), pending =>
+        restartPlan: Effect.map(SubscriptionRef.get(pendingLands), pending =>
           LandPolicy.restartPlan({ mode: autoRestart, updates: options.updates, startedAt, pending }),
         ),
       }).pipe(Effect.provideContext(services))
@@ -679,47 +694,42 @@ export const makePluginManagerPlugin = (options: {
             hot: hot !== null,
             covers: files => (hot === null || checkoutDirectory === null ? Effect.succeed(false) : hot.covers({ root: checkoutDirectory, files })),
           })
-          if (!restart) return
-          const kernel = yield* Kernel
-          const runsDriving = Effect.option(kernel.operation('runs.driving')).pipe(
-            Effect.flatMap(found =>
-              Option.isNone(found)
-                ? Effect.succeed([])
-                : kernel.invokeEncoded('runs.driving', {}).pipe(
-                    Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
-                    Effect.map(answer => answer.runIds),
-                  ),
-            ),
-          )
-          const landedAt = yield* Clock.currentTimeMillis
-          const pending = yield* Ref.modify(oldestPendingLand, current => {
-            const next = current === null ? { oldestLandAt: landedAt, newestLandAt: landedAt } : { oldestLandAt: current.oldestLandAt, newestLandAt: landedAt }
-            return [next, next]
-          })
-          const restartAt = LandPolicy.restartWindow({
-            ...LandPolicy.pacing(options.updates),
-            startedAt,
-            oldestLandAt: pending.oldestLandAt,
-            newestLandAt: pending.newestLandAt,
-          })
-          yield* FiberHandle.run(
-            pendingRestart,
-            restartWhenIdle({
-              mode: autoRestart,
-              driving: runsDriving,
-              checkEvery: '5 seconds',
-              earliestAt: restartAt.earliestAt,
-              latestAt: restartAt.latestAt,
-              current: stillServes,
-              restart: kernel.invoke(serveRestart, {}).pipe(
-                Effect.asVoid,
-                Effect.catchCause(cause =>
-                  Effect.logWarning('plugin-manager: the restart after an update did not start; `notre serve --restart` runs it', cause),
-                ),
-              ),
-            }),
-          )
+          if (restart) yield* PendingRestart.landWaits(pendingLands)
         })
+      if (autoRestart !== 'off') {
+        const restartFor = (kernel: KernelShape) =>
+          PendingRestart.follow({
+            pending: pendingLands,
+            wait: ({ lands, claim }) =>
+              restartWhenIdle({
+                mode: autoRestart,
+                driving: Effect.option(kernel.operation('runs.driving')).pipe(
+                  Effect.flatMap(found =>
+                    Option.isNone(found)
+                      ? Effect.succeed([])
+                      : kernel.invokeEncoded('runs.driving', {}).pipe(
+                          Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+                          Effect.map(answer => answer.runIds),
+                        ),
+                  ),
+                ),
+                checkEvery: '5 seconds',
+                ...LandPolicy.restartWindow({ ...LandPolicy.pacing(options.updates), startedAt, ...lands }),
+                current: stillServes,
+                restart: Effect.flatMap(claim, claimed =>
+                  claimed
+                    ? kernel.invoke(serveRestart, {}).pipe(
+                        Effect.asVoid,
+                        Effect.catchCause(cause =>
+                          Effect.logWarning('plugin-manager: the restart after an update did not start; `notre serve --restart` runs it', cause),
+                        ),
+                      )
+                    : Effect.void,
+                ),
+              }),
+          })
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, restartFor))
+      }
       if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
         // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.
         const oneLook = yield* Semaphore.make(1)
@@ -743,8 +753,9 @@ export const makePluginManagerPlugin = (options: {
             oneLook.withPermits(1)(
               followLand({
                 fetch: run(checkoutUpdate.fetch()),
-                apply: applyUpdate,
-                restart: scheduleRestart,
+                // Through the kernel: a call keeps this generation open until it answers, while a fiber of its own is cut
+                // off when a web build or a plugin reload retires it, between the moved checkout and its install.
+                apply: kernel.invoke(installationUpdate, { confirm: true }),
                 current: stillServes,
                 held,
               }),

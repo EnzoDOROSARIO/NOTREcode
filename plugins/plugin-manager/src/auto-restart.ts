@@ -1,5 +1,5 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Cause, Clock, Duration, Effect, Option, Ref, Schedule, Schema } from 'effect'
+import { Cause, Clock, Duration, Effect, Option, Ref, Schedule, Schema, Stream, SubscriptionRef } from 'effect'
 import type { RestartPlan, UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
@@ -37,13 +37,12 @@ export const autoRestartOnFor = (input: {
 const landedOnBranch = (status: UpdateStatus) => status.behind > 0 && status.canApply
 
 /**
- * One look for a land: fetch, and when the followed branch moved and the checkout can follow it, update onto it and hand
- * the result to `restart`. A fetch or an update that fails is logged and the next look tries again.
+ * One look for a land: fetch, and when the followed branch moved and the checkout can follow it, update onto it; the update
+ * asks for its own restart. A fetch or an update that fails is logged and the next look tries again.
  */
 export const followLand = Effect.fn('installation follow land')(function* <E, R>(input: {
   readonly fetch: Effect.Effect<UpdateStatus, E, R>
   readonly apply: Effect.Effect<UpdateApplied, E, R>
-  readonly restart: (applied: UpdateApplied) => Effect.Effect<void, never, R>
   /** Whether the generation that set this up still serves (`stillServes`); a retired one leaves lands to its successor. */
   readonly current?: Effect.Effect<boolean> | undefined
   /** Hears after each look what holds the update back, `null` when nothing does (`UpdateHold.watch`). */
@@ -54,9 +53,8 @@ export const followLand = Effect.fn('installation follow land')(function* <E, R>
   yield* Effect.gen(function* () {
     const status = yield* input.fetch
     if (!landedOnBranch(status)) return yield* held(holdOf(status))
-    const applied = yield* input.apply
+    yield* input.apply
     yield* held(null)
-    yield* input.restart(applied)
   }).pipe(
     Effect.catchCause(cause =>
       Effect.logWarning('plugin-manager: looking for a land to update onto failed; the next look retries', cause).pipe(
@@ -290,6 +288,44 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
   if (!(yield* current)) return
   yield* input.restart
 })
+
+/** The lands a server has built and not restarted for yet; `started` once a restart for them runs. */
+export interface PendingLands {
+  readonly oldestLandAt: number
+  readonly newestLandAt: number
+  readonly started: boolean
+}
+
+/** Adds a land to the ones waiting: the oldest keeps its time, and a restart already started does not cover the new one. */
+const landWaits = (pending: SubscriptionRef.SubscriptionRef<PendingLands | null>) =>
+  Effect.flatMap(Clock.currentTimeMillis, now =>
+    SubscriptionRef.update(pending, current => ({ oldestLandAt: current?.oldestLandAt ?? now, newestLandAt: now, started: false })),
+  )
+
+/**
+ * Restarts for the waiting lands, whichever generation built them. An update runs in the generation that was called, and a
+ * web build or a plugin reload can retire that one before the update answers (2026-12-23: every kernel edit under
+ * `--hot` also rebuilds the web app): its own wait would end without a restart and nobody else would know a land waits. So the
+ * lands belong to the process and every generation follows them; `wait` ends early in a retired one. A newer land
+ * replaces the wait, and `claim` lets one generation start the restart.
+ */
+const followPending = Effect.fn('installation follow pending restart')(function* <R>(input: {
+  readonly pending: SubscriptionRef.SubscriptionRef<PendingLands | null>
+  readonly wait: (options: { readonly lands: PendingLands; readonly claim: Effect.Effect<boolean> }) => Effect.Effect<void, never, R>
+}) {
+  const claim = SubscriptionRef.modify(input.pending, current =>
+    current === null || current.started ? [false, current] : [true, { ...current, started: true }],
+  )
+  yield* SubscriptionRef.changes(input.pending).pipe(
+    Stream.filter(lands => lands !== null),
+    Stream.filter(lands => !lands.started),
+    Stream.switchMap(lands => Stream.fromEffect(input.wait({ lands, claim }))),
+    Stream.runDrain,
+  )
+})
+
+/** The lands waiting for a restart, kept by the process across generations. */
+export const PendingRestart = { landWaits, follow: followPending }
 
 /** What a land asks of the server and when a restart for it may run. */
 export const LandPolicy = { reachOf, restartsAfter, restartWindow, pacing, restartPlan: restartPlanOf }

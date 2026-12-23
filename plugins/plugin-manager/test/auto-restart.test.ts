@@ -288,8 +288,7 @@ describe('auto-restart from a retired generation', () => {
       yield* followLand({
         current: retired,
         fetch: Ref.update(fetches, n => n + 1).pipe(Effect.as(applied({}).status)),
-        apply: Effect.succeed(applied({})),
-        restart: () => restart,
+        apply: Effect.as(restart, applied({})),
       })
       yield* restartWhenIdle({ mode: 'immediately', current: retired, driving: Effect.succeed([]), restart, checkEvery: '5 seconds' })
 
@@ -318,24 +317,36 @@ describe('auto-restart on a land', () => {
 
   const fetched = (input: Partial<UpdateApplied['status']>) => ({ ...applied({}).status, ...input })
 
-  it.effect('updates onto a land the checkout can follow and hands it to the restart', () =>
+  it.effect('updates onto a land only when the checkout can follow it', () =>
     Effect.gen(function* () {
-      const restarted = yield* Ref.make<ReadonlyArray<string>>([])
+      const updated = yield* Ref.make(0)
       const follow = (status: UpdateApplied['status']) =>
-        followLand({ fetch: Effect.succeed(status), apply: Effect.succeed(applied({})), restart: next => Ref.update(restarted, all => [...all, next.to]) })
+        followLand({
+          fetch: Effect.succeed(status),
+          apply: Effect.as(
+            Ref.update(updated, n => n + 1),
+            applied({}),
+          ),
+        })
       yield* follow(fetched({ behind: 0, canApply: false }))
       yield* follow(fetched({ behind: 2, canApply: false, blocked: 'local edits' }))
-      assert.deepStrictEqual(yield* Ref.get(restarted), [])
+      assert.strictEqual(yield* Ref.get(updated), 0)
       yield* follow(fetched({ behind: 2, canApply: true }))
-      assert.deepStrictEqual(yield* Ref.get(restarted), ['yxvllqnt'])
+      assert.strictEqual(yield* Ref.get(updated), 1)
     }),
   )
 
   it.effect('a failed fetch is logged and leaves the next look to retry', () =>
     Effect.gen(function* () {
-      const restarts = yield* Ref.make(0)
-      yield* followLand({ fetch: Effect.fail('offline'), apply: Effect.succeed(applied({})), restart: () => Ref.update(restarts, n => n + 1) })
-      assert.strictEqual(yield* Ref.get(restarts), 0)
+      const updated = yield* Ref.make(0)
+      yield* followLand({
+        fetch: Effect.fail('offline'),
+        apply: Effect.as(
+          Ref.update(updated, n => n + 1),
+          applied({}),
+        ),
+      })
+      assert.strictEqual(yield* Ref.get(updated), 0)
     }),
   )
 
@@ -348,8 +359,7 @@ describe('auto-restart on a land', () => {
       after: '1 hour',
       report: event => Ref.update(reports, all => [...all, event.status === 'failed' ? `${event.hold.reason} ${event.hold.action}` : 'recovered']),
     })
-    const look = (fetch: Effect.Effect<UpdateApplied['status'], unknown>) =>
-      followLand({ fetch, apply: Effect.succeed(applied({})), restart: () => Effect.void, held })
+    const look = (fetch: Effect.Effect<UpdateApplied['status'], unknown>) => followLand({ fetch, apply: Effect.succeed(applied({})), held })
 
     return { look, reports }
   })
