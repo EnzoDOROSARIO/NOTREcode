@@ -1,9 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageTools } from '@notrecode/webmcp/driver'
 import {
-  clearApprovalsChoice,
   composerValue,
-  openSession,
+  fill,
   openSettings,
   pairedTools,
   platform,
@@ -37,9 +35,9 @@ describe('page actions: the palette and WebMCP share one list', () => {
       'the paired agent types; only the human can submit, approve, and accept the review',
       () =>
         Effect.gen(function* () {
-          const { paths, open, home, pageErrors } = yield* openLiveSession(script, { browserArgs: webmcpBrowser, devArgs: ['--review-mode', 'human'] })
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession(script, { browserArgs: webmcpBrowser, devArgs: ['--review-mode', 'human'] })
           // The checklist below is drawn only while a required step is left.
-          yield* clearApprovalsChoice(home)
+          yield* invoke('config.unset', { key: 'approvals.mode' })
           for (const viewport of variants) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)
@@ -125,86 +123,38 @@ describe('page actions: the palette and WebMCP share one list', () => {
       liveTimeout,
     )
 
+    // What the opt-in installs, and that a disabled plugin fetches none of it, are `control-boxes`'.
     it.effect(
-      'Settings › WebMCP turns the MCP-B polyfill on in a browser without WebMCP; disabling the plugin removes the switch and the bridge',
+      'Settings › WebMCP keeps the MCP-B polyfill opt-in in this browser, and disabling the plugin removes the section',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of variants) {
             const page = yield* open(viewport)
-            const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)
-            const chunks: Array<string> = []
-            page.on('request', request => chunks.push(request.url()))
-            // The section is URL state, so a reload reopens the dialog by itself once the layout restores, and on a phone
-            // the Menu drawer's button sits under it: wait for that dialog, and reach for the app's controls only when
-            // the page has none up.
-            const restoredDialog = () =>
-              Effect.promise(() =>
-                page
-                  .getByRole('dialog')
-                  .waitFor({ state: 'visible', timeout: 5_000 })
-                  .then(
-                    () => true,
-                    () => false,
-                  ),
-              )
-            const openSettingsTab = (name: string) =>
-              Effect.gen(function* () {
-                if (!(yield* restoredDialog())) yield* openSettings(page, viewport)
-                yield* settingsTab(page, name)
-              })
-            assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'this Chromium has no WebMCP')
-            yield* openSettingsTab('WebMCP')
+            const stored = () => Effect.promise(() => page.evaluate(() => localStorage.getItem('notrecode.webmcp.polyfill')))
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'WebMCP')
             yield* seeAttached(page, '#webmcp-polyfill:not([disabled])')
-            // The switch flips on this browser's own storage through a run, so its checked state lands a moment after the
-            // click: `check()` reads the state straight back and cannot see it, the section's own attribute can.
+            yield* seeAttached(page, '[data-webmcp-settings="off"]')
+            assert.isNull(yield* stored(), 'nothing is opted into before the press')
             yield* Effect.promise(() => page.locator('#webmcp-polyfill').click())
             yield* seeAttached(page, '[data-webmcp-settings="on"]')
-            assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('notrecode.webmcp.polyfill'))), 'mcp-b')
-            yield* shoot('06-polyfill-switch')
-            // The opt-in loads the bridge with the polyfill: the page registers its tools on the polyfilled API.
-            yield* Effect.promise(() => page.reload())
-            yield* seeAttached(page, '#connection[data-status="connected"]')
-            assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'diagnostics stay off until a trusted pairing')
-            // The WebMCP section is in the address since fa6801be4, so the reload reopened it over the page: a person shuts
-            // it before reaching the Pair control behind it.
-            if (yield* restoredDialog()) {
-              yield* Effect.promise(() => page.keyboard.press('Escape'))
-              yield* Effect.promise(() => page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 }))
-            }
-            const paired = yield* pairedTools(page, viewport)
-            yield* paired.list
-            yield* Effect.promise(() => pageTools(page).ready(['page.state']))
-            assert.isTrue((yield* Effect.promise(() => pageTools(page).call('page.state'))).isError, 'the diagnostic registry cannot authenticate a caller')
+            assert.strictEqual(yield* stored(), 'mcp-b')
+            yield* paths.shoot(page, `page-actions-${viewport.name}-06-polyfill-switch.png`)
 
-            // Disabled, the plugin takes its Settings section and the feature check with it: no bridge, no polyfill.
-            yield* openSettingsTab('Plugins')
-            yield* Effect.promise(() => page.fill('#plugin-search', 'webmcp'))
+            yield* settingsTab(page, 'Plugins')
+            yield* fill(page, '#plugin-search', 'webmcp')
             yield* Effect.promise(() => page.locator('#plugin-toggle-webmcp').click())
             yield* seeAttached(page, '#plugin-list li[data-plugin="webmcp"][data-status="disabled"]')
             yield* Effect.promise(() => page.getByRole('tab', { name: 'WebMCP', exact: true }).waitFor({ state: 'detached' }))
-            chunks.length = 0
-            yield* Effect.promise(() => page.reload())
-            yield* seeAttached(page, '#connection[data-status="connected"]')
-            yield* seeAttached(page, '#thread-view')
-            assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'the polyfill is not installed')
-            assert.deepStrictEqual(
-              chunks.filter(url => /\/(page-agent|polyfill)[^/]*\.(js|ts)/u.test(url)),
-              [],
-              'the bridge and the polyfill are not fetched',
-            )
             // The next viewport starts with the plugin on again.
-            yield* openSettingsTab('Plugins')
-            yield* Effect.promise(() => page.fill('#plugin-search', 'webmcp'))
             yield* Effect.promise(() => page.locator('#plugin-toggle-webmcp').click())
             yield* seeAttached(page, '#plugin-list li[data-plugin="webmcp"][data-status="enabled"]')
-            yield* Effect.promise(() => page.evaluate(() => localStorage.removeItem('notrecode.webmcp.polyfill')))
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev process, one Chromium, two viewports each reloading twice and toggling a plugin live.
-      180_000,
+      liveTimeout,
     )
   })
 })

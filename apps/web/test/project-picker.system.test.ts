@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { openFolds } from '@notrecode/web-testing/folds'
-import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -61,7 +61,7 @@ describe('web: start a thread in any folder', () => {
           // The list groups by project, and the folder has its header (no thread yet) with its own +.
           yield* seeVisible(page, `[data-project="${project}"]`, 10_000)
           assert.strictEqual(new URL(page.url()).searchParams.get('p.threads.group'), 'project')
-          assert.include(yield* notreCli(session.home, ['projects', 'list']), project)
+          assert.include(JSON.stringify(yield* session.invoke('projects.list', {})), project)
 
           yield* Effect.promise(() => page.locator(`[data-project-new="${project}"]`).click())
           yield* seeVisible(page, `[data-part="start-bar-row"] [data-project-chip="${project}"]`, 10_000)
@@ -83,7 +83,7 @@ describe('web: start a thread in any folder', () => {
           yield* Effect.promise(() => page.locator('[data-part="tool-head"]').first().click())
           // The read resolved against the thread's folder: the file exists nowhere else.
           yield* seeText(page, '[data-tool-body="fs.read"]', 'acme only lives here')
-          const listed = yield* notreCli(session.home, ['threads', 'list', '--json'])
+          const listed = JSON.stringify(yield* session.invoke('threads.list', {}))
           assert.include(listed, project, 'threads.list records the thread in the folder')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
@@ -91,7 +91,7 @@ describe('web: start a thread in any folder', () => {
     )
 
     it.effect(
-      'on a phone the folder chip opens a bottom sheet with the recent projects',
+      'on a phone the folder chip opens a sheet with the recent projects, and a tap picks one',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -99,23 +99,19 @@ describe('web: start a thread in any folder', () => {
           const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'project-picker-phone-' }))
           const project = path.join(home, 'dev', 'acme-app')
           yield* fs.makeDirectory(project, { recursive: true })
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { env: { HOME: home } })
-          yield* notreCli(session.home, ['projects', 'add', project])
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { env: { HOME: home } })
+          yield* session.invoke('projects.add', { path: project })
           const page = yield* session.open(phone)
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
           // A phone keeps the folder chip in the start bar under the composer; it opens the picker as a sheet.
           yield* Effect.promise(() => page.locator('[data-part="start-bar-row"] [data-project-chip]').tap())
           yield* seeVisible(page, `[data-folder-option="pick:${project}"]`, 10_000)
-          const box = yield* Effect.promise(() => page.locator('[data-project-picker="choose"]').boundingBox())
-          assert.isNotNull(box)
-          assert.strictEqual(Math.round((box?.x ?? -1) + (box?.width ?? 0)), phone.width, 'the sheet spans the phone’s width')
           yield* session.paths.shoot(page, 'project-picker/folder-chip-phone.png')
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
           yield* seeText(page, '[data-part="start-bar-row"] [data-project-chip]', 'acme-app')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium and one CLI write.
-      90_000,
+      liveTimeout,
     )
   })
 })

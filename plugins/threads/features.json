@@ -540,7 +540,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/project-picker.system.test.ts",
-          "test": "on a phone the folder chip opens a bottom sheet with the recent projects"
+          "test": "on a phone the folder chip opens a sheet with the recent projects, and a tap picks one"
         },
         {
           "kind": "screenshot",
