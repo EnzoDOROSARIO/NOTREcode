@@ -16,8 +16,15 @@ interface RunShape {
   readonly changed: boolean
 }
 
+/**
+ * knip loads `vitest.config.ts` to learn its entry files and runs no test: a refusal there reads as unused files, and a
+ * place in the heavy queue (`tooling/heavy-queue`) as a hang or as a line in the middle of its JSON report.
+ */
+const onlyReadsConfig = (argv: ReadonlyArray<string>) => /[\\/]knip[\\/]/u.test(argv[1] ?? '')
+
 /** What a `vitest` command line asks for, as Vitest itself parses it: a flag that takes a value also takes a file name. */
 const shapeOf = (argv: ReadonlyArray<string>): RunShape => {
+  if (onlyReadsConfig(argv)) return { projects: [], filters: ['knip'], sharded: false, changed: false }
   const { filter, options } = parseCLI(['vitest', ...argv.slice(2)], { allowUnknownOptions: true })
   return {
     projects: [options.project ?? []].flat(),
@@ -35,12 +42,9 @@ interface GuardInput {
   readonly fleet: boolean
 }
 
-/** knip loads `vitest.config.ts` to learn its entry files and runs no test: a refusal there reads as unused files. */
-const onlyReadsConfig = (argv: ReadonlyArray<string>) => /[\\/]knip[\\/]/u.test(argv[1] ?? '')
-
 /** Why this command line is refused, or `undefined` when it may run. */
 const refusalOf = (input: GuardInput): string | undefined => {
-  if (input.ci || onlyReadsConfig(input.argv)) return undefined
+  if (input.ci) return undefined
   const shape = shapeOf(input.argv)
   if (shape.filters.length > 0 || shape.sharded) return undefined
   if (shape.projects.length > 0 && !shape.projects.includes('system')) {
