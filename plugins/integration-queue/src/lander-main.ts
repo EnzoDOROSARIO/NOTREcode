@@ -594,14 +594,18 @@ const deadlineCut = Effect.fn('lander deadline cut')(function* (input: {
   readonly step: keyof typeof cutFiles
   readonly logs: ReadonlyArray<string>
 }) {
-  const fs = yield* FileSystem.FileSystem
   const files = cutFiles[input.step]
   const partial = (yield* Effect.forEach(input.logs, readLog)).join('\n')
   const floor = files.floor === undefined ? '' : `${yield* readLog(yield* gateFile({ gates: input.gates, name: files.floor }))}\n`
   const ran = LanderTestLog.ranFiles(partial)
   const unfinished = (yield* readLines(yield* gateFile({ gates: input.gates, name: files.extra }))).filter(file => !ran.includes(file))
   const reds = yield* inTree(LanderTestLog.finishedRedIds(partial))
-  yield* fs.writeFileString(yield* gateFile({ gates: input.gates, name: files.log }), `${floor}${partial}\n${LanderTestLog.cutSummary(reds)}`)
+  // Whole or not at all: the log is one of its own inputs, and the gate asks again when this died.
+  yield* replaceFile({
+    file: yield* gateFile({ gates: input.gates, name: files.log }),
+    before: partial,
+    next: `${floor}${partial}\n${LanderTestLog.cutSummary(reds)}`,
+  })
   yield* Console.log(`${reds.length === 0 ? 0 : 1} ${unfinished.length}`)
 })
 

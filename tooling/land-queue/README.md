@@ -476,6 +476,14 @@ the machine's queue for heavy runs, which has one slot when memory is short, and
 (2026-12-23, m1: the second began 209 s late, one second after the first ended). What bounds them instead: one gate per
 host, one rerun on main at a time, and fixed workers (one for the rerun alone, two for the one on main).
 
+## A lander command that dies is asked again
+
+The gate asks `lander-main.ts` which reds are new, which steps to retry, which files are left to run. A host out of memory
+kills those commands too, and their empty answer read as "none": the line was refused for the host's kill, or pushed with a
+red or a skipped file. `ask` runs such a command a second time, and when it dies again the gate ends `HOST_FAILED` with the
+command and the host named; the queue requeues the line twice, then refuses it as any host failure. Use `ask` for a new
+command whose empty answer could push or refuse a line. `test/lander-crash-stub.sh` kills each of them.
+
 ## The system step fits its wall and stops at its deadline
 
 `tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the
