@@ -28,7 +28,7 @@
   "plugins/server-clients/src/store.ts#002-server-client-notices",
   "plugins/sessions/src/store.ts#003-sessions-known-sources",
   "plugins/share-links/src/store.ts#002-share-links-by-thread",
-  "plugins/storage-sqlite/src/idempotency-store.ts#002-idempotency-at",
+  "packages/storage/src/idempotency-store.ts#002-idempotency-at",
   "plugins/team/src/store.ts#003-team-shares",
   "plugins/threads/src/store.ts#002-threads-fork-import",
   "plugins/threads/src/store.ts#003-threads-search",

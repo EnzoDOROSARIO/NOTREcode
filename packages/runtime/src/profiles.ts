@@ -33,8 +33,8 @@ import { FederationPeerClient } from '@notrecode/federation/services'
 import { type RecoveryReport, runsLease, runsRecover } from '@notrecode/runs/contracts'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
 import { freshDatabase } from '@notrecode/storage/fresh-database'
-import { sqliteDriver } from '@notrecode/storage-sqlite'
-import { sqlIdempotencyStore } from '@notrecode/storage-sqlite/idempotency-store'
+import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
+import { sqlIdempotencyStore } from '@notrecode/storage/idempotency-store'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@notrecode/plugin-host'
 import { makeConnectionRegistry, type RunningServer } from '@notrecode/transport'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
@@ -170,7 +170,7 @@ export interface ProfileOptions {
     readonly hotSince?: number | undefined
   }
   /**
-   * Storage drivers this profile adds beside `sqlite` (`@notrecode/storage-sqlite`), selected by `storage.driver`: an
+   * Storage drivers this profile adds beside `sqlite` (`@notrecode/storage/platform-sqlite`), selected by `storage.driver`: an
    * in-memory driver in a test, a second engine in a distribution.
    */
   readonly storageDrivers?: ReadonlyArray<StorageDriver>

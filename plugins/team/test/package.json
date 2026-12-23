@@ -17,7 +17,7 @@
     "@notrecode/presence": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/team": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",

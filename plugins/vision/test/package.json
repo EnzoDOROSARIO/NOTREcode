@@ -14,7 +14,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/usage": "workspace:*",
     "@notrecode/vision": "workspace:*",

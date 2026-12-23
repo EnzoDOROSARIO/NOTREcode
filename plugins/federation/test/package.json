@@ -15,7 +15,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*"
   }
 }

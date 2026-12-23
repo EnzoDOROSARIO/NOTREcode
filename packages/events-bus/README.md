@@ -18,7 +18,8 @@ several processes on one home, and (with a transport) across installations.
 | `memoryTransport`                                      | The reference `BusTransport`, shared in memory (several kernels in one process, tests)                                                                                                                                          |
 | `EventBusSettings` (`./settings`), `layerFromSettings` | The installation config section and the layer the runtime builds from it                                                                                                                                                        |
 
-No operations: the bus is a library the watches use, so there is nothing to expose on the channels.
+It is a package and not a plugin: it has no operation and nothing to switch off, and the runtime composes its layer before
+any plugin loads.
 
 ## Configuration
 
@@ -93,7 +94,7 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
 
 ## Tests
 
-`pnpm exec vitest run plugins/events-bus` (in-process, temp SQLite files):
+`pnpm exec vitest run packages/events-bus` (in-process, temp SQLite files):
 
 1. publish/subscribe order per topic; a subscriber only sees what came after it subscribed;
 2. a slow subscriber past the capacity gets `Lagged 1..6`, then events 7–10; one that keeps up with capacity 2 never lags over 20 events;
@@ -125,12 +126,12 @@ separate OS processes on one home: each side's post reaches the other's watch li
 
 ## Benchmark
 
-`node plugins/events-bus/bench/publish.ts`: one text delta from `publish` to a subscriber holding it, 5 000 events in
+`node packages/events-bus/bench/publish.ts`: one text delta from `publish` to a subscriber holding it, 5 000 events in
 batches of 100 (Apple M4, Node 24.11.1, two runs): in-process 2 µs; `sqlite` same process (fast path) 61–64 µs;
 `sqlite` to another connection on the file (follower, 5 ms poll) 73–75 µs. A turn streaming a few hundred deltas pays
 a few tens of milliseconds over `sqlite`, against seconds of model time.
 
-`node plugins/events-bus/bench/cost.ts` measures the cost of _keeping_ a follower, one per database file, on an idle
+`node packages/events-bus/bench/cost.ts` measures the cost of _keeping_ a follower, one per database file, on an idle
 home (AMD Ryzen 7 3800X, Linux, Node 24.22.3, three runs, `bus_events` with 10 000 rows):
 
 | One idle follower                  | reads/s |    CPU µs/s | append → subscriber, p50 / p95 |

@@ -21,7 +21,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/sdk": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",

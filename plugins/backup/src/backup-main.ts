@@ -17,7 +17,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { SqlitePlatform } from '@notrecode/storage-sqlite/platform-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Effect, Path, Stdio } from 'effect'
 import { InstallationBackup } from './backup.ts'
 import { Child } from './child-command.ts'

@@ -2,7 +2,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'

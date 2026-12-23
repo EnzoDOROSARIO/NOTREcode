@@ -19,7 +19,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/pairing": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*"
+    "@notrecode/storage": "workspace:*"
   },
   "optionalDependencies": {
     "@number0/iroh-darwin-arm64": "1.2.0",

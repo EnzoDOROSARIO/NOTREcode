@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { InstallationBackup } from '../src/backup.ts'

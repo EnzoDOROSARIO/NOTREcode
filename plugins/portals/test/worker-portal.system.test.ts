@@ -21,7 +21,7 @@ import {
   processesStop,
 } from '@notrecode/processes/contracts'
 import { makeSupervisorClient } from '@notrecode/processes/supervisor/client'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'

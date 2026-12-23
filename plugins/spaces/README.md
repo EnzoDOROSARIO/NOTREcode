@@ -168,6 +168,6 @@ unresolvable scope refuses the call.
 
 Nothing is ported. The behavior follows the space features of Amp and ChatGPT Spaces (a page tree, agent edits with a
 history, pins into context), reimplemented against notrecode contracts: operations, Effect Schema, drafts' CRDT, SQLite
-through `@notrecode/storage-sqlite`. Yjs is adopted (MIT, the version drafts pins) for the same reasons drafts gives.
+through `@notrecode/storage`. Yjs is adopted (MIT, the version drafts pins) for the same reasons drafts gives.
 Decisions and the remaining chunks are in the spaces plan: media, search, pins, links and the change feed (C5), then the
 web panel (C7).

@@ -5,7 +5,7 @@ import { type DeviceCredentials, PairingLinks, pairDevice, RelaySocket, relayCry
 import { devicesConfirm, devicesList, devicesPair, relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
 import { relayPlugin } from '@notrecode/relay'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsRead, shellRun } from '@notrecode/tools-core/contracts'
 import { connect } from '@notrecode/transport/client'

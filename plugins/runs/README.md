@@ -65,7 +65,7 @@ import { layer } from '@notrecode/kernel/kernel'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, awaitApproval, recoverRuns, runKind, runsPlugin, runsStart } from '@notrecode/runs'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Layer, Schema } from 'effect'
 
 const deployPlugin = definePlugin({

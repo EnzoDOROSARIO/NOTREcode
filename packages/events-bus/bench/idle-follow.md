@@ -7,8 +7,8 @@ deliver. It prints numbers; the claims about the counters themselves are held by
 [`test/idle-follow-bench.test.ts`](../test/idle-follow-bench.test.ts).
 
 ```sh
-taskset -c 0-3 node plugins/events-bus/bench/idle-follow.ts
-pnpm exec vitest run plugins/events-bus/test/idle-follow-bench.test.ts
+taskset -c 0-3 node packages/events-bus/bench/idle-follow.ts
+pnpm exec vitest run packages/events-bus/test/idle-follow-bench.test.ts
 ```
 
 ## The counters, and why they are told apart

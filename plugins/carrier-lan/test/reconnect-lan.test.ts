@@ -11,7 +11,7 @@ import { type HeadStarts, pairByCode, RelaySocket } from '@notrecode/relay/clien
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { relayServe, relayStatus } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'

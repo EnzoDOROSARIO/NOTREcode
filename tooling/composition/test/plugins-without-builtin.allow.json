@@ -1,12 +1,4 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write plugins-without-builtin",
-  "offenders": [
-    "plugins/acp",
-    "plugins/assist",
-    "plugins/cli-chat",
-    "plugins/cli-headless",
-    "plugins/events-bus",
-    "plugins/storage-libsql",
-    "plugins/storage-sqlite"
-  ]
+  "offenders": ["plugins/acp", "plugins/assist", "plugins/cli-chat", "plugins/cli-headless", "plugins/storage-libsql"]
 }

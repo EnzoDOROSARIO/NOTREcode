@@ -13,7 +13,7 @@ import { usageThreadRoutes } from '@notrecode/usage/contracts'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { temporaryDatabaseFile } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import {
   type MessagesEvent,

@@ -6,7 +6,7 @@ import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { runsPlugin } from '@notrecode/runs'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber } from 'effect'

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeUpdatePlans, updatePlanMigrations } from '../src/update-plans.ts'

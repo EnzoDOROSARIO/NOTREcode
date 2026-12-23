@@ -6,7 +6,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
 import { externalHooksPlugin, hooksList } from '../src/index.ts'
 

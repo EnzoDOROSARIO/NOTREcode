@@ -11,7 +11,7 @@ import {
   presenceWatch,
   presenceWhereabouts,
 } from '@notrecode/presence'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Queue, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 

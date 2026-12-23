@@ -10,7 +10,7 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/webmcp": "workspace:*",

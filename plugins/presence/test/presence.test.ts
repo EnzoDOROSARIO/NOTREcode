@@ -25,7 +25,7 @@ import {
   presenceWhereabouts,
 } from '@notrecode/presence'
 import { migrate } from '@notrecode/storage'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'

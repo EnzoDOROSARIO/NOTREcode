@@ -12,7 +12,7 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { sqliteConfigStore } from '../src/config-store-sqlite.ts'
 import { elsewhereProbeJobs, normalizeEndpoint } from '@notrecode/runs/elsewhere-server'
 import { Secrets, layerEnvSecrets } from '../src/secrets.ts'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { type ElsewhereProbe, type ElsewhereProbeJob } from '@notrecode/runs/contracts'
 
 /**

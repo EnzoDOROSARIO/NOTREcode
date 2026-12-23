@@ -7,7 +7,7 @@ import { inboxList, type InboxItem } from '@notrecode/inbox/contracts'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { deviceLoginNotificationKinds, deviceLoginWaitingKind, notifyDeviceLoginWaiting } from '../src/device-login-notification.ts'
 

@@ -9,7 +9,7 @@ export const vpsMemo = {
     '../packages/kernel/src/**',
     '../packages/runtime/src/**',
     '../packages/transport/src/**',
-    '../plugins/storage-sqlite/src/**',
+    '../packages/storage/src/**',
     '../plugins/threads/src/**',
   ],
   lockfile: true,

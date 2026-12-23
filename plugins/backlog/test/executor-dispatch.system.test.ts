@@ -10,7 +10,7 @@ import { type OrdersPreview, plansPreviewOrders } from '@notrecode/plans/contrac
 import { runsPlugin } from '@notrecode/runs'
 import { runsGet } from '@notrecode/runs/contracts'
 import { fleetWorkers, type WorkerSummary } from '@notrecode/fleet/contracts'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, type Scope } from 'effect'
 import { type Item, type Link, type Readiness, BacklogFailure, backlogGet, backlogReady, backlogStart, type StartResult } from '../src/contracts.ts'
 import { backlogDispatchOrder, type DispatchLane, type DispatchReport, executorDispatchContributions } from '../src/executor-dispatch.ts'

@@ -12,7 +12,6 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-libsql": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

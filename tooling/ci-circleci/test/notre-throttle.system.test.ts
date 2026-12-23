@@ -7,7 +7,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, S
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { mcpPlugin } from '../../../plugins/mcp/src/plugin.ts'
-import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
+import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
 import { triggersCreate, triggersDisable, triggersFire, triggersHistory, triggersList } from '../../../plugins/triggers/src/contracts.ts'
 import { triggersPlugin } from '../../../plugins/triggers/src/plugin.ts'
 import { layerEnvSecrets } from '../../../packages/runtime/src/secrets.ts'

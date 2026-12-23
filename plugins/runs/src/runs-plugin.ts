@@ -3101,7 +3101,7 @@ export interface RunsOptions {
   readonly version?: string
 }
 
-/** The durable runs engine. Its setup needs a `SqlClient` (see `@notrecode/storage-sqlite`) and migrates its own tables. */
+/** The durable runs engine. Its setup needs a `SqlClient` (see `@notrecode/storage`) and migrates its own tables. */
 export const runsPlugin = (options: RunsOptions = {}) => {
   const parkedPins: ParkedPins = new Map()
   return definePlugin({

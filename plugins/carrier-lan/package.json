@@ -23,7 +23,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/portals": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*"
   }

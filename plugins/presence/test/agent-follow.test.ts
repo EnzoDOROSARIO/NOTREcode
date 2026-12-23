@@ -7,7 +7,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { makePresencePlugin, presenceWatch, presenceWhereabouts } from '@notrecode/presence'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, PubSub, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 

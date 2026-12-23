@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { migrate } from '@notrecode/storage'
-import { SqlitePlatform } from '../../storage-sqlite/src/index.ts'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import type { Trigger } from '../src/contracts.ts'
 import { makeStore, migrations } from '../src/store.ts'
 

@@ -7,7 +7,7 @@ import { layerEnvSecrets, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { StorageSettings } from '@notrecode/storage/settings'
 import { sqlStorageCases } from '@notrecode/storage/testing'
 import { LibsqlReadonlyUnsupported, libsqlConnection, libsqlDriver } from '@notrecode/storage-libsql'
-import { sqliteDriver } from '@notrecode/storage-sqlite'
+import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
 import { Cause, ConfigProvider, Context, Effect, Exit, FileSystem, Layer, Path, Redacted, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 

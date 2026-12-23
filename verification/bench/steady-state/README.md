@@ -55,7 +55,7 @@ unmeasurable.
 With both fixed, the fan-out is visible and paired: 6 interleaved rounds of `--steps 10 --deltas 25 --runs 2` at 0 and
 5 subscribers, median of the per-round deltas **+290 ms for 2 500 delivered deltas, about 116 µs per delivery**, five of
 six rounds slower with subscribers (the sixth ran while the box went from load 18 to 26). A per-delivery cost two orders
-of magnitude above the bus's own pull (~1 µs/event, `plugins/events-bus/bench/README.md`) is the Effect-to-Promise
+of magnitude above the bus's own pull (~1 µs/event, `packages/events-bus/bench/README.md`) is the Effect-to-Promise
 crossing `Stream.toAsyncIterable` pays once per element per subscriber, plus one Schema encode per element on the SDK's
 string-address path; nothing here says which of the two dominates, so no change is claimed.
 

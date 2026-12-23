@@ -206,10 +206,10 @@ on 2026-11-26 15:55 and are in the plan's chunks.
 
 ## Event bus storage
 
-| Item                                                                          | Status | Why                                                                                                                                                    | Source                           | Date       |
-| ----------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ---------- |
-| A message send stops publishing its thread row when the thread did not change | `OPEN` | 136 B and one row a send for a record whose text it does not carry; `plugins/threads` owns whether a watcher may miss an `updatedAt` bump, not the bus | plugins/events-bus/bench/cost.ts | 2026-11-29 |
-| A socket transport delivers `wait` as a server push instead of a probe        | `OPEN` | the probe is a local file lookup; a remote installation's bus has to be woken by the server it shares                                                  | plugins/events-bus/README.md     | 2026-11-29 |
+| Item                                                                          | Status | Why                                                                                                                                                    | Source                            | Date       |
+| ----------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------- |
+| A message send stops publishing its thread row when the thread did not change | `OPEN` | 136 B and one row a send for a record whose text it does not carry; `plugins/threads` owns whether a watcher may miss an `updatedAt` bump, not the bus | packages/events-bus/bench/cost.ts | 2026-11-29 |
+| A socket transport delivers `wait` as a server push instead of a probe        | `OPEN` | the probe is a local file lookup; a remote installation's bus has to be woken by the server it shares                                                  | packages/events-bus/README.md     | 2026-11-29 |
 
 ## Lazy boot and memory
 

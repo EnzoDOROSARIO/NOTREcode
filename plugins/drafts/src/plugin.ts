@@ -42,7 +42,7 @@ import { composerBinder } from './ui-metadata.ts'
  * plans/09-decisions.md). Every write is one CRDT update appended to a bounded log; the text itself is never merged by
  * this plugin, Yjs decides concurrent order from the update bytes.
  *
- * Setup needs the `SqlClient` the entry point provides and applies this plugin's migrations. The events-bus plugin, when
+ * Setup needs the `SqlClient` the entry point provides and applies this plugin's migrations. The `EventBus`, when
  * the entry point provides one, carries the change notices between processes; without it each process keeps its own bus
  * and a watcher reconciles from the store on reconnect.
  */

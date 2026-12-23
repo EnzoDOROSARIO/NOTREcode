@@ -12,7 +12,7 @@ import { membersAdd, orgsCreate, threadsShare } from '@notrecode/members/contrac
 import { makeParticipantsPlugin } from '@notrecode/participants'
 import { runsPlugin } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Path } from 'effect'

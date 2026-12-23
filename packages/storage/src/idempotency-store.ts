@@ -1,8 +1,8 @@
 import { type IdempotencyRecord, IdempotencyStore, type IdempotencyStoreShape, idempotencyWindowMillis } from '@notrecode/kernel/idempotency'
-import { type Migration, migrate } from '@notrecode/storage'
 import { Cause, Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
+import { type Migration, migrate } from './index.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {

@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeServerClientsPlugin } from '@notrecode/server-clients'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Layer } from 'effect'
 import { clientsChip, clientsPanel } from '../src/ui-metadata.ts'
 

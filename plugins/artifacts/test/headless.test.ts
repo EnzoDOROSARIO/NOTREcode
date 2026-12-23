@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Context, Effect, Layer, Option, Redacted } from 'effect'
 import { Base64 } from 'effect/encoding'

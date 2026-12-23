@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { toolsExposed, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

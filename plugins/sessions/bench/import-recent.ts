@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path } from 'effect'
 import { type IndexReport, sessionsEnable, sessionsImportRecent, sessionsIndex } from '../src/contracts.ts'

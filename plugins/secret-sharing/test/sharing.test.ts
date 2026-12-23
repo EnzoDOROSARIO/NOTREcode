@@ -4,7 +4,7 @@ import { type Installation, startInstallation } from '@notrecode/federation/node
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, Schedule } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

@@ -8,8 +8,8 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/kernel": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

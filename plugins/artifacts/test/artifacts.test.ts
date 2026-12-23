@@ -5,7 +5,7 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { Clock, Effect, Exit, FileSystem } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
 import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRelease, artifactsRemove } from '../src/contracts.ts'

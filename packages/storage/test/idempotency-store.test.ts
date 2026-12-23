@@ -8,7 +8,7 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
-import { SqlitePlatform } from '../src/index.ts'
+import { SqlitePlatform } from '../src/platform-sqlite.ts'
 import { sqlIdempotencyStore } from '../src/idempotency-store.ts'
 
 /**

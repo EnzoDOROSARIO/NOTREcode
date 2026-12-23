@@ -9,7 +9,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/tweet-context": "workspace:*",
     "effect": "catalog:"

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Deferred, Effect, Fiber, FileSystem, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { runKind } from '../src/authoring.ts'

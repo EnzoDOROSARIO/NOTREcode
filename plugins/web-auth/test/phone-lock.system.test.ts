@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, devices, type Page } from '@playwright/test'
 import { Clock, Context, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { openMenu, platform, seeAttached, seeVisible, servedBundle, setupLeft, startServe, type Viewport } from '@notrecode/web-plugin/testing'
 import { makeWebStore } from '../src/store.ts'
 

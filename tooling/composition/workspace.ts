@@ -77,7 +77,7 @@ const testKits = Effect.fn('test kits')(function* (root: string): Effect.fn.Retu
 const context = Effect.fn('composition context')(function* (root: string): Effect.fn.Return<CompositionContext, unknown, FileSystem.FileSystem | Path.Path> {
   const [plugins, kits] = yield* Effect.all([pluginPackages(root), testKits(root)])
 
-  // A plugin the CLI's tests load (`@notrecode/storage-sqlite`) is still a plugin: its import elsewhere is runtime code.
+  // A plugin the CLI's tests load (`@notrecode/threads`) is still a plugin: its import elsewhere is runtime code.
   const pluginNames = new Set(plugins.map(plugin => plugin.name))
   return { plugins, testKits: new Set([...kits].filter(name => !pluginNames.has(name))) }
 })

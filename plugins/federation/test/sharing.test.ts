@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { joinWorker, workerPlatformLayer } from '@notrecode/fleet'
 import { runsGet, runsPlugin } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

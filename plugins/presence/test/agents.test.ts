@@ -16,7 +16,7 @@ import {
   presenceWatch,
 } from '@notrecode/presence'
 import { migrate } from '@notrecode/storage'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'

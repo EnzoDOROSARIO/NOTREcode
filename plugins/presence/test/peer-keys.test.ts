@@ -13,7 +13,7 @@ import {
   presenceWatch,
   presenceWhereabouts,
 } from '@notrecode/presence'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { makeLeaseStore } from '../src/store.ts'
 import { Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'

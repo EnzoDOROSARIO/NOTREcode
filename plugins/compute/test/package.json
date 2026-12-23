@@ -13,7 +13,7 @@
     "@notrecode/compute-microvm": "workspace:*",
     "@notrecode/compute-ssh": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/usage": "workspace:*"
   }

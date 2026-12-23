@@ -20,7 +20,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/runs": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/usage": "workspace:*",

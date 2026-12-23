@@ -1,5 +1,5 @@
 import { openStorage } from '@notrecode/storage'
-import { sqliteDriver } from '@notrecode/storage-sqlite'
+import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
 import { Effect, Layer } from 'effect'
 import { distributionBuiltins, enabledBuiltinIds } from './builtins.ts'
 import { loadConfig, runtimePaths } from './config.ts'

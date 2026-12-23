@@ -22,7 +22,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*"
+    "@notrecode/storage": "workspace:*"
   },
   "notrecode": {
     "id": "acp",

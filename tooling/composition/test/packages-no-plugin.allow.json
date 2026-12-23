@@ -2,7 +2,6 @@
   "regenerate": "node tooling/composition/guards.ts --write packages-no-plugin",
   "offenders": [
     "packages/conformance → @notrecode/artifacts",
-    "packages/conformance → @notrecode/events-bus",
     "packages/fanout → @notrecode/runs",
     "packages/fanout → @notrecode/threads",
     "packages/runtime → @notrecode/activity",
@@ -13,7 +12,6 @@
     "packages/runtime → @notrecode/comments",
     "packages/runtime → @notrecode/compute",
     "packages/runtime → @notrecode/docklayout",
-    "packages/runtime → @notrecode/events-bus",
     "packages/runtime → @notrecode/federation",
     "packages/runtime → @notrecode/fleet",
     "packages/runtime → @notrecode/inbox",
@@ -26,7 +24,6 @@
     "packages/runtime → @notrecode/runs",
     "packages/runtime → @notrecode/server-clients",
     "packages/runtime → @notrecode/share-links",
-    "packages/runtime → @notrecode/storage-sqlite",
     "packages/runtime → @notrecode/team",
     "packages/runtime → @notrecode/threads",
     "packages/runtime → @notrecode/tools-core",

@@ -85,7 +85,7 @@ another process's rows by reading `bus_events` every 100 ms: 10 reads and 5 457�
 home, and up to 100 ms late. `wait` now returns once `MAX(offset)` (one index lookup on an `INTEGER PRIMARY KEY`: no
 row, no payload, no decode) is past the offset it last served, backing off from 25 ms to 500 ms over a quiet spell and
 resetting on a change: 0 reads and 805–858 µs/s on the same 10 000-row table, and 25 ms p95 instead of 96 ms
-(`node plugins/events-bus/bench/cost.ts`, AMD Ryzen 7 3800X, Linux, Node 24.22.3, three runs). `events.notification: poll` plus `pollIntervalMs`
+(`node packages/events-bus/bench/cost.ts`, AMD Ryzen 7 3800X, Linux, Node 24.22.3, three runs). `events.notification: poll` plus `pollIntervalMs`
 keeps the old path switchable, `batchSize` bounds a read, and delivery is unchanged: offset order, at least once, a
 publish visible to local subscribers before it returns. The same message text stays in three columns
 (`messages.parts`, `thread_search_entries.text`, `bus_events.payload`); they are not the same bytes, so no content id
@@ -125,7 +125,7 @@ Also measured in the same pass, and left alone:
    [verification/bench/perf-hunt](../verification/bench/perf-hunt/README.md) item 8 already made per-codec.
 4. Two benches were measuring the wrong thing and are fixed instead of the product:
    [verification/bench/steady-state](../verification/bench/steady-state/README.md) (`received: 0` on every run, and `--subscribers 0` silently
-   running five) and the new [plugins/events-bus/bench/append-breakdown.ts](../plugins/events-bus/bench/append-breakdown.ts)
+   running five) and the new [packages/events-bus/bench/append-breakdown.ts](../packages/events-bus/bench/append-breakdown.ts)
    layer table. The bus append measured at 26-32 µs per event with the WAL commit as ~14 µs of it; batching appends
    into one transaction would halve that and is left as a design decision, not a drive-by change.
 

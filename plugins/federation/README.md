@@ -1,6 +1,6 @@
 # @notrecode/federation
 
-Federation for notrecode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@notrecode/kernel`, `@notrecode/threads`, `@notrecode/storage-sqlite` and
+Federation for notrecode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@notrecode/kernel`, `@notrecode/threads`, `@notrecode/storage` and
 Effect 4.
 
 An installation keeps its own Ed25519 key, its own sqlite file, its own HTTP port and its own kernel. A thread is named
@@ -18,7 +18,7 @@ and the host (the single writer) runs the same `messages.send` operation a local
 | `@notrecode/federation/node`      | `startInstallation` (one Node installation: sqlite file + key + port + kernel), `layerFederatedInstallation` (the same identity and services inside another composition root, port-free), `InstallationOptions`, `Installation`, `nodeFederationLayer`                                                                                                                                                                             |
 
 Other plugins and apps import `contracts` only. `node` is the Node entry point; it pulls `SqlitePlatform.node` from
-`@notrecode/storage-sqlite` and `@effect/platform-node`, so the plugin itself stays platform-neutral.
+`@notrecode/storage` and `@effect/platform-node`, so the plugin itself stays platform-neutral.
 
 | Operation                      | Kind     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -251,7 +251,7 @@ too.
 1. **Self-certifying identities.** `KeyIdentities` wraps `effect/crypto` `Signature` (`NodeCrypto.layer`): Ed25519 keys,
    did:key ids (`did:key:z6Mk…`, multibase base58btc + multicodec `0xed01`). Verification needs no directory and no
    network. Seeds are 32 bytes in the installation's `identities` table, written through
-   `migrate({ plugin: 'federation' })` from `@notrecode/storage-sqlite`.
+   `migrate({ plugin: 'federation' })` from `@notrecode/storage`.
 2. **Owner-keyed resource ids.** `notre://<owner key>/thread/<id>` embeds the owner's public key. A host record only
    redirects a resource if the owner key signed it; a forged record is `InvalidRecord`. Moving changes the host record,
    never the resource id.

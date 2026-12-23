@@ -13,7 +13,7 @@ import { envSecrets, type ModelRequest, modelsConfig, modelsInvoke, modelsList, 
 import { memoryUsageStore } from '@notrecode/usage/store'
 import { usagePlugin } from '@notrecode/usage'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, FileSystem, Layer, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'

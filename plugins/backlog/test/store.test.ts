@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Activity } from '../src/contracts.ts'

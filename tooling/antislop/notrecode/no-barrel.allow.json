@@ -52,7 +52,7 @@
     "plugins/drafts/src/index.ts": "plugin entry `@notrecode/drafts` forwards values from 5 modules; 7 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/drop/src/index.ts": "plugin entry `@notrecode/drop` forwards values from 3 modules; 8 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/dsh-compat/src/index.ts": "plugin entry `@notrecode/dsh-compat` forwards values from 2 modules; 3 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/events-bus/src/index.ts": "plugin entry `@notrecode/events-bus` forwards values from 5 modules; 32 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
+    "packages/events-bus/src/index.ts": "package entry `@notrecode/events-bus` forwards values from 5 modules; 32 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/external-hooks/src/index.ts": "plugin entry `@notrecode/external-hooks` forwards values from 3 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/federation/src/contracts.ts": "package subpath `@notrecode/federation/contracts` forwards values from 5 modules and 3 whole module(s) with `export *`; 33 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/federation/src/index.ts": "plugin entry `@notrecode/federation` forwards values from 7 modules; 20 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",

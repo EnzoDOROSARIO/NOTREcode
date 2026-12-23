@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Layer, Path } from 'effect'
 import { migrate } from '../../../packages/storage/src/index.ts'
-import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
+import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
 import { makeLedgerMirror } from '../../../plugins/integration-queue/src/landing-ledger-mirror.ts'
 import { migrations } from '../../../plugins/integration-queue/src/store.ts'
 

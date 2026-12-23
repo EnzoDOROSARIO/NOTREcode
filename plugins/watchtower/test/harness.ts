@@ -1,4 +1,4 @@
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

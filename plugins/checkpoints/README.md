@@ -63,7 +63,7 @@ The CLI is generated from the contract: `notre checkpoints diff <thread> --since
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { toolsCorePlugin } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -150,7 +150,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
    id per member and restores all of them in one `checkpoints.rewind`, the same way `workspaces.integrate` lands all of
    them in one call. A single JJ workspace keeps the original three-column, zero-row checkpoint.
 7. **Storage.** Own tables (`checkpoints`, `checkpoint_files`, `checkpoint_blobs`) through
-   `@notrecode/storage-sqlite`'s `migrate`, so the plugin runs wherever the SQLite entry point does; the checkpoint insert,
+   `@notrecode/storage`'s `migrate`, so the plugin runs wherever the SQLite entry point does; the checkpoint insert,
    its file list and its blobs land in one transaction.
 
 ## Tests

@@ -19,7 +19,7 @@
     "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"

@@ -1,5 +1,5 @@
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { messagesWatch, type MessagesEvent, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schema, type Cause, type Scope, Stream } from 'effect'

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { activity, runKind, runsPlugin, runsStart, StepRecords } from '../src/index.ts'
 

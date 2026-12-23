@@ -4,9 +4,9 @@ What the bus costs to write, read and keep, measured next to the code. Each scri
 time; the claims they support are held by the tests beside the plugin.
 
 ```sh
-taskset -c 0-3 node plugins/events-bus/bench/publish.ts            # one event, publish to subscriber, three backends
-taskset -c 0-3 node plugins/events-bus/bench/cost.ts               # idle follower CPU and reads, bytes per event, latency
-taskset -c 0-3 node plugins/events-bus/bench/append-breakdown.ts   # which layer of one publish costs what
+taskset -c 0-3 node packages/events-bus/bench/publish.ts            # one event, publish to subscriber, three backends
+taskset -c 0-3 node packages/events-bus/bench/cost.ts               # idle follower CPU and reads, bytes per event, latency
+taskset -c 0-3 node packages/events-bus/bench/append-breakdown.ts   # which layer of one publish costs what
 ```
 
 ## Which layer of a publish costs what (2026-11-29)

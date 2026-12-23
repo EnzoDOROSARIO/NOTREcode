@@ -12,7 +12,7 @@
     "@notrecode/federation": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/relay": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "effect": "catalog:"

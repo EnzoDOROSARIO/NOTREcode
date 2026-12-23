@@ -5,7 +5,7 @@ import { ArtifactStore, filesystemArtifactStore, sqliteArtifactStore } from '@no
 import { memoryTransport, sqliteTransport } from '@notrecode/events-bus'
 import { ConfigStores, sqliteConfigStore } from '@notrecode/runtime'
 import { migrate } from '@notrecode/storage'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

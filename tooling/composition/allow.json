@@ -31,16 +31,6 @@
   ],
   "runtimeStatic": [
     {
-      "file": "packages/runtime/src/home-sharing.ts",
-      "specifier": "@notrecode/storage-sqlite",
-      "reason": "The CLI's pre-boot sharing guard opens the database read-only with the same SQLite driver the boot composes (`profiles.ts`), so its answer never disagrees with the boot's."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/events-bus",
-      "reason": "The boot composes the root services as one Layer, before any plugin: the event bus's layer is part of that composition."
-    },
-    {
       "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/relay/carrier",
       "reason": "Same composition: the carrier the relay built-in uses to host its channels."
@@ -49,16 +39,6 @@
       "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/federation/services",
       "reason": "The server profile provides the federation peer client tag before any plugin loads (wave 1g); it moves to runtime-contracts/services with the remaining federation services."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/storage-sqlite",
-      "reason": "Same composition: the SQLite driver layer everything above is provided with."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/storage-sqlite/idempotency-store",
-      "reason": "Same composition: the kernel's IdempotencyStore is provided before any plugin loads, so a write answered before a restart still answers its first result; it is the SQLite store on the same driver."
     }
   ]
 }

@@ -161,7 +161,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryDigest, memoryNote, memorySearch } from '@notrecode/memory/contracts'
 import { memoryPlugin } from '@notrecode/memory'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect } from 'effect'
 
 const alice: Invocation = {

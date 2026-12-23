@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { type EventBusShape, EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'
 
 /**
  * What one event costs from `publish` to a subscriber holding it: in process, over SQLite in the same process (the
  * local fast path: one `INSERT … RETURNING`), and over SQLite to another connection on the same file (the follower's
- * poll). Each event is a text delta sized like a streamed token chunk. Run: `node plugins/events-bus/bench/publish.ts`.
+ * poll). Each event is a text delta sized like a streamed token chunk. Run: `node packages/events-bus/bench/publish.ts`.
  */
 const events = 5_000
 const warmup = 500

@@ -9,7 +9,6 @@
     "@notrecode/cli": "workspace:*",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*"
+    "@notrecode/storage": "workspace:*"
   }
 }

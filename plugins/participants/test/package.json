@@ -11,7 +11,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "effect": "catalog:"

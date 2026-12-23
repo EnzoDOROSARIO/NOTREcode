@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { EventBuses } from '@notrecode/events-bus'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { assert, describe, it } from '@effect/vitest'
 import type { Contribution, EachContribution } from '@notrecode/kernel/contribution'
 import { defineOperation, type AnyOperation } from '@notrecode/kernel/operation'

@@ -8,7 +8,7 @@ import * as Terminal from 'effect/Terminal'
 // The store and the SQLite driver the runtime opens: this app depends on neither package, and seeding writes through the
 // real store the plugin reads, never through a fixture that answers in its place.
 import { migrate } from '../../../packages/storage/src/index.ts'
-import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
+import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
 import type { Commit } from '../../../plugins/watchtower/src/contracts.ts'
 import { type Snapshot, makeStore, migrations } from '../../../plugins/watchtower/src/store.ts'
 import { runTui } from '../src/runtime.ts'

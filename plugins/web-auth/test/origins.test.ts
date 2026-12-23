@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { webOrigins } from '../src/contracts.ts'
 import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'

@@ -1,6 +1,6 @@
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import { assert } from '@effect/vitest'
 import { Effect, Layer } from 'effect'

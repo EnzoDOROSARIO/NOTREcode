@@ -62,7 +62,7 @@ const kindsOf = (text: string): ReadonlyArray<ImportKind> =>
  */
 const inlineSets = {
   core: 'agent-loop checkpoints cli-repl config federation inbox memory plugin-manager processes tui web-auth',
-  bootstrap: 'config doctor events-bus mcp plugin-manager storage-sqlite toolchain',
+  bootstrap: 'config doctor mcp plugin-manager toolchain',
   offline:
     'agent-loop cli-repl decisions health inbox instructions leftovers memory models paired-servers processes runs terminal threads tools-core tracing ui-kit usage web-app web-auth web-preferences',
 }

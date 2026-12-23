@@ -9,7 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { operations as policiesOperations, policiesCheck, policiesPlugin } from '@notrecode/policies'
 import { operations as referencesOperations, referencesPlugin } from '@notrecode/references'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { DshNaming } from '../src/naming.ts'
 

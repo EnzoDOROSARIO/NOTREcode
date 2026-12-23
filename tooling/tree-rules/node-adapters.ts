@@ -281,7 +281,7 @@ export const processReaders: ReadonlyArray<string> = [
   'verification/src/checks/assist-x64.ts',
   // A hand-run bus bench takes its event count and `--json` from `argv`, before any Effect runtime exists; every layer it
   // measures runs through Effect services.
-  'plugins/events-bus/bench/append-breakdown.ts',
+  'packages/events-bus/bench/append-breakdown.ts',
   // The follow bench takes its follower count and window from `argv` and reads its own CPU time: the process it measures
   // is the one it lives in, and the supervisor it drives runs in a child this number never covers.
   'plugins/processes/bench/follow.ts',

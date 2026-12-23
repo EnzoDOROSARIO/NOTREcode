@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { SqlitePlatform } from '../src/index.ts'
+import { SqlitePlatform } from '../src/platform-sqlite.ts'
 
 const mebibyte = 1024 * 1024
 

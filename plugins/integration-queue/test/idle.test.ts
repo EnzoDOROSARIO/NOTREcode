@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsList } from '@notrecode/runs/contracts'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

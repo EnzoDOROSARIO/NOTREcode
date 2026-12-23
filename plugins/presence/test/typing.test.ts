@@ -5,7 +5,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@notrecode/members/contracts'
 import { makePresencePlugin, presenceOverview, presenceSetVisibility, presenceTyping, presenceWatch } from '@notrecode/presence'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'

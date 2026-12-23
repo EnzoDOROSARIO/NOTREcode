@@ -358,7 +358,7 @@ at one operation per row and 0.44 s once its reads stopped snapshotting (`verifi
 spawns jj without the flags fails the `jj-spawns` rule of `node --run tree:check`, and the operation counts are
 pinned in `test/jj-reads.system.test.ts`.
 
-Setup needs `SqlClient` (the `@notrecode/storage-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,
+Setup needs `SqlClient` (the `@notrecode/storage/platform-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,
 `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`); the spawner is captured for recipe setup
 commands, so a contribution needs no service beyond the kernel. There is no service to provide: the
 plugin's setup captures the store and the JJ runner in its contributions. It contributes to `workspace.root`, which
@@ -369,7 +369,7 @@ with `threads.get`, so `@notrecode/threads` must be loaded as well.
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
 import { workspacesCreate, workspacesIntegrate, workspacesSnapshot } from '@notrecode/workspace/contracts'

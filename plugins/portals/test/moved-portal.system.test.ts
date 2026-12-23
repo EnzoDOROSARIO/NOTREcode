@@ -18,7 +18,7 @@ import {
   processesStart,
 } from '@notrecode/processes/contracts'
 import { processesPlugin, processesSupervisorPlugin } from '@notrecode/processes'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { makeNodeHttpServer } from '@notrecode/transport'

@@ -9,7 +9,7 @@ import { type DraftCrdt, DraftDocuments } from './document.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * Drafts in SQLite, following `@notrecode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
+ * Drafts in SQLite, following `@notrecode/storage`: one migration set owned by this plugin, WAL and a busy timeout
  * so several processes on one home share it.
  *
  * Three tables hold one draft: `draft_documents` (metadata, the log head and the compaction watermark),

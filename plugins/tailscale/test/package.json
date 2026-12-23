@@ -12,7 +12,7 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/paired-servers": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/tailscale": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "effect": "catalog:"

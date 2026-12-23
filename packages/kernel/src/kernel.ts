@@ -755,7 +755,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       }),
     )
 
-  // A plugin's store (storage-sqlite's) keeps answers across a restart; without one the kernel keeps them in memory.
+  // A provided store (`@notrecode/storage/idempotency-store`) keeps answers across a restart; without one the kernel keeps them in memory.
   const idempotency = makeIdempotency(Option.getOrElse(yield* Effect.serviceOption(IdempotencyStore), makeMemoryIdempotencyStore))
   const kernel: KernelShape = {
     invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {

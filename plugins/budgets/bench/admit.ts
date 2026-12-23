@@ -8,7 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { sqlUsageStore } from '@notrecode/usage/store-sql'
 import { usagePlugin } from '@notrecode/usage/plugin'
 import { usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { budgetsPlugin } from '../src/index.ts'
 

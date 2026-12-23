@@ -1,6 +1,6 @@
 import { Clock, type Duration, Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { StorageOpenOptions } from './index.ts'
+import type { StorageDriver, StorageOpenOptions } from './index.ts'
 
 /**
  * Copies the log into the database every `every`, which forces it to the disk: a power cut then loses about that much at
@@ -91,9 +91,10 @@ const node = (options: StorageOpenOptions) =>
 const platformSqlite = (options: StorageOpenOptions) => ('Bun' in globalThis ? bun(options) : node(options))
 
 /**
- * SQLite's driver layers, here rather than in the plugin that registers one as `storage.driver`: the last-known-good
- * fallback opens a database while the plugin layer may be broken, so it may name a `packages/` library and never a plugin,
- * and the two must not drift on the pragmas or on which driver each platform gets. `readonly` never writes the file.
+ * SQLite's driver layers, on their own entry so the storage contract (`@notrecode/storage`) names no database client. The
+ * last-known-good fallback opens a database through them while the plugin layer may be broken, and the default driver
+ * below is the same layers, so the two cannot drift on the pragmas or on which client each platform gets. `readonly`
+ * never writes the file.
  */
 export class SqlitePlatform {
   /** The driver for this process: `bun:sqlite` under Bun, `node:sqlite` under Node. */
@@ -101,3 +102,10 @@ export class SqlitePlatform {
   static readonly bun = bun
   static readonly node = node
 }
+
+/**
+ * SQLite as a storage driver: the database this platform opens, with WAL, foreign keys on and the
+ * `storage.sqlite.synchronous` mode. The default driver (`storage.driver` unset). A Durable Object's own storage is not a
+ * file, so it opens through `@notrecode/storage/durable-object` instead.
+ */
+export const sqliteDriver: StorageDriver = { id: 'sqlite', open: SqlitePlatform.open }

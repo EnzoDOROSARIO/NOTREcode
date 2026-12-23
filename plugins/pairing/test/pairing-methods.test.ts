@@ -13,7 +13,7 @@ import {
   type PairingWatchEvent,
 } from '@notrecode/pairing/contracts'
 import { pairingPlugin } from '@notrecode/pairing'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'

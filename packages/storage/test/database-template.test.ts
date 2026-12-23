@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Migration, migrate, openStorage } from '@notrecode/storage'
-import { sqliteDriver } from '@notrecode/storage-sqlite'
+import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { openFromTemplate } from '../src/database-template.ts'

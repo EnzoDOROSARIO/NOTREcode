@@ -46,7 +46,7 @@ README. Recorded in [plans/09](../../plans/09-decisions.md).
 
 ## Storage and the bounded log
 
-SQLite, through `@notrecode/storage-sqlite` (`migrate({ plugin: 'drafts' })`), WAL and a 5 s busy timeout so several
+SQLite, through `@notrecode/storage` (`migrate({ plugin: 'drafts' })`), WAL and a 5 s busy timeout so several
 processes on one home share it. Base64 is stored as TEXT, not BLOB, because the `node`, `bun` and Durable Object drivers
 disagree on binary values and a draft is small next to a portable contract.
 
@@ -147,7 +147,7 @@ turns it off, and nothing else is required.
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { draftTextName, draftsCreate, draftsGet, draftsUpdate, draftsWatch } from '@notrecode/drafts'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
@@ -231,7 +231,7 @@ pass.
    and `project` so a guard can decide it on the owning scope: the members side (a `drafts.update` on a page body denied on
    the page's project) ships with the spaces chunk.
 3. **A socket transport for remote installations.** Watchers share one home through the events-bus `sqlite` backend; the
-   bus's transport for a remote installation is the events-bus plugin's open item, so a draft does not yet follow a
+   bus's transport for a remote installation is an open item of `@notrecode/events-bus`, so a draft does not yet follow a
    remote peer.
 4. **Body search.** `drafts.list` searches the title and the id only, so a keystroke never rewrites the whole body into a
    search column.
@@ -241,5 +241,5 @@ pass.
 ## Provenance
 
 Yjs 13.6.33 (MIT, `yjs/yjs`). Nothing ported from another project: the storage, the bounded log, the resume contract and
-the events-bus notices are written against notrecode's own contracts (`@notrecode/kernel`, `@notrecode/storage-sqlite`,
+the events-bus notices are written against notrecode's own contracts (`@notrecode/kernel`, `@notrecode/storage`,
 `@notrecode/events-bus`, `@notrecode/mcp`).

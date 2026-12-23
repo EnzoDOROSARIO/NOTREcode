@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
 
 /** A fresh SQLite file for the whole test; kernels built in the test share it. */

@@ -18,7 +18,7 @@ export interface IdempotencyRecord {
 
 /**
  * Where settled answers are kept. The default is the kernel's own memory (`makeMemoryIdempotencyStore`), which a restart
- * forgets; a plugin's store (`@notrecode/storage-sqlite/idempotency-store`) keeps a repeat working after one. A store
+ * forgets; a plugin's store (`@notrecode/storage/idempotency-store`) keeps a repeat working after one. A store
  * that cannot be read or written never fails the call whose answer it was keeping.
  */
 export interface IdempotencyStoreShape {

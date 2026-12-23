@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusTransport, EventBuses, EventTopic, type SqliteTransportOptions, sqliteTransport } from '../src/index.ts'
@@ -9,7 +9,7 @@ import { type BusTransport, EventBuses, EventTopic, type SqliteTransportOptions,
  * bytes one event adds, and how long another process's event takes to reach a subscriber. Each window has exactly one
  * follower on its own database file, so nothing else is spending CPU.
  *
- * Run: `node plugins/events-bus/bench/cost.ts`.
+ * Run: `node packages/events-bus/bench/cost.ts`.
  */
 
 const Delta = Schema.Struct({ runId: Schema.String, sentAt: Schema.Number, text: Schema.String })

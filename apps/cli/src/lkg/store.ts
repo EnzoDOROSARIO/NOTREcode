@@ -28,7 +28,7 @@ export const GateCheck = Schema.Struct({
 })
 export type GateCheck = typeof GateCheck.Type
 
-/** One row of `_migrations` (plugin-owned, forward-only; see `@notrecode/storage-sqlite`). */
+/** One row of `_migrations` (plugin-owned, forward-only; see `@notrecode/storage`). */
 export const MigrationRef = Schema.Struct({ plugin: Schema.String, id: Schema.String })
 export type MigrationRef = typeof MigrationRef.Type
 

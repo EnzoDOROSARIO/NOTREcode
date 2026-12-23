@@ -1,12 +1,12 @@
 import type { DurableObjectState, DurableObjectStorage } from '@cloudflare/workers-types'
-import { durableObject } from '@notrecode/storage-sqlite/durable-object'
+import { durableObject } from '@notrecode/storage/durable-object'
 import { Cause, Context, Effect, Exit, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type StorageCase, sqlStorageCases } from '../../../../packages/storage/src/testing.ts'
 import { CaseQuery } from './contracts.ts'
 
 /**
- * One contract case on the storage this Durable Object owns: the client `@notrecode/storage-sqlite/durable-object` opens
+ * One contract case on the storage this Durable Object owns: the client `@notrecode/storage/durable-object` opens
  * (the same client the hosted kernel uses) and the case table `@notrecode/storage/testing` publishes, so workerd runs the
  * cases the Node drivers run, not a copy of them.
  */

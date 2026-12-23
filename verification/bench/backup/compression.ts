@@ -17,7 +17,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackupArchive } from '../../../plugins/backup/src/backup-archive.ts'
-import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
+import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
 
 const mebibyte = 1024 * 1024
 

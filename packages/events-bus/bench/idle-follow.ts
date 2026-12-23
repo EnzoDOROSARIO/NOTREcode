@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { SqlClient, Statement } from 'effect/sql'
 import { type BusTransport, type EventBusShape, EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'
@@ -15,7 +15,7 @@ import { type SqliteTransportOptions } from '../src/sqlite.ts'
  * `SELECT seq` (the transport's own `head`), `sql.read` every `SELECT offset, topic, payload`. Nothing here changes the bus: the same
  * SQLite calls run, on a real file that two connections share.
  *
- * Run: `taskset -c 0-3 node plugins/events-bus/bench/idle-follow.ts`.
+ * Run: `taskset -c 0-3 node packages/events-bus/bench/idle-follow.ts`.
  */
 
 const Marker = Schema.Struct({ n: Schema.Number })
@@ -169,7 +169,7 @@ export class BusWatch {
 
   /**
    * One connection to `filename`: its counted transport, and a bus whose follower reads through the watch. Two calls on
-   * one filename model two processes, as `plugins/events-bus/bench/publish.ts` does. Calls are counted on `watch`; wrap
+   * one filename model two processes, as `packages/events-bus/bench/publish.ts` does. Calls are counted on `watch`; wrap
    * the workload in `counted` for the statements a subscriber's own replay runs.
    */
   static open = (filename: string, options: SqliteTransportOptions = {}, counters: SqlCounters = BusWatch.emptyCounters()) =>

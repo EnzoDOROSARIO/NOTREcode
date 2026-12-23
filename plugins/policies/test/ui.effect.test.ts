@@ -7,7 +7,7 @@ import { OperationFormChild, OperationFormEvents } from '@notrecode/web-plugin/o
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ListedRule } from '../src/contracts.ts'
 import { policiesList, policiesPlugin } from '../src/index.ts'

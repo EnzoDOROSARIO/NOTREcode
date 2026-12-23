@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { backupPlugin } from '@notrecode/backup'
 import { readColdSegment } from '@notrecode/storage/cold-segments'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'

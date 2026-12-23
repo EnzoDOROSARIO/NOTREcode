@@ -23,7 +23,7 @@ import {
 } from '@notrecode/server-clients'
 import { serverClientNotificationKinds } from '@notrecode/server-clients/notification'
 import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@notrecode/transport'
 import type { Participant } from '@notrecode/kernel/invocation'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Schedule, Schema, Stream } from 'effect'

@@ -16,7 +16,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/usage": "workspace:*",
     "happy-dom": "catalog:"

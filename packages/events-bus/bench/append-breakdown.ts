@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 // The Schema JIT the shipped CLI enables first thing (`apps/cli/src/start.ts`), so the encode and decode layers measured
 // here are the ones `notre` and `notre serve` pay. Without it the same decode costs 21 µs more per event on this machine.
 import 'effect/schema/SchemaJITCompiler/enable'
@@ -14,7 +14,7 @@ import { EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'
  * the topic log). The read side is measured too: one subscriber pull after 100 published events, the way a terminal
  * drains a turn. Every layer runs on the same file in the same process, warmed up first.
  *
- *   node plugins/events-bus/bench/append-breakdown.ts [events=5000] [--json]
+ *   node packages/events-bus/bench/append-breakdown.ts [events=5000] [--json]
  *
  * A bench, not a test: it prints numbers and never asserts on time. Pin it on a shared machine (`taskset -c 0-3`).
  */

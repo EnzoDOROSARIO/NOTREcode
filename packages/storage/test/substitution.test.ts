@@ -11,7 +11,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate, openStorage, type StorageDriver, StorageDriverUnknown } from '@notrecode/storage'
 import type { StorageSettings } from '@notrecode/storage/settings'
 import { type StorageCase, sqlStorageCases } from '@notrecode/storage/testing'
-import { sqliteDriver } from '../src/index.ts'
+import { sqliteDriver } from '../src/platform-sqlite.ts'
 
 /**
  * A tiny driver written against `@notrecode/storage`'s port alone, for a test that must not touch the disk: it opens an

@@ -14,16 +14,9 @@
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:"
-  },
-  "notrecode": {
-    "id": "events-bus",
-    "extends": [
-      "./bus"
-    ]
   }
 }

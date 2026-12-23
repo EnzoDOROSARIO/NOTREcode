@@ -5,7 +5,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AdapterReport, sqlStorageConformance } from '@notrecode/conformance/adapters'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Console, Context, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 

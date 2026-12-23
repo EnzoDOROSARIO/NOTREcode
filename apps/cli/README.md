@@ -723,7 +723,7 @@ closure of the `profile` chunk, which every kernel command loads (same tree A/B,
 if either module comes back into the profile's static closure.
 
 The CLI detects a Bun runtime (`process.versions.bun`) and passes `SqlitePlatform.bun` from
-`@notrecode/storage-sqlite`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
+`@notrecode/storage/platform-sqlite`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
 bundle marks `bun:sqlite` external, so Node never imports it.
 
 Run from sources with `node apps/cli/src/main.ts …` (Node 24 strips the types). Install the bundle as `notre` with a

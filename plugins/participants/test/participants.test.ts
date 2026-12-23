@@ -21,7 +21,7 @@ import {
   participantsWatch,
 } from '@notrecode/participants'
 import { settingsOf } from '@notrecode/participants/settings'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'

@@ -19,7 +19,7 @@ const serviceEquivalents: ServiceEquivalents = {
   sessionController: 'agent.run / agent.steer',
   sessionPersistence: 'threads storage',
   subprocess: 'shell.run (tools-core) or processes.*',
-  storageDomain: 'a plugin-owned SQLite table (@notrecode/storage-sqlite)',
+  storageDomain: 'a plugin-owned SQLite table (@notrecode/storage)',
   storage: '@notrecode/storage',
   webServer: 'transport (HTTP routes are a transport plugin)',
   llm: 'models.invoke',

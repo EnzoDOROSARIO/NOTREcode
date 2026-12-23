@@ -5,7 +5,7 @@ Two entry points for the real packages, and the Alchemy stacks that ship them. B
 (`@notrecode/transport`'s `makeTransportApp`); only the SQLite driver differs:
 
 1. **Cloudflare**: a Worker routes each installation to its own `ThreadsObject` Durable Object, which hosts the kernel
-   on the object's SQLite (`@notrecode/storage-sqlite/durable-object`, i.e. `@effect/sql-sqlite-do`) and serves the
+   on the object's SQLite (`@notrecode/storage/durable-object`, i.e. `@effect/sql-sqlite-do`) and serves the
    transport over Fetch.
 2. **VPS**: `deploy/src/vps.ts` boots `@notrecode/runtime`'s `server` profile on Node 24 (`@effect/sql-sqlite-node`, the
    transport bound by `@notrecode/transport`'s `serve`), under systemd.

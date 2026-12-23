@@ -2,7 +2,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase, withDatabaseFile as withFreshDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Queue, Result, type Scope, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { SqlError } from 'effect/sql/SqlError'

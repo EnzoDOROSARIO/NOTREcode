@@ -24,12 +24,11 @@ import { readUiFolders, uiAssetsPlugin } from '../ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from '../web-assets.ts'
 
 /** S1: what boots, explains itself and installs the rest (the `packages/*` libraries are always in). */
-const bootstrap = ['@notrecode/config', '@notrecode/plugin-manager', '@notrecode/storage-sqlite', '@notrecode/mcp']
+const bootstrap = ['@notrecode/config', '@notrecode/plugin-manager', '@notrecode/mcp']
 /** S15: what works offline from the binary alone: threads, models, the loop and its core tools, terminal, the web shell. */
 const offline = [
   '@notrecode/threads',
   '@notrecode/runs',
-  '@notrecode/events-bus',
   '@notrecode/models',
   '@notrecode/agent-loop',
   '@notrecode/tools-core',

@@ -17,7 +17,7 @@ const records = [
   { topic: 'a', payload: '"three"' },
 ]
 
-/** What `BusTransport` promises (plugins/events-bus/src/bus.ts): one offset order every process sees. */
+/** What `BusTransport` promises (packages/events-bus/src/bus.ts): one offset order every process sees. */
 const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
   {
     name: 'a fresh transport has head 0 and nothing to read',

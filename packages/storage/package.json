@@ -6,16 +6,21 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./fresh-database": "./src/fresh-database.ts",
-    "./settings": "./src/settings.ts",
-    "./platform-sqlite": "./src/platform-sqlite.ts",
-    "./testing": "./src/testing.ts",
     "./cold-segments": "./src/cold-segments.ts",
-    "./sync-sqlite": "./src/sync-sqlite.ts"
+    "./durable-object": "./src/durable-object.ts",
+    "./fresh-database": "./src/fresh-database.ts",
+    "./idempotency-store": "./src/idempotency-store.ts",
+    "./platform-sqlite": "./src/platform-sqlite.ts",
+    "./settings": "./src/settings.ts",
+    "./sync-sqlite": "./src/sync-sqlite.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@cloudflare/workers-types": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
+    "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   }
 }

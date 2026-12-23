@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@notrecode/activity'
 import { activityList } from '@notrecode/activity/contracts'

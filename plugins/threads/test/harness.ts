@@ -2,7 +2,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase, temporaryDatabaseFile } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
 import { ThreadCounts, threadsCountsWatch } from '../src/facts-contracts.ts'

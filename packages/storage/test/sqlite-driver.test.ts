@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { migrate, transaction } from '@notrecode/storage'
-import { SqlitePlatform } from '../src/index.ts'
+import { SqlitePlatform } from '../src/platform-sqlite.ts'
 import type { SqliteSynchronous } from '@notrecode/storage/settings'
 
 /** A fresh database file per test. */
@@ -36,7 +36,7 @@ const notes = {
   ],
 }
 
-describe('storage-sqlite', () => {
+describe('the SQLite driver', () => {
   it.live('a file database commits in WAL mode without a log sync per commit (synchronous = NORMAL)', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient

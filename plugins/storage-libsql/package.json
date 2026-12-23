@@ -16,7 +16,6 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/runtime": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*"
+    "@notrecode/runtime": "workspace:*"
   }
 }

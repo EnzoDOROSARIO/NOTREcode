@@ -121,7 +121,7 @@ in code. The desktop channel has one delivery system, `@notrecode/notification-o
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { inboxCounts, inboxList, inboxMarkAllRead, inboxPlugin, inboxWatch, notificationsSend } from '@notrecode/inbox'
 import { Effect, Stream } from 'effect'
@@ -356,7 +356,7 @@ only then): the blocked state Playwright's Chromium really reports, with the swi
    installed-PWA subscriptions, VAPID, aes128gcm delivery); the delivery point is built for the rest (one tap per
    channel), and email stays a channel plugin plus credentials, which belong to a transport/secret plugin.
 2. **Cross-process fan-out needs `events.backend: sqlite`.** Changes go through the `inbox.changes` topic of the
-   [`EventBus`](../events-bus/README.md); with the default in-process bus a watcher only receives its own process's
+   [`EventBus`](../../packages/events-bus/README.md); with the default in-process bus a watcher only receives its own process's
    changes (a reconnect snapshots the database, so nothing is lost). A watcher that lags past the bus capacity gets a
    fresh `Snapshot` (`test/lag.test.ts`).
 3. **Agent wake-up.** A mention creates the row; waking an agent on it is a trigger (`@notrecode/triggers`), e.g.
