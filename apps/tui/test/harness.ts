@@ -153,7 +153,6 @@ export const foldMachine = (model: Model): Model | undefined => {
 /** The frames the TUI drew, as a ref a test waits on: `until` resolves with the first frame (current included) that matches. */
 export const makeFrames = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<Seen | null>(null)
-  const live = yield* Deferred.make<void>()
   const booted = yield* Deferred.make<void>()
 
   const textOf = (frame: Frame, model: Model) => {
@@ -171,9 +170,6 @@ export const makeFrames = Effect.gen(function* () {
      * wait, so a case awaits it before a frame's own window opens: only the test's timeout bounds a slow boot.
      */
     booted: Deferred.await(booted),
-    /** `runTui`'s `onLive`: resolves when the app code first answered an operation, the first moment a real frame follows. */
-    markLive: () => Deferred.succeed(live, void 0),
-    live: Deferred.await(live),
     /** Not a speed assertion: a frame that never comes fails with the last frame drawn instead of a bare test timeout. */
     until: (predicate: (seen: Seen) => boolean, options?: { readonly timeoutMs?: number }) =>
       Effect.raceFirst(
