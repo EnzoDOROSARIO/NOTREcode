@@ -190,7 +190,8 @@ export interface PluginControlShape {
 
 /**
  * Lets an update that rewrites the checkout a `--hot` server runs from (a land followed onto it) own what the watcher does
- * with the saves it makes: `hold` stops the watcher reloading or handing over, `release` serves the held built-in saves in
+ * with the saves it makes: `hold` stops the watcher reloading or handing over, and answers once a reload that was already
+ * running ended (at most 30 seconds), so no import reads a checkout halfway through a move; `release` serves the held built-in saves in
  * place when `reload`, and drops every held save otherwise (the restart that follows serves them).
  */
 export interface HotSources {

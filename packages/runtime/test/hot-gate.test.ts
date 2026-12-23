@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Path, Record, Ref } from 'effect'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Deferred, Effect, Fiber, FileSystem, Path, Record, Ref, Schema } from 'effect'
 import { makeHotGate } from '../src/hot-gate.ts'
 
 const manifest = (name: string, exports: Readonly<Record<string, string>>) => JSON.stringify({ name, type: 'module', exports })
@@ -62,6 +66,90 @@ describe('the --hot watcher gate an update holds', () => {
       yield* gate.release({ reload: true })
       // The update's own `ensuring` releases again after an in-place serve: the second call must not drop or replay anything.
       yield* gate.release({ reload: false })
+      assert.isFalse(yield* gate.held)
+      assert.deepStrictEqual(yield* Ref.get(releases), [true])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // Planted fault: `hold` that only sets the flag answers while the reload still reads the checkout the update then moves.
+  it.live('hold answers once the reload that was running ended, and reloads run one at a time', () =>
+    Effect.gen(function* () {
+      const gate = yield* makeHotGate
+      const events = yield* Ref.make<ReadonlyArray<string>>([])
+      const say = (event: string) => Ref.update(events, all => [...all, event])
+      const started = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const reload = yield* Effect.forkChild(
+        gate.serving(Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish)), Effect.andThen(say('reloaded')))),
+      )
+      yield* Deferred.await(started)
+      const hold = yield* Effect.forkChild(Effect.andThen(gate.hold, say('held')))
+      yield* Effect.repeat(Effect.andThen(Effect.yieldNow, gate.held), { until: held => held })
+      assert.deepStrictEqual(yield* Ref.get(events), [], 'hold waits, and the watcher already keeps the next saves')
+      yield* Deferred.succeed(finish, undefined)
+      yield* Fiber.join(reload)
+      yield* Fiber.join(hold)
+      assert.deepStrictEqual(yield* Ref.get(events), ['reloaded', 'held'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // The update runs in an operation of the plugin manager, a built-in `--hot` reloads like any other. Planted fault: await the
+  // retired generation inside `serving` (`awaitRetired`) and the two wait for each other until the 30 s bound.
+  it.live('an operation of the plugin being reloaded holds while that reload runs, and both end', () =>
+    Effect.gen(function* () {
+      const gate = yield* makeHotGate
+      const update = defineOperation({ id: 'test.update', kind: 'mutation', input: Schema.Struct({}), output: Schema.String })
+      const running = yield* Deferred.make<void>()
+      const reloading = yield* Deferred.make<void>()
+      const updater = (version: string) =>
+        definePlugin({
+          id: 'updater',
+          version,
+          operations: [update],
+          setup: Effect.succeed([
+            contribute(update).impl({
+              name: 'update',
+              run: () =>
+                Deferred.succeed(running, undefined).pipe(
+                  Effect.andThen(Deferred.await(reloading)),
+                  Effect.andThen(gate.hold),
+                  Effect.andThen(gate.release({ reload: false })),
+                  Effect.as(version),
+                ),
+            }),
+          ]),
+        })
+      const kernel = yield* makeKernel([updater('1.0.0')])
+      const updating = yield* Effect.forkChild(kernel.invoke(update, {}))
+      yield* Deferred.await(running)
+      yield* gate.serving(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(reloading, undefined)
+          yield* Effect.repeat(Effect.andThen(Effect.yieldNow, gate.held), { until: held => held })
+          yield* kernel.reload([updater('2.0.0')])
+        }),
+      )
+      assert.strictEqual(yield* Fiber.join(updating), '1.0.0', 'the running update finished on the version it started with')
+      assert.strictEqual(yield* kernel.invoke(update, {}), '2.0.0', 'the reload served')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Planted fault: drop the `onInterrupt` and an update cancelled while it waits leaves the watcher held for good.
+  it.live('an update interrupted while it waits lets go of the watcher, which serves the saves it kept', () =>
+    Effect.gen(function* () {
+      const gate = yield* makeHotGate
+      const releases = yield* Ref.make<ReadonlyArray<boolean>>([])
+      yield* gate.onRelease(input => Ref.update(releases, seen => [...seen, input.reload]))
+      const hold = yield* gate.serving(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(gate.hold)
+          yield* Effect.repeat(Effect.andThen(Effect.yieldNow, gate.held), { until: held => held })
+          yield* Fiber.interrupt(fiber)
+
+          return fiber
+        }),
+      )
+      yield* Fiber.await(hold)
       assert.isFalse(yield* gate.held)
       assert.deepStrictEqual(yield* Ref.get(releases), [true])
     }).pipe(Effect.provide(NodeServices.layer)),

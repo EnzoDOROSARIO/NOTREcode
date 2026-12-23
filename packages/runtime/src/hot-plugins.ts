@@ -496,7 +496,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     /** A view: the web build serves it and reports it (`apps/cli/src/hot-web.ts`). */
     const isView = (event: Save) => event.file.startsWith(`${path.join(event.hot.source, 'ui')}${path.sep}`)
     /** One reload at a time: a save the watcher hears and one a successor replays never swap the kernel together. */
-    const reloading = yield* Semaphore.make(1)
+    const serving: HotGate['serving'] = options.gate?.serving ?? (yield* Semaphore.make(1)).withPermit
     /** What the saves in `batch` did to `hot`: nothing it imports, the code it runs already, or an edit to load. */
     const effectOf = (hot: HotPackage, batch: ReadonlyArray<Save>) =>
       closureOf(hot).pipe(
@@ -514,7 +514,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     /**
      * The saves of one batch: only a package whose server code changed reloads; a file it does not import (a view, a
      * fixture), or one saved with the bytes that run already, leaves it be. Answers the saves that may have changed what
-     * runs, for `tellHeld`.
+     * runs, for `tellHeld`. Its caller holds the turn (`serving`).
      */
     const serveSaves = (batch: ReadonlyArray<Save>) =>
       Effect.gen(function* () {
@@ -530,7 +530,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         if (changed.length > 0) yield* reload(changed, [...new Set(batch.filter(event => changed.includes(event.hot)).map(nameOf))])
 
         return batch.filter(event => effects.get(event.hot) !== 'unchanged')
-      }).pipe(reloading.withPermit)
+      })
     /**
      * Says which saved files another package loaded too: the reload replaced the plugin's own copy only, so that package
      * runs the earlier one until a restart.
@@ -580,14 +580,25 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const heldSaves = yield* Ref.make<ReadonlyArray<Save>>([])
     if (options.gate !== undefined)
       yield* options.gate.onRelease(input =>
-        Effect.flatMap(Ref.getAndSet(heldSaves, []), held =>
-          input.reload && held.length > 0
-            ? serveSaves(held).pipe(Effect.asVoid, Effect.provideService(Path.Path, path), Effect.provideService(FileSystem.FileSystem, fs))
-            : Effect.void,
+        serving(
+          Effect.flatMap(Ref.getAndSet(heldSaves, []), held =>
+            input.reload && held.length > 0
+              ? serveSaves(held).pipe(Effect.asVoid, Effect.provideService(Path.Path, path), Effect.provideService(FileSystem.FileSystem, fs))
+              : Effect.void,
+          ),
         ),
       )
     const cores = yield* coreSources(packages)
     const typecheck = yield* startHotTypecheck({ root: cores.root, report: options.report, reportHealth: options.reportHealth })
+    /** Serves the saves heard, or keeps them while an update holds: asked within the turn, so `hold` never misses a reload about to start. */
+    const serveUnlessHeld = (batch: ReadonlyArray<Save>) =>
+      serving(
+        Effect.flatMap(gateHeld, held =>
+          held
+            ? Ref.update(heldSaves, saves => [...saves, ...batch]).pipe(Effect.as([]))
+            : typecheck([...new Set(batch.map(event => event.hot))]).pipe(Effect.andThen(serveSaves(batch))),
+        ),
+      )
     // Every watcher is installed before this returns, so a save made once the server answers is never missed.
     const ready = yield* Deferred.make<void>()
     let installed = 0
@@ -704,11 +715,8 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       // One editor save fires several events, and a formatter rewrites several files: one reload for all of them.
       Stream.groupedWithin(1_000, '100 millis'),
       Stream.runForEach(batch =>
-        Effect.flatMap(gateHeld, held =>
-          held
-            ? Ref.update(heldSaves, saves => [...saves, ...batch])
-            : typecheck(batch.map(event => event.hot)).pipe(Effect.andThen(serveSaves(batch)), Effect.flatMap(tellHeld)),
-        ).pipe(
+        serveUnlessHeld(batch).pipe(
+          Effect.flatMap(tellHeld),
           // One save that breaks in an unforeseen way must not end the watch of every built-in (B8): say it, keep watching.
           Effect.catchCause(cause => options.report(`hot: a save could not be served, and later saves still are: ${Cause.pretty(cause)}`)),
         ),
@@ -731,7 +739,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       yield* Effect.gen(function* () {
         yield* replay({ since, paths: Option.getOrUndefined(left) })
         if (yield* Ref.get(handedOver)) return
-        yield* Effect.flatMap(builtinsSavedSince(since), serveSaves)
+        yield* Effect.flatMap(builtinsSavedSince(since), serveUnlessHeld)
       }).pipe(Effect.forkScoped)
     }
   }).pipe(Effect.provide(Digest.layerWebCrypto))
