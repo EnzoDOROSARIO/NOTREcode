@@ -1,13 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import type { UiCaller, UiController } from '@notrecode/ui-control'
 import { Deferred, Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { FeatureRegistry } from '../src/app/features/index.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['threads', 'runs', 'models', 'agent-loop'])
 
 /**
  * The mode chip and its context read belong to the plugin that owns the agent loop, so the terminal has to boot without
@@ -22,7 +24,15 @@ describe('the terminal with no context plugin', () => {
         Effect.gen(function* () {
           // The installation turns the agent loop off, which is the plugin that declares the context read.
           const home = yield* scratchHome({ plugins: { builtin: { 'agent-loop': { enabled: false } } } })
-          const connection = localConnection({ home, project: null, pluginLoad: 'off', capabilities: ['models'], offlineModel: true })
+          const connection = yield* bootedConnection({
+            home,
+            project: null,
+            pluginLoad: 'off',
+            capabilities: ['models', 'agent-loop'],
+            // The agent loop is among them: only the setting above keeps it off.
+            onlyBuiltins: builtins,
+            offlineModel: true,
+          })
           yield* Effect.addFinalizer(() => connection.close)
           const thread = yield* connection.invoke(threadsCreate, { title: 'a thread with no context' })
 

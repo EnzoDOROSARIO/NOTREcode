@@ -1,11 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Effect } from 'effect'
 import { runCommand } from '../src/app/commands.ts'
 import type { Msg } from '../src/app/model.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { scratchHome } from './harness.ts'
 import { journalPlugin, journalTool } from './fixtures/journal-formatter.ts'
+
+const builtins = await loadedBuiltins(['mcp'])
 
 /**
  * A Formatter render spec in the TUI (`plans/17-verification-debt.md` EX1). The CLI half is proven
@@ -22,7 +24,14 @@ describe('a Formatter render spec in the TUI', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: [], plugins: [journalPlugin()] })
+          const connection = yield* bootedConnection({
+            home,
+            project: null,
+            pluginLoad: 'off',
+            capabilities: [],
+            onlyBuiltins: builtins,
+            plugins: [journalPlugin()],
+          })
           yield* Effect.addFinalizer(() => connection.close)
 
           const tool = journalTool()

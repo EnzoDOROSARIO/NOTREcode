@@ -85,7 +85,7 @@ describe('connectLocal', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* dirs.writeInstallation({ plugins: { builtin: { 'agent-loop': { enabled: false } } } })
-        const client = yield* scoped(() => connectLocal({ home: dirs.home, project: null, capabilities: [] }))
+        const client = yield* scoped(() => connectLocal({ home: dirs.home, project: null, capabilities: [], onlyBuiltins: ['threads', 'agent-loop'] }))
 
         const missing = yield* Effect.flip(attempt(() => client.call(threadsGet, { thread: 'nope' })))
         assert.instanceOf(missing, ThreadNotFound, 'a contract call fails with the operation’s own class')
@@ -99,6 +99,26 @@ describe('connectLocal', () => {
         const unknown = yield* Effect.flip(attempt(() => client.call('agent.run', { threadId: 'x' })))
         assert.instanceOf(unknown, ResolutionError, 'the agent loop is off')
         assert.include(errorHint({ error: unknown, channel: 'sdk' }), 'Enable the plugin')
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('onlyBuiltins boots the named built-ins and what they require, and the configuration still turns one off', () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeInstallation({ plugins: { builtin: { inbox: { enabled: false } } } })
+        const open = (onlyBuiltins: ReadonlyArray<string>) =>
+          scoped(() => connectLocal({ home: dirs.home, project: null, capabilities: ['models', 'agent-loop'], onlyBuiltins }))
+
+        const client = yield* open(['agent-loop', 'inbox'])
+        const info = yield* attempt(() => client.call('runtime.info', {}))
+        assert.includeMembers([...info.plugins.builtin], ['agent-loop', 'threads', 'runs', 'models'], 'the named one, and what its manifest requires')
+        assert.notInclude(info.plugins.builtin, 'goals', 'an enabled built-in nobody named')
+        assert.notInclude(info.plugins.builtin, 'inbox', 'a named built-in the configuration turns off')
+
+        const misspelt = yield* Effect.flip(
+          attempt(() => Promise.resolve(connectLocal({ home: dirs.home, project: null, onlyBuiltins: ['thraeds'] })).then(it => it.call('runtime.info', {}))),
+        )
+        assert.include(String(misspelt), 'no built-in is called "thraeds"')
       }).pipe(Effect.scoped),
     )
 

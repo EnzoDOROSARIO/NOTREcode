@@ -22,7 +22,7 @@ import { Text } from '../src/render/text.ts'
 import { runTui } from '../src/runtime.ts'
 import { sceneConnection } from '../sandbox/connection.ts'
 import { SceneIndex, SceneKernel } from '../sandbox/viewer.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { demoPlugin, keyInput, makeFrames, makeRawDriver, makeTestTerminal, scratchHome } from './harness.ts'
 import { atScratch, callsUntil, frameMatching, settledFrame } from './screen-frames.ts'
 
@@ -63,6 +63,8 @@ export const tuiBoot = {
   SceneKernel,
   localConnection,
   bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
 } as const
 
 registerTuiBoot(tuiBoot)

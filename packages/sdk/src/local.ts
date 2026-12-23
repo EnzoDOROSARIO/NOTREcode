@@ -61,6 +61,12 @@ export interface LocalOptions {
   readonly offlineModel?: boolean
   /** More built-in entries, after the SDK's; one with an id the runtime already declares replaces that entry. */
   readonly builtins?: ReadonlyArray<BuiltinPlugin>
+  /**
+   * Boot only these of the enabled built-ins, and what they require: a script or a test that calls a few operations pays
+   * for no other plugin. The configuration still decides, so an entry it turns off stays off. Needs `pluginLoad: 'off'`,
+   * since a plugin file may target any built-in; an id nobody ships fails the first call. Default: every enabled one.
+   */
+  readonly onlyBuiltins?: ReadonlyArray<string>
   /** Plugins added to every generation (your own operations, fixtures). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Platform services. Default: `NodeServices.layer`. */
@@ -85,6 +91,14 @@ const localEntries = (options: LocalOptions, distribution: ReadonlyArray<Builtin
   return forSurface([...distribution, pluginManagerBuiltin], { enabled: Object.fromEntries(localCapabilities.map(id => [id, enabled.has(id)])), config })
 }
 
+/** `entries`, once every id of `onlyBuiltins` names one: the runtime ignores an unknown id, so a typo would only leave a plugin out. */
+const withKnownIds = (entries: ReadonlyArray<BuiltinPlugin>, onlyBuiltins: ReadonlyArray<string> = []): ReadonlyArray<BuiltinPlugin> => {
+  const unknown = onlyBuiltins.filter(id => !entries.some(entry => entry.id === id))
+  if (unknown.length > 0) throw new Error(`onlyBuiltins: no built-in is called "${unknown.join('", "')}"; \`notre plugins list\` prints the ids`)
+
+  return entries
+}
+
 const configLayer = (options: LocalOptions) => {
   const variables = { ...options.env, ...(options.home === undefined ? {} : { NOTRECODE_HOME: options.home }) }
   return Object.keys(variables).length === 0 ? Layer.empty : ConfigProvider.layerAdd(ConfigProvider.fromUnknown(variables), { asPrimary: true })
@@ -92,12 +106,14 @@ const configLayer = (options: LocalOptions) => {
 
 /** The local runtime layer `connectLocal` boots: the chosen profile with the runtime's and the SDK's built-ins. */
 const localRuntimeLayer = (options: LocalOptions = {}) => {
-  const entriesOf = (distribution: ReadonlyArray<BuiltinPlugin>) => [...localEntries(options, distribution), ...(options.builtins ?? [])]
+  const entriesOf = (distribution: ReadonlyArray<BuiltinPlugin>) =>
+    withKnownIds([...localEntries(options, distribution), ...(options.builtins ?? [])], options.onlyBuiltins)
   return runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
     // `config` last, as in `notre`: its registry covers every entry before it.
     builtins: distribution => (options.config === true ? withConfigBuiltin(entriesOf(distribution)) : entriesOf(distribution)),
     pluginLoad: options.pluginLoad ?? 'off',
+    ...(options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }),
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),
   }).pipe(Layer.provideMerge(Layer.mergeAll(options.platform ?? NodeServices.layer, configLayer(options))))

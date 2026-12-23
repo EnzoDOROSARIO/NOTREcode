@@ -184,6 +184,10 @@ So a small kernel is rarely the problem; our own commands and repeated flows are
 2. **Start from the state, not from the way there.** A case about what follows a step writes that step's rows itself.
    One case runs the real step and asserts that it leaves the same rows. Example: `handed` in `fleet-thread.test.ts`.
 3. **Boot only the plugins the case names**, on an in-memory database unless the case restarts or opens it twice.
+   A TUI test that needs the real runtime names them once, at the top: `const builtins = await loadedBuiltins(['threads'])`,
+   then `bootedConnection({ …, onlyBuiltins: builtins })` (`apps/tui/test/booted-connection.ts`; a plugin's test imports
+   both from `@notrecode/cli-plugin/testing/tui`). The first start in a process loads the code of every plugin's entry,
+   seconds on a loaded host, and the top of a file is outside its tests' limits.
 4. **Make a repository once and copy it** (`readyFolder`), and run a command file's exported program in the test's
    process (`callProgram`). One case still starts the real command.
 5. **Never wait for time**: `IdleTime`, below.

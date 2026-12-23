@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { tuiCallOp, tuiToolsOp } from '@notrecode/tui-mcp/contracts'
 import type { UiCaller, UiController } from '@notrecode/ui-control'
 import { Deferred, Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['threads', 'runs', 'tui-mcp', 'plugin-manager'])
 
 /**
  * The paired terminal answers through its `UiController` (golden rule 12): a `tui.call` the controller declares a command
@@ -25,7 +27,13 @@ describe('a paired terminal answering through its controller', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, pluginLoad: 'off', capabilities: [] })
+          const connection = yield* bootedConnection({
+            home,
+            project: null,
+            pluginLoad: 'off',
+            capabilities: [],
+            onlyBuiltins: builtins,
+          })
           yield* Effect.addFinalizer(() => connection.close)
 
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
@@ -64,7 +72,13 @@ describe('a paired terminal answering through its controller', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, pluginLoad: 'off', capabilities: [] })
+          const connection = yield* bootedConnection({
+            home,
+            project: null,
+            pluginLoad: 'off',
+            capabilities: [],
+            onlyBuiltins: builtins,
+          })
           yield* Effect.addFinalizer(() => connection.close)
 
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
