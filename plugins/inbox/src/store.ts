@@ -298,6 +298,8 @@ export interface ItemFilter {
 export interface ListFilter extends ItemFilter {
   readonly limit?: number | undefined
   readonly cursor?: string | undefined
+  /** Only the live rows still unread or never seen: all the counts are made of, however long the kept history is. */
+  readonly pending?: boolean | undefined
 }
 
 export type RecipientChange =
@@ -379,6 +381,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         AND snooze IS NOT NULL AND (snoozed_until IS NULL OR snoozed_until > ${filter.now})`,
           ]
         : []),
+      ...(filter.pending === true ? [active(filter.now), sql`(status = 'unread' OR seen_at IS NULL)`] : []),
       ...(filter.thread === undefined ? [] : [sql`thread = ${filter.thread}`]),
       ...(filter.kind === undefined ? [] : [sql`coalesce(notice_kind, kind) = ${filter.kind}`]),
       ...(filter.severity === undefined ? [] : [sql`json_extract(notice, '$.severity') = ${filter.severity}`]),

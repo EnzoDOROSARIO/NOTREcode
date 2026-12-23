@@ -37,9 +37,9 @@ import {
   type RunState,
   type RunSummary,
 } from '@notrecode/runs'
-import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { Clock, Effect, Option, Queue, Result, Schema, Semaphore, Stream } from 'effect'
+import { Array, Clock, Effect, Option, Queue, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
 import {
@@ -126,6 +126,9 @@ interface Mention extends MentionSource {
 type MentionObserver = (record: (mention: Mention) => Effect.Effect<void, never, Kernel>) => EachContribution
 
 const { itemNotFound, recipientKey } = InboxStoreIdentity
+
+/** How many threads one `threads.many` call takes. */
+const threadsPerRead = 100
 
 export interface InboxOptions {
   /**
@@ -929,11 +932,19 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
 
       const visible = (items: ReadonlyArray<InboxItem>) =>
         Effect.gen(function* () {
-          const threads = [...new Set(items.map(item => item.thread))]
-          const allowed = yield* Effect.forEach(threads, thread => Effect.map(threadVisible(thread), ok => ({ thread, ok })), { concurrency: 4 })
+          const threads = [...new Set(items.flatMap(item => (item.thread === null ? [] : [item.thread])))]
+          // An inbox names hundreds of threads and every badge asks: they are read a batch at a time. What a batch leaves out
+          // (refused, unreadable) is asked alone, so a refusal and a failed read stay told apart.
+          const batches = yield* Effect.forEach(Array.chunksOf(threads, threadsPerRead), batch =>
+            invoke(threadsMany, { threads: batch }).pipe(Effect.orElseSucceed(() => ({ threads: [], missing: [] }))),
+          )
+          const readable = new Set(batches.flatMap(batch => batch.threads.map(thread => thread.id)))
+          const missing = new Set(batches.flatMap(batch => batch.missing))
+          const unanswered = threads.filter(thread => !readable.has(thread) && !missing.has(thread))
+          const alone = yield* Effect.forEach(unanswered, thread => Effect.map(threadVisible(thread), ok => (ok ? [thread] : [])), { concurrency: 4 })
+          for (const thread of alone.flat()) readable.add(thread)
 
-          const readable = new Set(allowed.filter(entry => entry.ok).map(entry => entry.thread))
-          return items.filter(item => readable.has(item.thread))
+          return items.filter(item => item.thread === null || readable.has(item.thread))
         })
 
       /**
@@ -1513,7 +1524,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 ids.push(item.id)
                 groups.set(key, ids)
               }
-              return { ...page, groups: Array.from(groups, ([key, ids]) => ({ key, ids })) }
+              return { ...page, groups: globalThis.Array.from(groups, ([key, ids]) => ({ key, ids })) }
             }),
         }),
         contribute(inboxThreadCounts).impl({
@@ -1644,9 +1655,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           run: () =>
             Effect.gen(function* () {
               const filter = yield* filterFor({})
-              const listed = yield* store.list({ ...filter, status: 'all' })
-              // Access is checked per thread, so only the threads of the rows counted are read, never every thread the inbox kept.
-              const active = yield* visible(listed.filter(item => item.archivedAt === null && item.snooze === null && item.resolvedAt === null))
+              // Access is checked per thread, so only the rows counted are read, never every row and thread the inbox kept.
+              const active = yield* visible(yield* store.list({ ...filter, status: 'all', pending: true }))
 
               // A question asked again in one thread is one row on the page, so the badges count it once.
               const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)

@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsPlugin } from '@notrecode/runs'
-import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
@@ -629,22 +629,26 @@ describe('attention inbox', () => {
   // threads.get per call, 24k an hour, for counts that only read the open rows.
   it.effect('inbox.counts checks access only to the threads of the rows it counts', () =>
     Effect.gen(function* () {
-      const reads = yield* Ref.make(0)
+      const reads = yield* Ref.make<ReadonlyArray<string>>([])
       const counter = definePlugin({
         id: 'fixture-thread-reads',
         version: '1.0.0',
         setup: Effect.succeed([
-          contribute(threadsGet).around({
-            name: 'count-threads-get',
-            wrap: next => input => {
-              const result = next(input)
-              return Effect.isEffect(result)
-                ? Effect.andThen(
-                    Ref.update(reads, count => count + 1),
-                    result,
-                  )
-                : result
-            },
+          contribute(threadsGet).prepare({
+            name: 'record-threads-get',
+            map: input =>
+              Effect.as(
+                Ref.update(reads, asked => [...asked, input.thread]),
+                input,
+              ),
+          }),
+          contribute(threadsMany).prepare({
+            name: 'record-threads-many',
+            map: input =>
+              Effect.as(
+                Ref.update(reads, asked => [...asked, ...input.threads]),
+                input,
+              ),
           }),
         ]),
       })
@@ -658,10 +662,10 @@ describe('attention inbox', () => {
       const archived = yield* takeUntil(capture.take, delivered => delivered.item.kind === 'needsApproval' && delivered.item.thread === done.id)
       yield* kernel.invoke(inboxArchive, { ids: [archived.item.id] }).pipe(withInvocation(alice))
 
-      yield* Ref.set(reads, 0)
+      yield* Ref.set(reads, [])
       const counts = yield* countsInbox(kernel)
       assert.strictEqual(counts.needsYou, 1)
-      assert.strictEqual(yield* Ref.get(reads), 1)
+      assert.deepStrictEqual(yield* Ref.get(reads), [open.id])
     }).pipe(Effect.provide(database)),
   )
 
