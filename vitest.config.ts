@@ -38,7 +38,10 @@ const shared = {
   // the next test boot on it, so every test starts on the bare page (`tooling/vitest/reset-url.ts`).
   // `NOTRECODE_TRACE_READS=1` (main-check's recording run) also traces what each file reads, lists and probes
   // (`tooling/vitest/trace-reads.ts`), the inputs no import records; every other run loads nothing extra.
+  // `NOTRECODE_YIELD_TO_GATE=<lock>` (the same run) starts no test file while a landing gate holds this host; it goes
+  // first, so nothing of the file has begun when it waits (`tooling/vitest/yield-to-gate.ts`).
   setupFiles: [
+    ...((process.env['NOTRECODE_YIELD_TO_GATE'] ?? '') === '' ? [] : ['./tooling/vitest/yield-to-gate.ts']),
     './tooling/vitest/reset-url.ts',
     './tooling/vitest/database-template.ts',
     ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),

@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
+import { GateClock } from './gate-clock.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan, type StaticPlan } from './shard-plan.ts'
@@ -28,6 +29,10 @@ import { mergeRecordCaches } from './shard-record.ts'
  * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
  * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
  * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
+ *
+ * A record run gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no
+ * new test file and goes on when the gate ends (tooling/vitest/yield-to-gate.ts). That wait does not count against
+ * SHARD_TIMEOUT (gate-clock.sh), and shards.note says it per host: `m1 2w 1800f i0s 17m02s (gates 4m10s)`.
  *
  * Ported from `shard-unit.sh`: same config keys, host table, queue files, log/note formats and exit codes.
  */
@@ -682,9 +687,13 @@ const program = Effect.gen(function* () {
         yield* removePath(path.join(tree, readsDirectory))
         yield* removePath(path.join(tree, coverageDirectory))
         const files = (yield* readText(listPath)).split(/\s+/u).filter(Boolean)
+        // A Mac without coreutils never had a limit here (runner.ts); it keeps none.
+        const [command = '', ...clock] = GateClock.argv({ script: GateClock.localScript, lock: landLock, seconds: hasTimeout ? timeoutSeconds : 0 })
         rc = yield* Runner.toFile({
-          command: pnpm,
+          command,
           args: [
+            ...clock,
+            pnpm,
             'exec',
             'vitest',
             'run',
@@ -696,8 +705,7 @@ const program = Effect.gen(function* () {
             ...files,
           ],
           cwd: tree,
-          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...withoutShortcuts },
-          timeout: { seconds: timeoutSeconds, available: hasTimeout },
+          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...withoutShortcuts, ...GateClock.yieldEnv(landLock) },
           file: log,
         })
       } else {
@@ -710,12 +718,15 @@ const program = Effect.gen(function* () {
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = Runner.withClient(
             `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} ${Object.entries(
-              withoutShortcuts,
+              {
+                ...withoutShortcuts,
+                ...GateClock.yieldEnv(landLock),
+              },
             )
               .map(([name, value]) => `${name}=${value} `)
               .join(
                 '',
-              )}timeout ${String(timeoutSeconds)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`,
+              )}${GateClock.argv({ script: GateClock.treeScript, lock: landLock, seconds: timeoutSeconds }).join(' ')} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
           if (record) {
@@ -841,7 +852,8 @@ const program = Effect.gen(function* () {
       ends += ` ${h} ${secs(total)}`
       if (total > maxEnd) maxEnd = total
       if (total < minEnd) minEnd = total
-      note += ` ${h} ${String(workers[h] ?? 0)}w ${String(counts[h] ?? 0)}f i${String(inst)}s ${secs(run)};`
+      const gates = GateClock.waited(yield* readText(log))
+      note += ` ${h} ${String(workers[h] ?? 0)}w ${String(counts[h] ?? 0)}f i${String(inst)}s ${secs(run)}${gates === 0 ? '' : ` (gates ${secs(gates)})`};`
       if (ShardPlan.complete({ log: yield* readText(log), expected: counts[h] ?? 0 })) {
         finals.push(log)
         continue

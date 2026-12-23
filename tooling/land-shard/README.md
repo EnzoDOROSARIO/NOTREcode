@@ -60,6 +60,10 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
    The run takes no shortcut a gate takes: each home migrates itself (`NOTRECODE_TEST_DATABASE_COPY=0`) and Vitest's module
    cache is off (`VITEST_FS_MODULE_CACHE=false`), so a stale module that passed a gate turns red on main.
+   It gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no new test
+   file; the files already running end, and the share goes on after the gate
+   ([yield-to-gate.ts](../vitest/yield-to-gate.ts), a Vitest setup file, so no test's own limit counts the wait).
+   `gate-clock.sh` leaves that time out of `SHARD_TIMEOUT`, and the note says it: `m1 2w 1800f i0s 17m02s (gates 4m10s)`.
    A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
    not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
    on a host that completed its own, never again on itself.
