@@ -1136,7 +1136,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               }
             }),
           )
-          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, ...claimed.posted }
+          // Where this turn's events begin on the bus, read before it starts, as the native loop answers it.
+          const eventsFrom = yield* bus.head
+          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, eventsFrom, ...claimed.posted }
           /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
           const choice = choiceOf(claimed.route?.model ?? input.model, claimed.selectedModel)
           const fromThread: typeof ExternalTurnInput.Type = {
@@ -1225,11 +1227,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
               forkScope,
             )
-            return { runId: claimed.runId, started: true, state: 'queued' as const, ...claimed.posted }
+            return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
           }
           const run: RunSummary = yield* startRun
 
-          return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
+          return { runId: run.runId, started: true, state: run.state, eventsFrom, ...claimed.posted }
         })
 
       /**

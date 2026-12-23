@@ -121,6 +121,8 @@ export interface QueuedRow {
 /** What starting a turn answered: the run the thread's turn runs as. */
 interface StartedRun {
   readonly runId: string
+  /** The bus offset the turn's events begin after: `events` takes it as `after`, so a later reader misses none. */
+  readonly eventsFrom?: number | undefined
 }
 
 /** What steering a turn answered: where the message is (posted at its next step, or queued for the next turn). */
@@ -203,10 +205,10 @@ export interface AgentReads {
     client: TransportClient,
     input: { readonly runId: string; readonly messageId: string },
   ): Effect.Effect<{ readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }, unknown>
-  /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
+  /** A thread's live turn progress (`agent.events`), from `after` when given, without the lag notices the panel draws nothing for. */
   events(
     client: TransportClient,
-    input: { readonly threadId?: string; readonly runId?: string },
+    input: { readonly threadId?: string; readonly runId?: string; readonly after?: number },
     options?: Pick<StreamOptions, 'linger'>,
   ): Stream.Stream<AgentProgress, unknown>
   /** The configured agents (`agents.list`). */

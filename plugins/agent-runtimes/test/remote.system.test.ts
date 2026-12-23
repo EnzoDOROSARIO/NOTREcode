@@ -283,7 +283,8 @@ describe.concurrent('turns on the worker that holds the account', () => {
             assert.isTrue(working._tag === 'Some', 'the worker runs the bound turn')
             // The same binding joins the turn that already runs: one lease, one CLI, one prompt.
             const joined = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', execution })
-            assert.deepStrictEqual(joined, { runId: started.runId, started: false, state: joined.state })
+            assert.deepInclude(joined, { runId: started.runId, started: false, state: joined.state })
+            assert.isDefined(joined.eventsFrom)
             // A different executor for the same prompt is refused before any second run exists.
             const elsewhere = yield* Effect.flip(
               kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', execution: { workerId: 'w2', account: 'claude-w1' } }),

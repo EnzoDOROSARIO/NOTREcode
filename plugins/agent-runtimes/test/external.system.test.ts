@@ -271,6 +271,12 @@ describe.concurrent('external agent runtimes', () => {
           const end = yield* Fiber.join(stopped)
           assert.deepInclude(Option.getOrThrow(step), { runId: run.runId, threadId, step: 1 })
           assert.deepInclude(Option.getOrThrow(end), { runId: run.runId, threadId, state: 'cancelled' })
+          // A page that created the thread opens its watch only now: from where agent.run says the turn began, it misses nothing.
+          assert.isDefined(run.eventsFrom)
+          const replayed = yield* kernel
+            .stream(agentEvents, { threadId, after: run.eventsFrom ?? 0 })
+            .pipe(Stream.filter(isAgentProgress), Stream.runHead, Effect.timeout('5 seconds'))
+          assert.deepStrictEqual(Option.getOrThrow(replayed).event, Option.getOrThrow(step), 'the turn is read from its first event')
           const messages = yield* messagesOf(threadId)
           assert.isTrue(messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === interruptPartKind)))
           assert.strictEqual(ExternalThreadHistory.lastOwnSeq(messages, 'claude-code'), 0, 'a stop notice did not answer the prompt')
@@ -767,10 +773,12 @@ describe.concurrent('external agent runtimes', () => {
             assert.strictEqual(yield* Deferred.await(entered), 'run-external-claim')
             // Reading the journal alone would claim a second turn here and spend the prompt on a second CLI.
             const joined = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
-            assert.deepStrictEqual(joined, { runId: 'run-external-claim', started: false, state: 'queued' })
+            assert.deepInclude(joined, { runId: 'run-external-claim', started: false, state: 'queued' })
+            assert.isDefined(joined.eventsFrom)
             yield* Deferred.succeed(release, undefined)
             const first = yield* Fiber.join(starting)
-            assert.deepStrictEqual(first, { runId: 'run-external-claim', started: true, state: 'queued' })
+            assert.deepInclude(first, { runId: 'run-external-claim', started: true, state: 'queued' })
+            assert.isDefined(first.eventsFrom)
             const completed = yield* kernel.stream(runsWatch, { runId: first.runId }).pipe(
               Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
               Stream.runHead,

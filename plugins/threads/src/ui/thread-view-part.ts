@@ -532,6 +532,13 @@ export const ThreadViewModel = Schema.Struct({
   /** The workspace a new thread was created to start in, until its first turn starts; null once it is made or for none. */
   setup: Schema.NullOr(WorkspaceSetup),
   /**
+   * Where this page starts reading the thread's `agent.events`. `null`: live, from the moment it subscribes. `'run'`: it
+   * just created the thread and waits for `agent.run` to answer, since a stream opened beside that call loses what the
+   * turn says before the stream attaches (an approval is never said twice). A number: the bus offset the turn began at,
+   * then the cursor of the last event read, so a stream opened again resumes there and draws nothing twice.
+   */
+  agentFrom: Schema.NullOr(Schema.Union([Schema.Literal('run'), Schema.Int])),
+  /**
    * Image thumbnails by uri: sent attachments (`artifact:`) and the images messages name once read (a workspace path or
    * an artifact); `''` while loading or when unavailable.
    */
@@ -820,10 +827,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     posted: Schema.Boolean,
     setup: Schema.optionalKey(WorkspaceSetup),
   },
-  StartedRun: { runId: Schema.String },
+  /** `eventsFrom`: the bus offset the turn's events begin after, when the runtime says it (`agent.run`). */
+  StartedRun: { runId: Schema.String, eventsFrom: Schema.optionalKey(Schema.Int) },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
-  ReceivedAgentEvent: { event: AgentEvent },
+  ReceivedAgentEvent: { event: AgentEvent, cursor: Schema.optionalKey(Schema.Int) },
   ReceivedContext: {
     me: Schema.String,
     agentId: Schema.String,
@@ -1826,7 +1834,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
             .of()
             .run(client, input, correlated(correlationId))
             .pipe(
-              Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId })),
+              Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId, ...(run.eventsFrom === undefined ? {} : { eventsFrom: run.eventsFrom }) })),
               Effect.catch(error => sendFailed(error, true)),
             )
         }).pipe(Effect.catch(error => sendFailed(error, messagePosted, idempotencyKey)))
@@ -3155,7 +3163,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const settings = model.drafted
       const setup = message.setup ?? null
       return {
-        model: { ...model, threadId: message.threadId, title: message.title, drafted: {}, setup },
+        model: { ...model, threadId: message.threadId, title: message.title, drafted: {}, setup, agentFrom: 'run' },
         commands: [
           SendMessage.make({
             threadId: message.threadId,
@@ -3239,10 +3247,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
     },
     StartedRun: (message): ThreadViewStep => {
+      const acknowledged = {
+        ...sentFrom(model),
+        sendKey: '',
+        setup: null,
+        agentFrom: model.agentFrom === 'run' ? (message.eventsFrom ?? null) : model.agentFrom,
+      }
       // A warm turn can start and finish on the event stream before agent.run answers. Acknowledge the draft, not a second start.
-      if (message.runId === model.runId) return only({ ...sentFrom(model), sendKey: '', setup: null })
+      if (message.runId === model.runId) return only(acknowledged)
       return {
-        model: { ...sentFrom(model), sendKey: '', runId: message.runId, busy: true, setup: null },
+        model: { ...acknowledged, runId: message.runId, busy: true },
         commands: [],
         out: { _tag: 'StartedRun', runId: message.runId },
       }
@@ -3489,7 +3503,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
     InvalidatedMessages: (): ThreadViewStep => only(model),
     ReceivedAgentEvent: (message): ThreadViewStep => {
-      const next = onAgentEvent(model, message.event)
+      const read = typeof model.agentFrom === 'number' && message.cursor !== undefined ? { ...model, agentFrom: message.cursor } : model
+      const next = onAgentEvent(read, message.event)
       // A turn another person started (or this page's own, ahead of its answer): the page follows it, so Enter queues for
       // the agent instead of starting a second run, and Stop reaches it.
       const event = message.event
@@ -3687,6 +3702,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...(message.posted ? sentFrom(model) : restoredFrom(model)),
         sendKey: message.key ?? '',
         sending: null,
+        // No turn to wait for: the thread is watched live, as any open thread is.
+        agentFrom: model.agentFrom === 'run' ? null : model.agentFrom,
         busy: model.busy && model.runId !== '',
         error: message.message,
         errorTag: message.tag,
@@ -3752,9 +3769,13 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
   )
 
 // Each panel lingers under its own key: panels sharing a thread must each receive its terminal events.
-const watchAgent = (threadId: string, replay: boolean, prefix = '') =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(agentReads.of().events(client, { threadId }, lingerFor(replay, `${prefix}agent`))))).pipe(
-    Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
+const watchAgent = (threadId: string, replay: boolean, prefix = '', after: number | null = null) =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      Effect.succeed(agentReads.of().events(client, after === null ? { threadId } : { threadId, after }, lingerFor(replay, `${prefix}agent`))),
+    ),
+  ).pipe(
+    Stream.map(({ cursor, event }) => ThreadViewMessage.ReceivedAgentEvent({ event, cursor })),
     Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
@@ -4010,6 +4031,7 @@ const subscriptions = <M>(
   panel = '',
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => {
   const prefix = panel === '' ? '' : `${panel}/`
+  const { agentFrom } = model
   return [
     Subscription.make(`${prefix}preferences`, preferences.pipe(Stream.map(wrap))),
     // The composer decides whether a send answers the waiting question; the seat follows (`ComposerBar.send`).
@@ -4034,9 +4056,14 @@ const subscriptions = <M>(
           Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay, model.since], ([threadId, opened, replay, since]) =>
             watchMessages(threadId, opened, replay, since, prefix).pipe(Stream.map(wrap)),
           ),
-          Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) =>
-            watchAgent(threadId, replay, prefix).pipe(Stream.map(wrap)),
-          ),
+          // The offset stays out of the key: it moves with every event, and only a stream that opens again reads it.
+          ...(agentFrom === 'run'
+            ? []
+            : [
+                Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) =>
+                  watchAgent(threadId, replay, prefix, agentFrom).pipe(Stream.map(wrap)),
+                ),
+              ]),
           Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
           Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => followModelRoute(threadId).pipe(Stream.map(wrap))),
           ...(model.replay
@@ -4147,6 +4174,7 @@ const emptyModel: ThreadViewModel = {
   sendable: [],
   drafted: {},
   setup: null,
+  agentFrom: null,
   thumbs: {},
   full: {},
   unreadable: {},

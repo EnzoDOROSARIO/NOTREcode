@@ -409,6 +409,39 @@ describe('thread view messages', () => {
     assert.deepInclude(argsOf(send({ ...picked, draft: 'Go' }, { _tag: 'Submitted' }).commands[0]), { agentId: 'codex', model: 'codex/gpt-6-sol' })
   })
 
+  it('a page that created its thread watches the turn from where agent.run says it began, not from when the watch opens', () => {
+    const watch = (model: ThreadViewModel) =>
+      ThreadViewPart.subscriptions(model, message => message)
+        .map(each => each.key)
+        .filter(key => key.split(':')[0] === 'agent')
+    const created = send(
+      { ...threadViewInitial('', ''), draft: 'Hi' },
+      ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Hi', text: 'Hi', correlationId: '', posted: true }),
+    ).model
+    assert.deepStrictEqual(watch(created), [], 'a watch opened beside agent.run loses what the turn says before it attaches')
+    const started = send(created, ThreadViewMessage.StartedRun({ runId: 'r1', eventsFrom: 40 })).model
+    assert.strictEqual(started.agentFrom, 40)
+    assert.lengthOf(watch(started), 1)
+
+    // Each event moves the place a watch opened again starts at; the running watch stays the same one.
+    const step = { _tag: 'StepStarted', threadId: 't9', runId: 'r1', step: 1 } as const
+    const read = send(started, ThreadViewMessage.ReceivedAgentEvent({ event: step, cursor: 41 })).model
+    assert.strictEqual(read.agentFrom, 41)
+    assert.deepStrictEqual(watch(read), watch(started))
+    assert.strictEqual(send(read, ThreadViewMessage.StartedRun({ runId: 'r2', eventsFrom: 90 })).model.agentFrom, 41, 'a later turn goes on in the same watch')
+
+    // A runtime that names no offset, or a turn that never started: the thread is watched live.
+    for (const answer of [ThreadViewMessage.StartedRun({ runId: 'r1' }), ThreadViewMessage.SendFailed({ message: 'offline', tag: '', posted: true })]) {
+      const live = send(created, answer).model
+      assert.isNull(live.agentFrom)
+      assert.lengthOf(watch(live), 1)
+    }
+    // A thread that was opened, not created here, is watched live from the start and stays so.
+    const opened = threadViewInitial('t1', 'Fix login')
+    assert.lengthOf(watch(opened), 1)
+    assert.isNull(send(opened, ThreadViewMessage.ReceivedAgentEvent({ event: { ...step, threadId: 't1' }, cursor: 7 })).model.agentFrom)
+  })
+
   it('a warm turn can finish before its start reply or opening snapshot arrives without restoring Working', () => {
     const sent = send({ ...threadViewInitial('t1', 'Landing'), draft: 'wait for verdict' }, { _tag: 'Submitted' }).model
     const started = send(sent, { _tag: 'ReceivedAgentEvent', event: { _tag: 'StepStarted', threadId: 't1', runId: 'r1', step: 1 } }).model
