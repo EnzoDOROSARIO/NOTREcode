@@ -208,7 +208,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   lineVerdict(
     serveOwner,
     'every test file that spawns notre serve with a clean environment passes the test owner pid',
-    `add ${ownerVariable}: globalThis.process.env['${ownerVariable}'] ?? '' to the spawn's env`,
+    `pass this process's own ${ownerVariable} (or '') in the spawn's env`,
   ),
   ...compositionVerdicts,
   ...CompositionGuards.all.map(frozen),
