@@ -1,5 +1,6 @@
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect } from 'effect'
 import { Digest } from 'effect/crypto'
+import { type Links, TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { digest, type Tree } from './inputs.ts'
 
 /**
@@ -25,47 +26,9 @@ const foldersOf = (tree: Tree) => {
   return folders
 }
 
-/** Every tracked symlink and the checkout path it points at; `undefined` for one that leaves the checkout. */
-export type Links = ReadonlyMap<string, string | undefined>
-
-/** The tree's symlinks, read once per run: this repository has one, `.agents/skills`. */
-export const linksOf = Effect.fn('cache links read')(function* (input: { readonly cwd: string; readonly tree: Tree }) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const links = new Map<string, string | undefined>()
-  for (const [link, id] of input.tree) {
-    if (!id.startsWith('120000 ')) continue
-    const to = yield* fs.readLink(path.join(input.cwd, link))
-    const target = path.join(path.dirname(link), to)
-    links.set(link, path.isAbsolute(to) || target === '..' || target.startsWith('../') ? undefined : target.replace(/(?<=.)\/$/u, ''))
-  }
-
-  return links
-})
-
-/**
- * The tracked paths behind the ones a test named. git tracks a symlink and its target, never a path through it, so
- * `.agents/skills/x/SKILL.md` as named is a file no tree holds: it stayed `missing`, or `absent`, whatever happened to the
- * file. `followed` names every link on the way, an input of its own; `undefined` when one leaves the checkout or loops.
- */
-const behindLinks = (links: Links, named: ReadonlyArray<string>) => {
-  const followed = new Set<string>()
-  const paths: Array<string> = []
-  const on = (path: string) => [...links.keys()].find(link => path === link || path.startsWith(`${link}/`))
-  for (const name of named) {
-    let path = name
-    let hops = 0
-    for (let link = on(path); link !== undefined; link = on(path)) {
-      const target = links.get(link)
-      if (target === undefined || ++hops > links.size) return undefined
-      followed.add(link)
-      const rest = path.slice(link.length)
-      path = target === '.' ? rest.slice(1) || '.' : `${target}${rest}`
-    }
-    paths.push(path)
-  }
-  return { paths, followed: [...followed] }
-}
+/** The tree's symlinks, read once per run. */
+export const linksOf = (input: { readonly cwd: string; readonly tree: Tree }) =>
+  TrackedLinks.read({ cwd: input.cwd, tracked: [...input.tree].filter(([, id]) => id.startsWith('120000 ')).map(([link]) => link) })
 
 /** The ids of one test file's closure: `<path> <mode> <blob>` for every file, plus a listing or a probe answer per path. */
 export const closureParts = Effect.fn('cache closure parts')(function* (input: {
@@ -79,9 +42,9 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   readonly listing: (folder: string) => Effect.Effect<string>
 }) {
   if (input.modules === undefined) return undefined
-  const read = behindLinks(input.links, [...input.modules, ...(input.trace?.read ?? [])])
-  const listed = behindLinks(input.links, input.trace?.listed ?? [])
-  const probed = behindLinks(input.links, input.trace?.probed ?? [])
+  const read = TrackedLinks.behind(input.links, [...input.modules, ...(input.trace?.read ?? [])])
+  const listed = TrackedLinks.behind(input.links, input.trace?.listed ?? [])
+  const probed = TrackedLinks.behind(input.links, input.trace?.probed ?? [])
   if (read === undefined || listed === undefined || probed === undefined) return undefined
   const paths = new Set([...read.paths, ...read.followed, ...listed.followed, ...probed.followed])
   const parts = [...paths].sort().map(path => `${path} ${input.tree.get(path) ?? 'missing'}`)

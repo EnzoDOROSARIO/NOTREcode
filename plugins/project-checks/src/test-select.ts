@@ -5,6 +5,7 @@ import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
+import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 
 export { type Selection, TestSelectFailed, type TestSelection }
@@ -93,6 +94,8 @@ interface Traces {
   readonly read: ReadonlyMap<string, ReadonlySet<string>>
   readonly listed: ReadonlyMap<string, ReadonlySet<string>>
   readonly probed: ReadonlyMap<string, ReadonlySet<string>>
+  /** The unit files that went through a link nobody can follow: what they read is unknown, so every change selects them. */
+  readonly unplaced: ReadonlySet<string>
 }
 
 const traceFile = 'reads.json'
@@ -100,8 +103,11 @@ const traceFolder = 'reads'
 
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.')
 
-/** The traces of every unit file, inverted: per path, who read, listed or probed it. */
-const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Type]>): Traces => {
+/**
+ * The traces of every unit file, inverted: per path, who read, listed or probed it. A path through a tracked symlink is
+ * indexed as the file behind it too, because that is the path a change names.
+ */
+const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Type]>, links: Links): Traces => {
   const read = new Map<string, Set<string>>()
   const listed = new Map<string, Set<string>>()
   const probed = new Map<string, Set<string>>()
@@ -110,20 +116,40 @@ const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Typ
     readers.add(file)
     index.set(path, readers)
   }
+  const unplaced = new Set<string>()
   for (const [file, trace] of files) {
-    for (const path of trace.read) add(read, path, file)
-    for (const path of trace.listed) add(listed, path, file)
-    for (const path of trace.probed) add(probed, path, file)
+    for (const [index, named] of [
+      [read, trace.read],
+      [listed, trace.listed],
+      [probed, trace.probed],
+    ] as const) {
+      for (const path of named) add(index, path, file)
+      const behind = TrackedLinks.behind(links, named)
+      if (behind === undefined) unplaced.add(file)
+      else if (behind.followed.length > 0) for (const path of behind.paths) add(index, path, file)
+    }
   }
-  return { read, listed, probed }
+  return { read, listed, probed, unplaced }
 }
 
 /** The traces of the texts given: a merged `reads.json`, or the per-file traces of an unmerged run; `none` when none decodes. */
-const foldTraces = (input: { readonly merged: Option.Option<string>; readonly files: ReadonlyArray<string> }): Option.Option<Traces> => {
+const foldTraces = (input: {
+  readonly merged: Option.Option<string>
+  readonly files: ReadonlyArray<string>
+  readonly links?: Links
+}): Option.Option<Traces> => {
+  const links = input.links ?? new Map<string, string | undefined>()
   const merged = Option.flatMap(input.merged, Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile)))
-  if (Option.isSome(merged)) return Option.some(indexTraces(Object.entries(merged.value.files)))
+  if (Option.isSome(merged)) return Option.some(indexTraces(Object.entries(merged.value.files), links))
   const files = input.files.flatMap(text => Option.toArray(Schema.decodeUnknownOption(Schema.fromJsonString(TracedFile))(text)))
-  return files.length === 0 ? Option.none() : Option.some(indexTraces(files.map(trace => [trace.file, trace] as const)))
+  return files.length === 0
+    ? Option.none()
+    : Option.some(
+        indexTraces(
+          files.map(trace => [trace.file, trace] as const),
+          links,
+        ),
+      )
 }
 
 /**
@@ -245,11 +271,32 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
     .map(candidate => candidate.file)
 })
 
+/** The symlinks the checkout tracks, as its VCS names them. */
+const trackedLinks = Effect.fn('test-select tracked links')(function* (cwd: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const jj = yield* fs.exists(path.join(cwd, '.jj'))
+  const [command, args] = jj
+    ? ['jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'list', '-T', 'if(file_type == "symlink", path ++ "\\0")']]
+    : ['git', ['ls-files', '-s', '-z']]
+  const result = yield* runCommand({ command, args, cwd, timeout: '60 seconds' })
+  if (result.code !== 0 || result.timedOut)
+    return yield* new TestSelectFailed({
+      message: `\`${command}\` could not list the tracked symlinks: ${result.stderr.trim() || `exit ${result.code}`}`,
+      hint: `Run \`${command} status\` in this checkout, then \`node --run test:select\` again.`,
+    })
+  const entries = result.stdout.split('\0').filter(entry => entry !== '')
+
+  return jj ? entries : entries.filter(entry => entry.startsWith('120000 ')).map(entry => entry.slice(entry.indexOf('\t') + 1))
+})
+
 /** The traces in the pinned cache directory, inverted to "which unit files touched this path". */
 const tracedReads = Effect.fn('test-select read traces')(function* (cwd: string) {
   const files = yield* traceOf(cwd)
+  if (Option.isNone(files)) return Option.none<Traces>()
+  const links = yield* TrackedLinks.read({ cwd, tracked: yield* trackedLinks(cwd) })
 
-  return Option.map(files, decoded => indexTraces([...decoded]))
+  return Option.some(indexTraces([...files.value], links))
 })
 
 /**
@@ -278,6 +325,21 @@ const tracedReaders = (input: { readonly traces: Traces; readonly change: Change
     take(input.traces.probed, path)
     take(input.traces.listed, folderOf(path))
   }
+  return readers
+}
+
+/** The unit files that read, listed or probed a path under one that changed itself: a symlink that moved, or a file that was a folder. */
+const throughChanged = (input: { readonly traces: Traces; readonly changes: ReadonlyArray<Change> }) => {
+  const changed = new Set(input.changes.map(change => change.path))
+  const readers = new Map<string, Set<string>>()
+  for (const index of [input.traces.read, input.traces.listed, input.traces.probed])
+    for (const [path, files] of index)
+      for (let folder = folderOf(path); folder !== '.' && folder !== ''; folder = folderOf(folder)) {
+        if (!changed.has(folder)) continue
+        const through = readers.get(folder) ?? new Set<string>()
+        for (const file of files) through.add(file)
+        readers.set(folder, through)
+      }
   return readers
 }
 
@@ -1171,8 +1233,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const fallbacks: Array<string> = []
   const docsInert: Array<string> = []
   if (Option.isSome(traced)) {
+    if (changes.length > 0) because(traced.value.unplaced, 'unplaced-link')
+    const through = throughChanged({ traces: traced.value, changes })
     for (const change of [...changes, ...inertChanges]) {
       const readers = tracedReaders({ traces: traced.value, change, existed: folder => knownFolders.has(folder) })
+      for (const file of through.get(change.path) ?? []) readers.add(file)
       for (const file of readers) tracedFiles.add(file)
       because(readers, `traced ${change.path}`)
       if (readers.size === 0 && dataPaths.includes(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)

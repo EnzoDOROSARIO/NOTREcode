@@ -84,14 +84,17 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
    folder that surely existed at the base (one holding a recorded module, a unit file or a modified path): every one of
    those listings changes. A traced call does not prove its folder existed, since a failed probe is traced too.
 3. **Deleted** selects its readers, probers and the listers of its folder, plus every file whose record loaded it.
-4. **A data path nobody traced** selects the unit files whose source (or a repository module they loaded) spells its
+4. **A path behind a tracked symlink** (`.agents/skills`) selects the files that read, listed or probed it through the
+   link: the trace names the link, the change names the file (`plugins/project-checks/src/tracked-links.ts`). An edit of
+   the link selects everyone who went through it, and a file that left the checkout through one runs for every change.
+5. **A data path nobody traced** selects the unit files whose source (or a repository module they loaded) spells its
    name and finds the tree, and the files that read a sibling or listed its folder on the traced run; the answer names it
    in `fallbacks` (`added: package-fallback`), which the land gate prints. Never its whole workspace package (2026-12-13:
    one allowlist JSON put the 24 unit files of `plugins/project-checks` behind a docs fold).
-5. **A workspace package's `package.json`** moving more than inert fields selects that package's unit files and every
+6. **A workspace package's `package.json`** moving more than inert fields selects that package's unit files and every
    unit file that loaded one of its modules (`added: package-consumers`); the root manifest selects the root package's
    consumers unless it moves the toolchain.
-6. **A `pnpm-workspace.yaml` edit of `catalog:` entries only** selects nothing by itself: a version moves nothing until
+7. **A `pnpm-workspace.yaml` edit of `catalog:` entries only** selects nothing by itself: a version moves nothing until
    the lockfile carries it, and the lockfile rule answers that edit.
 
 A traced child process is invisible to the trace, which is why a data path's own name stays a reader mark beside it.
