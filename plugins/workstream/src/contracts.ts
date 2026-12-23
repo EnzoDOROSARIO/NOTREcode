@@ -22,6 +22,10 @@ export const WorkstreamOptions = Schema.Struct({
       'Where a thread shows the work it moves: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
     default: 'both',
   }),
+  instructions: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Tell every agent to record the work it puts off as a workstream item or ask, in the same turn. About 190 tokens per thread. Default true.',
+    default: true,
+  }),
 })
 export type WorkstreamOptions = typeof WorkstreamOptions.Type
 

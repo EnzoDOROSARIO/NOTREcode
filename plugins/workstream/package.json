@@ -20,6 +20,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",

@@ -4605,6 +4605,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -11640,6 +11643,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -11719,6 +11725,9 @@ importers:
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
+      '@notrecode/instructions':
+        specifier: workspace:*
+        version: link:../../instructions
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

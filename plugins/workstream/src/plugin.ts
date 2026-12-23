@@ -55,6 +55,7 @@ import {
 import { projectionsOf } from './backend.ts'
 import { internalNodesOf, localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
 import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
+import { workstreamInstructions } from './instructions.ts'
 import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
@@ -1881,6 +1882,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }),
         }),
         whenLoaded(exposures),
+        ...(options.instructions === false ? [] : [whenLoaded(workstreamInstructions)]),
         contributeUi({
           plugin: 'workstream',
           entries: [workPanel, ...threadWorkEntries(options.threadWork ?? 'both'), workOpenCommand, threadWorkChip, askChip, askIdChip, askCodeChip],
