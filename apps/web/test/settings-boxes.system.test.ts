@@ -1,85 +1,622 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
 import { Effect, Exit } from 'effect'
-import { desktop, DevSession, openSettings, phone, SessionLayer } from '@notrecode/web-testing'
+import { DevSession, openSettings, SessionLayer, seeAttached, seeVisible, settingsTab, type Viewport } from '@notrecode/web-testing'
 import { areTouchTargets, boxOf, everyClaim, isSquareTarget } from './fixtures/boxes.ts'
 
 /**
- * What only a real browser draws of Settings, whose content `config` checks in the test process: every section and its
- * panel whole inside the dialog, and 44 px rows and Back on a phone. Apart from `control-boxes`, so two workers share them.
+ * What Settings looks like once it is laid out: sizes, gaps, overlaps, fills and what a tap reaches. Everything else about
+ * Settings is proved without a browser. One server and one browser for the file: each case opens its own page on an empty
+ * home and leaves it as it found it.
  */
 
-type Box = Effect.Success<ReturnType<typeof boxOf>>
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+interface Box {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+/** A control's box, and what a tap at its centre reaches: the topmost element there. */
+const header = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.evaluate((query: string) => {
+      const box = (element: Element) => {
+        const rect = element.getBoundingClientRect()
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+      }
+      const target = document.querySelector(query)
+      if (target === null) return null
+      const own = box(target)
+      const hit = document.elementFromPoint((own.left + own.right) / 2, (own.top + own.bottom) / 2)
+      return { box: own, reached: hit !== null && target.contains(hit) }
+    }, selector),
+  )
+
+const closeBox = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const close = [...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Close settings')
+      if (close === undefined) return null
+      const rect = close.getBoundingClientRect()
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+    }),
+  )
+
+/** Waits for the section list's first row to be drawn: the list is a lazy child, so a shot taken on attach is blank. */
+const seeSectionRow = (page: Page) =>
+  Effect.promise(() => page.locator('#settings-sections-island [role="tab"]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+
+const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+/**
+ * The dialog box a person and an assistive tool see: the `role="dialog"` popup's rectangle, and the rectangles of what it
+ * must hold — its title and the section part the phone shows (the full-screen list, `#settings-sections-island`).
+ */
+const dialogBox = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const rect = (element: Element | null) => {
+        if (element === null) return null
+        const own = element.getBoundingClientRect()
+        return { left: own.left, top: own.top, right: own.right, bottom: own.bottom, width: own.width, height: own.height }
+      }
+      return {
+        dialog: rect(document.querySelector('[role="dialog"][aria-modal="true"]')),
+        title: rect(document.querySelector('#settings-title')),
+        shown: rect(document.querySelector('#settings-sections-island')),
+      }
+    }),
+  )
+
+/** Two frames of the page's own clock: the layout a tap caused is what the next measurement reads. */
+const settle = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(
+      () =>
+        new Promise<void>(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        }),
+    ),
+  )
+
+/** `inner` sits inside `outer`, allowing a pixel of rounding on each edge. */
+const holds = (outer: Box, inner: Box) =>
+  inner.left >= outer.left - 1 && inner.top >= outer.top - 1 && inner.right <= outer.right + 1 && inner.bottom <= outer.bottom + 1
+
+/** The heading a person reads as a title, and the room above it: the previous group's last row is the neighbour. */
+interface Heading {
+  /** `getComputedStyle(h3).textTransform`: `none`, DSH's sentence-case heading. */
+  readonly transform: string
+  /** `getComputedStyle(h3).fontWeight`: `500`, DSH's medium heading. */
+  readonly weight: string
+  /** The heading's `color` and the first row's under it: muted against the row's own. */
+  readonly color: string
+  readonly rowColor: string
+  /** The heading's `font-size` and the first row's under it, in px: the heading is no larger (`sm` over `md` rows, both 13 px on a wide screen). */
+  readonly size: number
+  readonly rowSize: number
+  /** Pixels between the bottom of the previous group's last row and the top of this heading. */
+  readonly gapAbove: number
+}
+
+const heading = (page: Page, title: string) =>
+  Effect.promise(() =>
+    page.evaluate((group: string) => {
+      const own = document.querySelector(`[data-settings-group="${group}"]`)
+      if (own === null) return null
+      const drawn = own.querySelector('h3')
+      if (drawn === null) return null
+      const previous = own.previousElementSibling
+      if (previous === null) return null
+      const rows = previous.querySelectorAll('[role="tab"]')
+      const last = rows[rows.length - 1]
+      if (last === undefined) return null
+      const row = own.querySelector('[role="tab"]')
+      if (row === null) return null
+      const style = getComputedStyle(drawn)
+      const rowStyle = getComputedStyle(row)
+      const measured: Heading = {
+        transform: style.textTransform,
+        weight: style.fontWeight,
+        color: style.color,
+        rowColor: rowStyle.color,
+        size: Number.parseFloat(style.fontSize),
+        rowSize: Number.parseFloat(rowStyle.fontSize),
+        gapAbove: drawn.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+      }
+      return measured
+    }, title),
+  )
+
+/** The origin switch's rows against the Filter sections field below it: none of its wrapped rows may run under the field. */
+const switchClear = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const group = document.querySelector('[role="group"][aria-label="Which sections"]')
+      const filter = document.querySelector('#settings-sections-filter')
+      if (group === null || filter === null) return null
+      const rows = [...group.querySelectorAll('[data-settings-origin-filter]')]
+      const filterTop = filter.getBoundingClientRect().top
+      return {
+        groupBottom: group.getBoundingClientRect().bottom,
+        rowsBottom: Math.max(...rows.map(row => row.getBoundingClientRect().bottom)),
+        filterTop,
+      }
+    }),
+  )
+
+/** Every General row with a description: its words' width against its own. */
+const widths = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-settings-section-panel="general"] li[data-key]')].flatMap(row => {
+        const words = row.querySelector('[data-setting-description]')
+        if (words === null) return []
+        return [{ key: row.getAttribute('data-key') ?? '', row: row.getBoundingClientRect().width, words: words.getBoundingClientRect().width }]
+      }),
+    ),
+  )
+
+const touchViewports: ReadonlyArray<Viewport> = [
+  { name: 'touch-desktop', width: 1280, height: 800, touch: true },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const headerControls = ['#settings-expand', '#settings-as-tab', 'button[aria-label="Close settings"]']
+
+const light: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
+const lightPhone: Viewport = { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true }
+
+/** The Settings dialog's section list, drawn. */
+const settingsList = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    yield* openSettings(page, viewport)
+    yield* Effect.promise(() => page.getByRole('tab', { name: 'Plugins', exact: true }).waitFor({ state: 'visible', timeout: 30_000 }))
+  })
+
+/** The Plugins section of the Settings dialog, drawn: its first plugin switch is in the page. */
+const pluginsSection = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    yield* settingsList(page, viewport)
+    yield* Effect.promise(() => page.getByRole('tab', { name: 'Plugins', exact: true }).click())
+    yield* Effect.promise(() => page.locator('#plugin-toggle-threads').waitFor({ state: 'visible', timeout: 30_000 }))
+  })
+
+const box = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const found = await page.locator(selector).first().boundingBox()
+    assert.isNotNull(found, selector)
+    return found ?? { width: 0, height: 0 }
+  })
+
+/** General drawn, its settings counted. */
+const general = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    yield* openSettings(page, viewport)
+    yield* settingsTab(page, 'General')
+    yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
+  })
+
+type Drawn = Effect.Success<ReturnType<typeof boxOf>>
 
 /** A control is drawn whole when its box stays inside the box that holds it: none clipped by a scroll container. */
-const isInside = (inner: Box, outer: Box, label: string) => {
+const isInside = (inner: Drawn, outer: Drawn, label: string) => {
   assert.isAtLeast(inner.x, outer.x - 1, `${label} starts inside the dialog, from the left`)
   assert.isAtMost(inner.x + inner.width, outer.x + outer.width + 1, `${label} ends inside the dialog, on the right`)
   assert.isAtLeast(inner.y, outer.y - 1, `${label} starts inside the dialog, from the top`)
   assert.isAtMost(inner.y + inner.height, outer.y + outer.height + 1, `${label} ends inside the dialog, at the bottom`)
 }
 
-describe('web: the boxes of Settings', () => {
+describe('Settings, laid out', () => {
   it.layer(SessionLayer({ script: '[]' }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
-    // The section list replaced a tab strip that hid 2 of 11 sections at 1280 px and 7 of 11 on a phone.
-    it.effect.each([
-      { name: 'every Settings section and its panel is whole inside the dialog', viewport: desktop },
-      { name: 'on a phone every Settings section is whole inside the sheet, with 44 px rows and Back', viewport: phone },
-    ])(
-      '$name',
-      ({ viewport }) =>
-        Effect.gen(function* () {
-          const { open } = yield* DevSession
-          const page = yield* open(viewport)
-          const onPhone = viewport.touch === true
-          yield* openSettings(page, viewport)
-          const tabs = page.locator('[aria-label="Settings sections"] [role="tab"]')
-          // The plugins' own sections arrive with the page's plugin UI.
-          yield* Effect.promise(() => tabs.nth(8).waitFor({ timeout: 20_000 }))
-          const sections = yield* Effect.promise(() =>
-            tabs.evaluateAll(nodes =>
-              nodes.map(node => ({ id: node.getAttribute('data-settings-section') ?? '', opensPage: node.querySelector('[data-settings-opens]') !== null })),
-            ),
-          )
-          // Every section a view draws, and the first of the plugins' settings forms: the rest draw that same form.
-          const firstForm = sections.findIndex(section => section.id.startsWith('config:'))
-          const sheet = page.locator('[role="dialog"] [data-settings-expanded]')
-          const frame = onPhone ? sheet : sheet.locator('..')
-          // The dialog follows the shown section (a short body shrinks it), so it is measured beside each one.
-          const inFrame = (selector: string, label: string) =>
-            Effect.gen(function* () {
-              const box = yield* boxOf(page, selector)
-              const outer = yield* Effect.promise(() => frame.boundingBox())
-              assert.isNotNull(outer, 'the dialog is drawn')
-              isInside(box, outer, label)
-            })
-          const claims: Record<string, Exit.Exit<unknown>> = {}
-          for (const [index, section] of sections.entries()) {
-            if (section.id.startsWith('config:') && index !== firstForm) continue
-            const row = `[aria-label="Settings sections"] [data-settings-section="${section.id}"]`
-            yield* Effect.promise(() => page.locator(row).scrollIntoViewIfNeeded())
-            claims[`${section.id} row`] = yield* Effect.exit(inFrame(row, `the ${section.id} row`))
-            if (onPhone) claims[`${section.id} row, 44 px`] = yield* Effect.exit(areTouchTargets(page, row))
-            if (section.opensPage) continue
-            yield* Effect.promise(() => page.locator(row).click())
-            claims[`${section.id} panel`] = yield* Effect.exit(
-              inFrame(`#settings-section-panel[data-settings-section-panel="${section.id}"]`, `the ${section.id} panel`),
+    describe('every section', () => {
+      // The section list replaced a tab strip that hid 2 of 11 sections at 1280 px and 7 of 11 on a phone.
+      it.effect.each([
+        { name: 'every Settings section and its panel is whole inside the dialog', viewport: { name: 'desktop', width: 1280, height: 800 } satisfies Viewport },
+        {
+          name: 'on a phone every Settings section is whole inside the sheet, with 44 px rows and Back',
+          viewport: { name: 'phone', width: 390, height: 844, touch: true } satisfies Viewport,
+        },
+      ])(
+        '$name',
+        ({ viewport }: { readonly viewport: Viewport }) =>
+          Effect.gen(function* () {
+            const { open, pageErrors } = yield* DevSession
+            const page = yield* open(viewport)
+            const onPhone = viewport.touch === true
+            yield* openSettings(page, viewport)
+            const tabs = page.locator('[aria-label="Settings sections"] [role="tab"]')
+            // The plugins' own sections arrive with the page's plugin UI.
+            yield* Effect.promise(() => tabs.nth(8).waitFor({ timeout: 20_000 }))
+            const sections = yield* Effect.promise(() =>
+              tabs.evaluateAll(nodes =>
+                nodes.map(node => ({ id: node.getAttribute('data-settings-section') ?? '', opensPage: node.querySelector('[data-settings-opens]') !== null })),
+              ),
             )
-            if (!onPhone) continue
-            claims[`${section.id} Back`] = yield* Effect.exit(isSquareTarget(page, '#settings-section-back'))
-            yield* Effect.promise(() => page.locator('#settings-section-back').click())
-          }
-          yield* everyClaim(claims)
-          yield* Effect.promise(() => page.close())
-        }),
-      // Every section of Settings opened at two sizes.
-      60_000,
-    )
+            // Every section a view draws, and the first of the plugins' settings forms: the rest draw that same form.
+            const firstForm = sections.findIndex(section => section.id.startsWith('config:'))
+            const sheet = page.locator('[role="dialog"] [data-settings-expanded]')
+            const frame = onPhone ? sheet : sheet.locator('..')
+            // The dialog follows the shown section (a short body shrinks it), so it is measured beside each one.
+            const inFrame = (selector: string, label: string) =>
+              Effect.gen(function* () {
+                const box = yield* boxOf(page, selector)
+                const outer = yield* Effect.promise(() => frame.boundingBox())
+                assert.isNotNull(outer, 'the dialog is drawn')
+                isInside(box, outer, label)
+              })
+            const claims: Record<string, Exit.Exit<unknown>> = {}
+            for (const [index, section] of sections.entries()) {
+              if (section.id.startsWith('config:') && index !== firstForm) continue
+              const row = `[aria-label="Settings sections"] [data-settings-section="${section.id}"]`
+              yield* Effect.promise(() => page.locator(row).scrollIntoViewIfNeeded())
+              claims[`${section.id} row`] = yield* Effect.exit(inFrame(row, `the ${section.id} row`))
+              if (onPhone) claims[`${section.id} row, 44 px`] = yield* Effect.exit(areTouchTargets(page, row))
+              if (section.opensPage) continue
+              yield* Effect.promise(() => page.locator(row).click())
+              claims[`${section.id} panel`] = yield* Effect.exit(
+                inFrame(`#settings-section-panel[data-settings-section-panel="${section.id}"]`, `the ${section.id} panel`),
+              )
+              if (!onPhone) continue
+              claims[`${section.id} Back`] = yield* Effect.exit(isSquareTarget(page, '#settings-section-back'))
+              yield* Effect.promise(() => page.locator('#settings-section-back').click())
+            }
+            yield* everyClaim(claims)
+            assert.deepStrictEqual(pageErrors, [])
+            yield* Effect.promise(() => page.close())
+          }),
+        // Every section of Settings opened at two sizes.
+        60_000,
+      )
+    })
 
-    it.effect('no case left an error on a page', () =>
-      Effect.gen(function* () {
-        const { pageErrors } = yield* DevSession
-        assert.deepStrictEqual(pageErrors, [])
-      }),
-    )
+    /**
+     * Settings' header (`QA web 2026-11-29`, findings 1): the dialog's own close button is painted in the panel's corner by
+     * the `Dialog` recipe (`position: absolute`), and the `Expand` / `Open as tab` row was right-aligned to the panel's
+     * content edge underneath it. Measured on the running page at 1280 the close covered 14 px of `Open as tab`; at 390 it
+     * covered 41 of its 44 px, so the control a person taps closed the dialog instead of moving Settings into the layout.
+     *
+     * The check is geometry, not a class name: the three controls must not overlap, and the one under the pointer must be the
+     * one a person aimed at.
+     */
+    describe('header', () => {
+      for (const viewport of viewports)
+        it.effect(
+          `keeps Expand, Open as tab and Close apart at ${viewport.width}px, and reaches the one aimed at`,
+          () =>
+            Effect.gen(function* () {
+              const { open, pageErrors, paths } = yield* DevSession
+              const page = yield* open(viewport)
+              yield* openSettings(page, viewport)
+              yield* seeAttached(page, '#settings-as-tab')
+              yield* seeSectionRow(page)
+              yield* paths.shoot(page, `settings-${viewport.name}-01-dialog.png`)
+
+              const expand = yield* header(page, '#settings-expand')
+              const tab = yield* header(page, '#settings-as-tab')
+              const close = yield* closeBox(page)
+              assert.isNotNull(expand, 'Expand is drawn')
+              assert.isNotNull(tab, 'Open as tab is drawn')
+              assert.isNotNull(close, 'Close settings is drawn')
+              if (expand === null || tab === null || close === null) return
+
+              assert.isFalse(overlaps(tab.box, close), `Open as tab (${JSON.stringify(tab.box)}) does not sit under Close (${JSON.stringify(close)})`)
+              assert.isFalse(overlaps(expand.box, close), 'Expand does not sit under Close')
+              assert.isFalse(overlaps(expand.box, tab.box), 'Expand and Open as tab are side by side')
+              assert.isTrue(tab.reached, 'a tap at the middle of Open as tab lands on Open as tab')
+              assert.isTrue(expand.reached, 'a tap at the middle of Expand lands on Expand')
+              assert.deepEqual(pageErrors, [])
+              yield* Effect.promise(() => page.close())
+            }),
+          { timeout: 60_000 },
+        )
+    })
+
+    /**
+     * `QA web 2026-12-01`, finding 7: the phone sheet (`position: fixed`, `inset: 0`, `height: 100dvh`) was drawn from
+     * the dialog's own padding box while the popup itself stayed a centred card, so the box a person and an assistive tool
+     * read as the dialog measured 50 px tall at 390 and 1 270 px of content scrolled in a child. A dialog is the box that
+     * holds its content: on a phone the popup is the full-screen sheet, and the sheet fills it.
+     */
+    describe('dialog box', () => {
+      for (const viewport of viewports)
+        it.effect(
+          `holds its title and the shown part of Settings at ${viewport.width}px, and covers a phone's screen`,
+          () =>
+            Effect.gen(function* () {
+              const { open, pageErrors, paths } = yield* DevSession
+              const page = yield* open(viewport)
+              yield* openSettings(page, viewport)
+              yield* seeAttached(page, '#settings-sections-island')
+              // The list arrives with its rows: measuring before them would pass on a zero-height host.
+              yield* seeVisible(page, '#settings-sections-island [role="tab"] >> nth=0')
+              yield* paths.shoot(page, `settings-dialog-${viewport.name}.png`)
+
+              const box = yield* dialogBox(page)
+              assert.isNotNull(box.dialog, 'the dialog is drawn')
+              assert.isNotNull(box.title, 'the title is drawn')
+              assert.isNotNull(box.shown, 'the shown part of Settings is drawn')
+              if (box.dialog === null || box.title === null || box.shown === null) return
+
+              assert.isTrue(holds(box.dialog, box.title), `the dialog (${JSON.stringify(box.dialog)}) holds its title (${JSON.stringify(box.title)})`)
+              assert.isTrue(holds(box.dialog, box.shown), `the dialog (${JSON.stringify(box.dialog)}) holds the shown part (${JSON.stringify(box.shown)})`)
+              if (viewport.width >= 768) return
+              assert.isAtMost(Math.abs(box.dialog.top), 1, `the dialog starts at the top of the screen, not at ${box.dialog.top}`)
+              assert.isAtLeast(box.dialog.height, 800, `the dialog is the whole screen tall, not ${box.dialog.height}`)
+
+              // Expand has nothing left to grow into on a phone: it stays the sheet, so the control never shrinks the
+              // dialog a person is reading.
+              yield* Effect.promise(() => page.locator('#settings-expand').click())
+              yield* seeAttached(page, '[data-settings-expanded="true"]')
+              yield* settle(page)
+              const expanded = yield* dialogBox(page)
+              assert.isNotNull(expanded.dialog, 'the expanded dialog is drawn')
+              if (expanded.dialog === null) return
+              assert.isAtMost(Math.abs(expanded.dialog.top), 1, `the expanded dialog starts at the top, not at ${expanded.dialog.top}`)
+              assert.isAtMost(
+                Math.abs(expanded.dialog.height - box.dialog.height),
+                1,
+                `Expand leaves the phone dialog the sheet it was (${expanded.dialog.height} px, not ${box.dialog.height})`,
+              )
+              yield* paths.shoot(page, `settings-dialog-${viewport.name}-expanded.png`)
+              assert.deepEqual(pageErrors, [])
+              yield* Effect.promise(() => page.close())
+            }),
+          { timeout: 60_000 },
+        )
+    })
+
+    /** On a touch screen of any width the header's three controls fit a thumb. */
+    describe('touch targets', () => {
+      for (const viewport of touchViewports)
+        it.effect(
+          `Expand, Open as tab and Close are 44 px at ${viewport.name}`,
+          () =>
+            Effect.gen(function* () {
+              const { open, pageErrors } = yield* DevSession
+              const page = yield* open(viewport)
+              yield* openSettings(page, viewport)
+              const small: Array<{ selector: string; width: number; height: number }> = []
+              for (const selector of headerControls) {
+                const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
+                assert.isNotNull(box, `${selector} is drawn`)
+                if (box !== null && (box.width < 44 || box.height < 44)) small.push({ selector, width: box.width, height: box.height })
+              }
+              assert.deepStrictEqual(small, [], 'every Settings header control is a 44 px target')
+              assert.deepStrictEqual(pageErrors, [])
+              yield* Effect.promise(() => page.close())
+            }),
+          { timeout: 60_000 },
+        )
+    })
+
+    /**
+     * Settings' section list (`QA web 2026-12-01`, finding 8): a group heading is `aria-hidden` decoration over the rows, so
+     * the only thing that makes it read as a heading is its shape. It differed from a row by `fg-subtle` and `xs` alone, and
+     * the first row of the next group sat 4 px under the heading of the previous one: the list read as one flat column, and
+     * a person could not tell "Agents & models" from the section under it.
+     *
+     * The check is what a person sees, not a class name. Since fa6801be4 rebuilt Settings like DSH's settings shell, a
+     * heading is DSH's: sentence case (computed `text-transform` is `none`), medium weight (`font-weight` 500), muted and
+     * no larger than the rows it names (its `color` and `font-size` against the row under it), and the space above a group is
+     * wider than the gap between the rows inside it.
+     */
+    describe('section list', () => {
+      for (const viewport of viewports)
+        it.effect(
+          `stands a group heading apart from the rows above it at ${viewport.width}px`,
+          () =>
+            Effect.gen(function* () {
+              const { paths, open, pageErrors } = yield* DevSession
+              const page = yield* open(viewport)
+              yield* openSettings(page, viewport)
+              yield* seeAttached(page, '[data-settings-group="Agents & models"] h3')
+
+              const agents = yield* heading(page, 'Agents & models')
+              assert.isNotNull(agents, 'the Agents & models group draws a heading under the General group’s rows')
+              if (agents === null) return
+
+              // DSH's heading (fa6801be4, `groupTitle` in `plugins/config/src/ui/settings-sections-component.ts`): sentence case, medium, muted, sm.
+              assert.strictEqual(agents.transform, 'none', 'the heading reads as DSH’s: sentence case')
+              assert.strictEqual(agents.weight, '500', `the heading reads as DSH’s: medium (${agents.weight})`)
+              assert.notStrictEqual(agents.color, agents.rowColor, `the heading is muted against its rows (${agents.color} on rows of ${agents.rowColor})`)
+              assert.isAtMost(agents.size, agents.rowSize, `the heading is no larger than its rows (${agents.size}px against ${agents.rowSize}px)`)
+              assert.isAtLeast(agents.gapAbove, 12, `a group starts at least 12 px under the previous group’s last row (${agents.gapAbove}px)`)
+
+              const cleared = yield* switchClear(page)
+              if (cleared !== null) {
+                assert.isAtMost(
+                  cleared.groupBottom,
+                  cleared.filterTop + 1,
+                  `the origin switch keeps the height its wrapped rows need before the filter field (${cleared.groupBottom}px against ${cleared.filterTop}px)`,
+                )
+                assert.isAtMost(
+                  cleared.rowsBottom,
+                  cleared.filterTop + 1,
+                  `no All / NOTREcode / Plugins row runs under the Filter sections field (${cleared.rowsBottom}px against ${cleared.filterTop}px)`,
+                )
+              }
+
+              yield* paths.shoot(page, `settings-nav-${viewport.name}.png`)
+              assert.deepStrictEqual(pageErrors, [])
+              yield* Effect.promise(() => page.close())
+            }),
+          60_000,
+        )
+    })
+
+    /**
+     * Settings rows give their words the row's width (owner, after r26): in the desktop dialog a 260 px control column left
+     * the label and description a ~90 px column, a word or two per line. A row puts its control beside its words only when
+     * the row has room for both, else under them, as VS Code's settings editor does. Screenshots under
+     * `apps/web/artifacts/settings-row-width/` with `NOTRECODE_SCREENSHOTS=1`.
+     */
+    describe('rows', () => {
+      it.effect(
+        'a row keeps at least half its width for its label and description, at 1280 and 390',
+        () =>
+          Effect.gen(function* () {
+            const { paths, open, pageErrors } = yield* DevSession
+            for (const viewport of viewports) {
+              const page = yield* open(viewport)
+              yield* openSettings(page, viewport)
+              yield* settingsTab(page, 'General')
+              yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
+              yield* seeAttached(page, '[data-settings-section-panel="general"] li[data-key] [data-setting-description] >> nth=0')
+              yield* Effect.promise(() => page.locator('[data-settings-section-panel="general"] li[data-key]').first().scrollIntoViewIfNeeded())
+              yield* paths.shoot(page, `settings-row-width/${viewport.name}.png`)
+              const rows = yield* widths(page)
+              assert.isAbove(rows.length, 0, 'General draws rows with descriptions')
+              for (const row of rows)
+                assert.isAtLeast(Math.round(row.words), Math.round(row.row / 2), `${viewport.name} ${row.key}: words ${row.words} px of a ${row.row} px row`)
+              yield* Effect.promise(() => page.close())
+            }
+            assert.deepStrictEqual(pageErrors, [])
+          }),
+        60_000,
+      )
+    })
+
+    /**
+     * Settings › Plugins on a phone (QA 2026-11-29, mobile web at 390 px, finding 1): the switch that turns a plugin off is
+     * the only control for it — the row's own button opens the plugin's details — and it measured 24 × 24 px in a 60 px row,
+     * so a thumb hit it only by luck. It is the kit switch now: a 44 × 44 target under a finger around its 32 × 18 track
+     * (DESIGN.md, Phone 2: `phoneTargets`; golden rule 5).
+     *
+     * The section list also drew a group heading and then a section with the same words ("Plugins" twice), which read as a
+     * duplicated row. Since fa6801be4 (Settings like DSH's settings shell) every group draws its heading, the Plugins group
+     * included, so the list names the group once the way DSH does: one Plugins row a person can pick, and a heading that is
+     * `aria-hidden` decoration, never a second row.
+     *
+     * Red-first: before the change the phone's `#plugin-toggle-threads` measured 24 × 24, and a tap 2 px inside its corner
+     * missed it; `[data-settings-group="Plugins"] h3` was drawn (and is again since fa6801be4, as `aria-hidden` decoration).
+     */
+    describe('plugin switches', () => {
+      it.effect(
+        'gives each plugin switch a 44 px target, keeps the wide list as it was, and names the group once',
+        () =>
+          Effect.gen(function* () {
+            const { paths, open, pageErrors } = yield* DevSession
+            // A wide screen: the switch is a pointer target, no taller than the kit's 32 px row.
+            const wide = yield* open(light)
+            yield* pluginsSection(wide, light)
+            const wideSwitch = yield* box(wide, '#plugin-toggle-threads')
+            assert.isAtMost(Math.round(wideSwitch.height), 32, 'a pointer keeps the 32 px switch')
+            yield* paths.shoot(wide, 'phone-plugins-00-desktop.png')
+            yield* Effect.promise(() => wide.close())
+
+            const page = yield* open(lightPhone)
+            // One row reads "Plugins": the group's heading is decoration, hidden from the list a person or a reader walks.
+            yield* settingsList(page, lightPhone)
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-settings-group="Plugins"] h3').count()),
+              1,
+              'the Plugins group draws its DSH heading',
+            )
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-settings-group="Plugins"] h3[aria-hidden="true"]').count()),
+              1,
+              'the Plugins group’s heading is aria-hidden decoration, not a row',
+            )
+            assert.strictEqual(yield* Effect.promise(() => page.getByRole('tab', { name: 'Plugins', exact: true }).count()), 1, 'one Plugins row')
+            yield* paths.shoot(page, 'phone-plugins-01-list.png')
+            yield* Effect.promise(() => page.getByRole('tab', { name: 'Plugins', exact: true }).click())
+            yield* Effect.promise(() => page.locator('#plugin-toggle-threads').waitFor({ state: 'visible', timeout: 30_000 }))
+            const target = yield* box(page, '#plugin-toggle-threads')
+            assert.isAtLeast(Math.round(target.width), 44, 'the switch is a 44 px target on a phone')
+            assert.isAtLeast(Math.round(target.height), 44, 'the switch is a 44 px target on a phone')
+            // The track keeps its size: the extra room is hit area, not a bigger control.
+            const track = yield* box(page, '#plugin-toggle-threads > span')
+            assert.isAtMost(Math.round(track.width), 32, 'the track itself stays 32 px')
+            // The target is the whole box: a tap 4 px inside its corner toggles a plugin, which the old 24 px check would
+            // have missed. `budgets` ships off, so the toggle has a direction to prove; `threads` is the built-in this measures.
+            yield* Effect.promise(async () => {
+              const toggle = page.locator('#plugin-toggle-budgets')
+              const before = await page.locator('#plugin-toggle-budgets').getAttribute('aria-label')
+              await toggle.click({ position: { x: 4, y: 4 } })
+              await page.waitForFunction(
+                (previous: string) => document.querySelector('#plugin-toggle-budgets')?.getAttribute('aria-label') !== previous,
+                before ?? '',
+                { timeout: 30_000 },
+              )
+              await toggle.click({ position: { x: 4, y: 4 } })
+              await page.waitForFunction(
+                (previous: string) => document.querySelector('#plugin-toggle-budgets')?.getAttribute('aria-label') === previous,
+                before ?? '',
+                { timeout: 30_000 },
+              )
+            })
+            yield* paths.shoot(page, 'phone-plugins-02-phone.png')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+            yield* Effect.promise(() => page.close())
+          }),
+        60_000,
+      )
+    })
+
+    describe('General', () => {
+      it.effect(
+        'its topics follow each other closely with About last, and a pressed Modified fills like the other toggles, on desktop and phone',
+        () =>
+          Effect.gen(function* () {
+            const { open, pageErrors } = yield* DevSession
+            for (const viewport of viewports) {
+              const page = yield* open(viewport)
+              yield* general(page, viewport)
+              // One topic to the next is the column's own rhythm, not a 60 px hole (owner round 36, image 10), and About,
+              // which nobody comes for, reads last.
+              const topics = yield* Effect.promise(() =>
+                page.evaluate(() =>
+                  [...document.querySelectorAll('[data-settings-section-panel="general"] [data-general-topic]')].map(topic => {
+                    const rect = topic.getBoundingClientRect()
+                    return { title: topic.getAttribute('data-general-topic') ?? '', top: rect.top, bottom: rect.bottom }
+                  }),
+                ),
+              )
+              assert.strictEqual(topics.at(-1)?.title, 'About', `${viewport.name}: About reads last`)
+              const own = topics.slice(0, -1)
+              assert.isAbove(own.length, 2, `${viewport.name}: General draws its topics`)
+              for (const [index, topic] of own.entries()) {
+                const next = own[index + 1]
+                if (next === undefined) continue
+                const gap = next.top - topic.bottom
+                assert.isAtLeast(gap, 0, `${viewport.name}: ${topic.title} runs under ${next.title}`)
+                assert.isAtMost(gap, 32, `${viewport.name}: ${topic.title} to ${next.title} is ${gap}px`)
+              }
+
+              // Modified sits on the search's own surface until pressed, then takes the toggles' active fill (dogfood #16).
+              const fills = () =>
+                Effect.promise(() =>
+                  page.evaluate(() => ({
+                    search: getComputedStyle(document.querySelector('#config-search') ?? document.body).backgroundColor,
+                    modified: getComputedStyle(document.querySelector('#config-modified') ?? document.body).backgroundColor,
+                  })),
+                )
+              const resting = yield* fills()
+              assert.strictEqual(resting.modified, resting.search, `${viewport.name}: unpressed Modified reads as part of the search row`)
+              yield* Effect.promise(() => page.locator('#config-modified').click())
+              yield* seeAttached(page, '#config-modified[aria-pressed="true"]')
+              yield* Effect.promise(() => page.mouse.move(0, 0))
+              // The same button stays across the press (owner round 13 item 12), so its fill eases in: wait for it to settle.
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  color => getComputedStyle(document.querySelector('#config-modified') ?? document.body).backgroundColor !== color,
+                  resting.modified,
+                  { timeout: 5_000 },
+                ),
+              )
+              yield* Effect.promise(() => page.close())
+            }
+            assert.deepStrictEqual(pageErrors, [])
+          }),
+        60_000,
+      )
+    })
   })
 })

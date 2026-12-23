@@ -1,12 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openMenu, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Settings as DSH's settings page (owner rounds 7 and 12): it opens as a tab by default, its search finds a setting by
  * the words of its description, Modified lists a changed setting and Reset puts it back, and a plugin's section leaves
- * the list with its plugin. Screenshots: `apps/web/artifacts/settings/` (`NOTRECODE_SCREENSHOTS=1`).
+ * the list with its plugin. Modified's fill is measured in `settings-boxes.system.test.ts`. Screenshots: `apps/web/artifacts/settings/` (`NOTRECODE_SCREENSHOTS=1`).
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -30,7 +32,7 @@ describe('Settings as a tab', () => {
       'opens from the rail as a tab; search, Modified and Reset work; a disabled plugin’s section leaves',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]', { env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab' } })
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab' } })
           const page = yield* open(desktop)
           const shoot = (name: string) => paths.shoot(page, `settings/settings-desktop-${name}.png`)
           yield* openSettings(page, desktop)
@@ -38,12 +40,12 @@ describe('Settings as a tab', () => {
           assert.isAtLeast(yield* Effect.promise(() => page.getByRole('tab', { name: 'Settings' }).count()), 1, 'Settings is a tab in the layout')
           // The plugins' sections arrive with the page's plugin UI.
           yield* seeVisible(page, section('plugin:webmcp.settings'), 20_000)
-          // The shell's own two sections beside the plugins' (Profile is config's, Usage is usage's).
-          for (const value of ['general', 'plugins', 'plugin:profile', 'plugin:usage', 'plugin:ai-accounts.accounts', 'plugin:ai-accounts.harnesses'])
+          // General beside the plugins' own (Plugins is plugin-manager's, Profile is config's, Usage is usage's).
+          for (const value of ['general', 'plugin:plugins', 'plugin:profile', 'plugin:usage', 'plugin:ai-accounts.accounts', 'plugin:ai-accounts.harnesses'])
             yield* seeVisible(page, section(value))
-          // Budgets and Traces are their plugins' sections, and both plugins are off until turned on (a Plugins row).
-          assert.strictEqual(yield* Effect.promise(() => page.locator(section('plugin:budgets')).count()), 0, 'no Budgets while budgets is off')
-          assert.strictEqual(yield* Effect.promise(() => page.locator(section('plugin:traces')).count()), 0, 'no Traces while tracing is off')
+          // Budgets' and Tracing's settings are listed with their plugins, and both are off until turned on (a Plugins row).
+          assert.strictEqual(yield* Effect.promise(() => page.locator(section('config:budgets')).count()), 0, 'no Budgets while budgets is off')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(section('config:tracing')).count()), 0, 'no Tracing while tracing is off')
           yield* seeVisible(page, `${panel} #settings-section-title`)
           yield* seeAttached(page, `${panel} #config-count[aria-busy="false"]`)
           // A wide screen opens Settings with the caret in its search (dogfood #15).
@@ -59,29 +61,9 @@ describe('Settings as a tab', () => {
           yield* fill(page, '#config-search', '')
 
           // A changed setting: Modified lists it, Reset puts it back to its default and out of the list.
-          yield* notreCli(home, ['config', 'set', 'web.toolCalls', 'open'])
-          // Modified sits on the search's own surface until pressed, then takes the toggles' active fill (dogfood #16).
-          const fills = () =>
-            Effect.promise(() =>
-              page.evaluate(() => ({
-                search: getComputedStyle(document.querySelector('#config-search') ?? document.body).backgroundColor,
-                modified: getComputedStyle(document.querySelector('#config-modified') ?? document.body).backgroundColor,
-              })),
-            )
-          const resting = yield* fills()
-          assert.strictEqual(resting.modified, resting.search, 'unpressed Modified reads as part of the search row')
+          yield* invoke('config.set', { key: 'web.toolCalls', value: 'open' })
           yield* Effect.promise(() => page.locator('#config-modified').click())
           yield* seeAttached(page, '#config-modified[aria-pressed="true"]')
-          yield* Effect.promise(() => page.mouse.move(0, 0))
-          // The same button stays across the press (owner round 13 item 12), so its fill eases in: wait for it to settle.
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              color => getComputedStyle(document.querySelector('#config-modified') ?? document.body).backgroundColor !== color,
-              resting.modified,
-              { timeout: 5_000 },
-            ),
-          )
-          assert.notStrictEqual((yield* fills()).modified, resting.modified, 'pressed Modified fills differently from the search row')
           yield* seeVisible(page, `${row('web.toolCalls')}[data-modified="true"]`, 20_000)
           // The list keeps the sections holding a changed setting: General holds the web UI's.
           yield* seeVisible(page, section('general'), 20_000)
@@ -91,9 +73,9 @@ describe('Settings as a tab', () => {
           yield* Effect.promise(() => page.locator('#config-modified').click())
 
           // A section is listed only while its plugin is on.
-          yield* notreCli(home, ['plugins', 'enable', 'budgets'])
-          yield* seeVisible(page, section('plugin:budgets'), 20_000)
-          yield* notreCli(home, ['plugins', 'disable', 'webmcp'])
+          yield* invoke('plugins.enable', { id: 'budgets' })
+          yield* seeVisible(page, section('config:budgets'), 20_000)
+          yield* invoke('plugins.disable', { id: 'webmcp' })
           yield* seeGone(page, section('plugin:webmcp.settings'))
           yield* Effect.promise(() => page.close())
 
@@ -110,8 +92,7 @@ describe('Settings as a tab', () => {
           yield* Effect.promise(() => small.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite) and one Chromium; every wait is a DOM signal, so this only bounds a hang.
-      120_000,
+      liveTimeout,
     )
   })
 })
