@@ -3,15 +3,24 @@ import * as Digest from 'effect/crypto/Digest'
 import { type HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /**
- * How a file of the built page is answered: gzipped once, sent as it is to a browser that accepts it, and cached as its
+ * How a file of the built page is answered: compressed once, sent as it is to a browser that accepts it, and cached as its
  * name allows. The server's page route (`@notrecode/web-app`) and the page server of the tests and measurements
  * (`apps/web/src/server/built-page.ts`) both answer through it, so a load measured on the second transfers what a real one does.
  */
 
+/** How a file is held: brotli when the build compressed it (it has the time), gzip when this process did. */
+type FileCoding = 'br' | 'gzip'
+
 /** One built file as it is kept between requests. */
 export interface CompressedFile {
-  /** The file's bytes, gzip-compressed. */
-  readonly gz: Uint8Array
+  /** The file's bytes, compressed with `coding`. */
+  readonly bytes: Uint8Array
+  readonly coding: FileCoding
+  /**
+   * The same file in gzip, made on the first ask and kept: a browser offers brotli only over HTTPS and on localhost, so a
+   * phone on the plain HTTP address takes this one.
+   */
+  readonly gzip: Effect.Effect<Uint8Array, BuiltFileFailure>
   /** A weak validator over those bytes: a file whose name carries no hash revalidates to a 304 instead of downloading again. */
   readonly etag: string
 }
@@ -33,11 +42,23 @@ const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, BuiltF
     catch: cause => corrupt(`the built file ${path} could not be compressed: ${String(cause)}`),
   }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
-const hashed = Effect.fn('asset hash')(function* (gz: Uint8Array) {
-  const digest = yield* Digest.Digest
-  const hex = yield* digest.digestHex(Digest.sha256, gz).pipe(Effect.orDie)
+/** The file itself, out of either coding. */
+const decoded = (path: string, held: Pick<CompressedFile, 'bytes' | 'coding'>): Effect.Effect<Uint8Array, BuiltFileFailure> => {
+  const format = held.coding === 'br' ? 'brotli' : 'gzip'
 
-  return { gz, etag: `W/"${hex.slice(0, 24)}"` } satisfies CompressedFile
+  return Effect.tryPromise({
+    try: () => new Response(new Blob([new Uint8Array(held.bytes)]).stream().pipeThrough(new DecompressionStream(format))).arrayBuffer(),
+    catch: cause => corrupt(`the built file ${path} is not ${format}: ${String(cause)}`),
+  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
+}
+
+const held = Effect.fn('asset hash')(function* (path: string, bytes: Uint8Array, coding: FileCoding) {
+  const digest = yield* Digest.Digest
+  const hex = yield* digest.digestHex(Digest.sha256, bytes).pipe(Effect.orDie)
+  const gzipped =
+    coding === 'gzip' ? Effect.succeed(bytes) : yield* Effect.cached(decoded(path, { bytes, coding }).pipe(Effect.flatMap(file => gzip(path, file))))
+
+  return { bytes, coding, gzip: gzipped, etag: `W/"${hex.slice(0, 24)}"` } satisfies CompressedFile
 }, Effect.provide(Digest.layerWebCrypto))
 
 const contentTypes = new Map<string, string>([
@@ -71,14 +92,12 @@ const contentTypeOf = (path: string): string =>
       .toLowerCase(),
   ) ?? 'application/octet-stream'
 
-const acceptsGzip = (request: HttpServerRequest.HttpServerRequest): boolean => (request.headers['accept-encoding'] ?? '').includes('gzip')
-
-/** A stream that rejects instead of throwing: a corrupt asset is the build's failure, never a defect of the server. */
-const gunzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, BuiltFileFailure> =>
-  Effect.tryPromise({
-    try: () => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
-    catch: cause => corrupt(`the built file ${path} is not gzip: ${String(cause)}`),
-  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
+/** The codings of `Accept-Encoding` (`gzip, br;q=0.8`), without the ones it refuses with `q=0`. */
+const accepts = (request: HttpServerRequest.HttpServerRequest, coding: FileCoding): boolean =>
+  (request.headers['accept-encoding'] ?? '').split(',').some(offer => {
+    const [name = '', ...parameters] = offer.split(';').map(part => part.trim().toLowerCase())
+    return name === coding && !parameters.some(parameter => /^q=0(?:\.0*)?$/u.test(parameter))
+  })
 
 interface Answer {
   readonly status: number
@@ -113,28 +132,37 @@ const answer = Effect.fn('asset serve')(function* (
   // view tables, the manifest, the worker, the icons) keeps its name across builds, so the browser revalidates it and an
   // unchanged file costs a 304 instead of its bytes.
   const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-  // One weak validator for both encodings: the gzip and the decoded bytes are the same file.
+  // One weak validator for every coding: brotli, gzip and the decoded bytes are the same file.
   const cachedHeaders = { ...securityHeaders, 'cache-control': cacheControl, etag: asset.etag, vary: 'accept-encoding' }
   if (matchesEtag(request, asset.etag)) return HttpServerResponse.empty({ status: 304, headers: cachedHeaders })
-  const gzipped = acceptsGzip(request)
-  const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
-  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip' } : cachedHeaders
+  const send = (body: Uint8Array, coding?: FileCoding) =>
+    respond(request, {
+      status: 200,
+      body,
+      contentType: contentTypeOf(path),
+      headers: coding === undefined ? cachedHeaders : { ...cachedHeaders, 'content-encoding': coding },
+    })
+  if (accepts(request, asset.coding)) return send(asset.bytes, asset.coding)
+  if (accepts(request, 'gzip')) return send(yield* asset.gzip, 'gzip')
 
-  return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
+  return send(yield* decoded(path, asset))
 })
 
 export class BuiltFile {
   /** The failure of a file the build wrote wrong. */
   static readonly corrupt = corrupt
-  /** Bytes that are gzip already, with their validator. */
-  static readonly fromGzip = hashed
-  static readonly gunzip = gunzip
+  /** Bytes that are compressed already, with their validator. */
+  static readonly held = held
+  static readonly decoded = decoded
+  static readonly gzip = gzip
+  /** Whether the browser takes this coding. */
+  static readonly accepts = accepts
   /** An answer with a body, which a `HEAD` gets without it. */
   static readonly respond = respond
   /** The file at `path`, with the security headers of the page it belongs to. */
   static readonly answer = answer
 
   static compressed(path: string, bytes: Uint8Array): Effect.Effect<CompressedFile, BuiltFileFailure> {
-    return Effect.flatMap(gzip(path, bytes), hashed)
+    return Effect.flatMap(gzip(path, bytes), gzipped => held(path, gzipped, 'gzip'))
   }
 }

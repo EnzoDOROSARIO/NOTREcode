@@ -5,8 +5,8 @@ import { BuiltFile, type BuiltFileFailure, type CompressedFile } from '@notrecod
 import { processState } from '@notrecode/kernel/process-state'
 
 /**
- * The static files of the web UI, gzipped once: the route sends the gzip as-is when the browser accepts it and
- * decompresses otherwise. Two sources, in this order: the map a binary carries (`embedded-assets.ts`, rewritten by
+ * The static files of the web UI, compressed once: the route sends those bytes as they are to a browser that accepts their
+ * coding. Two sources, in this order: the map a binary carries (`embedded-assets.ts`, rewritten by
  * `apps/cli/build.ts`), then `apps/web/dist` read from disk. A source checkout has no embedded map; a built binary has no
  * dist. Neither means the UI was never built, and the route answers 503 with the command.
  *
@@ -32,7 +32,7 @@ const decodeAsset = Effect.fn('embedded decode')(function* (path: string, encode
   const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
   if (Result.isFailure(decoded)) return yield* BuiltFile.corrupt(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
 
-  return yield* BuiltFile.fromGzip(decoded.success)
+  return yield* BuiltFile.held(path, decoded.success, 'br')
 })
 
 /** The map a binary carries. A file is decoded on its first request and kept; a request that is cut off keeps nothing. */

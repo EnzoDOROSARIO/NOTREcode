@@ -134,13 +134,15 @@ const markServed = (html: string): string => {
 }
 
 const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: CompressedFile) {
-  const html = markServed(new TextDecoder().decode(yield* BuiltFile.gunzip('/index.html', asset.gz)))
+  const html = new TextEncoder().encode(markServed(new TextDecoder().decode(yield* BuiltFile.decoded('/index.html', asset))))
+  // Never cached, so every open of the page downloads it: a few kilobytes that gzip cuts to a third in well under a millisecond.
+  const gzipped = BuiltFile.accepts(request, 'gzip')
 
   return BuiltFile.respond(request, {
     status: 200,
-    body: new TextEncoder().encode(html),
+    body: gzipped ? yield* BuiltFile.gzip('/index.html', html) : html,
     contentType: 'text/html; charset=utf-8',
-    headers: noStore,
+    headers: gzipped ? { ...noStore, 'content-encoding': 'gzip', vary: 'accept-encoding' } : { ...noStore, vary: 'accept-encoding' },
   })
 })
 
