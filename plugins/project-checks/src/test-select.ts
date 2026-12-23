@@ -638,6 +638,17 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
 /** The one file that decides which test files the `unit` project collects: `vitest.config.ts` reads it. */
 const quarantinePath = 'tooling/quarantine/quarantine.json'
 
+/**
+ * Two inputs of `vitest.config.ts` that start and end a run and decide neither which files it collects nor what a file
+ * loads: the heavy queue's admission and the leak check's setup. Every selected file runs through both, so a broken one
+ * turns any selection red; what else can notice an edit is their own tests, their importers and the files that read them.
+ * Named one by one: any other config or setup input keeps the whole project.
+ */
+const runnerInputs: ReadonlyMap<string, string> = new Map([
+  ['tooling/heavy-queue/admit.ts', 'tooling/heavy-queue/test/'],
+  ['tooling/test-leaks/global.ts', 'tooling/test-leaks/test/'],
+])
+
 const QuarantineList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) })
 
 /** The test files a quarantine list names, or `none` when the text is not that shape (a broken edit answers nothing). */
@@ -1237,15 +1248,18 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       ),
     { discard: true },
   )
+  // Their readers are known only from a read trace, and a deleted or renamed one stops every run: both keep the wide rule.
+  const traced = traceable(input.traces, records)
+  const runnerEdits = Option.isSome(traced) ? changes.filter(change => change.status === 'M' && runnerInputs.has(change.path)).map(change => change.path) : []
   const toolchainPaths = changes
     .map(change => change.path)
+    .filter(path => !runnerEdits.includes(path))
     .filter(path => path !== quarantinePath || !quarantineNarrow)
     .filter(path => !(path === 'pnpm-lock.yaml' && impact?._tag === 'Importers'))
     .filter(path => !(path === 'pnpm-workspace.yaml' && workspaceYaml))
     .filter(path => !scoped.has(path) || inputs.has(absolute(root, path)))
     .filter(path => toolchain(path) || rootToolchain.includes(path) || inputs.has(absolute(root, path)) || addedRootManifest(path, changes))
   if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
-  const traced = traceable(input.traces, records)
   // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it. A new module is
   // answered by its importers (modified files the record selects) and whoever listed its folder; a new data file by
   // whoever probed it or listed its folder. Without a trace, nothing can name those readers.
@@ -1317,6 +1331,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   // The quarantine edit's own dependents: the files it released back into the unit project, and the tooling that validates
   // an entry. Nothing else on disk reads that list.
   const quarantineReaders = quarantineEdit ? [...released, ...universe.filter(file => file.startsWith('tooling/quarantine/test/'))] : []
+  // The tests beside a runner input check what it does to a run (the run's own temporary root), which no read names.
+  const runnerTests = universe.filter(file => runnerEdits.some(path => file.startsWith(runnerInputs.get(path) ?? path)))
   // A data path also carries its name as a mark: a test that spells it and finds the tree may read it in a child process,
   // which no trace sees.
   const marks = [
@@ -1353,6 +1369,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   because(buildReaders, 'web-build')
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
+  because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
   const selectedAll = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
   const { unrecorded } = selectedAll
   // Land's carry at the granularity of functions: a file only an import selected, whose recorded run executed none of
