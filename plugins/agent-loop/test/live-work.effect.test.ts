@@ -7,12 +7,13 @@ import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { stackBanner } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
+import { compactToolView, liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
 import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, workWatch } from '../src/ui/live-work.ts'
 
 /** Resolves once `element` holds a node matching `selector` showing `text`: the island's reads answer on their own fiber. */
@@ -177,6 +178,23 @@ describe('the Working row', () => {
       s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('8s')
       s.expect(Locator.attr('data-part', 'working-more')).toBeAbsent()
     }),
+  )
+
+  it.effect('a compaction is named as what the turn waits for, with its own time', () =>
+    Effect.gen(function* () {
+      const before = pageRegistry.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
+      pageRegistry.provide({ ...before, toolView: tool => (tool === compactToolView.tool ? compactToolView : before.toolView(tool)) })
+      const s = yield* placed('r1')
+      s.subscription(
+        Subscription.keyOf('calls', ['t1']),
+        LiveWorkMessage.Called({ runId: 'r1', callId: 'context.compact:1', tool: 'context.compact', detail: compactToolView.label, at: 5_000 }),
+      )
+      s.subscription('tick', LiveWorkMessage.Ticked({ now: 77_000 }))
+      s.expect(Locator.attr('data-banner-title', '')).toHaveText('Waiting for')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shortening this conversation')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('1m 12s')
+    }).pipe(Effect.scoped),
   )
 
   it.effect('a call parked on a person is what the turn waits for, before any running one', () =>

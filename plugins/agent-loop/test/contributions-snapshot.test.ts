@@ -51,6 +51,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         '(when loaded) finalize expose-turn-summary',
         '(when loaded) finalize ui-agent-loop-turn-summary',
         '(when loaded) finalize ui-agent-loop-timeline',
+        '(when loaded) finalize ui-agent-loop-tools',
         '(when loaded) finalize ui-agent-loop-composer',
         '(when loaded) finalize ui-agent-loop-status',
         '(when loaded) finalize ui-agent-loop-run-control',

@@ -15,7 +15,7 @@ import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAtt
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
-import { Deferred, Duration, Effect, Random, Ref, Schema } from 'effect'
+import { Deferred, Duration, Effect, Exit, Random, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { toolsSearch } from '@notrecode/mcp/contracts/search'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -472,6 +472,19 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       approvalMode: agent.approvalMode,
     }
 
+    const compactions = yield* Ref.make(0)
+    /** Shortens the thread, as one entry of the run's journal: the page names the wait and times it, also after a reload. */
+    const compact = (request: Omit<typeof contextCompact.input.Type, 'threadId' | 'agent' | 'model'> & { readonly idempotencyKey: string }) =>
+      Effect.gen(function* () {
+        // Its own key: the journal takes no `/`, which an idempotency key has, and a resumed turn's compaction is another one.
+        const key = `${contextCompact.id}:${String(scope.epoch)}:${String(yield* Ref.updateAndGet(compactions, count => count + 1))}`
+        yield* scope.progress({ key, label: contextCompact.id, phase: 'started' })
+        return yield* kernel.invoke(contextCompact, { threadId: input.threadId, agent: agent.id, model: input.model, ...request }).pipe(
+          withInvocation(as),
+          Effect.onExit(exit => scope.progress({ key, label: null, phase: Exit.isSuccess(exit) ? 'succeeded' : 'failed' })),
+        )
+      })
+
     const modelStep = (stepInput: { readonly step: number; readonly key: string; readonly signals: CeilingSignals; readonly limitSummary?: boolean }) =>
       Effect.gen(function* () {
         const limitSummary = stepInput.limitSummary === true
@@ -496,15 +509,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
         let measured = promptTokens(assembled.prompt.messages, assembled.prompt.estimatedTokens)
         if (compaction.enabled && measured > limit && (yield* Ref.get(stalledCompaction)) === undefined) {
-          const result = yield* kernel
-            .invoke(contextCompact, {
-              threadId: input.threadId,
-              agent: agent.id,
-              model: input.model,
-              idempotencyKey: `${key}/compact`,
-              measuredTokens: measured,
-            })
-            .pipe(withInvocation(as))
+          const result = yield* compact({ idempotencyKey: `${key}/compact`, measuredTokens: measured })
           if (result.compacted) {
             yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
             lastUsage = undefined
@@ -951,15 +956,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                   const error = attempted.failure
                   if (error._tag === 'ModelError' && error.reason === 'context-length' && !overflowRetried) {
                     overflowRetried = true
-                    const result = yield* kernel
-                      .invoke(contextCompact, {
-                        threadId: input.threadId,
-                        agent: agent.id,
-                        model: input.model,
-                        force: true,
-                        idempotencyKey: `${idempotencyKey}/overflow-compact`,
-                      })
-                      .pipe(withInvocation(as))
+                    const result = yield* compact({ force: true, idempotencyKey: `${idempotencyKey}/overflow-compact` })
                     if (result.compacted)
                       yield* deps.publish({
                         _tag: 'Compacted',

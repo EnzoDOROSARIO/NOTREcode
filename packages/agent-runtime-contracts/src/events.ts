@@ -72,6 +72,11 @@ export const ExternalEvent = Schema.Union([
    */
   Schema.TaggedStruct('Context', { tokens: Count, window: Schema.optionalKey(Count), compactAt: Schema.optionalKey(Count) }),
   /**
+   * The CLI shortens its conversation on its own (`active`), then goes on: until it is over nothing else runs, and a long
+   * thread waits minutes for it. Claude Code repeats the start every 30 s while it lasts.
+   */
+  Schema.TaggedStruct('Compacting', { active: Schema.Boolean, failed: Schema.optionalKey(Schema.Literal(true)) }),
+  /**
    * `cause`: the specific error a CLI printed mid-run (Command Code's `run_error`), which a later, generic Failure on its
    * result line extends instead of replacing.
    */

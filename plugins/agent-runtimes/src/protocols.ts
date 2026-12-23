@@ -141,6 +141,15 @@ const ClaudeLine = Schema.Union([
     owned_by_subagent: Schema.Literal(true),
     is_backgrounded: Schema.Literal(true),
   }),
+  // What the CLI does between its messages (claude 2.1.314): `compacting` while it shortens the conversation, repeated
+  // every 30 s, then `null` with how that went; `requesting` as each model request starts.
+  Schema.Struct({
+    type: Schema.Literal('system'),
+    subtype: Schema.Literal('status'),
+    session_id: Schema.String,
+    status: Schema.NullOr(Schema.String),
+    compact_result: Schema.optionalKey(Schema.String),
+  }),
   Schema.Struct({
     type: Schema.Literal('system'),
     subtype: Schema.String,
@@ -330,6 +339,15 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       },
       // A warm session's next turn starts from this report when it arrives after the turn that launched the task.
       ...(value.subtype === 'task_notification' ? [{ _tag: 'Trigger' as const, source: 'task' as const, text: value.summary ?? value.status }] : []),
+    ])
+  if (value.type === 'system' && 'status' in value)
+    return Option.some([
+      { _tag: 'Session', sessionId: value.session_id },
+      {
+        _tag: 'Compacting',
+        active: value.status === 'compacting',
+        ...(value.compact_result === 'failed' ? { failed: true as const } : {}),
+      },
     ])
   if (value.type === 'system') {
     const events: Array<ExternalEvent> = [{ _tag: 'Session', sessionId: value.session_id }]

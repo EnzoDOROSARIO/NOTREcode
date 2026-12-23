@@ -322,6 +322,20 @@ describe('claude code stream-json', () => {
       assert.deepInclude(eventsOf(claudeCodeProtocol, { ...notification, status: 'failed' })[0] ?? {}, { isError: true })
     })
 
+    it('reads when the CLI starts and ends shortening its conversation', () => {
+      const status = { type: 'system', subtype: 'status', session_id: 's' }
+      const session = { _tag: 'Session' as const, sessionId: 's' }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...status, status: 'compacting' }), [session, { _tag: 'Compacting', active: true }])
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...status, status: null, compact_result: 'success' }), [
+        session,
+        { _tag: 'Compacting', active: false },
+      ])
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...status, status: null, compact_result: 'failed', compact_error: 'x' }), [
+        session,
+        { _tag: 'Compacting', active: false, failed: true },
+      ])
+    })
+
     it("reads another session's message as what started the turn, and a person's own words as nothing of the kind", () => {
       const sent = {
         type: 'user',

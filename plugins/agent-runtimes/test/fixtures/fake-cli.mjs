@@ -87,6 +87,13 @@ const claude = prompt => {
   }
   // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line.
   if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // The CLI shortens its conversation before it answers (2.1.314): the start, its 30 s repeat, then the end.
+  if (prompt.includes('COMPACTS')) {
+    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: session })
+    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: session })
+    write({ type: 'system', subtype: 'status', status: null, compact_result: 'success', session_id: session })
+    write({ type: 'system', subtype: 'status', status: 'requesting', session_id: session })
+  }
   // A prompt naming `wait-for:<file>` has read its prompt (it writes `<file>.started`), then holds until `<file>` exists:
   // a message posted meanwhile arrives after the turn read its input.
   const held = /wait-for:(\S+)/u.exec(prompt)?.[1]

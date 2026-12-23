@@ -7,9 +7,9 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { scriptedModels } from '@notrecode/models'
-import { runsGet } from '@notrecode/runs'
+import { runsGet, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, FileSystem, Option, type Scope, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Option, type Scope, Schema, Stream } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { resolveSettings } from '../src/settings.ts'
 import { agentContext, agentRun, contextCompact } from '../src/index.ts'
@@ -149,7 +149,22 @@ describe('context compaction', () => {
           yield* say(thread.id, 'keep this turn')
           assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
           yield* say(thread.id, 'next')
-          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          assert.strictEqual(run.state, 'completed')
+
+          // What a page watching the turn reads to name the wait and time it.
+          const journal = yield* kernel.stream(runsWatch, { runId: run.runId }).pipe(
+            Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+            Stream.runCollect,
+          )
+          const compactions = [...journal].flatMap(({ event }) => (event._tag === 'Progress' && event.key.startsWith('context.compact:') ? [event] : []))
+          assert.deepStrictEqual(
+            compactions.map(event => [event.label, event.phase]),
+            [
+              ['context.compact', 'started'],
+              [null, 'succeeded'],
+            ],
+          )
 
           const messages = answered[0]?.messages ?? []
           assert.deepStrictEqual(

@@ -159,6 +159,9 @@ const remoteReportDirectory = '.notrecode-report'
 const isInterruptedOutput = (output: Schema.Json): boolean =>
   typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'status')?.value === 'interrupted'
 
+/** The name a CLI's own compaction has in the run's journal: the operation that does the same for a native agent. */
+const compactionTool = 'context.compact'
+
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
   return Match.value(event).pipe(
     Match.withReturnType<MessagePart | undefined>(),
@@ -742,6 +745,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag'> | null>(null)
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
     const triggered = yield* Ref.make(false)
+    /** The running compaction's progress key, and how many this turn had: each is one entry of the run's journal. */
+    const compacting = yield* Ref.make<{ readonly key: string | null; readonly count: number }>({ key: null, count: 0 })
     /**
      * The running totals the CLI last reported (`Usage.ledger`): its process's, from zero each process, and its session's,
      * from what the thread kept for the session this attempt resumes.
@@ -1130,6 +1135,19 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Trigger') {
             if (input.wake !== undefined && !(yield* Ref.getAndSet(triggered, true)))
               parts.push({ _tag: 'Extension', kind: turnTriggerPartKind, data: { source: event.source, text: event.text } })
+            continue
+          }
+          // In the run's journal, so a page opened while it lasts shows it too, with the time it really started.
+          if (event._tag === 'Compacting') {
+            const now = yield* Ref.get(compacting)
+            if (event.active === (now.key !== null)) continue
+            const key = now.key ?? `${compactionTool}:${String(now.count + 1)}`
+            yield* Ref.set(compacting, event.active ? { key, count: now.count + 1 } : { ...now, key: null })
+            yield* effect(
+              scope.progress(
+                event.active ? { key, label: compactionTool, phase: 'started' } : { key, label: null, phase: event.failed === true ? 'failed' : 'succeeded' },
+              ),
+            )
             continue
           }
           if (event._tag === 'RateLimits') {

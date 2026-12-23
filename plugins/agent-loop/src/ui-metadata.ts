@@ -111,6 +111,15 @@ export const askToolView = {
   label: 'Ask',
 } satisfies UiContribution
 
+/** A compaction while it runs, as the Working card names it: "Waiting for · Shortening this conversation · 1m 12s". */
+export const compactToolView = {
+  _tag: 'ToolView',
+  plugin: 'agent-loop',
+  id: 'agent-loop.view.context.compact',
+  tool: 'context.compact',
+  label: 'Shortening this conversation',
+} satisfies UiContribution
+
 /**
  * The card under a `questions.ask` row: the question and the composer the Questions panel draws (`src/ui/question-card.ts`).
  * Claude Code's own AskUserQuestion row reads and carries the same bare Ask row and card, so its timeline has one row.
