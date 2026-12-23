@@ -133,6 +133,28 @@ describe('the board reads its trunk revisions incrementally', () => {
   )
 
   it.effect(
+    'two projects that keep their plans in the same folder each keep their own rows',
+    () =>
+      Effect.gen(function* () {
+        const first = yield* scratchRepository()
+        const second = yield* scratchRepository(12)
+        const database = SqlitePlatform.node({ filename: first.database })
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const input = { roots: [first.root, second.root], since: windowStart }
+          const cold = yield* measured(kernel.invoke(workstreamBoard, input))
+          const sql = yield* SqlClient.SqlClient
+          const kept = sql`SELECT COUNT(*) AS kept FROM workstream_board_revisions`
+          assert.deepStrictEqual(yield* kept, [{ kept: 36 }], 'the rows of both histories are kept')
+          const warm = yield* measured(kernel.invoke(workstreamBoard, input))
+          assert.deepStrictEqual(rowsOf(warm.value), rowsOf(cold.value))
+          assert.isBelow(warm.bytes, Math.ceil(cold.bytes / 2), `a warm read skips both walks (${String(warm.bytes)} vs ${String(cold.bytes)} bytes)`)
+        }).pipe(Effect.provide(database))
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
+    60_000,
+  )
+
+  it.effect(
     'a cache this installation no longer has costs a full read, never a wrong one',
     () =>
       Effect.gen(function* () {

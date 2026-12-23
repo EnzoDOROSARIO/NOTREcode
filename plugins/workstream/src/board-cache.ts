@@ -5,7 +5,7 @@ import type { BoardRevision } from './board.ts'
 import { WorkstreamRepo } from './repo.ts'
 
 /**
- * The board's revision rows, kept per work roots: one `jj log` of every `Work-` commit on trunk is the board's whole cost
+ * The board's revision rows, kept per repository and work roots: one `jj log` of every `Work-` commit on trunk is the board's whole cost
  * and it grew with the repository's life (31 KB on a 160-commit fixture, more on the owner's checkout), while the board
  * only changes when a commit lands. A read remembers the trunk commit it was up to date at and the rows it read there;
  * the next read asks jj only for the parts that follow the call (the window's `Changelog:` commits, the work commits off
@@ -85,7 +85,8 @@ export const makeBoardCacheStore = (sql: SqlClient.SqlClient): BoardCacheStore =
             Effect.forEach(
               input.rows,
               row =>
-                sql`INSERT OR REPLACE INTO workstream_board_revisions (roots, commit_id, change_id, on_trunk, at, description, read_at)
+                // A commit never changes, so a landing writes its own rows and leaves the thousands before it alone.
+                sql`INSERT OR IGNORE INTO workstream_board_revisions (roots, commit_id, change_id, on_trunk, at, description, read_at)
                     VALUES (${input.roots}, ${row.commit}, ${row.change}, ${row.onTrunk ? 1 : 0}, ${row.at}, ${row.description}, ${now})`,
               { discard: true },
             ),
@@ -121,7 +122,9 @@ export const readCachedBoardRevisions = Effect.fn('workstream board revisions re
   readonly revs: ReadonlyArray<string>
   readonly since: number
 }) {
-  const key = input.roots.join(',')
+  // The board reads every project, and most keep their plans in the same folder: without the repository in the key each
+  // project emptied the other's rows, so no read was ever answered from the cache and each one wrote it whole again.
+  const key = JSON.stringify([input.root, ...input.roots])
   const head = yield* Effect.option(WorkstreamRepo.boardTrunkHead({ root: input.root })).pipe(
     Effect.map(found => (found._tag === 'Some' ? found.value : undefined)),
   )
