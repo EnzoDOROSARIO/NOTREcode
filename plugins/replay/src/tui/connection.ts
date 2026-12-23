@@ -13,7 +13,7 @@ import type { TuiRecordWriter } from './writer.ts'
  * A call whose input a projector cannot record whole is not written at all: the capture names the gap and its footer
  * says `incomplete`, rather than a redacted input a replay could never match (rule 4: a visible gap, never a silent one).
  * A call that failed is recorded as its encoded kernel error, so a replay shows what the live session showed — a missing
- * plugin hides a feature rather than turning into a made-up success.
+ * plugin hides a feature rather than turning into a made-up success. A call that died is recorded as a failure too.
  */
 
 /** The kernel's own errors, which a recording stores encoded: the UI reads them exactly as it does live. */
@@ -92,6 +92,21 @@ export const recordingConnection = (options: RecordingConnectionOptions): TuiCon
   /** Records why an answer could not be written: the footer then says the capture is incomplete for that call. */
   const gapOn = (operationId: string, field: string) => options.gap({ operation: operationId, field, reason: 'not-recordable' })
 
+  /**
+   * Closes a call whose operation died: the caller may live on without the answer (a context card whose query dies is
+   * left out), so the replay needs a failure there too. The archive names the operation only, since what a defect says
+   * can hold a path or a secret.
+   */
+  const recordDefect = (operationId: string, call: Option.Option<string>) =>
+    Effect.gen(function* () {
+      if (Option.isNone(call)) return
+      yield* options.onAnswered(call.value)
+      const encoded = yield* encodedFailureOf(
+        new OperationFailed({ operationId, error: 'the operation died', hint: 'Run the operation again on a live session: its log holds the cause.' }),
+      )
+      if (Option.isSome(encoded)) yield* options.writer.fail(call.value, encoded.value)
+    })
+
   const recorded: TuiConnection = {
     channel: options.connection.channel,
     participant: options.connection.participant,
@@ -99,7 +114,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): TuiCon
       Effect.gen(function* () {
         const call = yield* recordCall(operation.id, operation.input, input)
         if (Option.isSome(call)) yield* options.onAsked(call.value)
-        const outcome = yield* Effect.result(options.connection.invoke(operation, input))
+        const outcome = yield* Effect.result(options.connection.invoke(operation, input)).pipe(Effect.tapDefect(() => recordDefect(operation.id, call)))
         if (outcome._tag === 'Failure') {
           if (Option.isNone(call)) return yield* Effect.fail(outcome.failure)
           yield* options.onAnswered(call.value)
@@ -153,7 +168,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): TuiCon
       Effect.gen(function* () {
         const call = yield* recordEncodedCall(operationId, input)
         if (Option.isSome(call)) yield* options.onAsked(call.value)
-        const outcome = yield* Effect.result(options.connection.invokeEncoded(operationId, input))
+        const outcome = yield* Effect.result(options.connection.invokeEncoded(operationId, input)).pipe(Effect.tapDefect(() => recordDefect(operationId, call)))
         if (outcome._tag === 'Failure') {
           if (Option.isNone(call)) return yield* Effect.fail(outcome.failure)
           yield* options.onAnswered(call.value)
