@@ -95,11 +95,17 @@ const stampOf = (message: ThreadMessage) => {
   return undefined
 }
 
-const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boolean =>
-  messages.some(message => {
-    const stamp = stampOf(message)
-    return stamp !== undefined && stamp.runId === live.runId && stamp.step === live.step
-  })
+/** One step of one run, as the set of posted steps holds it. */
+const stepKey = (step: { readonly runId: string; readonly step: number }): string => `${step.runId}:${String(step.step)}`
+
+/** The steps whose message the thread holds: a live step found there gives way to it. */
+const stepsOf = (messages: ReadonlyArray<ThreadMessage>): ReadonlySet<string> =>
+  new Set(
+    messages.flatMap(message => {
+      const stamp = stampOf(message)
+      return stamp === undefined ? [] : [stepKey(stamp)]
+    }),
+  )
 
 const nameOf = (id: string, names: ReadonlyMap<string, string> | undefined): string => names?.get(id) ?? id.replace(/^agent:/u, '')
 
@@ -217,9 +223,9 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
 }
 
 /** The items the running step draws until its own message lands. */
-const liveItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<Item> => {
+const liveItemsOf = (input: TimelineInput, results: Results, steps: ReadonlySet<string>): ReadonlyArray<Item> => {
   const items: Array<Item> = []
-  if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
+  if (input.live.runId !== '' && !steps.has(stepKey(input.live))) {
     if (input.live.text !== '') items.push({ _tag: 'Prose', key: 'live', author: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
       items.push({
@@ -241,7 +247,7 @@ const liveItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<Item
  */
 export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const results = resultsOf(input.messages)
-  return [...postedItemsOf(input, results), ...liveItemsOf(input, results)]
+  return [...postedItemsOf(input, results), ...liveItemsOf(input, results, stepsOf(input.messages))]
 }
 
 /** One drawn row: the spans of a markdown line, the item it belongs to, and whether it is part of the inline card. */
@@ -476,24 +482,56 @@ const inputOf = (model: Model): TimelineInput => ({
   lastRun: model.lastRun,
 })
 
+/** What the thread's own messages say, before any width or theme: read once, whatever the frame draws it with. */
+interface History {
+  /** The exact inputs the rest was read from, compared by identity. */
+  readonly input: TimelineInput
+  readonly results: Results
+  readonly steps: ReadonlySet<string>
+  readonly items: ReadonlyArray<Item>
+}
+
+let history: History | undefined
+
+const historyOf = (model: Model): History => {
+  if (
+    history !== undefined &&
+    history.input.messages === model.messages &&
+    history.input.toolStatus === model.toolStatus &&
+    history.input.steers === model.steers &&
+    history.input.me === model.me &&
+    history.input.busy === (model.run !== null) &&
+    history.input.lastRun === model.lastRun
+  )
+    return history
+  const input = inputOf(model)
+  const results = resultsOf(model.messages)
+  history = { input, results, steps: stepsOf(model.messages), items: postedItemsOf(input, results) }
+  return history
+}
+
 /** One item as the frame draws it: the rows it wrapped to, and the block a viewport anchors against. */
 interface DrawnItem {
   readonly lines: ReadonlyArray<TimelineRow>
   readonly block: ViewportBlock
+  /** Whether any row was drawn above it: the first one takes no blank row. */
+  readonly above: boolean
+  /** The speaker and answer it continued from, and those it left: the same item after the same rows draws the same. */
+  readonly before: PreviousRows
+  readonly after: PreviousRows
 }
 
 /** Everything the thread's own messages draw at one width, and what the streaming tail continues from. */
 interface Posted {
-  /** The exact inputs the rest of this snapshot was built from, compared by identity. */
-  readonly input: TimelineInput
+  readonly history: History
   readonly comments: Model['comments']
   readonly width: number
   readonly theme: Theme
   readonly expanded: Model['timeline']['expanded']
-  readonly focus: Model['focus']
-  readonly selected: number | null
-  readonly results: Results
-  readonly items: ReadonlyArray<Item>
+  /** `expanded` as a set: whether one call's card is open. */
+  readonly open: ReadonlySet<string>
+  /** The item drawn selected; `null` while the transcript has no focus or no selection. */
+  readonly marked: number | null
   readonly drawn: ReadonlyArray<DrawnItem>
   readonly rows: ReadonlyArray<TimelineRow>
   readonly blocks: ReadonlyArray<ViewportBlock>
@@ -503,28 +541,49 @@ interface Posted {
 
 /**
  * The last posted halves built, most recent first. A model is drawn with two themes (the one on screen and the default
- * the keys measure against) and a frame asks for both, so one entry would miss on every frame.
+ * the keys measure against), and an open find bar reads each with every card open: four, or one would miss on every frame.
  */
 const postedCache: Array<Posted> = []
+const postedKept = 4
 
-const samePosted = (posted: Posted, model: Model, width: number, theme: Theme): boolean =>
-  posted.input.messages === model.messages &&
-  posted.input.toolStatus === model.toolStatus &&
-  posted.comments === model.comments &&
-  posted.input.steers === model.steers &&
-  posted.input.me === model.me &&
-  posted.input.busy === (model.run !== null) &&
-  posted.input.lastRun === model.lastRun &&
-  posted.width === width &&
-  posted.theme === theme &&
-  posted.expanded === model.timeline.expanded &&
-  posted.focus === model.focus &&
-  posted.selected === model.timeline.selected
+const markedOf = (model: Model): number | null => (model.focus === 'timeline' ? model.timeline.selected : null)
+
+const samePlace = (left: PreviousRows, right: PreviousRows): boolean => left.speaker === right.speaker && left.answer === right.answer
+
+/** Whether two items draw the same rows: what each draws, by value for text and by identity for a call's payloads. */
+const sameItem = (left: Item, right: Item): boolean => {
+  if (left.key !== right.key) return false
+  if (left._tag === 'User')
+    return (
+      right._tag === 'User' &&
+      left.author === right.author &&
+      left.text === right.text &&
+      left.steer === right.steer &&
+      left.files.length === right.files.length &&
+      left.files.every((file, index) => {
+        const other = right.files[index]
+        return file.name === other?.name && file.mediaType === other.mediaType && file.size === other.size
+      })
+    )
+  if (left._tag === 'Prose') return right._tag === 'Prose' && left.author === right.author && left.text === right.text && left.live === right.live
+  if (left._tag === 'Tool')
+    return (
+      right._tag === 'Tool' &&
+      left.callId === right.callId &&
+      left.tool === right.tool &&
+      left.input === right.input &&
+      left.status === right.status &&
+      left.result?.output === right.result?.output &&
+      left.result?.isError === right.result?.isError
+    )
+  if (left._tag === 'Notice') return right._tag === 'Notice' && left.text === right.text
+  return right._tag === 'Failure' && left.reason === right.reason && left.hint === right.hint
+}
 
 /** One item's rows and its block, with the selection and the sentence the next item continues from applied. */
-const drawnItem = (item: Item, index: number, model: Model, width: number, theme: Theme, above: boolean, previous: PreviousRows): DrawnItem => {
-  const selected = model.focus === 'timeline' && model.timeline.selected === index
-  const lines = itemRows(item, width, theme, selected, model.timeline.expanded, model.comments, above, previous).map(line =>
+const drawnItem = (item: Item, index: number, model: Model, width: number, theme: Theme, above: boolean, before: PreviousRows): DrawnItem => {
+  const after: PreviousRows = { ...before }
+  const lines = itemRows(item, width, theme, markedOf(model) === index, model.timeline.expanded, model.comments, above, after).map(line =>
     // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
     line.spans.length === 0 ? line : { ...line, item: index },
   )
@@ -538,56 +597,75 @@ const drawnItem = (item: Item, index: number, model: Model, width: number, theme
       rows: lines.map((_, row) => ({ itemKey: item.key, sourceOffset: row, aliases, selectable: true })),
       selectable: true,
     },
+    above,
+    before,
+    after,
   }
 }
 
 /**
- * The posted half of a transcript, built once per (thread, width, theme, selection) and reused while only the streaming
- * tail changes: a frame that drew one more delta used to wrap the whole history again for the rows it shows.
+ * The posted half of a transcript, reused while only the streaming tail changes. When the thread itself moves (a message
+ * lands, a call settles, the selection steps) the half drawn before it lends every item that draws the same, so only the
+ * ones that changed are wrapped again: wrapping is what a long thread spends its frame on.
  */
 const postedOf = (model: Model, width: number, theme: Theme): Posted => {
-  const cached = postedCache.find(posted => samePosted(posted, model, width, theme))
+  const read = historyOf(model)
+  const marked = markedOf(model)
+  const expanded = model.timeline.expanded
+  const looksSame = (posted: Posted) => posted.width === width && posted.theme === theme && posted.comments === model.comments
+  const cached = postedCache.find(posted => looksSame(posted) && posted.expanded === expanded && posted.history === read && posted.marked === marked)
   if (cached !== undefined) {
     // Move it to the front: the entry a frame keeps asking for is the one that stays.
     postedCache.splice(postedCache.indexOf(cached), 1)
     postedCache.unshift(cached)
     return cached
   }
-  const input = inputOf(model)
-  const results = resultsOf(model.messages)
-  const items = postedItemsOf(input, results)
-  const previous: PreviousRows = { speaker: '', answer: '' }
+  const earlier = postedCache.find(posted => looksSame(posted) && posted.expanded === expanded)
+  const near = earlier ?? postedCache.find(looksSame)
+  const open = new Set(expanded)
+  /** The rows `near` drew for this item, when nothing they show has changed. */
+  const lent = (item: Item, index: number, above: boolean, before: PreviousRows): DrawnItem | undefined => {
+    const drawn = near?.drawn[index]
+    const was = near?.history.items[index]
+    if (near === undefined || drawn === undefined || was === undefined) return undefined
+    if ((near.marked === index) !== (marked === index) || drawn.above !== above || !samePlace(drawn.before, before) || !sameItem(was, item)) return undefined
+    return item._tag === 'Tool' && near.open.has(item.callId) !== open.has(item.callId) ? undefined : drawn
+  }
+  let previous: PreviousRows = { speaker: '', answer: '' }
   const drawn: Array<DrawnItem> = []
   const rows: Array<TimelineRow> = []
-  for (const [index, item] of items.entries()) {
-    const built = drawnItem(item, index, model, width, theme, rows.length > 0, previous)
+  for (const [index, item] of read.items.entries()) {
+    const above = rows.length > 0
+    const built = lent(item, index, above, previous) ?? drawnItem(item, index, model, width, theme, above, previous)
     drawn.push(built)
     rows.push(...built.lines)
+    previous = built.after
   }
   const posted: Posted = {
-    input,
+    history: read,
     width,
     comments: model.comments,
     theme,
-    expanded: model.timeline.expanded,
-    focus: model.focus,
-    selected: model.timeline.selected,
-    results,
-    items,
+    expanded,
+    open,
+    marked,
     drawn,
     rows,
     blocks: drawn.map(entry => entry.block),
-    previous: { ...previous },
+    previous,
   }
+  // The half it continues from is out of date for this view, so it goes; the other views keep theirs.
+  if (earlier !== undefined) postedCache.splice(postedCache.indexOf(earlier), 1)
   postedCache.unshift(posted)
-  // Two entries: the theme the frame draws with and the default one the keys measure against.
-  if (postedCache.length > 2) postedCache.length = 2
+  if (postedCache.length > postedKept) postedCache.length = postedKept
   return posted
 }
 
 /** The transcript last built, and the exact values it was built from, compared by identity. */
 interface Drawn {
   readonly posted: Posted
+  /** The card draws its keys by the focus, which the posted half does not read. */
+  readonly focus: Model['focus']
   readonly live: Model['live']
   readonly questionPick: Model['questionPick']
   readonly question: Model['question']
@@ -612,6 +690,7 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
   if (
     drawn !== undefined &&
     drawn.posted === posted &&
+    drawn.focus === model.focus &&
     drawn.live === model.live &&
     drawn.questionPick === model.questionPick &&
     drawn.question === model.question &&
@@ -620,12 +699,13 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     drawn.error === model.error
   )
     return drawn.transcript
-  const input = inputOf(model)
   const rows: Array<TimelineRow> = [...posted.rows]
   const blocks: Array<ViewportBlock> = [...posted.blocks]
-  const previous: PreviousRows = { ...posted.previous }
-  for (const [offset, item] of liveItemsOf({ ...input, live: model.live }, posted.results).entries()) {
-    const built = drawnItem(item, posted.items.length + offset, model, width, theme, rows.length > 0, previous)
+  let previous = posted.previous
+  const { items, results, steps } = posted.history
+  for (const [offset, item] of liveItemsOf(inputOf(model), results, steps).entries()) {
+    const built = drawnItem(item, items.length + offset, model, width, theme, rows.length > 0, previous)
+    previous = built.after
     rows.push(...built.lines)
     blocks.push(built.block)
   }
@@ -645,6 +725,7 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
   const transcript: Transcript = { rows, blocks, banner: bannerRows(model, width) }
   drawn = {
     posted,
+    focus: model.focus,
     live: model.live,
     questionPick: model.questionPick,
     question: model.question,
@@ -656,22 +737,43 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
   return transcript
 }
 
+/** Every loaded call of one history and one live step: the cards a find query reads open. */
+interface OpenCalls {
+  readonly history: History
+  readonly live: Model['live']['calls']
+  readonly posted: boolean
+  readonly calls: ReadonlyMap<string, string>
+  readonly expanded: ReadonlyArray<string>
+}
+
+let openCalls: OpenCalls | undefined
+
+/** Kept while the calls stay the same: a new `expanded` list per frame would wrap the whole thread again for each one. */
+const openCallsOf = (model: Model): OpenCalls => {
+  const read = historyOf(model)
+  const posted = read.steps.has(stepKey(model.live))
+  if (openCalls !== undefined && openCalls.history === read && openCalls.live === model.live.calls && openCalls.posted === posted) return openCalls
+  const tools = Timeline.items(model).flatMap(item => (item._tag === 'Tool' ? [item] : []))
+  openCalls = {
+    history: read,
+    live: model.live.calls,
+    posted,
+    calls: new Map(tools.map(item => [item.key, item.callId])),
+    expanded: tools.map(item => item.callId),
+  }
+  return openCalls
+}
+
 /** Whether the card (a waiting approval or question) falls inside the window. */
 const cardDrawn = (window: ReadonlyArray<DrawnRow>): boolean => window.some(row => row.itemKey === 'card')
 
 /** The transcript the view, the keys and the mouse share: one thread's rows and the anchors a reader keeps. */
 export class Timeline {
   /** The items of a thread, as a model holds it. */
-  static readonly items = (model: Model): ReadonlyArray<Item> =>
-    timelineItems({
-      messages: model.messages,
-      live: model.live,
-      toolStatus: model.toolStatus,
-      me: model.me,
-      busy: model.run !== null,
-      steers: model.steers,
-      lastRun: model.lastRun,
-    })
+  static readonly items = (model: Model): ReadonlyArray<Item> => {
+    const { items, results, steps } = historyOf(model)
+    return [...items, ...liveItemsOf(inputOf(model), results, steps)]
+  }
 
   /** Every row at one width, with one block per item carrying its stable key. */
   static readonly of = transcriptOf
@@ -683,13 +785,7 @@ export class Timeline {
    * loaded, never more history, and it is built only while a query is typed.
    */
   static readonly searchable = (model: Model, width: number, theme: Theme) => {
-    const calls = new Map<string, string>()
-    const expanded: Array<string> = []
-    for (const item of Timeline.items(model))
-      if (item._tag === 'Tool') {
-        calls.set(item.key, item.callId)
-        expanded.push(item.callId)
-      }
+    const { calls, expanded } = openCallsOf(model)
     const transcript = transcriptOf({ ...model, timeline: { ...model.timeline, expanded } }, width, theme)
     return { rows: transcript.rows, blocks: transcript.blocks, calls }
   }
