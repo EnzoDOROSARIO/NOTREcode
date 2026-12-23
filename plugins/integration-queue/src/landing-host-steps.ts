@@ -54,23 +54,20 @@ export const capture = (program: string, argv: ReadonlyArray<string>, env?: Reco
   )
 
 /**
- * A branch origin does not have would wait its turn only to be refused `NOT_PUSHED`. `ls-remote --exit-code` answers 2
- * only for a missing ref; any other failure (offline, no remote) is unknown and enqueues as before.
+ * A branch origin does not have would wait its turn only to be refused `NOT_PUSHED`. One `ls-remote` answers for every
+ * branch: a branch missing from an answer that came is not there; no answer (offline, no remote) is unknown and enqueues
+ * as before.
  */
 export const unpushedBranches = Effect.fn('fleet queue unpushed branches')(function* (input: {
   readonly repo: string
   readonly branches: ReadonlyArray<string>
 }) {
-  const missing = yield* Effect.forEach(
-    input.branches,
-    branch =>
-      capture('git', ['-C', input.repo, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]).pipe(
-        Effect.map(ran => (ran.code === 2 ? [branch] : [])),
-      ),
-    { concurrency: 4 },
-  )
+  if (input.branches.length === 0) return []
+  const asked = yield* capture('git', ['-C', input.repo, 'ls-remote', 'origin', ...input.branches.map(branch => `refs/heads/${branch}`)])
+  if (!asked.ok) return []
+  const there = new Set(asked.output.split('\n').map(line => line.split('\t')[1]))
 
-  return missing.flat()
+  return input.branches.filter(branch => !there.has(`refs/heads/${branch}`))
 })
 
 /** The trimmed stdout of one short command, empty when it fails to start. */

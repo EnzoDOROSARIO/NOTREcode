@@ -156,14 +156,21 @@ describe.each(worlds)('git, jj and sh: $name', ({ make }) => {
     ),
   )
 
-  it.live('ask origin for a branch: there, missing, and no origin to ask', () =>
+  it.live('ask origin for one branch or several: there, missing, and no origin to ask', () =>
     live(
       Effect.gen(function* () {
         const { history, ask } = yield* make(true)
-        const { clean } = yield* forked(history)
+        const { main, clean } = yield* forked(history)
         const remote = (repo: string, branch: string) => ask('git', ['-C', repo, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`])
         assert.deepInclude(yield* remote(history.repo, 'l-clean'), { exitCode: 0, stdout: `${clean}\trefs/heads/l-clean\n` })
         assert.deepInclude(yield* remote(history.repo, 'l-none'), { exitCode: 2, stdout: '' })
+        const several = (...names: ReadonlyArray<string>) =>
+          ask('git', ['-C', history.repo, 'ls-remote', 'origin', ...names.map(branch => `refs/heads/${branch}`)])
+        assert.deepInclude(yield* several('main', 'l-none', 'l-clean'), {
+          exitCode: 0,
+          stdout: `${clean}\trefs/heads/l-clean\n${main}\trefs/heads/main\n`,
+        })
+        assert.deepInclude(yield* several('l-none'), { exitCode: 0, stdout: '' })
         // A push leaves the branch as `<branch>@origin` too.
         assert.strictEqual((yield* ask('git', ['-C', history.repo, 'rev-parse', '--verify', 'refs/remotes/origin/l-clean'])).stdout, `${clean}\n`)
         const alone = yield* make(false)

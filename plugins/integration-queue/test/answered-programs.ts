@@ -226,12 +226,18 @@ export const memoryHistory = Effect.fn('memory history')(function* ({ root, orig
 
       return Effect.succeed(id === undefined ? fatal('Needed a single revision') : { stdout: `${flag === '--verify' ? id : id.slice(0, 12)}\n` })
     }
-    if (command === 'ls-remote' && args.length === 3 && flag === '--exit-code' && name === 'origin') {
+    if (command === 'ls-remote') {
+      const strict = flag === '--exit-code'
+      const [remote, ...refs] = strict ? args.slice(1) : args
+      if (remote !== 'origin' || refs.length === 0 || !refs.every(ref => ref.startsWith('refs/heads/')))
+        return unanswered(asked, 'only `ls-remote [--exit-code] origin refs/heads/<branch>…`')
       if (!origin) return Effect.succeed(fatal("'origin' does not appear to be a git repository"))
-      const ref = args[2] ?? ''
-      const id = branches.get(ref.replace(/^refs\/heads\//u, ''))
+      const listed = [...branches].filter(([branch]) => refs.includes(`refs/heads/${branch}`)).toSorted(([a], [b]) => (a < b ? -1 : 1))
 
-      return Effect.succeed(id === undefined ? { code: 2 } : { stdout: `${id}\t${ref}\n` })
+      return Effect.succeed({
+        code: strict && listed.length === 0 ? 2 : 0,
+        stdout: listed.map(([branch, id]) => `${id}\trefs/heads/${branch}\n`).join(''),
+      })
     }
     if (
       command === 'for-each-ref' &&
