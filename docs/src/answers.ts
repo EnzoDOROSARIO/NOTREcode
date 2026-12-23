@@ -3,7 +3,6 @@ import { Struct } from 'effect'
 /** The `notre` commands one docs run reads, by the name of the file `installation.ts` writes each answer to. */
 export const answers = {
   operations: ['ops', '--json'],
-  contracts: ['ops', 'run', 'operations.contracts', '{}', '--json'],
   exposures: ['ops', 'run', 'tools.exposed', '{}', '--json'],
   all: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'],
   commands: ['guide', 'commands', '--json'],

@@ -14,9 +14,6 @@ export const Operation = Schema.Struct({
 })
 export type Operation = typeof Operation.Type
 
-/** `operations.contracts`: every operation in a booted generation, streams and subscriptions of loaded plugins included. */
-const ContractManifest = Schema.Struct({ operations: Schema.Array(Operation) })
-
 export const Tool = Schema.Struct({
   operation: Schema.String,
   kind: Schema.Literals(['query', 'mutation']),
@@ -154,11 +151,11 @@ const readInstallation = (repo: string) =>
         message: `exited ${code}: ${stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 400)}`,
         hint: 'Run the command it names (or `node apps/cli/src/main.ts plugins list`) in the checkout, fix what it reports, then rebuild the docs.',
       })
-    const read = <S extends Schema.Top>(name: AnswerName | 'defaults', schema: S) =>
+    const read = <S extends Schema.Top>(name: AnswerName | 'defaults' | 'contracts', schema: S) =>
       Effect.flatMap(fs.readFileString(path.join(home, answersFolder, `${name}.json`)), text =>
         Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(scrub(text, home)).pipe(
           Effect.mapError(error => {
-            const command = name === 'defaults' ? 'node docs/src/installation.ts' : `notre ${answers[name].join(' ')}`
+            const command = name === 'defaults' || name === 'contracts' ? 'node docs/src/installation.ts' : `notre ${answers[name].join(' ')}`
             return new CollectFailed({ command, message: error.message.slice(0, 400), hint: `Make \`${command}\` answer what docs/src/collect.ts reads.` })
           }),
         ),
@@ -167,7 +164,8 @@ const readInstallation = (repo: string) =>
     return yield* Effect.all({
       defaults: read('defaults', Schema.Array(Schema.String)),
       operations: read('operations', Schema.Array(Operation)),
-      contracts: read('contracts', ContractManifest),
+      // Every operation of the booted generation, streams and subscriptions of loaded plugins included.
+      contracts: read('contracts', Schema.Array(Operation)),
       exposures: read('exposures', Schema.Array(ExposureEntry)),
       all: read('all', ToolsList),
       commands: read('commands', Schema.Array(Command)),
@@ -197,7 +195,7 @@ export interface CatalogRegistry {
   readonly defaults: ReadonlyArray<string>
   /** The built-ins with every switch on, so an off-by-default plugin still lists its operations. */
   readonly enabled: ReadonlyArray<ListedPlugin>
-  /** `notre ops --json` merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on: the kind of each operation, streams and subscriptions included. */
+  /** `notre ops --json` merged with the kernel's own list and `tools.list { scope: 'all' }` on a boot with every built-in on: the kind of each operation, streams and subscriptions included. */
   readonly operations: ReadonlyArray<Operation>
   /** `tools.list { scope: 'all' }` with every built-in on: descriptions and flags of their operations. */
   readonly tools: ToolsList
@@ -209,7 +207,7 @@ export interface CatalogRegistry {
 
 /**
  * Every operation the CLI publishes: the static contract registry (`notre ops --json`, which lists no contract of a
- * plugin that was not loaded) plus every contract a boot with every built-in on registers (`operations.contracts`,
+ * plugin that was not loaded) plus every contract a boot with every built-in on registers (the ones `operations.contracts` lists,
  * streams and subscriptions of lazily loaded plugins included) plus `tools.list { scope: 'all' }` (the unary
  * operations with their schemas), so an off-by-default plugin's operations are documented too.
  */
@@ -249,7 +247,7 @@ interface Installation {
 export const collectInstallation = (repo: string) =>
   Effect.map(readInstallation(repo), (on): Installation => {
     const registry: Registry = {
-      operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts.operations, all: on.all }),
+      operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts, all: on.all }),
       exposures: on.exposures,
       all: on.all,
       exposed: exposedOf(on),

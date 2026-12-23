@@ -510,7 +510,8 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     )
   }).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 
-const program = Effect.gen(function* () {
+/** What `node docs/src/main.ts <mode>` runs. */
+export const program = Effect.gen(function* () {
   const args = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
   return yield* runDocs(args)
 }).pipe(Effect.catchTag('CatalogInvalid', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))

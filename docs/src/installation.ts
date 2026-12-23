@@ -47,6 +47,11 @@ const program = Effect.gen(function* () {
     Effect.gen(function* () {
       // Without the boot's own output: it would replace the buffer each command below prints to.
       const context = Context.omit(Output)(yield* Effect.context<Kernel | Runtime | Secrets | Output>())
+      // What `operations.contracts` lists, without the 15 MB of JSON Schemas no page reads (2 s of the boot's 15).
+      const operations = (yield* services.kernel.operations)
+        .map(({ id, kind, description }) => ({ id, kind, description }))
+        .sort((left, right) => left.id.localeCompare(right.id))
+      yield* fs.writeFileString(`${answersFolder}/contracts.json`, JSON.stringify(operations))
       // Recorded first: a command that lists the generated commands boots a runtime of its own when the manifest is stale.
       yield* exposedManifest.record(services.kernel)
       yield* Effect.forEach(answerNames, answer, { discard: true }).pipe(Effect.provideService(SharedRuntime, { services, context }))
