@@ -27,6 +27,13 @@ export const adapters: ReadonlyArray<string> = [
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
+  // `SourceRevision`: a module load hook is Node's own loader API and answers synchronously, before any Effect runtime loads,
+  // and so must the git read and the hash behind it. Effect's process, digest and file services all answer later.
+  "packages/host/src/source-revision.ts: from 'node:child_process",
+  "packages/host/src/source-revision.ts: from 'node:crypto",
+  "packages/host/src/source-revision.ts: from 'node:fs",
+  "packages/host/src/source-revision.ts: from 'node:module",
+  "packages/host/src/source-revision.ts: from 'node:url",
   // The minimal boot-closure probe registers a module load hook before it imports anything, to list every file a solo
   // boot evaluates: a module load hook is Node's own loader API, and no Effect service observes which modules load.
   "packages/runtime/test/boot-closure-probe.ts: from 'node:module",
@@ -387,6 +394,8 @@ export const hostAdapters: ReadonlyArray<string> = [
   'packages/host/src/node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
   'packages/host/src/process-name.ts',
+  // `pinModules`: the module load hook that keeps a process on the revision it started from.
+  'packages/host/src/source-revision.ts',
 ]
 
 /**

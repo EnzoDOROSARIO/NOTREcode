@@ -12,6 +12,7 @@
     "./heavy-runs": "./src/heavy-runs.ts",
     "./host": "./src/host.ts",
     "./process-name": "./src/process-name.ts",
+    "./source-revision": "./src/source-revision.ts",
     "./test-owner": "./src/test-owner.ts",
     "./web-build-commit": "./src/web-build-commit.ts"
   },
