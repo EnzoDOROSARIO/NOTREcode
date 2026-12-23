@@ -196,6 +196,8 @@ const play = Effect.fn('replay play')(function* (input: {
       if (msg._tag === 'Paired' || msg._tag === 'PairEnded') return
       // The sharing mode is read again after each generation, and a replay has none: the first read folds in, uncounted.
       if (msg._tag === 'SharingRead') return
+      // A comment's text module is code this build loads itself, not an answer: recordings hold none.
+      if (msg._tag === 'CommentLoaded') return
       produced.push(msg._tag)
       const at = remainingWitnesses.findIndex(witness => witness.kind === 'witness' && witness.message === msg._tag)
       if (at === -1)
