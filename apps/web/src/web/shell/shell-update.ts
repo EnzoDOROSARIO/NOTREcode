@@ -586,6 +586,7 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
   composerPopover: '',
   palette: Palette.seeded(model.palette, {}),
   paletteFocus: from,
+  pageRunBehind: model.pageRun !== null,
 })
 
 /** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
@@ -832,9 +833,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return applied(done, ShellMessage.FinishedPageRun({ error }))
   }
 
-  /** The command waiting on the actions' chunk runs once it is here. */
-  const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep =>
-    model.pageRun === null ? step(model) : ranCommand(model, model.pageRun, loaded)
+  /**
+   * The command waiting on the actions' chunk runs once it is here. A palette the person opened after asking for it is the
+   * newer wish: the command runs behind it, and neither closes it nor takes its caret.
+   */
+  const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep => {
+    if (model.pageRun === null) return step(model)
+    const ran = ranCommand(model, model.pageRun, loaded)
+    if (!model.pageRunBehind || !model.palette.open) return ran
+    const kept = ran.model.palette.open ? ran.model : { ...ran.model, palette: model.palette, paletteFocus: model.paletteFocus }
+    return step(
+      kept,
+      ran.commands.filter(command => command.name !== MoveFocus.name),
+    )
+  }
 
   /**
    * A row's preview, declared by its action (`ShellAction.preview`): the highlight moved onto a row that shows what it
@@ -865,7 +877,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it). */
   const runCommand = (model: ShellModel, command: PaletteCommand): ShellStep => {
     const loaded = options.shellActions.loaded()
-    return loaded === undefined ? step({ ...model, pageRun: command }) : ranCommand(model, command, loaded)
+    return loaded === undefined ? step({ ...model, pageRun: command, pageRunBehind: false }) : ranCommand(model, command, loaded)
   }
 
   /**
@@ -1425,7 +1437,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return loaded === undefined ? step(listed) : ranPage(listed, loaded)
       },
       FinishedPageRun: (message): ShellStep =>
-        step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) }),
+        step({
+          ...model,
+          pageRun: null,
+          pageRunBehind: false,
+          palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }),
+        }),
       PaletteRan: (message): ShellStep => paletteRan(model, message.action),
       // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
       WroteDraft: (message): ShellStep => {
@@ -1725,6 +1742,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       paletteRequest: null,
       palettePreview: '',
       pageRun: null,
+      pageRunBehind: false,
       installationRoute: null,
       composerPopover: '',
       seatPopover: '',
