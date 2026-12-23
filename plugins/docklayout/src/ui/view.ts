@@ -2803,10 +2803,25 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .class(styles.slot)
           .attr('data-wb-slot', slot.name)
           .children(items.filter(item => !inBar(item)).map(draw))
+      // The code of an item only the menu draws loads with the bar: a chip that arrived after the menu opened would push
+      // its entries down under the pointer.
+      const unread = items.filter(item => {
+        const key = slotItemKey(item)
+        return !inBar(item) && !spilled(item) && !model.loaded.includes(key) && model.failed[key] === undefined
+      })
+      const fetching = (item: (typeof items)[number]) =>
+        h.span
+          .key(`fetching:${item.id}`)
+          .attr('data-wb-slot-fetching', item.id)
+          .attr('hidden', '')
+          .onMount(ShowBody({ key: slotItemKey(item) }).pipe(Mount.map(wrap)))
       return h.div
         .class(styles.slot)
         .attr('data-wb-slot', slot.name)
-        .children(items.flatMap(item => (inBar(item) ? [draw(item)] : spilled(item) ? [marker(item)] : [])))
+        .children(
+          items.flatMap(item => (inBar(item) ? [draw(item)] : spilled(item) ? [marker(item)] : [])),
+          unread.map(fetching),
+        )
     }
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)
