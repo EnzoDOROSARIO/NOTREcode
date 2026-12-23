@@ -1082,7 +1082,8 @@ const styles = {
     flexDirection: 'column',
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
     // The anchor the phone's turn arrows sit on (`rail`): the composer's top moves with the draft and the dock.
-    phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
+    // The rail's marks end above the composer, so it takes their 44 px gutter back (`conversation`): its busy row needs them.
+    phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px', paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
     '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
