@@ -1,4 +1,4 @@
-import { turnRunKind } from '@notrecode/agent-loop'
+import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'

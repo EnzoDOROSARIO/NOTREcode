@@ -1,4 +1,4 @@
-import { turnRunKind } from '@notrecode/agent-loop'
+import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { checkpointsPanel } from './ui-metadata.ts'

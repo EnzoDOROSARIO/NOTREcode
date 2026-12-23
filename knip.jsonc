@@ -194,6 +194,10 @@
       // dist/isolation/plugin-api.mjs for an isolated plugin child, so it lives under `ignore` below.
       "entry": ["bench/*.ts", "ui/*.js", "test/fixtures/*.ts", "test/boot-closure-probe.ts"],
     },
+    "packages/sdk": {
+      // `local-closure.test.ts` spawns `test/local-closure-probe.ts` by path.
+      "entry": ["bench/*.ts", "test/local-closure-probe.ts"],
+    },
     "packages/plugin-host": {
       // `src/isolation/isolate-runner.ts` is a process entry: the host spawns it by path (`node --permission <runner>`).
       "entry": ["bench/*.ts", "src/isolation/isolate-runner.ts"],

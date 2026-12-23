@@ -16,6 +16,7 @@
     "./seams": "./src/seams.ts",
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
+    "./tool-name": "./src/tool-name.ts",
     "./cli/threads": "./src/cli/threads.ts",
     "./cli/placement": "./src/cli/placement.ts",
     "./cli/run-again": "./src/cli/run-again.ts",
@@ -69,7 +70,8 @@
       "./context",
       "./context-reminder",
       "./modes",
-      "./questions"
+      "./questions",
+      "./tool-name"
     ],
     "cli": [
       {

@@ -48,6 +48,8 @@ export const adapters: ReadonlyArray<string> = [
   // The minimal boot-closure probe registers a module load hook before it imports anything, to list every file a solo
   // boot evaluates: a module load hook is Node's own loader API, and no Effect service observes which modules load.
   "packages/runtime/test/boot-closure-probe.ts: from 'node:module",
+  // The same module load hook under the SDK's in-process client, to list what a client without the agent loop evaluates.
+  "packages/sdk/test/local-closure-probe.ts: from 'node:module",
   // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
   "packages/storage/src/cold-segments.ts: from 'node:zlib",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.

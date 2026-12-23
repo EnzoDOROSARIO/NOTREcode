@@ -154,7 +154,7 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | D12 | **Registry sources (owner D17 above), shape.** `plugins.catalog.sources[]` with `{ id, url, trust }`; the baked default is pinned to a release tag, not `main`; one cache per source with last-copy fallback for every source; entries are qualified `source/id` so two sources never collide; a user source's releases need a valid signature unless the person marked it `trusted`; nothing fetches at boot, only when Discover opens. | `PREFERRED` |
 | D13 | **The command snapshot splits per command group.** `builtin-operations.gen.ts` becomes a small index plus one chunk per group, so a narrowed query parses its group only. Built as one small file instead: a hand-written command reads `builtin-boot-sets.gen.ts` (37 KB, 0.6 ms, under 1 MB) where it parsed the 1.3 MB table (14 ms, 24 MB; Apple M4, 2026-12-23). No chunk per group: a start reads every command's words and letters before it parses, and once an installation has its own manifest it reads that file, not the table; only a home that never wrote one would gain. | `DONE` |
 | D14 | **Web assets decode per request.** The embedded build keeps one read per path, which decodes and hashes that asset on its first request and keeps it; precompressed bytes are served as they are. | `DONE` 2026-12-23 |
-| D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. | `PREFERRED` |
+| D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. Built 2026-12-23: with the loop off a client reads its contracts and pure helpers only. | `DONE` |
 | D16 | Self-improve and WebMCP are off on a fresh install (an existing installation keeps its setting); each turns on with one switch from Settings, the palette or `notre plugins enable`. An installation that never set either finds both off after the update (pre-release, no users). The dev web server turns WebMCP on, because its browser suites pair through it. | `DONE` 2026-12-23, decided (lead for the owner, 2026-12-06) |
 
 | Slice | What | Fails first | Gates | Depends | State |
@@ -163,7 +163,7 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | P12 | Lazy web asset decode (D14) | `plugins/web-app/test/assets-once.test.ts`: a request decodes the embedded file it asks for and no other | first paint, server RSS | — | done 2026-12-23 |
 | P13 | Registry sources (D12) | `plugins/plugin-manager/test/plugin-index.test.ts`: two sources with the same id list as `a/x` and `b/x`; an unreachable user source falls back to its own last copy; an unsigned release from an untrusted source is refused at install | Discover open time | — | open (new case in existing test) |
 | P15 | Self-improve and WebMCP off on a fresh install (D16) | `packages/runtime/test/builtins.test.ts`: a fresh home's default profile has neither on; turning one on through `plugins.enable` works and survives a restart | WebMCP's +259 B feature check gone from a fresh page | — | done 2026-12-23 |
-| P14 | SDK local through loaders (D15) | `packages/sdk/test/local-closure.test.ts`: creating a local client with agent-loop off evaluates no agent-loop module | SDK bundle budget | P1 | open |
+| P14 | SDK local through loaders (D15) | `packages/sdk/test/local-closure.test.ts`: creating a local client with agent-loop off evaluates no agent-loop module | SDK bundle budget | P1 | done |
 
 ## 7. Lead's second pass (2026-12-06)
 

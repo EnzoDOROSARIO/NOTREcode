@@ -1,4 +1,4 @@
-import { toolNameOf } from '@notrecode/agent-loop'
+import { toolNameOf } from '@notrecode/agent-loop/tool-name'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentTools } from '@notrecode/agent-loop/contracts'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
