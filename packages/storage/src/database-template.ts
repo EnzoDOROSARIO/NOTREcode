@@ -37,11 +37,21 @@ const build = Effect.fn('database template build')(function* (request: FreshData
   return same ? Option.some(yield* fs.readFile(file)) : Option.none()
 }, Effect.scoped)
 
-const watch = (key: string, layer: Layer.Layer<SqlClient.SqlClient, unknown>) =>
-  Layer.tap(layer, context =>
+/** A recorded boot without what `others` migrated, under their id or a ledger of theirs named after it (`<id>-<part>`). */
+const without = (recording: Recording, others: ReadonlyArray<string>): Recording => {
+  const kept = (ledger: string) => !others.some(id => ledger === id || ledger.startsWith(`${id}-`))
+
+  return {
+    calls: recording.calls.filter(call => kept(call.plugin)),
+    changes: recording.changes.filter(change => kept(change.slice(0, change.indexOf(' ')))),
+  }
+}
+
+const watch = (input: { readonly key: string; readonly others: ReadonlyArray<string>; readonly layer: Layer.Layer<SqlClient.SqlClient, unknown> }) =>
+  Layer.tap(input.layer, context =>
     Effect.gen(function* () {
       const recording = recordMigrations(yield* SqlClient.SqlClient.pipe(Effect.provideContext(context)))
-      yield* Effect.addFinalizer(() => Effect.sync(() => templates.set(key, { _tag: 'Recorded', recording })))
+      yield* Effect.addFinalizer(() => Effect.sync(() => templates.set(input.key, { _tag: 'Recorded', recording: without(recording, input.others) })))
     }),
   )
 
@@ -61,21 +71,26 @@ const openCopy = Effect.fn('database template copy')(function* (request: FreshDa
  * those same migrations made, so its boot finds nothing to apply. A home that already has a database is opened as is.
  *
  * The copy holds what the migrations write and nothing a boot writes afterwards: two homes never share an installation
- * id, a secret or a row. `scope` keeps apart plugin sets that share their ids and not their migrations. A plugin set whose
- * recorded migrations cannot be replayed keeps migrating every home itself.
+ * id, a secret or a row. A plugin set whose recorded migrations cannot be replayed keeps migrating every home itself.
+ *
+ * `others` names the plugins of the set the copy leaves out: sets that differ only in those share it, and each of them
+ * applies its own migrations on top.
  */
-export const openFromTemplate = (request: FreshDatabaseRequest, scope = '') =>
+export const openFromTemplate = (request: FreshDatabaseRequest, others: ReadonlyArray<string> = []) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       // An in-memory database (`:memory:`) has no file to start from.
       if (request.filename.startsWith(':') || (yield* fs.exists(request.filename))) return request.open(request.filename)
-      const key = `${scope} ${request.plugins.toSorted().join(' ')}`
+      const key = request.plugins
+        .filter(id => !others.includes(id))
+        .toSorted()
+        .join(' ')
       const template = templates.get(key)
       if (template === undefined) {
         templates.set(key, { _tag: 'Recording' })
 
-        return watch(key, request.open(request.filename))
+        return watch({ key, others, layer: request.open(request.filename) })
       }
       if (template._tag === 'Recording' || template._tag === 'Unusable') return request.open(request.filename)
       if (template._tag === 'Ready') return yield* openCopy(request, template)

@@ -50,22 +50,32 @@ const boot = (input: {
   readonly migrations: ReadonlyArray<Migration>
   readonly filename: string
   readonly body: string
-  readonly scope?: string
+  /** Plugins that boot beside it and that the copy leaves out. */
+  readonly beside?: ReadonlyArray<{ readonly plugin: string; readonly migrations: ReadonlyArray<Migration> }>
 }) =>
   Effect.gen(function* () {
     const request: FreshDatabaseRequest = {
       filename: input.filename,
-      plugins: [input.plugin],
+      plugins: [input.plugin, ...(input.beside ?? []).map(each => each.plugin)],
+      distributed: [],
       open: filename => sqliteDriver.open({ filename }),
     }
 
     return yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: input.plugin, migrations: input.migrations })
+      yield* Effect.forEach(input.beside ?? [], migrate, { discard: true })
       yield* sql`INSERT INTO notes (body) VALUES (${input.body})`
 
       return (yield* sql<{ readonly body: string }>`SELECT body FROM notes ORDER BY id`).map(row => row.body)
-    }).pipe(Effect.provide(openFromTemplate(request, input.scope)))
+    }).pipe(
+      Effect.provide(
+        openFromTemplate(
+          request,
+          (input.beside ?? []).map(each => each.plugin),
+        ),
+      ),
+    )
   })
 
 const live = <A, E>(name: string, test: Effect.Effect<A, E, Effect.Services<typeof home>>) =>
@@ -119,15 +129,36 @@ describe('a home that starts from a migrated copy', () => {
   )
 
   live(
-    'two scopes with the same plugin id each get their own tables',
+    'homes with different plugins of the test share the copy, and each applies its own migrations on top',
     Effect.gen(function* () {
-      const { migrations } = notes()
-      const other = notes()
-      const plugin = 'template-scopes'
-      yield* boot({ plugin, migrations, filename: yield* home, body: 'first', scope: 'a' })
-      yield* boot({ plugin, migrations, filename: yield* home, body: 'second', scope: 'a' })
-      yield* boot({ plugin, migrations: other.migrations, filename: yield* home, body: 'first', scope: 'b' })
-      assert.lengthOf(other.ran, 2, 'the other scope migrated its own home')
+      const { ran, migrations } = notes()
+      const plugin = 'template-beside'
+      const probe = (body: string) => {
+        const applied: Array<string> = []
+        const step: Migration = {
+          id: '001-probe',
+          run: Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient
+            applied.push(body)
+            yield* sql`CREATE TABLE probe (id INTEGER PRIMARY KEY)`
+            yield* sql`INSERT INTO notes (body) VALUES (${body})`
+          }),
+        }
+
+        return { applied, beside: [{ plugin: 'probe', migrations: [step] }] }
+      }
+      const [one, other] = [probe('one'), probe('other')]
+      assert.deepStrictEqual(yield* boot({ plugin, migrations, filename: yield* home, body: 'first', beside: one.beside }), ['welcome', 'one', 'first'])
+      assert.deepStrictEqual(yield* boot({ plugin, migrations, filename: yield* home, body: 'second', beside: other.beside }), ['welcome', 'other', 'second'])
+      assert.lengthOf(ran, 4, 'the copy is made once, for both')
+      assert.deepStrictEqual(yield* boot({ plugin, migrations, filename: yield* home, body: 'third', beside: one.beside }), ['welcome', 'one', 'third'])
+      assert.deepStrictEqual(
+        yield* boot({ plugin, migrations, filename: yield* home, body: 'fourth' }),
+        ['welcome', 'fourth'],
+        'nothing of a probe is in the copy',
+      )
+      assert.lengthOf(ran, 4)
+      assert.deepStrictEqual([one.applied, other.applied], [['one', 'one'], ['other']])
     }),
   )
 
@@ -170,7 +201,7 @@ describe('a home that starts from a migrated copy', () => {
           yield* migrate({ plugin, migrations: [settle] })
 
           return (yield* sql<{ readonly body: string }>`SELECT body FROM notes`).map(row => row.body)
-        }).pipe(Effect.provide(openFromTemplate({ filename, plugins: ['template-writer', plugin], open })))
+        }).pipe(Effect.provide(openFromTemplate({ filename, plugins: ['template-writer', plugin], distributed: [], open })))
       })
       const writer: ReadonlyArray<Migration> = [
         {

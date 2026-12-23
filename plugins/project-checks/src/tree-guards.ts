@@ -83,6 +83,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/composition/test/boundary.test.ts',
   'tooling/composition/test/cli-core-gate.test.ts',
   'tooling/composition/test/god-plugins.test.ts',
+  // Test files share a migrated database only for plugins known to be ours: a new one outside plugins/ is named (2026-12-23).
+  'tooling/composition/test/database-copy-plugins.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
   // A migration rewrites an existing table only in batches: the draining serve shares the file (2026-12-20).
   'tooling/migration-guard/test/heavy-migrations.test.ts',

@@ -6,6 +6,8 @@ export interface FreshDatabaseRequest {
   readonly filename: string
   /** The ids of the plugins that will migrate it. */
   readonly plugins: ReadonlyArray<string>
+  /** Those of `plugins` the runtime itself or an entry of this build's distribution brought. */
+  readonly distributed: ReadonlyArray<string>
   /** Opens a SQLite file the way this request's own file is opened. */
   readonly open: (filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>
 }

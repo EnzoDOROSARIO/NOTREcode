@@ -577,6 +577,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           : freshDatabase.open({
               filename: config.sqlite,
               plugins: base.map(plugin => plugin.id),
+              distributed: [ownPlugin.id, ...distribution.flatMap(entry => builtins.members[entry.id] ?? [])],
               open: filename => Layer.unwrap(openDatabase(filename)),
             }),
       )

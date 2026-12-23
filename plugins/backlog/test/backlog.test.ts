@@ -313,6 +313,7 @@ describe('lifecycle', () => {
       const path = yield* Path.Path
       const dirs = yield* scratch
       const gate = path.join(dirs.root, 'second-attempt-goes-on')
+      const working = yield* Deferred.make<void>()
       yield* session(
         {
           home: dirs.home,
@@ -320,7 +321,10 @@ describe('lifecycle', () => {
           turns: [
             { text: ['nothing to change'] },
             // The second attempt's turn waits on this file, so it is still working when the question arrives.
-            { toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e "${gate}" ]; do sleep 0.05; done` } }] },
+            () => {
+              Deferred.doneUnsafe(working, Effect.void)
+              return { toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e "${gate}" ]; do sleep 0.05; done` } }] }
+            },
             { text: ['still working'] },
             { text: ['just a question'] },
             { text: ['answered'] },
@@ -339,6 +343,8 @@ describe('lifecycle', () => {
           assert.notStrictEqual(first.threadId, second.threadId, 'two attempts, two threads')
           const attemptOf = (each: typeof held) => each.links.findLast(link => link.type === 'run' && link.relation === 'attempt')?.target
           const runBefore = attemptOf(held)
+          // Scripted turns go to whoever asks first: the question waits until the second attempt took this one.
+          yield* Deferred.await(working)
           // Someone asks a question in the first attempt's thread: its run changes nothing, and that is not this item's attempt.
           yield* kernel.invoke(messagesSend, { thread: first.threadId, parts: [{ _tag: 'Text', text: 'what did you find?' }] })
           yield* kernel.invoke(agentRun, { threadId: first.threadId, wait: true })
