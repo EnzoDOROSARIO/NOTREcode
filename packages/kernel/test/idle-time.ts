@@ -16,8 +16,9 @@ const quietTurns = 2
  * 1. A case that says "long before the next poll" asserts the `Clock` time that passed (`currentTimeMillis` before and
  *    after). An hour's poll takes no real time here, so the test's own time limit no longer catches a waiter that slept
  *    through it.
- * 2. It sees only the work that goes through the `FileSystem` and `ChildProcessSpawner` it is built over (not reads on a
- *    handle `open` gave). Time jumps past a wait on anything else, a socket or a foreign promise: give that a signal.
+ * 2. It sees only the work that goes through the `FileSystem` (handles, streams and sinks included) and the
+ *    `ChildProcessSpawner` it is built over. Time jumps past a wait on anything else, a socket, `watch` or a foreign
+ *    promise: give that a signal.
  * 3. A child process that ends only when it is killed keeps the clock still, so a timeout on it never comes: run that
  *    program in-process instead.
  * 4. Time does not advance between two steps that wait for nothing, so two rows written one after the other carry the same
@@ -71,7 +72,37 @@ const make = Effect.gen(function* () {
     <Args extends ReadonlyArray<unknown>, A, E, R>(operation: (...args: Args) => Effect.Effect<A, E, R>) =>
     (...args: Args) =>
       counted(operation(...args))
-  // `FileSystem.make` derives the rest (`exists`, `readFileString`, `stream`...) from these.
+  /** Counts the operation and what it leaves to its scope: closing the handle, removing the temporary folder. */
+  const countScoped =
+    <Args extends ReadonlyArray<unknown>, A, E, R>(operation: (...args: Args) => Effect.Effect<A, E, R>) =>
+    (...args: Args) =>
+      Effect.gen(function* () {
+        let releasing = false
+        // Finalizers run last to first: this one after the operation's own, the one below before it.
+        yield* Effect.addFinalizer(() => (releasing ? end : Effect.void))
+        const made = yield* counted(operation(...args))
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            releasing = true
+            return begin
+          }),
+        )
+
+        return made
+      })
+  const countedFile = (file: FileSystem.File): FileSystem.File => ({
+    [FileSystem.FileTypeId]: FileSystem.FileTypeId,
+    stat: counted(file.stat),
+    seek: (offset, from) => file.seek(offset, from),
+    sync: counted(file.sync),
+    read: count((buffer, options) => file.read(buffer, options)),
+    readAlloc: count((size, options) => file.readAlloc(size, options)),
+    truncate: count(length => file.truncate(length)),
+    write: count(buffer => file.write(buffer)),
+    writeAll: count(buffer => file.writeAll(buffer)),
+  })
+  const open = countScoped(files.open)
+  // `FileSystem.make` derives the rest (`exists`, `readFileString`, `stream`, `sink`...) from these.
   const countedFiles = FileSystem.make({
     ...files,
     access: count(files.access),
@@ -83,10 +114,10 @@ const make = Effect.gen(function* () {
     lstat: count(files.lstat),
     makeDirectory: count(files.makeDirectory),
     makeTempDirectory: count(files.makeTempDirectory),
-    makeTempDirectoryScoped: count(files.makeTempDirectoryScoped),
+    makeTempDirectoryScoped: countScoped(files.makeTempDirectoryScoped),
     makeTempFile: count(files.makeTempFile),
-    makeTempFileScoped: count(files.makeTempFileScoped),
-    open: count(files.open),
+    makeTempFileScoped: countScoped(files.makeTempFileScoped),
+    open: (path, options) => Effect.map(open(path, options), countedFile),
     readDirectory: count(files.readDirectory),
     readDirectoryEntries: count(files.readDirectoryEntries),
     readFile: count(files.readFile),

@@ -1,7 +1,7 @@
 /* oxlint-disable notrecode/no-wall-clock-in-tests -- every sleep here is on the idle clock under test, which jumps over it */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref } from 'effect'
+import { Clock, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { IdleTime } from './idle-time.ts'
 
@@ -72,6 +72,47 @@ describe('the idle clock', () => {
       yield* fs.writeFile(file, new Uint8Array(16_000_000))
       const first = yield* Effect.raceFirst(Effect.as(fs.readFile(file), 'file'), Effect.as(Effect.sleep(second), 'clock'))
       assert.strictEqual(first, 'file')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  const megabytes = new Uint8Array(16_000_000)
+  const through = {
+    'writes and syncs a handle': (fs: FileSystem.FileSystem, file: string) =>
+      Effect.flatMap(fs.open(file, { flag: 'w' }), handle => Effect.andThen(handle.writeAll(megabytes), handle.sync)),
+    'reads a handle': (fs: FileSystem.FileSystem, file: string) => Effect.flatMap(fs.open(file), handle => handle.readAlloc(megabytes.length)),
+    'reads a stream': (fs: FileSystem.FileSystem, file: string) => Stream.runDrain(fs.stream(file)),
+    'writes a sink': (fs: FileSystem.FileSystem, file: string) => Stream.run(Stream.make(megabytes), fs.sink(file)),
+  }
+  for (const [name, work] of Object.entries(through))
+    it.live(`stands still while a fiber ${name}`, () =>
+      Effect.gen(function* () {
+        const { fs, file } = yield* log
+        yield* fs.writeFile(file, megabytes)
+        assert.strictEqual(yield* elapsed(Effect.scoped(Effect.raceFirst(work(fs, file), Effect.sleep(second)))), 0)
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+  it.live('stands still while a scope closes its handles and removes its temporary folders', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scope = yield* Scope.make()
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-idle-time-' }).pipe(Scope.provide(scope))
+      yield* Effect.forEach(
+        Array.from({ length: 50 }, (_, index) => `${folder}/${String(index)}`),
+        file => fs.open(file, { flag: 'w' }).pipe(Scope.provide(scope)),
+      )
+      const closing = Effect.raceFirst(Effect.asVoid(Scope.close(scope, Exit.void)), Effect.sleep(second))
+      assert.strictEqual(yield* elapsed(closing), 0)
+      assert.isFalse(yield* fs.exists(folder))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('jumps again after an open that failed and a handle that closed', () =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* log
+      yield* Effect.scoped(Effect.ignore(fs.open(`${file}/none`)))
+      yield* Effect.scoped(fs.open(file))
+      assert.strictEqual(yield* elapsed(Effect.sleep(hour)), hour)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
