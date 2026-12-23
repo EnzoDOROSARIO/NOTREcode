@@ -7,7 +7,8 @@ import { oneLine } from './turn-children.ts'
  * A thread's background commands for its context column (owner 2026-12-14: "you said a background job started but I see
  * it nowhere"). A CLI starts one with a `Bash` call that asks for `run_in_background`, or a `Monitor` call; its first
  * result only says it started, and the `task_notification` that ends it is mapped to a second result of that same call
- * carrying a `status`. So a call with no such result still runs, read from the thread alone: no process is asked.
+ * carrying a `status`. A command that held its turn too long is moved to the background by the CLI itself: its call asked for
+ * nothing, and its first result says it was moved. So a call with no such result still runs, read from the thread alone: no process is asked.
  */
 
 const BashInput = Schema.Struct({
@@ -20,6 +21,13 @@ const decodeBash = Schema.decodeUnknownOption(BashInput)
 /** The end of a background command: the `task_notification` the runtime maps to its call's result. */
 const Ended = Schema.Struct({ status: Schema.String, summary: Schema.optionalKey(Schema.NullOr(Schema.String)) })
 const decodeEnded = Schema.decodeUnknownOption(Ended)
+
+/** A command's printed result as Claude Code's calls carry it: one text, or text blocks. */
+const Printed = Schema.Union([
+  Schema.Struct({ text: Schema.String }),
+  Schema.Struct({ content: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })) }),
+])
+const decodePrinted = Schema.decodeUnknownOption(Printed)
 
 /** How long a finished command stays in the card after it ended, so its outcome is seen before it goes. */
 export const finishedLingerMs = 10 * 60_000
@@ -47,7 +55,16 @@ const exitOf = (summary: string, status: string): string => {
   return status === 'completed' ? '' : status
 }
 
-const launchOf = (part: Extract<Message['parts'][number], { readonly _tag: 'ToolCall' }>) => {
+/** The line Claude Code ends a foreground command's result with when it moved it (2.1.354), after the output so far. */
+const movedLine = /(?:^|\n)Command [^\n]{0,80}moved to the background \(ID: /u
+
+const wasMoved = (output: unknown): boolean =>
+  Option.match(decodePrinted(output), {
+    onNone: () => false,
+    onSome: printed => ('text' in printed ? movedLine.test(printed.text) : printed.content.some(block => movedLine.test(block.text ?? ''))),
+  })
+
+const launchOf = (part: Extract<Message['parts'][number], { readonly _tag: 'ToolCall' }>, moved: boolean) => {
   if (part.tool === 'Monitor') {
     const input = decodeBash(part.input)
     const command = Option.match(input, { onNone: () => '', onSome: value => value.command ?? '' })
@@ -56,7 +73,7 @@ const launchOf = (part: Extract<Message['parts'][number], { readonly _tag: 'Tool
   }
   if (part.tool !== 'Bash') return undefined
   const input = decodeBash(part.input)
-  if (Option.isNone(input) || input.value.run_in_background !== true) return undefined
+  if (Option.isNone(input) || (input.value.run_in_background !== true && !moved)) return undefined
   return { command: input.value.command ?? '', description: input.value.description ?? '' }
 }
 
@@ -66,10 +83,12 @@ const of = (messages: ReadonlyArray<Message>, now: number, followed: boolean): R
   // growing timer: it reads `No end reported` and leaves on the same linger as an ended one, counted from the thread's
   // last message.
   const lastAt = messages.at(-1)?.at ?? now
+  const moved = new Set<string>()
   const ends = new Map<string, { readonly status: string; readonly summary: string; readonly at: number }>()
   for (const message of messages)
     for (const part of message.parts) {
       if (part._tag !== 'ToolResult') continue
+      if (wasMoved(part.output)) moved.add(part.callId)
       const ended = decodeEnded(part.output)
       if (Option.isSome(ended)) ends.set(part.callId, { status: ended.value.status, summary: ended.value.summary ?? '', at: message.at })
     }
@@ -77,7 +96,7 @@ const of = (messages: ReadonlyArray<Message>, now: number, followed: boolean): R
   for (const message of messages)
     for (const part of message.parts) {
       if (part._tag !== 'ToolCall') continue
-      const launch = launchOf(part)
+      const launch = launchOf(part, moved.has(part.callId))
       if (launch === undefined) continue
       const end = ends.get(part.callId)
       if (end !== undefined && now - end.at > finishedLingerMs) continue

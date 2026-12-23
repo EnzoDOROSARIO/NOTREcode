@@ -9,6 +9,9 @@ export const CompactWindowTrial = Schema.Struct({
 })
 export type CompactWindowTrial = typeof CompactWindowTrial.Type
 
+/** How long a background task of Claude Code may run at most when the runtime names no `claudeBackgroundPinMs`: 4 h, as t3code pins. */
+export const claudeBackgroundPinDefaultMs = 4 * 60 * 60 * 1000
+
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
 export const ExternalRuntimeOptions = Schema.Struct({
   /** The CLI to run. Defaults to the protocol's own CLI name (`claude`, `codex`, …). */
@@ -89,6 +92,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
   /** The smallest prompt, in tokens, worth a keep-warm ping. Default 50k. */
   claudeCacheWarmMinTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
+   * Claude Code only: how long a foreground command holds the turn before the CLI moves it to the background, in
+   * milliseconds (at least 2000); 0 leaves it to the command's own timeout. Default 30 s.
+   */
+  claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a warm session that waits for an answer is kept with no server connected. Default 15 min. */

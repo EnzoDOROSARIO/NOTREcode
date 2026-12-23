@@ -1157,3 +1157,15 @@ The imports rule of `tooling/tree-rules` reads a type's `import('x')` since 2026
 | A whole folder as one download                           | DEFERRED | `fs.download` refuses a folder and says to ask for an archive; zipping on the fly needs a size limit and a streaming archiver                                       | 2026-12-23 |
 | A pinned link downloads the file as its revision held it | DEFERRED | Download serves the copy on disk; reading bytes at a revision needs a binary read in the VCS plugin, whose reads are text today                                     | 2026-12-23 |
 | Download from a workspace placed on another machine      | DEFERRED | A placement routes the file and shell tools only, and the link would live on the worker while the browser asks the home server; the file reads as missing meanwhile | 2026-12-23 |
+## A long command does not hold a turn: the later parts (2026-12-23)
+
+Each row is an item of [runtime hardening](work/runtime-hardening.md), named by its id.
+
+| Item | Status | Why | Date |
+| ---- | ------ | --- | ---- |
+| A person's message releases a running command at once (`x2pabn6r`) | DEFERRED | The first slice only sets Claude Code's own wait, so a message waits up to 30 s | 2026-12-23 |
+| The page names the running command and its duration beside a waiting message (`1a2kkdm9`) | DEFERRED | Needs screenshots and the visual council | 2026-12-23 |
+| `shell.run` hands a long command over as a job whose end wakes the thread (`ec9pt5cx`) | DEFERRED | A job has no wake today, so detaching first would lose its end | 2026-12-23 |
+| A command job survives a server restart (`nesm15m2`) | DEFERRED | Jobs live in the server's memory | 2026-12-23 |
+| A real Claude Code turn proves the move (`wepda1cs`) | DEFERRED | It spends subscription tokens and an hour of clock; the unit tests prove only what we pass and read | 2026-12-23 |
+| The other CLIs (`4j6j3qc0`) | OPEN | Nobody checked whether a command holds their turn | 2026-12-23 |

@@ -101,6 +101,8 @@ describe('the agent-runtimes entry', () => {
       },
       'each Claude Code token-diet default has its opt-out',
     )
+    assert.strictEqual(decode({ claudeDetachAfterMs: 0 }).claudeDetachAfterMs, 0, 'a long command can be left in the foreground')
+    assert.throws(() => decode({ claudeDetachAfterMs: 500 }), undefined, undefined, 'the CLI takes no wait under 2 s')
     assert.strictEqual(decode({ claudeCompactWindow: 300_000 }).claudeCompactWindow, 300_000)
     assert.strictEqual(decode({ claudeCompactWindow: 'auto' }).claudeCompactWindow, 'auto')
     assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')

@@ -759,14 +759,32 @@ describe('Claude Code’s token diet', () => {
     const diet = ClaudeCliPolicy.apply(claudeCodeProtocol, {})
     assert.deepStrictEqual(diet.environment, {
       ...claudeCodeProtocol.environment,
+      ...ClaudeCliPolicy.detaching({}),
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       DISABLE_AUTOUPDATER: '1',
     })
     assert.deepStrictEqual(ClaudeCliPolicy.apply(claudeCodeProtocol, { claudeNonessentialTraffic: true }).environment, {
       ...claudeCodeProtocol.environment,
+      ...ClaudeCliPolicy.detaching({}),
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000',
     })
+  })
+
+  // Owner, 2026-12-23: a merge held a turn for over an hour, and the messages sent meanwhile stayed unread.
+  it('moves a foreground command to the background after 30 s and lets it run as long as its session does', () => {
+    const environmentOf = (options: Parameters<typeof ClaudeCliPolicy.apply>[1]) => {
+      const environment = ClaudeCliPolicy.apply(claudeCodeProtocol, options).environment
+      return [environment?.['CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS'], environment?.['BASH_DEFAULT_TIMEOUT_MS']]
+    }
+    assert.deepStrictEqual(environmentOf({}), ['30000', '14400000'])
+    assert.deepStrictEqual(environmentOf({ claudeDetachAfterMs: 5_000, claudeBackgroundPinMs: 7_200_000 }), ['5000', '7200000'])
+    assert.deepStrictEqual(environmentOf({ claudeDetachAfterMs: 0 }), [undefined, undefined], '0 leaves both to the CLI')
+    assert.deepStrictEqual(
+      environmentOf({ claudeBuiltinSubagents: true }),
+      ['30000', undefined],
+      'the CLI never moves a command of its own subagents, so their default timeout stays short',
+    )
   })
 
   it('compacts against a 200k window unless the runtime names its own or the CLI default', () => {

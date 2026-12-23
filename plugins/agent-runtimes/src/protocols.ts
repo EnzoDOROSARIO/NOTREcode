@@ -18,6 +18,7 @@ import type {
   ExternalProtocolArgs,
   McpGatewayServer,
 } from '@notrecode/agent-runtime-contracts/protocol'
+import { claudeBackgroundPinDefaultMs } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { antigravityProtocol } from './protocol-antigravity.ts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -873,7 +874,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   // 0 (claude 2.1.332: "Background tasks still running 10m after the last turn … stopping them", recorded in
   // test/fixtures/claude-live/background-agent-stdin-closed-long.ndjson; the owner's subagents died this way). The turn
   // waits for them instead, as `turnEnds` does, up to 4 h (t3code's background pin): an agent.interrupt still stops it.
-  environment: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(4 * 60 * 60 * 1000) },
+  environment: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(claudeBackgroundPinDefaultMs) },
   // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
   // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
   withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
@@ -885,11 +886,23 @@ const claudeSubagentToolNames = ['Agent', 'Task'] as const
 /** Claude Code's tools that cannot work in a headless notrecode turn, where the CLI ends with the turn. */
 const claudeUnusedTools = ['ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronList', 'ReportFindings'] as const
 
+/**
+ * How long a foreground command of Claude Code holds its turn before the CLI moves it to the background. The turn goes on
+ * with the task's id and the output so far, and the command's end wakes the thread. A person's message waits behind a
+ * command at most this long; each move costs one more model call, so commands of a few seconds stay in the foreground.
+ */
+const claudeDefaultDetachAfterMs = 30_000
+
+/** The shortest wait `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` takes. */
+const claudeShortestDetachMs = 2_000
+
 interface ClaudeCliPolicyOptions {
+  readonly claudeDetachAfterMs?: number
   readonly claudeBuiltinSubagents?: boolean
   readonly claudePruneTools?: boolean
   readonly claudeNonessentialTraffic?: boolean
   readonly claudeCompactWindow?: number | 'auto'
+  readonly claudeBackgroundPinMs?: number
 }
 
 /**
@@ -923,9 +936,25 @@ export class ClaudeCliPolicy {
       environment: {
         ...protocol.environment,
         ...(options.claudeNonessentialTraffic === true ? {} : { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' }),
+        ...ClaudeCliPolicy.detaching(options),
       },
     }
     return ClaudeCliPolicy.compactingAt(slim, compactWindow)
+  }
+
+  /**
+   * The environment that moves a long foreground command to the background. An unattended claude stops a background
+   * command after 30 min, and only a longer default timeout raises that, so an hour-long merge would be killed once moved:
+   * the default follows the session's own limit. The CLI moves only the main conversation's commands, so with its own
+   * subagents on that default would let one of theirs hold for hours, and it stays the CLI's.
+   */
+  static detaching(options: ClaudeCliPolicyOptions): Readonly<Record<string, string>> {
+    const after = options.claudeDetachAfterMs ?? claudeDefaultDetachAfterMs
+    if (after === 0) return {}
+    return {
+      CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS: String(Math.max(after, claudeShortestDetachMs)),
+      ...(options.claudeBuiltinSubagents === true ? {} : { BASH_DEFAULT_TIMEOUT_MS: String(options.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs) }),
+    }
   }
 
   /** `protocol` with its CLI compacting against `window`, and its context reports saying so. */

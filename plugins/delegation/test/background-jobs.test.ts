@@ -63,6 +63,34 @@ describe("the context column's Background jobs card", () => {
     }),
   )
 
+  it.effect('lists a foreground command the CLI moved to the background, and not one whose output only quotes that line', () =>
+    Effect.sync(() => {
+      const moved = 'Command did not complete within its 120s timeout and was moved to the background (ID: b5). Output is being written to: /x/b5.output.'
+      const held: ReadonlyArray<Message> = [
+        message(1, 1_000, [
+          { _tag: 'ToolCall', callId: 'merge', tool: 'Bash', input: { command: 'jj rebase -d main', description: 'Merge the line' } },
+          { _tag: 'ToolResult', callId: 'merge', output: { text: `Rebased 3 commits\n${moved}` }, isError: false },
+        ]),
+        message(2, 2_000, [
+          { _tag: 'ToolCall', callId: 'docs', tool: 'Bash', input: { command: 'cat notes.md' } },
+          { _tag: 'ToolResult', callId: 'docs', output: { content: [{ type: 'text', text: `The result reads: ${moved}` }] }, isError: false },
+        ]),
+      ]
+      assert.deepStrictEqual(
+        BackgroundJobs.of(held, 3_000, true).map(row => [row.callId, row.name, row.mark, row.since]),
+        [['merge', 'Merge the line', 'running', 1_000]],
+      )
+      const ended = [
+        ...held,
+        message(3, 61_000, [{ _tag: 'ToolResult', callId: 'merge', output: { status: 'completed', summary: 'done (exit code 0)' }, isError: false }]),
+      ]
+      assert.deepStrictEqual(
+        BackgroundJobs.of(ended, 61_000, true).map(row => [row.callId, row.mark]),
+        [['merge', 'passed']],
+      )
+    }),
+  )
+
   it.effect('drops a command that ended long ago, and hides the card for a thread without any', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(

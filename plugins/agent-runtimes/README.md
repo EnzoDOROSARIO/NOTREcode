@@ -231,6 +231,20 @@ and small:
 
 The user's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
 
+### A long command does not hold the turn (`agent-runtimes.claudeDetachAfterMs`, default 30 s)
+
+A command Claude Code runs in the foreground moves to the background after 30 s: the same process keeps running, the
+agent gets its id and the output so far, and its end wakes the thread. Without it, a message sent during an hour-long
+merge stayed unread for the hour. The CLI does the move itself (`CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS`), and it says in
+the result that a `cd` inside a moved command does not carry over.
+
+An unattended Claude Code stops a background command after 30 min, so `BASH_DEFAULT_TIMEOUT_MS` is raised to
+`claudeBackgroundPinMs` (4 h) with it. That one is left alone with `claudeBuiltinSubagents` on: the CLI does not move the
+commands of its own subagents, and one could then hold for hours. `notre config set agent-runtimes.claudeDetachAfterMs 0`
+leaves both to the CLI: a command then holds the turn until its own timeout (2 min by default, 10 min at most).
+
+Codex returns from a running command by itself, and polls it. The other CLIs are not covered.
+
 ### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, on by default)
 
 Warm sessions answer a thread's Claude Code turns on one `claude -p --input-format stream-json` kept under its own
@@ -239,7 +253,7 @@ Its keeper is named by the thread, the account and the CLI's arguments (a resume
 signature is another generation. A turn writes each pending message as its own stream-json line named by the message
 id, and settles at the `result` whose `user_message_uuids` lists them all. The keeper stops the session once nobody
 used it for `claudeIdleMs` (default 10 min), never while a background task runs unless that lasts past
-`claudeBackgroundPinMs` (default 30 min); the next turn then starts a claude that resumes the session. A claude that
+`claudeBackgroundPinMs` (default 4 h); the next turn then starts a claude that resumes the session. A claude that
 waits for an answer (a permission, a question) with nobody attached for `claudeUnansweredMs` (default 15 min) is stopped
 too, since only a server can answer it and none comes back while this plugin is off; one that still works is left to
 finish. The keeper's end log names the reason, `unanswered`.

@@ -32,7 +32,11 @@ import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-pro
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-accounts'
 import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
-import { type ExternalAgentDefinition, ExternalAgentDefinition as ExternalAgentDefinitionSchema } from '@notrecode/agent-runtime-contracts/runtime-options'
+import {
+  claudeBackgroundPinDefaultMs,
+  type ExternalAgentDefinition,
+  ExternalAgentDefinition as ExternalAgentDefinitionSchema,
+} from '@notrecode/agent-runtime-contracts/runtime-options'
 import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { Efforts, ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
@@ -480,7 +484,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
                 }).pipe(
                   Effect.scoped,
-                  Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
+                  Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs)),
                   Effect.option,
                   Effect.map(ended => Option.isSome(Option.flatten(ended))),
                 )
@@ -794,7 +798,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 /** Ten minutes: dshfiles keeps 30, t3code 2, opencode 5 (plans/work/claude-runtime.md D1). */
                 idleMs: definition.claudeIdleMs ?? 600_000,
                 /** Four hours, as t3code pins a session that still runs background work. */
-                backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
+                backgroundPinMs: definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs,
                 /** Fifteen minutes: a restart or an update is over long before (plans/09-decisions.md). */
                 unansweredMs: definition.claudeUnansweredMs ?? 900_000,
                 wakeIdleMs: definition.claudeWakeIdleMs,

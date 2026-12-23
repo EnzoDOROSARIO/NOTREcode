@@ -221,3 +221,16 @@ Folded in: R4 bounded (`it.fails` + fix rows, never blocks), R4b Codex chaos, R1
 the version cache keyed by path/size/mtime, an old CLI warns instead of refusing, R13–R16 for the unsliced open rows,
 and R5 moved up beside R1. Disagreement kept: both seats scored "R1–R4 close every class"; they do not and are not
 meant to, the coverage line under §4 says which slice closes which row.
+
+## A long command does not hold a turn: what is left (2026-12-23)
+
+Owner, 2026-12-23: "should we move long running blocking commands to background jobs after a while?" Claude Code's part is
+decided in [09-decisions.md](../09-decisions.md); how others do it is in
+[the research note](../../research/long-commands-2026-12-23.md).
+
+- [ ] A person's message releases a running command at once: "Send now" moves it to the background and the agent reads the message in the same turn, proved by a message at second two of a two-hour command answered within 5 s, the command alive and one end reported ^x2pabn6r
+- [ ] The page names the running command and how long it has run next to a message that waits for it, with "Send now" there; screenshots on desktop and phone, and the visual council ^1a2kkdm9
+- [ ] NOTREcode's own `shell.run` hands a long command over as a job after the same wait, with its id and the output so far, and the job's end wakes the thread; today only a timeout does this and nothing wakes ^ec9pt5cx
+- [ ] A command job survives a server restart, or its loss is reported once on its thread ^nesm15m2
+- [ ] One real Claude Code turn proves the move: the setting is honoured, the moved command shows in the thread's background commands, it outlives 30 minutes and its end wakes the thread; a CLI too old for the setting is refused or named ^wepda1cs
+- [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0

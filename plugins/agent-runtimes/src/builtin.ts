@@ -61,8 +61,12 @@ export const AgentRuntimesConfig = Schema.Struct({
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
   }),
+  claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])).annotate({
+    description:
+      'How long a command Claude Code runs in the foreground holds the turn, in milliseconds (at least 2000). Past it the command keeps running in the background, the agent goes on with its id and the output so far, and its end wakes the thread. 0 leaves commands in the foreground until their own timeout. Default 30000.',
+  }),
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
-    description: 'With claudeSessions: how long a running background agent keeps an idle session alive at most. Default 30 min.',
+    description: 'With claudeSessions: how long a running background agent or command keeps an idle session alive at most; it is then stopped with the session. Default 4 h.',
   }),
   claudeWakeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:

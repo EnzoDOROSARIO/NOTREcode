@@ -55,6 +55,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...(config.claudeCacheWarmMinTokens === undefined ? {} : { claudeCacheWarmMinTokens: config.claudeCacheWarmMinTokens }),
   }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
+  const detach = config.claudeDetachAfterMs === undefined ? {} : { claudeDetachAfterMs: config.claudeDetachAfterMs }
   const unansweredLimit = {
     ...(config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }),
     ...(config.claudeWakeIdleMs === undefined ? {} : { claudeWakeIdleMs: config.claudeWakeIdleMs }),
@@ -72,6 +73,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...idleLimit,
     ...cacheWarm,
     ...pinLimit,
+    ...detach,
     ...unansweredLimit,
     ...warmCap,
   }

@@ -1,3 +1,4 @@
+import { claudeBackgroundPinDefaultMs } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import type { Contribution } from '@notrecode/kernel/contribution'
 import { Duration, Effect, Schema } from 'effect'
@@ -47,7 +48,7 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
       sources
         .awaitEvent(backgroundEventOf(work), {
           key: 'background',
-          timeout: Duration.millis(sources.definition.claudeBackgroundPinMs ?? 1_800_000),
+          timeout: Duration.millis(sources.definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs),
           reason: {
             label: work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`,
             detail: `${sources.definition.id} reports their end on this thread`,
