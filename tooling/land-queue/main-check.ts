@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Runner } from '../land-shard/runner.ts'
 import { QueueConfRules, type QueueHost } from './conf.ts'
 import { LeadNotice } from './lead-notice.ts'
 import { type DeferredList, SystemDeferred } from './system-deferred.ts'
@@ -248,6 +249,12 @@ const program = Effect.gen(function* () {
       stdin,
     })
 
+  /**
+   * The same for a run that takes the lander's lock: it ends over there when its connection does, so a TERM here ends both.
+   * (A KILL leaves the ssh client, and with it the run.) zsh would run it at a lower priority, as it does every background job.
+   */
+  const runOnLander = (script: string) => onLander(`{ [ -z "\${ZSH_VERSION:-}" ] || setopt no_bg_nice; }\n${Runner.withClient(script)}`)
+
   const body = Effect.gen(function* () {
     const systemRedsBaseline = path.join(fleetPath, 'main-system', 'reds.txt')
     if (!beside && !(yield* fs.exists(systemRedsBaseline).pipe(Effect.orElseSucceed(() => false)))) {
@@ -286,7 +293,8 @@ const program = Effect.gen(function* () {
     const gateProbe = `kill -0 "$(cat ${landLock}/pid 2>/dev/null)" 2>/dev/null && printf 'GATE\\n'`
     /**
      * One main-check on the lander: its connection can break while its shards go on, and the next start would check out
-     * another commit under them. Prints BUSY and ends while another one lives. No function: zsh ends a function's trap with it.
+     * another commit under them. Prints BUSY and ends while another one lives. No function: zsh ends a function's trap with
+     * it. The TERM trap is for zsh too, which runs no EXIT trap when a TERM ends it.
      */
     const lockLines = [
       `ML=${QueueConfRules.quote(`${mout}.lock`)}; mkdir -p "\${ML%/*}"`,
@@ -295,7 +303,7 @@ const program = Effect.gen(function* () {
       `  if [ -n "$MP" ] && kill -0 "$MP" 2>/dev/null; then echo "BUSY $MP"; exit 0; fi`,
       `  rm -rf "$ML"; mkdir "$ML" 2>/dev/null || { echo 'BUSY another start'; exit 0; }`,
       `fi`,
-      `echo $$ >"$ML/pid"; trap 'rm -rf "$ML"' EXIT`,
+      `echo $$ >"$ML/pid"; trap 'rm -rf "$ML"' EXIT; trap 'exit 143' TERM`,
     ]
     /** Prints MOVED and ends when main left the commit while its tree was installed. */
     const newestLines = [
@@ -329,7 +337,7 @@ const program = Effect.gen(function* () {
 
     const runUnit = (sha: string, mayMove: boolean, seconds: number) =>
       Effect.gen(function* () {
-        const ran = yield* onLander(remoteScript({ sha, ageFlag: yield* recordAge, mayMove, seconds }))
+        const ran = yield* runOnLander(remoteScript({ sha, ageFlag: yield* recordAge, mayMove, seconds }))
         if (ran.stdout !== '') yield* Console.log(trimTrailingNewlines(ran.stdout))
         if (ran.stderr !== '') yield* Console.error(trimTrailingNewlines(ran.stderr))
 
@@ -431,7 +439,7 @@ const program = Effect.gen(function* () {
         yield* Console.log(`main-check ${short}: ${String(first.reds.length)} red(s); one rerun, alone: ${files.join(' ')}`)
         const log = path.join(mout, 'rerun.log')
         const seconds = Math.max(600, Math.round((deadline - (yield* Clock.currentTimeMillis)) / 1000))
-        const ran = yield* onLander(
+        const ran = yield* runOnLander(
           [
             ...lockLines,
             `cd ${QueueConfRules.quote(mwt)} || exit 0; [ "$(git rev-parse HEAD)" = ${QueueConfRules.quote(sha)} ] || { echo 'the worktree left the commit'; exit 0; }`,
@@ -960,7 +968,9 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
      * 3b447b57 (2026-12-23) had started before the rerun and the even split landed, and looped on without them.
      */
     const ownCode = Effect.map(
-      Effect.forEach(['main-check.ts', 'conf.ts', 'lead-notice.ts', 'system-deferred.ts'], name => readText(path.join(import.meta.dirname, name))),
+      Effect.forEach(['main-check.ts', 'conf.ts', 'lead-notice.ts', 'system-deferred.ts', '../land-shard/runner.ts'], name =>
+        readText(path.join(import.meta.dirname, name)),
+      ),
       texts => texts.join('\n'),
     )
     const startedAs = yield* ownCode

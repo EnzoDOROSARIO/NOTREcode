@@ -19,6 +19,7 @@ const parts = [
   ['reruns', 'reruns every red file once, alone, before it calls it a red'],
   ['limit', 'ends at its total limit and never calls what did not run green'],
   ['new-code', 'leaves the next commit to a new process once its own code changed'],
+  ['stopped', 'ends its run on the lander when it is stopped itself'],
 ] as const
 
 // Side by side: each part mostly waits for the processes it starts. One part takes up to 20 s on an idle machine and

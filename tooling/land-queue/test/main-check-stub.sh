@@ -6,7 +6,7 @@
 # part. A part builds its own scratch origin and lander, so parts run side by side; with no part named, all run in turn.
 set -u
 MC=${1:?pass the main-check entry}
-PARTS="config lander base-status turns reruns limit new-code"
+PARTS="config lander base-status turns reruns limit new-code stopped"
 PART=${2:-}
 if [ -z "$PART" ]; then rc=0; for p in $PARTS; do echo "# $p"; bash "$0" "$MC" "$p" || rc=1; done; exit $rc; fi
 case " $PARTS " in *" $PART "*) ;; *) echo "no part $PART; the parts: $PARTS" >&2; exit 64 ;; esac
@@ -55,7 +55,8 @@ const out = process.argv[3]
 // STUB_UNIT_HOLD=<path>: the unit run says it started, then waits (30 s at most) for <path>.release.
 const hold = process.env.STUB_UNIT_HOLD
 if (hold) {
-  fs.writeFileSync(`${hold}.started`, '')
+  fs.writeFileSync(`${hold}.tmp`, String(process.pid))
+  fs.renameSync(`${hold}.tmp`, `${hold}.started`)
   const until = Date.now() + 30_000
   while (!fs.existsSync(`${hold}.release`) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
 }
@@ -78,6 +79,13 @@ JS
 cat >"$T/src/tooling/land-shard/rerun-alone.ts" <<'JS'
 import fs from 'node:fs'
 const [main, , out, ...files] = process.argv.slice(2)
+// STUB_RERUN_HOLD=<path>: the rerun says it started, then runs (30 s at most) until something ends it.
+const hold = process.env.STUB_RERUN_HOLD
+if (hold) {
+  fs.writeFileSync(`${hold}.tmp`, String(process.pid))
+  fs.renameSync(`${hold}.tmp`, `${hold}.started`)
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000)
+}
 fs.appendFileSync(process.env.STUB_RERUNS, `${main} ${files.join(' ')}\n`)
 fs.writeFileSync(`${process.env.STUB_RERUNS}.told`, fs.existsSync(process.env.STUB_NOTIFY) ? fs.readFileSync(process.env.STUB_NOTIFY) : '')
 fs.copyFileSync(process.env.STUB_KNOWN_REDS, `${process.env.STUB_RERUNS}.known`)
@@ -410,8 +418,8 @@ fi
 if [ "$PART" = new-code ]; then
 # --- A landing that changes main-check while it runs (2026-12-23: the process that checked 3b447b57 looped on with the
 # code from before the rerun and the even split had landed).
-mkdir -p "$T/tool/tooling/land-queue"; ln -s "$SETUPDIR/../../node_modules" "$T/tool/node_modules"
-cp "$SETUPDIR"/{main-check,conf,lead-notice,system-deferred}.ts "$T/tool/tooling/land-queue/"
+mkdir -p "$T/tool/tooling/land-queue" "$T/tool/tooling/land-shard"; ln -s "$SETUPDIR/../../node_modules" "$T/tool/node_modules"
+cp "$SETUPDIR"/{main-check,conf,lead-notice,system-deferred}.ts "$T/tool/tooling/land-queue/"; cp "$SETUPDIR/../land-shard/runner.ts" "$T/tool/tooling/land-shard/"
 moving() { # moving <hold>: a main-check from the copy, held in its unit run; the next push leaves its mark meanwhile
   rm -f "$1.started" "$1.release"
   (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" STUB_UNIT_HOLD="$1" $REAL_NODE "$T/tool/tooling/land-queue/main-check.ts" >"$T/out3" 2>&1) & units=$!
@@ -422,5 +430,41 @@ advance same; moving "$T/hold-a"; : >"$T/hold-a.release"; wait "$units"
 check "the same code: the loop takes the next commit" 'grep -q "main-check ${HELD:0:12}: 0 red" "$T/out3" && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3"'
 advance newer; moving "$T/hold-b"; echo "// landed" >>"$T/tool/tooling/land-queue/conf.ts"; : >"$T/hold-b.release"; wait "$units"
 check "changed code: the run it has ends with its record, the next commit waits for a new process" 'grep -q "main-check ${HELD:0:12}: 0 red" "$T/out3" && grep -q "a landing changed main-check itself" "$T/out3" && ! grep -q "main-check $NEW " "$T/out3" && [ -e "$MCD/.pending" ] && [ ! -e "$MCD/.lock" ]'
+fi
+
+if [ "$PART" = stopped ]; then
+# --- A main-check ended on the queue host (2026-12-23: its run on m1 went on without it, and every start until its end
+# would have said that another main-check still runs). This ssh keeps the lander's shell in a process group of its own, as
+# sshd does: a signal to the client reaches nothing over there. zsh is m1's shell, which runs no EXIT trap on a TERM.
+cat >"$L/bin/ssh" <<EOF
+#!/usr/bin/env bash
+for last; do :; done
+set -m
+"\${STUB_REMOTE_SHELL:-bash}" -c "\$last" &
+wait \$!
+EOF
+until_ok() { local n; for n in $(seq "$(($1 * 10))"); do eval "$2" && return; sleep 0.1; done; return 1; }
+stopped() { # stopped <hold>: main-check gets a TERM once its part on the lander says it runs → THERE, that part's pid, and its priority
+  rm -f "$1.started"
+  (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" exec bash "$MC" >"$T/out3" 2>&1) & mc=$!
+  until_ok 30 "[ -s '$1.started' ]"; THERE=$(cat "$1.started")
+  BEFORE=$(kill -0 "$mc" && kill -0 "$THERE" && [ -s "$L/out.lock/pid" ] && echo "both run")
+  [ "$(ps -o nice= -p "$mc")" = "$(ps -o nice= -p "$THERE")" ] && BEFORE="$BEFORE at one priority"
+  kill -TERM "$mc"; wait "$mc" 2>/dev/null
+}
+ended='[ "$BEFORE" = "both run at one priority" ] && until_ok 15 "! kill -0 $THERE 2>/dev/null && [ ! -e $L/out.lock ]"'
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null || { echo "skip $shell: not on this host"; continue; }
+  export STUB_REMOTE_SHELL=$shell
+  export STUB_UNIT_HOLD=$T/unit-$shell; advance "unit $shell"; stopped "$STUB_UNIT_HOLD"; unset STUB_UNIT_HOLD
+  check "$shell: the unit run on the lander keeps its priority, a TERM here ends it, and its lock is gone" "$ended"
+  kill -KILL "$THERE" 2>/dev/null; until_ok 5 '[ ! -e "$L/out.lock" ]'
+  export STUB_UNIT_LOG=$T/unit.log FAKE_SHARD_RC=1 STUB_RERUN_HOLD=$T/rerun-$shell; reds "$STUB_UNIT_LOG" 'x/a.test.ts > waits=1'
+  advance "rerun $shell"; stopped "$STUB_RERUN_HOLD"; unset STUB_UNIT_LOG FAKE_SHARD_RC STUB_RERUN_HOLD
+  check "$shell: so does the rerun of the reds" "$ended"
+  kill -KILL "$THERE" 2>/dev/null; until_ok 5 '[ ! -e "$L/out.lock" ]'
+done
+advance after; run3 landq3.conf
+check "the next start checks main at once" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && ! grep -q "NOT STARTED" "$T/out3"'
 fi
 finish

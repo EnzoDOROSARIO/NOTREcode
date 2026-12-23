@@ -177,7 +177,8 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `CUT`: a `NOT RUN` line and `<fleet>/main-check/not-run-<sha>.txt` name the files that did not run, the reds of the
    ones that did are rerun and told, and nothing is recorded, so no gate takes a file that did not run for a green one.
    One main-check runs at a time: `<fleet>/main-check/.lock` and `<main_check_out>.lock` on the lander hold the
-   runner's pid, and a dead one is cleared. A commit main has left by the time its tree is installed is skipped for the
+   runner's pid, and a dead one is cleared. A TERM to main-check ends its run on the lander too; after a KILL its `ssh`
+   client is left, and ending that one ends the run. A commit main has left by the time its tree is installed is skipped for the
    newest one. When a landing changed main-check itself, the running process ends after its commit and the consumer's next
    start runs the new code. The files of every red are
    rerun once, alone, on the quieter host before a red is written or told. Red twice, or no host for it: a known red, and
