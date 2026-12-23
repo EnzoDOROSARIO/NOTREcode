@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import { LandedOutput, makeLandingPush } from '../src/landing-push.ts'
+import { readyRepositories, gitRunner } from './ready-repositories.ts'
+
+const copyRepositories = readyRepositories()
 
 /**
  * Publication (integration-queue-step2 S4) against a scratch origin and a scratch lander clone: a verified commit is
@@ -12,34 +15,11 @@ import { LandedOutput, makeLandingPush } from '../src/landing-push.ts'
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-push-' })
-  const run = (cwd: string, args: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(
-        ChildProcess.make('git', [...args], {
-          cwd,
-          stdin: 'ignore',
-          env: { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
-          extendEnv: true,
-        }),
-      )
-      const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-      yield* handle.exitCode
-
-      return out.trim()
-    }).pipe(Effect.scoped)
-  const origin = path.join(root, 'origin.git')
-  const lander = path.join(root, 'lander')
+  const run = yield* gitRunner
+  const { origin, lander } = yield* copyRepositories(root)
   const queue = path.join(root, 'q')
   yield* fs.makeDirectory(queue, { recursive: true })
-  yield* run(root, ['init', '-q', '--bare', origin])
-  yield* run(root, ['init', '-q', '-b', 'main', lander])
-  yield* fs.writeFileString(path.join(lander, 'a.txt'), 'a\n')
-  yield* run(lander, ['add', '-A'])
-  yield* run(lander, ['commit', '-qm', 'base'])
-  yield* run(lander, ['remote', 'add', 'origin', origin])
-  yield* run(lander, ['push', '-q', 'origin', 'main'])
   /** The lander's verified commit on `_lander`, on top of origin's main. */
   const verified = (file: string) =>
     Effect.gen(function* () {
@@ -73,7 +53,7 @@ const fixture = Effect.gen(function* () {
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-describe('fleet push', () => {
+describe.concurrent('fleet push', () => {
   it('reads the LANDED commits and token and promotes only the pushed READY verdicts', () => {
     const output =
       'LANDED t1 aaa\nLANDED t1 bbb\nLANDED t1 aaa\nVERDICT agent-imp-x READY (git batch of 1) aaa gate 1m\nVERDICT agent-imp-y READY (git batch of 1) bbb gate 1m'

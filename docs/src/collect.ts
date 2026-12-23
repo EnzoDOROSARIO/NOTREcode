@@ -221,6 +221,15 @@ const publishedOperations = (sources: {
   return [...operations.values()]
 }
 
+/**
+ * What `tools.list` answers without a scope: the full list with only the operations marked as tools, read from the two
+ * answers a collection already holds instead of one more boot.
+ */
+export const exposedOf = (sources: { readonly exposures: ReadonlyArray<ExposureEntry>; readonly all: ToolsList }): ToolsList => {
+  const marked = new Set(sources.exposures.flatMap(entry => (entry._tag === 'Tool' && entry.operation !== undefined ? [entry.operation] : [])))
+  return { tools: sources.all.tools.filter(tool => marked.has(tool.operation)), resources: sources.all.resources }
+}
+
 /** The built-ins a default installation runs, with every switch on: the boot the reference and the catalog describe. */
 const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
   JSON.stringify({
@@ -242,8 +251,8 @@ interface Installation {
 export const collectInstallation = (repo: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    // The CLI keeps its compile cache in its home, so ten new homes compiled the same sources ten times. The first call
-    // fills this one and the nine after it read it; Node keys each entry by the file's content.
+    // The CLI keeps its compile cache in its home, so every new home compiled the same sources again. The first call
+    // fills this one and the calls after it read it; Node keys each entry by the file's content.
     const compileCache = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-compile-' })
     const defaults = yield* notre({ repo, compileCache, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
     const boot = allBuiltinsConfig(defaults)
@@ -253,7 +262,6 @@ export const collectInstallation = (repo: string) =>
         contracts: notre({ repo, compileCache, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
         exposures: notre({ repo, compileCache, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
         all: notre({ repo, compileCache, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
-        exposed: notre({ repo, compileCache, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList, config: boot }),
         commands: notre({ repo, compileCache, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
         config: notre({ repo, compileCache, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
         plugins: notre({ repo, compileCache, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
@@ -272,7 +280,7 @@ export const collectInstallation = (repo: string) =>
       operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts.operations, all: on.all }),
       exposures: on.exposures,
       all: on.all,
-      exposed: on.exposed,
+      exposed: exposedOf(on),
       commands: on.commands,
       config: on.config,
     }

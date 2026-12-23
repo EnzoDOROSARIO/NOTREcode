@@ -7,6 +7,7 @@ import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
 import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
+import { gitRunner, readyRepositories } from './ready-repositories.ts'
 
 /**
  * One batch on one lane (integration-queue-step2 S6b) against a scratch origin and a lander that runs here: its gate is
@@ -17,28 +18,22 @@ const consumer = '4242'
 const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 0, tickMillis: 20 }
 
 /**
- * Each case here builds its own git repositories and runs its gate through bash, and some scenarios' gates are slow on
- * purpose (a `sleep 2` twice, a split's fresh budget). That is 3-6 s of real work on an idle host, so the file names its
- * own budget: the gate's own waits are what these tests assert, and no clock can shorten a subprocess.
+ * Each case runs its gate through bash, and some scenarios' gates are slow on purpose (a `sleep 2` twice, a split's
+ * fresh budget). That is 3-6 s of real work on an idle host, so the file names its own budget: the gate's own waits are
+ * what these tests assert, and no clock can shorten a subprocess. The cases wait far more than they compute, so ten run
+ * side by side instead of Vitest's five; more would eat the one-second budgets' margin on a loaded host.
  */
-vi.setConfig({ testTimeout: 30_000 })
+vi.setConfig({ testTimeout: 30_000, maxConcurrency: 10 })
+
+const copyRepositories = readyRepositories()
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lane-' })
-  const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-  const git = (cwd: string, args: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, stdin: 'ignore', env, extendEnv: true }))
-      const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-      yield* handle.exitCode
-
-      return out.trim()
-    }).pipe(Effect.scoped)
-  const origin = path.join(root, 'origin.git')
-  const lander = path.join(root, 'lander')
+  const git = yield* gitRunner
+  const { origin, lander } = yield* copyRepositories(root)
   const queue = path.join(root, 'q')
   const gates = path.join(root, 'gates')
   yield* fs.makeDirectory(path.join(queue, 'consumer.lock'), { recursive: true })
@@ -50,13 +45,6 @@ const fixture = Effect.gen(function* () {
     path.join(queue, 'probe', 'host-a.env'),
     `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\nLANDER_KNOWN_REDS=${path.join(root, 'known-reds.txt')}\n`,
   )
-  yield* git(root, ['init', '-q', '--bare', origin])
-  yield* git(root, ['init', '-q', '-b', 'main', lander])
-  yield* fs.writeFileString(path.join(lander, 'a.txt'), 'a\n')
-  yield* git(lander, ['add', '-A'])
-  yield* git(lander, ['commit', '-qm', 'base'])
-  yield* git(lander, ['remote', 'add', 'origin', origin])
-  yield* git(lander, ['push', '-q', 'origin', 'main'])
   // The stand-in gate: what it prints is chosen by <root>/scenario.
   const script = path.join(root, 'land-git.sh')
   yield* fs.writeFileString(
