@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderMapAge } from '../src/lander-map-age.ts'
+import { callLander, startLander } from './call-program.ts'
 
 /**
  * The verdict names a test map main-check stopped refreshing (one-landing-path P16, `map_age_note` in land-git.sh):
@@ -66,7 +67,7 @@ describe('LanderMapAge', () => {
       yield* commit('landing 1')
       yield* commit('landing 2')
       const main = yield* commit('landing 3')
-      const lander = (stale: string) => run('node', [path.join(import.meta.dirname, '..', 'src', 'lander-main.ts'), 'map-age-note', work, map, stale])
+      const lander = (stale: string) => Effect.map(callLander(['map-age-note', work, map, stale]), ({ stdout, code }) => ({ stdout, code }))
 
       assert.deepStrictEqual(yield* lander('20'), { stdout: '', code: 0 })
       yield* run('git', ['update-ref', 'refs/remotes/origin/main', main], work)
@@ -77,7 +78,8 @@ describe('LanderMapAge', () => {
       yield* fs.writeFileString(path.join(map, 'sha'), `${record}\n`)
       assert.deepStrictEqual(yield* lander('20'), { stdout: '', code: 0 })
       const date = (yield* run('git', ['log', '-1', '--format=%cs', record], work)).stdout.trim()
-      assert.deepStrictEqual(yield* lander('2'), {
+      assert.deepStrictEqual(yield* startLander(['map-age-note', work, map, '2'], { cwd: root }), {
+        stderr: '',
         stdout: `; test map 3 commits behind main (${record.slice(0, 12)}, ${date}): main-check is not refreshing it\n`,
         code: 0,
       })

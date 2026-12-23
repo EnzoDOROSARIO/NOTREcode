@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path } from 'effect'
 import { LanderTestLog } from '../src/lander-test-log.ts'
+import { callLander, startLander } from './call-program.ts'
 
 /**
  * What the fleet lander reads off a vitest log (one-landing-path P16, the parsers `failing_ids`, `ran_files` and
@@ -36,22 +36,6 @@ const gateLog = [
   `${esc}[2m Test Files ${esc}[22m 3 failed | 1 passed (4)`,
   '',
 ].join('\n')
-
-const lander = (input: { readonly args: ReadonlyArray<string>; readonly cwd?: string }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-    const child = yield* spawner.spawn(
-      ChildProcess.make('node', [main, ...input.args], { stdin: 'ignore', ...(input.cwd === undefined ? {} : { cwd: input.cwd }) }),
-    )
-    const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
-      concurrency: 2,
-    })
-    const code = yield* child.exitCode
-
-    return { stdout, stderr, code: Number(code) }
-  }).pipe(Effect.scoped)
 
 describe('the lander reads a vitest log', () => {
   it('times each file, and each test the report lists under it', () => {
@@ -200,16 +184,16 @@ describe('the lander reads a vitest log', () => {
             yield* fs.writeFileString(file, '')
           }),
         )
-        const failing = yield* lander({ args: ['failing-ids', log], cwd: root })
+        const failing = yield* startLander(['failing-ids', log], { cwd: root })
         assert.deepStrictEqual({ stdout: failing.stdout, code: failing.code }, { stdout: `${inTree.join('\n')}\n`, code: 0 })
         assert.include(failing.stderr, 'not counted, no such file')
         assert.include(failing.stderr, 'tooling/x/test/slow.test.ts > slow > times out')
-        const ran = yield* lander({ args: ['ran-files', log, path.join(root, 'missing.log'), partial] })
+        const ran = yield* callLander(['ran-files', log, path.join(root, 'missing.log'), partial])
         assert.deepStrictEqual(ran.stdout.trim().split('\n'), [...LanderTestLog.ranFiles(gateLog), 'plugins/z/test/z.system.test.ts'].toSorted())
-        assert.deepStrictEqual(yield* lander({ args: ['failing-ids', path.join(root, 'missing.log')] }), { stdout: '', stderr: '', code: 0 })
-        assert.deepStrictEqual(yield* lander({ args: ['complete', log] }), { stdout: '', stderr: '', code: 0 })
-        assert.deepStrictEqual(yield* lander({ args: ['complete', partial] }), { stdout: '', stderr: '', code: 1 })
-        assert.deepStrictEqual(yield* lander({ args: ['complete', path.join(root, 'missing.log')] }), { stdout: '', stderr: '', code: 1 })
+        assert.deepStrictEqual(yield* callLander(['failing-ids', path.join(root, 'missing.log')]), { stdout: '', stderr: '', code: 0 })
+        assert.deepStrictEqual(yield* callLander(['complete', log]), { stdout: '', stderr: '', code: 0 })
+        assert.deepStrictEqual(yield* callLander(['complete', partial]), { stdout: '', stderr: '', code: 1 })
+        assert.deepStrictEqual(yield* callLander(['complete', path.join(root, 'missing.log')]), { stdout: '', stderr: '', code: 1 })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

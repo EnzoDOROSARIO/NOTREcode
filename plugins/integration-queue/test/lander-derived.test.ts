@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderDerived } from '../src/lander-derived.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * Which red gates the lander's derived repair owns (one-landing-path P16, `derived_owned` in land-git.sh): fmt, regen and
@@ -39,14 +40,8 @@ describe('LanderDerived', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-derived-' })
-      const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-      const owned = Effect.fn(function* () {
-        const child = yield* spawner.spawn(ChildProcess.make('node', [main, 'derived-owned', root], { stdin: 'ignore', stdout: 'ignore' }))
-
-        return yield* child.exitCode
-      })
+      const owned = () => callLander(['derived-owned', root]).pipe(Effect.map(answer => answer.code))
       yield* Effect.forEach(Object.entries(green), ([step, rc]) => fs.writeFileString(path.join(root, `${step}.rc`), `${rc}\n`))
       yield* fs.writeFileString(path.join(root, 'regen.rc'), '1\n')
       assert.strictEqual(yield* owned(), 0)

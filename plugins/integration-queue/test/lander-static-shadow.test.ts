@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path } from 'effect'
 import { LanderStaticShadow } from '../src/lander-static-shadow.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * M3's static shadow in the lander (one-landing-path P16, `static_shadow` in land-git.sh): every static step the gate
@@ -10,16 +10,7 @@ import { LanderStaticShadow } from '../src/lander-static-shadow.ts'
  * never changes it.
  */
 
-const lander = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-    const child = yield* spawner.spawn(ChildProcess.make('node', [main, ...args], { stdin: 'ignore' }))
-    const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
-
-    return { stdout, code }
-  })
+const lander = (args: ReadonlyArray<string>) => Effect.map(callLander(args), ({ stdout, code }) => ({ stdout, code }))
 
 describe('LanderStaticShadow', () => {
   it('asks only the static steps the gate ran red and the host did not kill', () => {
