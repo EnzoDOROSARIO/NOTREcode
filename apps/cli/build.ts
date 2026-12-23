@@ -2,7 +2,8 @@
 // bundle for Node, then (when bun is on PATH) the Bun bytecode binary, the default install artifact
 // (`dist/notre-bun-bytecode`, installed as `notre`). `--plain-binary` also builds `dist/notre-bun`.
 // `--targets <a,b>` builds the GitHub Release set instead: `dist/notre-<os>-<arch>` per target plus `dist/SHA256SUMS`.
-// `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none.
+// `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none. It
+// embeds no plugin's `ui/` folder either, so a page served that way shows no plugin view: build with the UI to use one.
 // `--profile <surface>` ships only that surface's plugin packages (`packages/runtime/profiles/<surface>.json`); every other
 // plugin package stays external, so the bundle reports it as not installed when a command reaches it.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -108,10 +109,13 @@ const buildCli = Effect.fn('cli build')(function* () {
     : undefined
   if (webAssets !== undefined) yield* Console.log(`web assets\t${webAssets.files} files\t${(webAssets.gzipBytes / 1024).toFixed(0)} KiB gz`)
 
-  // Every built-in plugin's `ui/` folder rides along too, embedded like the UI's own files: a binary has no folder to
-  // read, so without this map every panel said "This view could not load" (`ui.module` served nothing).
-  const uiAssets = yield* readUiFolders({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
-  if (uiAssets.count > 0) yield* Console.log(`plugin ui\t${uiAssets.count} files\t${(uiAssets.bytes / 1024).toFixed(0)} KiB`)
+  // The `ui/` folder of every plugin this build ships rides along too, embedded like the UI's own files: a binary has no
+  // folder to read, so without this map every panel said "This view could not load" (`ui.module` served nothing). Without
+  // the web UI there is no page to load a view, so `--no-web` embeds none.
+  const uiAssets = web
+    ? yield* readUiFolders({ root: repo, keep }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
+    : undefined
+  if (uiAssets !== undefined) yield* Console.log(`plugin ui\t${uiAssets.count} files\t${(uiAssets.bytes / 1024).toFixed(0)} KiB`)
 
   // The commit this bundle is built from, read before the bundle so `notre --version` can name it: a bug report that says
   // `notre 0.0.1 (source 2721c4a4)` names the build, and `.source-commit` below lets a launcher compare files instead of
@@ -179,12 +183,12 @@ const buildCli = Effect.fn('cli build')(function* () {
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       // A slim build leaves out the runtime code of every plugin package outside its profile (`slimDistribution`).
       external: [...bundleExternals, ...(slim?.external === undefined ? [] : [slim.external])],
-      // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
+      // The only modules these maps replace; `--no-web` leaves both UI placeholders `null`.
       plugins: [
         commandResolutions.plugin,
         distributionEntriesPlugin(distributionEntries),
         ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
-        ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
+        ...(uiAssets === undefined ? [] : [uiAssetsPlugin(uiAssets)]),
         ...(embeddedChild === undefined ? [] : [isolationChildPlugin(embeddedChild)]),
       ],
       logLevel: 'warn',

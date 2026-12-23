@@ -25,7 +25,7 @@ class UiAssetsFailure extends Schema.TaggedError<UiAssetsFailure>()('UiAssetsFai
 }) {}
 
 /** Plugin ids whose `ui/` folder is not their own package's. */
-const borrowedUi = [{ plugin: 'web-push', directory: 'plugins/inbox' }] as const
+const borrowedUi = [{ plugin: 'web-push', package: '@notrecode/inbox', directory: 'plugins/inbox' }] as const
 
 const PackageJson = Schema.Struct({ name: Schema.optionalKey(Schema.String) })
 
@@ -64,14 +64,21 @@ const readUiFolder = (input: {
     return files
   })
 
-/** Every built-in `ui/` folder: `plugins/*` that has one, by package name, plus the two borrowed ids above. */
-export const readUiFolders = (options: { readonly root: string }): Effect.Effect<UiAssets, UiAssetsFailure, FileSystem.FileSystem | Path.Path> =>
+/**
+ * Every built-in `ui/` folder: `plugins/*` that has one, by package name, plus the borrowed id above. `keep` names the
+ * plugin packages a slim build ships: a view of any other package has no plugin to serve it, so it stays out.
+ */
+export const readUiFolders = (options: {
+  readonly root: string
+  readonly keep?: ReadonlySet<string> | undefined
+}): Effect.Effect<UiAssets, UiAssetsFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const plugins = yield* fs
       .readDirectory(path.join(options.root, 'plugins'))
       .pipe(Effect.mapError(error => failure(`cannot list plugins/: ${error.message}`)))
+    const shipped = (name: string): boolean => options.keep === undefined || options.keep.has(name)
     const folders: Array<{ readonly plugin: string; readonly directory: string }> = []
     for (const entry of plugins.sort()) {
       const directory = path.join(options.root, 'plugins', entry)
@@ -82,10 +89,12 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
       const manifestValue = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PackageJson))(manifest).pipe(
         Effect.mapError(() => failure(`${entry} has no package name`)),
       )
-      const name = manifestValue.name
-      folders.push({ plugin: name?.startsWith('@notrecode/') === true ? name.slice('@notrecode/'.length) : entry, directory })
+      const name = manifestValue.name ?? entry
+      if (!shipped(name)) continue
+      folders.push({ plugin: name.startsWith('@notrecode/') ? name.slice('@notrecode/'.length) : entry, directory })
     }
-    for (const borrowed of borrowedUi) folders.push({ plugin: borrowed.plugin, directory: path.join(options.root, borrowed.directory) })
+    for (const borrowed of borrowedUi)
+      if (shipped(borrowed.package)) folders.push({ plugin: borrowed.plugin, directory: path.join(options.root, borrowed.directory) })
 
     const map = new Map<string, string>()
     let bytes = 0

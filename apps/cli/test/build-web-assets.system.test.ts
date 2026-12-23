@@ -127,6 +127,8 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           })
           assert.strictEqual(withoutWeb.exitCode, 0, withoutWeb.stderr)
           assert.notInclude(withoutWeb.stdout, 'web assets', '--no-web must not build or embed the UI')
+          assert.match(withWeb.stdout, /^plugin ui\t\d+ files\t/mu, 'a build with the UI embeds the views its plugins ship')
+          assert.notInclude(withoutWeb.stdout, 'plugin ui', '--no-web has no page, so it embeds no plugin view')
 
           const noWebBundle = yield* readTree(path.join(work, 'dist-no-web'))
           const uiPaths = yield* servedPaths(path.join(project, 'apps', 'web', 'dist'))
