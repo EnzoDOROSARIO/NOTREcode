@@ -225,6 +225,7 @@ check "a host that does not answer is never green" '[ $rc = 1 ] && echo "$out" |
 touch "$T/off-a"; remote wait "$id" 0 >/dev/null; rc=$?
 check "no host answers: named, and not taken for an unknown run" '[ $rc = 75 ] && grep -q "is not known" "$T/err"'
 check "a host that was off is asked with a short connection until it answers" '[ "$(sort "$T/refused" | tr "\n" " ")" = "a ConnectTimeout=10 b ConnectTimeout=10 b ConnectTimeout=2 " ]'
+remote ls >/dev/null; check "ls names a host that did not answer" 'grep -q "^\[a\] did not answer" "$T/err" && grep -q "^\[b\] did not answer" "$T/err"'
 rm "$T/off-a" "$T/off-b"
 hosts a=a; echo '// paused' >t/one.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/one.test.ts); remote stop "$id" >/dev/null
 hosts a=a,b=b; mkdir -p "$T/none/data/fleet"

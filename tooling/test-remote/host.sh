@@ -127,13 +127,15 @@ room() {
   fi
   echo "$cpu"
 }
-# Run ids in a state, oldest first (a submit writes `order` once).
+# Run ids in a state, oldest first (a submit writes `order` once). No process per run: a host keeps a thousand of them.
 ids() {
-  local d s
+  local d s at
   for d in "$runs"/*/; do
     [[ -f ${d}state ]] || continue
     read -r s <"${d}state"; [[ $s = queued ]] && s=waiting
-    [[ $s = "$1" ]] && printf '%s\t%s\n' "$(cat "${d}order")" "$(basename "$d")"
+    [[ $s = "$1" ]] || continue
+    at=; { read -r at <"${d}order"; } 2>/dev/null
+    d=${d%/}; printf '%s\t%s\n' "$at" "${d##*/}"
   done | sort -n | cut -f2
 }
 # What this host recorded for a run's files, in whole seconds, read once: `durations.tsv` only grows.

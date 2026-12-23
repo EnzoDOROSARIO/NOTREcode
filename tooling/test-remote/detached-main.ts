@@ -407,7 +407,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     const answers = yield* everyWorker(parsed.workers, worker =>
       call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${answer}`)),
     )
-    for (const answer of answers) if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
+    for (const [at, answer] of answers.entries())
+      if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
+      else yield* Console.error(`[${parsed.workers[at]?.workerId ?? ''}] did not answer`)
     return 0
   }
   const pathsOf = (sha: string) => execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', sha] }).pipe(Effect.map(listed => listed.split('\0')))
