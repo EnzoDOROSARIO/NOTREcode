@@ -385,6 +385,8 @@ export const ThreadViewModel = Schema.Struct({
   composerTyped: Schema.Boolean,
   /** How many times a non-keystroke update replaced the draft (a send cleared it, a command typed it, a recall restored it). */
   draftReplaces: Schema.Number,
+  /** The draft the last of those took to send or queue it, null when it was no send: the field gives up that text only. */
+  taken: Schema.NullOr(Schema.String),
   /** The draft awaiting an acknowledgement; new typing is not part of this send. */
   sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending) })),
   /**
@@ -3752,7 +3754,8 @@ const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const updated = update(model, message)
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
-  const edited = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1 } : updated.model
+  const sends = updated.model.draft === '' && (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing)
+  const edited = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
   if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
     Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
   const drawn = replaced ? { ...updated, model: edited } : updated
@@ -4158,6 +4161,7 @@ const emptyModel: ThreadViewModel = {
   draft: '',
   composerTyped: false,
   draftReplaces: 0,
+  taken: null,
   sending: null,
   queuing: [],
   ownSend: null,
@@ -4738,6 +4742,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     opened: model.opened,
     draft: model.draft,
     draftReplaces: model.draftReplaces,
+    taken: model.taken,
     draftCaret: model.draftCaret ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,

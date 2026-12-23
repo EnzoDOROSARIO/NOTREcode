@@ -6,7 +6,7 @@ import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@not
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
+import { ComposerEditor, defineComposerEditor, inFront } from '@notrecode/threads/web/composer-editor'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
@@ -87,15 +87,15 @@ const composerBinderSlot = 'thread.composer.binder'
 
 defineComposerEditor()
 
-/** The last sent draft the field gives up, and how many it gave up before it: the field reports the count it has reached. */
-const SentDraft = Schema.Struct({ count: Schema.Number, text: Schema.String })
+/** The sent drafts the field gives up: how many so far, and the last ones it may still hold (it reports the count it reached). */
+const SentDrafts = Schema.Struct({ count: Schema.Number, texts: Schema.Array(Schema.String) })
 
 /** The field (`composer-editor.ts`): its draft is a plain property, written whenever the Model's draft changes. */
 export const Editor = Html.customElement({
   tag: ComposerEditor.tag,
   properties: {
     value: Schema.String,
-    sentDraft: SentDraft,
+    sentDrafts: SentDrafts,
     recalling: Schema.Boolean,
     imageTokens: Schema.Array(Schema.String),
     draftCaret: Schema.NullOr(DraftCaret),
@@ -201,10 +201,8 @@ const ComposerModel = Schema.Struct({
   draft: Schema.String,
   /** Drafts reported up and not drawn back yet, oldest first. */
   echoes: Schema.Array(Schema.String),
-  /** The draft a send handed up, until the thread view empties the field of it: what follows it was typed meanwhile. */
-  sent: Schema.NullOr(Schema.String),
   /** What the field has to take off its front, once per `count`. */
-  gone: SentDraft,
+  gone: SentDrafts,
   /** The tab's run control, as its card reads it (`run-control-facts.ts`). */
   run: RunControlFacts,
   /** The question whose Answering chip was closed (`composerAnswers`). */
@@ -225,7 +223,7 @@ const ComposerDef = Html.component({
   events: ComposerEvents,
 })
 
-type Received = 'facts' | 'draft' | 'echoes' | 'sent' | 'gone'
+type Received = 'facts' | 'draft' | 'echoes' | 'gone'
 
 /**
  * The field after the thread view drew `facts`: its own draft while the draw is one of its echoes, the drawn one otherwise.
@@ -233,22 +231,23 @@ type Received = 'facts' | 'draft' | 'echoes' | 'sent' | 'gone'
  * an echo the person cleared long before (owner 2026-12-21: the sent text stayed in the composer). A new thread getting its
  * id replaces nothing: the words typed since the first send are still on their way up as echoes.
  *
- * The draw that empties the field of a sent draft takes that draft only: words typed after it before the draw came stay,
- * and `typed` says them to the thread view, which holds them with the sent draft still in front.
+ * The draw that empties the field of a sent draft (`taken`) takes that draft only: words typed after it before the draw
+ * came stay, and `typed` says them to the thread view, which holds them with the sent draft still in front.
  */
 export const receive = (model: Pick<ComposerModel, Received>, facts: ComposerFacts): Pick<ComposerModel, Received> & { readonly typed?: string } => {
-  const { sent, gone } = model
+  const { gone } = model
   if (replacesDraft(model.facts, facts)) {
-    const emptied = !opensAnother(model.facts, facts) && facts.draft === '' && sent !== null && model.draft.startsWith(sent)
-    if (!emptied) return { facts, draft: facts.draft, echoes: [], sent: null, gone }
-    const typed = model.draft.slice(sent.length)
-    const left = { facts, draft: typed, sent: null, gone: { count: gone.count + 1, text: sent } }
+    const { taken } = facts
+    const emptied = !opensAnother(model.facts, facts) && facts.draft === '' && taken !== null && model.draft.startsWith(taken)
+    if (!emptied) return { facts, draft: facts.draft, echoes: [], gone }
+    const typed = model.draft.slice(taken.length)
+    const left = { facts, draft: typed, gone: { count: gone.count + 1, texts: [...gone.texts, taken] } }
     return typed === '' ? { ...left, echoes: [] } : { ...left, echoes: [...model.echoes, typed], typed }
   }
   // A draw that repeats the last drawn draft says nothing new: what was typed since is still on its way up.
-  if (facts.draft === model.facts.draft) return { facts, draft: model.draft, echoes: model.echoes, sent, gone }
+  if (facts.draft === model.facts.draft) return { facts, draft: model.draft, echoes: model.echoes, gone }
   const field = adoptDrawn({ drawn: facts.draft, field: model.draft, echoes: model.echoes })
-  return { facts, draft: field.field, echoes: field.echoes, sent, gone }
+  return { facts, draft: field.field, echoes: field.echoes, gone }
 }
 
 /** The thread view opened another thread; a new thread that got its id is the same open. */
@@ -257,11 +256,11 @@ const opensAnother = (last: ComposerFacts, next: ComposerFacts): boolean => next
 /** Another thread, or a send or command, replaced the draft between the two draws. */
 const replacesDraft = (last: ComposerFacts, next: ComposerFacts): boolean => opensAnother(last, next) || next.draftReplaces !== last.draftReplaces
 
-/** What the field reported: a letter typed before it gave up the sent draft still has that draft in front. */
-export const reported = (model: Pick<ComposerModel, 'gone'>, message: { readonly value: string; readonly gone?: number | undefined }): string =>
-  message.gone !== undefined && message.gone !== model.gone.count && message.value.startsWith(model.gone.text)
-    ? message.value.slice(model.gone.text.length)
-    : message.value
+/** What the field reported: a letter typed before it gave up the sent drafts still has those drafts in front. */
+export const reported = (model: Pick<ComposerModel, 'gone'>, message: { readonly value: string; readonly gone?: number | undefined }): string => {
+  const front = inFront(model.gone, message.gone ?? model.gone.count).join('')
+  return message.value.startsWith(front) ? message.value.slice(front.length) : message.value
+}
 
 /**
  * The field after the person typed. The thread view publishes a new draft before this field hears of it, so a key can
@@ -271,10 +270,12 @@ export const reported = (model: Pick<ComposerModel, 'gone'>, message: { readonly
  */
 const type = (model: Pick<ComposerModel, Received>, latest: ComposerFacts, message: { readonly value: string; readonly gone?: number | undefined }) => {
   const value = reported(model, message)
-  if (!replacesDraft(model.facts, latest)) return { draft: value, echoes: [...model.echoes, value] }
-  const { typed: _, ...next } = receive(model, latest)
-  if (next.gone !== model.gone) {
-    const draft = reported(next, { ...message, value })
+  // The texts the field gave up by now are never needed again.
+  const gone = { count: model.gone.count, texts: inFront(model.gone, message.gone ?? model.gone.count) }
+  if (!replacesDraft(model.facts, latest)) return { draft: value, echoes: [...model.echoes, value], gone }
+  const { typed: _, ...next } = receive({ ...model, gone }, latest)
+  if (next.gone !== gone) {
+    const draft = reported(next, { value: message.value, gone: message.gone ?? gone.count })
     return { ...next, draft, echoes: [...next.echoes, draft] }
   }
   const draft = value.startsWith(model.draft) ? `${latest.draft}${value.slice(model.draft.length)}` : value
@@ -300,12 +301,12 @@ type Send = Extract<typeof ComposerEvents.Type, { readonly _tag: 'Submitted' | '
 
 /** A send under the Answering chip answers the question (the card adds its picks) and empties the field; any other goes up. */
 const send = <S extends { emit(event: typeof ComposerEvents.Type): S }>(
-  $: { readonly model: ComposerModel; evolve(fields: { draft?: string; echoes?: ReadonlyArray<string>; sent?: string }): S },
+  $: { readonly model: ComposerModel; evolve(fields: { draft: string; echoes: ReadonlyArray<string> }): S; emit(event: Send): S },
   event: Send,
 ): S =>
   sendAnswer({ panel: $.model.panel, custom: $.model.draft })
     ? $.evolve({ draft: '', echoes: [...$.model.echoes, ''] }).emit(ComposerEvents.Typed({ value: '' }))
-    : $.evolve({ sent: $.model.draft }).emit(event)
+    : $.emit(event)
 
 export const Composer = ComposerDef.make({
   init: $ => {
@@ -315,8 +316,7 @@ export const Composer = ComposerDef.make({
       facts,
       draft: facts.draft,
       echoes: [],
-      sent: null,
-      gone: { count: 0, text: '' },
+      gone: { count: 0, texts: [] },
       run: runControlChannels.of(panel).current(),
       dismissed: composerAnswers.of(panel).current().dismissed,
       registry: 0,
@@ -432,7 +432,7 @@ export const Composer = ComposerDef.make({
             .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
             .attr('placeholder', placeholderOf(facts, as))
             .imageTokens(facts.pending.flatMap(file => (file.imageRef === undefined ? [] : [file.imageRef])))
-            .sentDraft(model.gone)
+            .sentDrafts(model.gone)
             .value(model.draft)
             .draftCaret(facts.draftCaret ?? null)
             .recalling(facts.recalling && facts.draft === model.draft)

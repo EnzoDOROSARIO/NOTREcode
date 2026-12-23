@@ -62,7 +62,7 @@ describe('the composer keeps its own Undo and Redo', () => {
     typeAtEnd(field, 'n')
     typeAtEnd(field, 'e')
     field.setSelectionRange(6, 6)
-    field.sentDraft = { count: 1, text: 'Hello' }
+    field.sentDrafts = { count: 1, texts: ['Hello'] }
     field.value = 'ne'
     assert.deepStrictEqual([field.value, field.selectionStart], ['ne', 1])
     press(field, { key: 'z', metaKey: true })
@@ -70,8 +70,10 @@ describe('the composer keeps its own Undo and Redo', () => {
     press(field, { key: 'z', metaKey: true })
     assert.strictEqual(field.value, '')
     field.value = 'Hello again'
-    field.sentDraft = { count: 1, text: 'Hello' }
+    field.sentDrafts = { count: 1, texts: ['Hello'] }
     assert.strictEqual(field.value, 'Hello again', 'the sent draft is dropped once')
+    field.sentDrafts = { count: 3, texts: ['Hello', 'Hello', ' ag'] }
+    assert.strictEqual(field.value, 'ain', 'two sends it had not heard of go together, the one before them does not')
   })
 
   it('the browser’s own history input (a phone’s shake, the Edit menu) steps the same history', () => {

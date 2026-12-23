@@ -29,6 +29,12 @@ describe('composer keystroke facts', () => {
     assert.strictEqual(sent.model.draftReplaces, 1, 'the send cleared the draft')
     const command = ThreadViewPart.update(sent.model, ThreadViewMessage.UpdatedDraft({ value: 'from a command' }))
     assert.strictEqual(command.model.draftReplaces, 2)
+    assert.deepStrictEqual([typed.model.taken, sent.model.taken, command.model.taken], [null, 'hello', null], 'only a send takes the draft')
+    const again = ThreadViewPart.update(sent.model, ThreadViewMessage.ComposerTyped({ value: 'and this' }))
+    const queued = ThreadViewPart.update(again.model, ThreadViewMessage.Submitted({}))
+    assert.deepInclude(queued.model, { draft: '', draftReplaces: 2, taken: 'and this' }, 'a press before the answer queues the draft')
+    const cleared = ThreadViewPart.update(again.model, ThreadViewMessage.UpdatedDraft({ value: '' }))
+    assert.deepInclude(cleared.model, { draft: '', draftReplaces: 2, taken: null }, 'a command that empties the field sends nothing')
   })
 
   it.effect('keeps a keystroke for the next reader without drawing the composer again; any other fact draws', () =>
@@ -39,6 +45,7 @@ describe('composer keystroke facts', () => {
         opened: 0,
         draft: 'a',
         draftReplaces: 0,
+        taken: null,
         recalling: false,
         busy: false,
         subagentWorking: false,

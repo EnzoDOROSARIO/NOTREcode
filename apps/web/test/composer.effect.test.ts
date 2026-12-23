@@ -23,6 +23,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   opened: 0,
   draft: '',
   draftReplaces: 0,
+  taken: null,
   recalling: false,
   busy: false,
   subagentWorking: false,
@@ -266,7 +267,7 @@ describe('the composer reports what the person does', () => {
 })
 
 describe('the draft the thread view draws back', () => {
-  const model = { facts: facts(), draft: 'ab', echoes: ['a', 'ab'], sent: null, gone: { count: 0, text: '' } }
+  const model = { facts: facts(), draft: 'ab', echoes: ['a', 'ab'], gone: { count: 0, texts: [] } }
 
   it('a late echo of the person’s own typing leaves the field alone', () => {
     const next = receive(model, facts({ draft: 'a' }))
@@ -295,16 +296,16 @@ describe('the draft the thread view draws back', () => {
   })
 
   it('a send empties the field of what it sent only: words typed before the draw came stay and go up', () => {
-    const typing = { ...model, draft: 'sent next', echoes: ['sent n', 'sent next'], sent: 'sent' }
-    const emptied = receive(typing, facts({ draftReplaces: 1 }))
+    const typing = { ...model, draft: 'sent next', echoes: ['sent n', 'sent next'] }
+    const emptied = receive(typing, facts({ draftReplaces: 1, taken: 'sent' }))
     assert.strictEqual(emptied.draft, ' next')
     assert.strictEqual(emptied.typed, ' next')
     assert.strictEqual(reported(emptied, { value: 'sent next!', gone: 0 }), ' next!', 'the field had not given the sent draft up yet')
     assert.strictEqual(reported(emptied, { value: 'sent next!', gone: 1 }), 'sent next!', 'it had: the person typed the same words again')
     // The thread view's late draws of the sent draft with those words behind it are echoes, never the field's text again.
-    assert.strictEqual(receive(emptied, facts({ draftReplaces: 1, draft: 'sent next' })).draft, ' next')
-    assert.strictEqual(receive({ ...typing, draft: 'sent' }, facts({ draftReplaces: 1 })).typed, undefined)
-    assert.strictEqual(receive({ ...typing, sent: null }, facts({ draftReplaces: 1 })).draft, '', 'a command empties the whole field')
+    assert.strictEqual(receive(emptied, facts({ draftReplaces: 1, taken: 'sent', draft: 'sent next' })).draft, ' next')
+    assert.strictEqual(receive({ ...typing, draft: 'sent' }, facts({ draftReplaces: 1, taken: 'sent' })).typed, undefined)
+    assert.strictEqual(receive(typing, facts({ draftReplaces: 1 })).draft, '', 'a command empties the whole field')
   })
 
   it('any other draft — a command typed it, a send cleared it — replaces the field', () => {
@@ -371,6 +372,54 @@ describe('the draft the thread view draws back', () => {
     }),
   )
 
+  it.effect('two sends the field has not heard of leave neither sent draft in front of the next letters', () =>
+    Effect.gen(function* () {
+      const panel = 'p-typed-after-two-sends'
+      const s = yield* opened(panel)
+      s.fireElement(Editor, field, 'draft-input', { value: 'one', gone: 0 }).emitted(ComposerEvents.Typed({ value: 'one' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      drawComposerFacts({ panel, facts: facts({ draftReplaces: 1, taken: 'one' }), typed: false })
+      s.fireElement(Editor, field, 'draft-input', { value: 'one two', gone: 0 }).emitted(ComposerEvents.Typed({ value: ' two' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      drawComposerFacts({ panel, facts: facts({ draftReplaces: 2, taken: ' two' }), typed: false })
+      s.fireElement(Editor, field, 'draft-input', { value: 'one two!', gone: 0 }).emitted(ComposerEvents.Typed({ value: '!' }))
+      s.fireElement(Editor, field, 'draft-input', { value: 'one two!?', gone: 0 }).emitted(ComposerEvents.Typed({ value: '!?' }))
+      s.expect(field).toHaveValue('!?')
+    }),
+  )
+
+  // A press can wait (files still read, someone else typing): the send that follows takes the draft as it is by then.
+  it.effect('a send that takes the draft later than its press leaves nothing of it in the field', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-sent-later')
+      s.fireElement(Editor, field, 'draft-input', { value: 'sent', gone: 0 }).emitted(ComposerEvents.Typed({ value: 'sent' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ draft: 'sent', preparing: 1 }) }))
+      s.fireElement(Editor, field, 'draft-input', { value: 'sent more', gone: 0 }).emitted(ComposerEvents.Typed({ value: 'sent more' }))
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ draftReplaces: 1, taken: 'sent more' }) }))
+      s.expect(field).toHaveValue('')
+    }),
+  )
+
+  it.effect('a send that failed gives its words back once, and a command then empties the whole field', () =>
+    Effect.gen(function* () {
+      const panel = 'p-send-failed'
+      const s = yield* opened(panel)
+      const draw = (next: ComposerFacts) => {
+        drawComposerFacts({ panel, facts: next, typed: false })
+        s.subscription('facts', ComposerMessage.Received({ facts: next }))
+      }
+      s.fireElement(Editor, field, 'draft-input', { value: 'sent', gone: 0 }).emitted(ComposerEvents.Typed({ value: 'sent' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      draw(facts({ draftReplaces: 1, taken: 'sent' }))
+      draw(facts({ draftReplaces: 2, draft: 'sent' }))
+      s.expect(field).toHaveValue('sent')
+      s.fireElement(Editor, field, 'draft-input', { value: 'sent more', gone: 1 }).emitted(ComposerEvents.Typed({ value: 'sent more' }))
+      draw(facts({ draftReplaces: 3 }))
+      s.expect(field).toHaveValue('')
+    }),
+  )
+
   // Both the send's empty draft and the field's own count take the sent text off: together they must do it once.
   it.effect.each([
     { name: 'other words', sent: 'sent', field: 'sent next', kept: ' next' },
@@ -381,7 +430,7 @@ describe('the draft the thread view draws back', () => {
       const s = yield* opened(panel)
       s.fireElement(Editor, field, 'draft-input', { value: given.sent, gone: 0 }).emitted(ComposerEvents.Typed({ value: given.sent }))
       s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
-      const next = facts({ draftReplaces: 1 })
+      const next = facts({ draftReplaces: 1, taken: given.sent })
       drawComposerFacts({ panel, facts: next, typed: false })
       s.fireElement(Editor, field, 'draft-input', { value: given.field, gone: 0 }).emitted(ComposerEvents.Typed({ value: given.kept }))
       s.subscription('facts', ComposerMessage.Received({ facts: next }))

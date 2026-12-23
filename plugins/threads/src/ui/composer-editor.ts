@@ -129,6 +129,16 @@ const historyKey = (event: KeyboardEvent): 'undo' | 'redo' | null => {
 
 const plainKey = (event: KeyboardEvent) => !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing
 
+/** The sent drafts a field gives up: how many so far, and the text of the last ones. */
+interface SentDrafts {
+  readonly count: number
+  readonly texts: ReadonlyArray<string>
+}
+
+/** The sent drafts still in front of the words of a field that gave up `reached` of them. */
+export const inFront = (gone: SentDrafts, reached: number): ReadonlyArray<string> =>
+  reached >= gone.count ? [] : gone.texts.slice(Math.max(0, gone.texts.length - (gone.count - reached)))
+
 export class ComposerEditor extends HTMLElement {
   static readonly tag = composerEditorTag
   static readonly drafted = composerDrafted
@@ -159,7 +169,7 @@ export class ComposerEditor extends HTMLElement {
   #current: DraftState = { value: '', selection: [0, 0] }
   /** The last step recorded is a word being typed: the next letter joins it, as a browser's Undo groups typing. */
   #typingWord = false
-  /** How many sent drafts the field gave up (`sentDraft`); every draft it reports says so. */
+  /** How many sent drafts the field gave up (`sentDrafts`); every draft it reports says so. */
   #gone = 0
   /** The selection when the edit under way began: where Undo puts the caret back. */
   #before: readonly [number, number] | null = null
@@ -231,14 +241,14 @@ export class ComposerEditor extends HTMLElement {
   }
 
   /**
-   * A send went through: the field gives up the draft that was sent and keeps the words typed after it, with their caret
-   * and Undo history. Set before `value`, which then finds the field as it wants it.
+   * Sends went through: the field gives up the drafts it still holds of them and keeps the words typed after, with their
+   * caret and Undo history. Set before `value`, which then finds the field as it wants it.
    */
-  set sentDraft(sent: { readonly count: number; readonly text: string }) {
-    if (sent.count === this.#gone) return
+  set sentDrafts(sent: SentDrafts) {
+    const front = inFront(sent, this.#gone).join('')
     this.#gone = sent.count
     const value = this.value
-    if (sent.text !== '' && value !== sent.text && value.startsWith(sent.text)) this.#dropSent(sent.text, value.slice(sent.text.length))
+    if (front !== '' && value !== front && value.startsWith(front)) this.#dropSent(front, value.slice(front.length))
   }
 
   #dropSent(sent: string, next: string) {

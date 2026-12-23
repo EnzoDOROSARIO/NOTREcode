@@ -17,6 +17,8 @@ export const ComposerFacts = Schema.Struct({
   draft: Schema.String,
   /** How many times the thread view replaced the draft outside the field's typing: a send cleared it, a command typed it. */
   draftReplaces: Schema.Number,
+  /** The draft the last replacement took to send it, null when that replacement was no send. */
+  taken: Schema.NullOr(Schema.String),
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
   /** The draft is an earlier message ↑ recalled, unedited: ↑ and ↓ walk the recall (`composer-recall.ts`). */
   recalling: Schema.Boolean,
@@ -40,6 +42,7 @@ const emptyFacts: ComposerFacts = {
   opened: 0,
   draft: '',
   draftReplaces: 0,
+  taken: null,
   recalling: false,
   busy: false,
   subagentWorking: false,
@@ -55,6 +58,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.threadId === right.threadId &&
   left.opened === right.opened &&
   left.draftReplaces === right.draftReplaces &&
+  left.taken === right.taken &&
   left.draftCaret === right.draftCaret &&
   left.recalling === right.recalling &&
   left.busy === right.busy &&

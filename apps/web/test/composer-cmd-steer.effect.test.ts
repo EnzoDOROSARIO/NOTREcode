@@ -23,6 +23,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   opened: 0,
   draft: '',
   draftReplaces: 0,
+  taken: null,
   recalling: false,
   busy: false,
   subagentWorking: false,
