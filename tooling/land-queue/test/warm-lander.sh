@@ -12,6 +12,12 @@
 #                             LANDER_POLLS=<path> each poll notes itself
 #                             as <path>.<function>, so a stub can wait until the gate waits
 # The process ends when this stub does, however it ends: it reads fd 9, which only the stub holds. Start a gate with `9>&-`.
+# A landing gate runs these stubs too, and what it exports for its own run is not their fake gate's: above its load limit
+# the m1 gate's SHARD_LOCAL_MAX_WORKERS=4 answered a check that no cap was set (2026-12-23). stub-parts.ts plants such values.
+# Only the stub's own first load drops them: a gate's shell loads this file again, after its script set its own.
+if [ -z "${WARM_LANDER_TEST:-}" ]; then
+  for v in $(compgen -e); do case $v in LAND_* | LANDER_* | LANDQ_* | SHARD_* | RERUN_*) unset "$v" ;; esac; done; unset v
+fi
 export WARM_LANDER_TEST; WARM_LANDER_TEST=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 warm_lander_start() {

@@ -6,6 +6,18 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 /** A bound for a gate that hangs: a part takes a tenth of it on a loaded host. */
 const timeout = 120_000
 
+/** What a real gate may export to its tests: a stub that reads one of these judges the host, not its fake gate. */
+const outerGate = {
+  LANDER_CONFIG: '/nonexistent/lander.conf',
+  LAND_MAX_WORKERS: '3',
+  LAND_NO_SHARD: '1',
+  LAND_VITEST_CACHE_DIR: '/nonexistent/vitest',
+  LANDQ_TOKEN: 'outer-gate',
+  RERUN_SHARDS: '/nonexistent/shards',
+  SHARD_HOSTS_FILE: '/nonexistent/hosts.tsv',
+  SHARD_LOCAL_MAX_WORKERS: '3',
+}
+
 interface Part {
   readonly part: string
   /** How many checks the part makes: one that ran fewer is red. */
@@ -26,6 +38,7 @@ export const stubParts = (stub: string, parts: Readonly<Record<string, Part>>) =
               stdin: 'ignore',
               stdout: 'pipe',
               stderr: 'pipe',
+              env: outerGate,
               extendEnv: true,
             }),
           )
