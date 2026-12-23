@@ -7,9 +7,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * `triage` in `land-git.sh` reruns a red on main and alone at the same time. The stub's fake reruns wait for files the stub
  * writes, so a lander that runs one after the other fails it; the refusals it checks need both answers.
  */
-/** The stub's parts and their checks. Each triage is a dozen Node starts: all in one row took 94 s on a loaded Linux host. */
+/** The stub's parts and their checks. Each triage is a dozen Node starts: on cachyos at load 11 to 13 the parts took 147 s in a row. */
 const parts = { one: 8, both: 3, end: 2, system: 4, cap: 6 }
-const timeout = 120_000
+/** Two parts at a time took half of that; a host twice as loaded still ends in time. */
+const timeout = 240_000
 const lander = new URL('../land-git.sh', import.meta.url).pathname
 const stub = new URL('./triage-beside-stub.sh', import.meta.url).pathname
 

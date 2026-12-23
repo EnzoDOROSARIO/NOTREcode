@@ -12,6 +12,8 @@ SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'touch "$T/go.main" "$T/go.alone" "$T/go.install"; rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+# The longest a signal may take, never a measure of speed: at load 19 both reruns had started after 8.7 s, at 24 after more than 10.
+START=60
 until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export W=$T/work G=$T/x/gates T SETUPDIR
@@ -58,14 +60,17 @@ esac
 EOF
 chmod +x "$T/bin/"* "$T/rr.sh"
 A=apps/a.test.ts B=apps/b.test.ts
-# begin <reds of the gate> / <red on main> / <red alone>: starts the triage in the background; done.gate marks its end.
-begin() {
-  # The case before this one ends first, whatever it still waits for: a late gate would write into this one's files.
+# clean: the case before ends first, whatever it still waits for: a late gate would write into the next one's files.
+clean() {
   touch "$T/go.main" "$T/go.alone" "$T/go.install"
   [ -n "${GATE:-}" ] && wait "$GATE"
-  until_ok 15 '[ ! -e "$T/x/main.rerun.pid" ]'
-  rm -f "$T"/started.* "$T"/ended.* "$T"/go.* "$T"/queue.* "$T/done.gate" "$G"/* "$KR" "$FLAKES"; : >"$KR"
+  until_ok $START '[ ! -e "$T/x/main.rerun.pid" ]'
+  rm -f "$T"/started.* "$T"/ended.* "$T"/go.* "$T"/queue.* "$T/order" "$T/done.gate" "$G"/* "$KR" "$FLAKES"; : >"$KR"
   touch "$T/go.install"
+}
+# begin <reds of the gate> / <red on main> / <red alone>: starts the triage in the background; done.gate marks its end.
+begin() {
+  clean
   [ -z "${KNOWN:-}" ] || printf 'main %s x\n%s\n' "$(git -C "$W" rev-parse HEAD)" "$KNOWN" >"$KR"
   printf '%s\n' $2 >"$T/red.main"; printf '%s\n' $3 >"$T/red.alone"
   { set -- $1; printf '⎯⎯⎯ Failed Tests %s ⎯⎯⎯\n' $#; printf ' FAIL  %s > works 42ms\n' "$@"; printf ' Test Files  %s failed\n' $#; } >"$G/tests.log"
@@ -75,13 +80,13 @@ begin() {
     triage tests; printf "%s\n" "$TESTNOTE" >"$T/note"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 &
   GATE=$!
 }
-ended() { until_ok 20 '[ -e "$T/done.gate" ]'; }
+ended() { until_ok $START '[ -e "$T/done.gate" ]'; }
 passed_system() { [ "$(cat "$G/system.rc")" = 0 ]; }
 passed() { [ "$(cat "$G/tests.rc")" = 0 ]; }
 
 if want one; then
 begin $A "" ""
-check "the rerun alone starts while main's still runs" 'until_ok 10 "[ -e $T/started.main ] && [ -e $T/started.alone ]" && [ ! -e "$T/ended.main" ]'
+check "the rerun alone starts while main's still runs" 'until_ok $START "[ -e $T/started.main ] && [ -e $T/started.alone ]" && [ ! -e "$T/ended.main" ]'
 touch "$T/go.alone"
 check "a red that passes alone passes the gate without main's answer" 'ended && passed && [ ! -e "$T/ended.main" ]'
 check "it is recorded as a flake" 'grep -q "$A > works" "$FLAKES"'
@@ -89,13 +94,13 @@ check "main's rerun is stopped and leaves the worktree free" '[ ! -e "$T/x/main.
 touch "$T/go.main"
 
 begin $A $A $A
-until_ok 10 '[ -e "$T/started.main" ]'; touch "$T/go.main"
+until_ok $START '[ -e "$T/started.main" ]'; touch "$T/go.main"
 check "a red main has too passes the gate without the rerun alone's answer" 'ended && passed && [ ! -e "$T/ended.alone" ]'
 check "main's red is recorded" 'grep -q "^red $A > works" "$KR"'
 touch "$T/go.alone"
 
 begin $A "" $A
-until_ok 10 '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"
+until_ok $START '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"
 until_ok 3 '[ -e "$T/ended.alone" ]'
 check "a red that fails alone waits for main's answer" '[ ! -e "$T/done.gate" ]'
 touch "$T/go.main"
@@ -104,7 +109,7 @@ fi
 
 if want both; then
 begin $A $A $A
-until_ok 10 '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"; until_ok 3 '[ -e "$T/ended.alone" ]'; touch "$T/go.main"
+until_ok $START '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"; until_ok 3 '[ -e "$T/ended.alone" ]'; touch "$T/go.main"
 check "main's answer after the rerun alone still excuses its red" 'ended && passed'
 
 begin "$A $B" $A $A; touch "$T/go.main" "$T/go.alone"
@@ -115,12 +120,12 @@ check "one red on main and one real red refuse, naming the real one only" 'ended
 fi
 
 if want end; then
-begin $A "" $A; until_ok 10 '[ -e "$T/started.main" ]'; touch "$G/landq.deadline"
+begin $A "" $A; until_ok $START '[ -e "$T/started.main" ]'; touch "$G/landq.deadline"
 check "the queue's deadline ends the wait and refuses untriaged" 'ended && ! passed && [ -s "$G/tests.new" ]'
 touch "$T/go.main" "$T/go.alone"
 
-begin $A "" ""; rm -f "$T/go.install"; until_ok 10 '[ -e "$T/started.alone" ]'; touch "$T/go.alone"
-ended; touch "$T/go.install"; until_ok 10 '[ ! -e "$T/x/main.rerun.pid" ]'
+begin $A "" ""; rm -f "$T/go.install"; until_ok $START '[ -e "$T/started.alone" ]'; touch "$T/go.alone"
+ended; touch "$T/go.install"; until_ok $START '[ ! -e "$T/x/main.rerun.pid" ]'
 check "an install nobody needs any more ends and starts no test" 'passed && [ -e "$T/started.install" ] && { [ ! -e "$T/started.main" ] || [ -e "$T/go.main" ]; }'
 touch "$T/go.main"
 fi
@@ -140,7 +145,7 @@ system_cut() { # system_cut <red alone>: the triage of the three, with the deadl
     . "$1"; MEMBERS=(one); TESTS=""; TESTNOTE=""; SYSTEM_BOOK=$T/book.tsv
     triage system; printf "%s\n" "$TESTNOTE" >"$T/note"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 &
   GATE=$!
-  until_ok 15 '[ -e "$T/started.slow" ]'; touch "$G/landq.deadline"; ended; touch "$T/go.slow"
+  until_ok $START '[ -e "$T/started.slow" ]'; touch "$G/landq.deadline"; ended; touch "$T/go.slow"
 }
 system_cut ""
 check "the rerun of system files goes shortest first" '[ "$(tr "\n" " " <"$T/order")" = "$M $P $L " ]'
@@ -153,14 +158,14 @@ fi
 if want cap; then
 # 2026-12-23: the triage of one system file already red on main took 305 s. Its rerun on main waited in the machine's queue
 # for heavy runs behind the rerun alone, and nothing but the queue's own deadline ended either.
-begin $A $A $A; until_ok 10 '[ -e "$T/started.main" ] && [ -e "$T/started.alone" ]'
+begin $A $A $A; until_ok $START '[ -e "$T/started.main" ] && [ -e "$T/started.alone" ]'
 check "neither rerun waits in the machine's queue for heavy runs" '[ "$(cat "$T/queue.main" "$T/queue.alone" | sort -u)" = off ]'
 touch "$T/go.main" "$T/go.alone"; ended
 
 export LAND_TRIAGE_MAX=1
 begin $A $A $A
 check "the cap refuses a red nobody has answered, and names it" 'ended && ! passed && grep -qx "$A > works" "$G/tests.new" && [ -e "$G/tests.untriaged" ] && grep -q "cap on triage.*$A" "$T/note"'
-touch "$T/go.main"; until_ok 10 '[ ! -e "$T/x/main.rerun.pid" ]'
+touch "$T/go.main"; until_ok $START '[ ! -e "$T/x/main.rerun.pid" ]'
 check "main's rerun goes on past the cap: the next gate finds its answer" 'grep -q "^red $A > works" "$KR"'
 
 KNOWN=$(printf 'red %s > works\nchecked %s' $A $A) begin $A $A $A
@@ -170,7 +175,7 @@ check "a new red beside it still refuses at the cap" 'ended && ! passed && [ "$(
 touch "$T/go.main" "$T/go.alone"
 
 # Two steps red in one gate share the cap: the second gets no rerun alone once the first has used it.
-begin "" "" ""; ended; : >"$KR"; rm -f "$T"/started.* "$T"/go.* "$T/order" "$T/done.gate"; touch "$T/go.install"; echo none >"$T/slow"
+clean; : >"$T/red.main"; : >"$T/red.alone"; echo none >"$T/slow"
 for n in tests system; do { printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n'; printf ' FAIL  %s > works 42ms\n' $A; printf ' Test Files  1 failed\n'; } >"$G/$n.log"; echo 1 >"$G/$n.rc"; done
 PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
   . "$1"; MEMBERS=(one); TESTS=""; RERUN_ALONE=$T/rr.sh; TESTNOTE=""
