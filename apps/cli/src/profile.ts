@@ -38,6 +38,9 @@ export interface CliBuiltinsOptions {
   readonly builtins?: ReadonlyArray<string>
 }
 
+/** What a person gets by default, whatever one command turns on: `notre serve` and the full profile switch every capability on. */
+const fullSwitches: Readonly<Record<string, boolean>> = Object.fromEntries(capabilities.flatMap(entriesOf).map(id => [id, true]))
+
 type EntryConfigs = Types.Mutable<NonNullable<SurfaceOverlay['config']>>
 
 /**
@@ -72,6 +75,7 @@ export const cliBuiltins =
     const only = options.builtins
     return withConfigBuiltin(only === undefined ? entries : entries.filter(entry => only.includes(entry.id)), {
       enabledByDefault: options.enabled.has('config'),
+      defaults: fullSwitches,
     })
   }
 

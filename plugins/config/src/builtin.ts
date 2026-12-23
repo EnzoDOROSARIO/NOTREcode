@@ -17,7 +17,14 @@ const ConfigPluginSettings = Schema.Struct({
  */
 export const withConfigBuiltin = (
   builtins: ReadonlyArray<BuiltinPlugin>,
-  options: { readonly enabledByDefault?: boolean } = {},
+  options: {
+    readonly enabledByDefault?: boolean
+    /**
+     * The default switches the registry reports, by built-in id, when this boot's own are narrower than what a person
+     * gets: a one-shot command turns on only what it needs, and that is not what `<id>.enabled` defaults to.
+     */
+    readonly defaults?: Readonly<Record<string, boolean>>
+  } = {},
 ): ReadonlyArray<BuiltinPlugin> => {
   const entry: BuiltinPlugin = builtin({
     id: 'config',
@@ -65,8 +72,9 @@ export const withConfigBuiltin = (
         },
       ],
     },
-    load: async () => [(await import('./plugin.ts')).configPlugin({ builtins: list })],
+    load: async () => [(await import('./plugin.ts')).configPlugin({ builtins: reported })],
   })
   const list = [...builtins, entry]
+  const reported = list.map(each => ({ ...each, enabledByDefault: options.defaults?.[each.id] ?? each.enabledByDefault }))
   return list
 }
