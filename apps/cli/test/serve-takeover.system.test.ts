@@ -6,7 +6,8 @@ import { Host, OwnEntry } from '@notrecode/host'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { Lock, runNotre as notre, servedBundle, startOwnedServe } from '@notrecode/cli-testing/served'
+import { Lock, runNotre as notre, servedBundle } from '@notrecode/cli-testing/served'
+import { startOwnedServe } from '@notrecode/serve-testing/owned-serve'
 import { publishDist } from '../dist-swap.ts'
 
 /**

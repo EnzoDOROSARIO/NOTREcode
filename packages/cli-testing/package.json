@@ -13,14 +13,11 @@
     "./checkout": "./src/checkout.ts",
     "./fixture-clis": "./src/fixture-clis.ts",
     "./served": "./src/served.ts",
-    "./process": "./src/process.ts",
-    "./scratch-supervisor": "./src/scratch-supervisor.ts"
+    "./process": "./src/process.ts"
   },
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
-    "@notrecode/host": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/processes": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },

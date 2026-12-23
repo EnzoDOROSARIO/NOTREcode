@@ -630,6 +630,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/serve-testing':
+        specifier: workspace:*
+        version: link:../../packages/serve-testing
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -1458,15 +1461,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../cli-plugin
-      '@notrecode/host':
-        specifier: workspace:*
-        version: link:../host
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../kernel/test
-      '@notrecode/processes':
-        specifier: workspace:*
-        version: link:../../plugins/processes
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1916,6 +1913,21 @@ importers:
         specifier: 'catalog:'
         version: 1.5.1
 
+  packages/serve-testing:
+    dependencies:
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../cli-testing
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../host
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../../plugins/processes
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   packages/storage:
     dependencies:
       '@effect/sql-sqlite-bun':
@@ -2086,6 +2098,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
+      '@notrecode/serve-testing':
+        specifier: workspace:*
+        version: link:../serve-testing
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../ui-scenes

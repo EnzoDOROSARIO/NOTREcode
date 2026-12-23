@@ -22,9 +22,9 @@ const platformNodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)
 const entryModule = /(?:^|\/)(?:[^/]+-main|platform|node)\.tsx?$/u
 // A plugin's library code: `plugins/<plugin>/src/**`, minus those entry modules and the tests beside them.
 const pluginLibrarySource = (file: string) => /^plugins\/[^/]+\/src\//u.test(file) && sourceFile.test(file) && !testFile.test(file) && !entryModule.test(file)
-// Test files, test helpers (the test kits `packages/web-testing` and `packages/cli-testing` among them) and the fixture
+// Test files, test helpers (the test kits `packages/{web,cli,serve}-testing` among them) and the fixture
 // scripts tests spawn.
-const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|^packages\/(?:web|cli)-testing\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
+const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|^packages\/(?:web|cli|serve)-testing\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
 
 /** What one source reaches of the Node runtime, as the entries `node-adapters.ts` lists. */
 export interface NodeReach {

@@ -86,6 +86,7 @@
   "devDependencies": {
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/serve-testing": "workspace:*",
     "@playwright/test": "catalog:",
     "rolldown": "catalog:"
   }

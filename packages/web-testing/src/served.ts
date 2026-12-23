@@ -5,7 +5,7 @@ import { checkout } from './checkout.ts'
 import { launchBrowser } from './engine.ts'
 import type { Viewport } from './viewports.ts'
 import { servedBundle, spawnNode } from '@notrecode/cli-testing/served'
-import { stopSupervisorOnClose } from '@notrecode/cli-testing/scratch-supervisor'
+import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
