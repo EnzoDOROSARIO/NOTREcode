@@ -24,8 +24,8 @@ import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from '../src/channel.ts'
-import { askForThread, type DeviceCredentials, RelaySocket } from '../src/client.ts'
-import { devicesAsks, devicesList, devicesRevoke, relayServe, relayStatus } from '../src/contracts.ts'
+import { askForThread, type DeviceCredentials, pairDevice, PairingLinks, RelaySocket } from '../src/client.ts'
+import { devicesAsks, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '../src/contracts.ts'
 import { ThreadLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -487,6 +487,27 @@ describe.concurrent('asking for a thread through the relay, the rest (M63)', () 
           assert.lengthOf(yield* needsAction(kernel, 'ask_left'), 0, 'and its row does not wait five minutes for it')
           const [ended] = (yield* kernel.invoke(devicesAsks, { id: 'ask_left' }).pipe(asRoot)).asks
           assert.strictEqual(ended?.status, 'expired')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a paired device that opens a thread link is told it is already let in, and nobody is asked',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation({ askTtl: '1 second' })
+          const pairing = yield* kernel.invoke(devicesPair, { expose: ['@default'] }).pipe(asRoot)
+          const device = yield* (yield* KeyIdentities).generate
+          yield* pairDevice({ link: Option.getOrThrow(PairingLinks.parse(pairing.link)), name: 'Lou', device })
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+
+          // The person's own phone, no invitation's guest: a request would let it in a second time, as a guest.
+          const asked = yield* ask({ link, role: 'viewer', name: 'Lou', device })
+          assert.strictEqual(yield* refusalOf(asked.fiber), askRefusals.already)
+          assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(asRoot)).pending, 0)
         }),
       ),
     30_000,

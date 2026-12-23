@@ -113,12 +113,16 @@ describe.concurrent('workstream intake', () => {
         assert.isDefined(files, 'the plan was created')
         yield* remote.edit(files.remoteId, { title: 'First tracker title' })
         yield* sync(false)
+        const revisions = jjRead(scratch.root, ['log', '--no-graph', '-r', '::@-', '-T', 'commit_id ++ "\\n"'])
         yield* kernel.invoke(workstreamIntake, { root: scratch.root })
+        const afterFirst = yield* revisions
         yield* remote.edit(files.remoteId, { title: 'Second tracker title' })
         yield* sync(false)
         const second = yield* kernel.invoke(workstreamIntake, { root: scratch.root })
         assert.strictEqual(second.amended, true, 'the open window is amended, not duplicated')
         assert.deepStrictEqual(second.files, ['plans/work/files.md'])
+        // Every author counts: a second revision would be written as the person, not as the sync.
+        assert.lengthOf((yield* revisions).split('\n'), afterFirst.split('\n').length, 'no revision was added')
         const log = yield* jjRead(scratch.root, ['log', '--no-graph', '-r', 'author("sync@notrecode.local")', '-T', 'commit_id'])
         assert.lengthOf(log.trim().split('\n').filter(Boolean), 1, 'still one notre-sync revision')
         const text = yield* jjRead(scratch.root, ['file', 'show', 'root-file:plans/work/files.md'])
