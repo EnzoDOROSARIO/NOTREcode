@@ -488,7 +488,8 @@ export class LivePage extends Finder {
     for (const listener of this.#listeners.get(event) ?? []) listener(payload)
   }
   on(event: string, listener: Listener): Page {
-    if (event !== 'pageerror' && event !== 'console' && event !== 'close' && event !== 'websocket') throw new NeedsBrowser(`page.on('${event}')`)
+    if (event !== 'pageerror' && event !== 'console' && event !== 'close' && event !== 'load' && event !== 'websocket')
+      throw new NeedsBrowser(`page.on('${event}')`)
     this.#listeners.set(event, [...(this.#listeners.get(event) ?? []), listener])
     return this.#handed
   }
@@ -545,6 +546,7 @@ export class LivePage extends Finder {
       else globalThis.history.replaceState(null, '', place)
       for (const run of this.#before) await run()
       await this.#document.mount()
+      this.emit('load', this.#handed)
     })
     return this.#loading
   }

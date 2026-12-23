@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { click, fill, openSession, openSettings, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -253,7 +255,7 @@ describe('Settings > Plugins and the first-run screen', () => {
       "a plugin's Versions tab lists its change notes, the unread ones marked",
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
@@ -268,9 +270,7 @@ describe('Settings > Plugins and the first-run screen', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process and one Chromium; every wait is a DOM signal, so this deadline only bounds a hung run (measured
-      // 30–65 s on the fleet with the plugin-manager island transformed on first open).
-      120_000,
+      liveTimeout,
     )
   })
 })
