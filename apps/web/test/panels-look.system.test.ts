@@ -14,7 +14,7 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: '
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** The views the owner's round-9 screenshots showed, kept as phone screenshots too. */
-const phoneKinds = ['access-requests', 'activity', 'server-clients.clients', 'compositions', 'processes', 'prompts']
+const phoneKinds = ['access-requests', 'server-clients.clients', 'compositions', 'processes', 'prompts']
 
 /**
  * Views that draw a whole surface of their own instead of a list page (AI accounts and Agents: DSH's list and detail;

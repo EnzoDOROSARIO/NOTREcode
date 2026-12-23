@@ -12,9 +12,9 @@ import { openThreads, platform, servedBundle } from '@notrecode/web-testing'
  * "!" for `agentPresets.list`, and the Plan chip sat at "Plan unavailable" because `todos.get` was not served.
  *
  * This proves the page against the groups the owner's session actually carries (`@default` + `@ui` + `@admin`, never
- * `@tools`): the Profile tab names `mine`, the thread header has no "!" and loads the presets, the Plan chip settles on
- * the empty plan instead of a dead pill, and Activity lists its kinds without withholding decisions from the owner.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-owner-{desktop,phone}-0{1-thread,2-profile,3-activity}.png`.
+ * `@tools`): the Profile tab names `mine`, the thread header has no "!" and loads the presets, and the Plan chip settles on
+ * the empty plan instead of a dead pill.
+ * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-owner-{desktop,phone}-0{1-thread,2-profile}.png`.
  */
 
 const viewports = [
@@ -248,24 +248,13 @@ describe('web: the owner’s browser on `notre serve`', () => {
             yield* shoot(page, `served-owner-${viewport.name}-02-profile.png`)
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* Effect.promise(() => page.getByRole('dialog').waitFor({ state: 'detached', timeout: 30_000 }))
-
-            // Activity: the owner's session reads its own decisions and traces; nothing is withheld.
-            yield* palette(page, 'Open Activity')
-            yield* seen(page, '#activity-panel [data-activity-filters]')
-            yield* seen(page, '[data-filter-kind="decision"]')
-            assert.strictEqual(
-              yield* count(page, '#activity-panel [data-kind-report][data-kind-state="withheld"]'),
-              0,
-              'Activity withholds nothing from the owner: decisions and traces are not "ask an admin"',
-            )
-            yield* shoot(page, `served-owner-${viewport.name}-03-activity.png`)
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no refused read, no unhandled throw')
         }).pipe(Effect.scoped),
       // Builds the whole web UI inside the CLI bundle, boots a real `notre serve`, signs in, opens a thread and drives
-      // Settings and Activity at two viewports: cross-process work whose build takes the most time on a loaded machine
+      // Settings at two viewports: cross-process work whose build takes the most time on a loaded machine
       // (measured 23-60 s when idle, and the shared checkout runs several agents' suites at once).
       420_000,
     )

@@ -1886,14 +1886,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
             .attr('data-wb-kind', panel?.kind)
             .attr('data-wb-title-room', titleRow?.room)
-            // A panel page's header grip starts the tab gesture; a tile marked `data-grip="<kind>"` is a panel source (PP1).
-            .on('pointerdown', pointer => {
-              const kind = document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-grip]')?.getAttribute('data-grip')
-              if (!kind) return undefined
-              return kind === 'tab'
+            // A panel page's header grip starts the tab gesture.
+            .on('pointerdown', pointer =>
+              document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-grip]')?.getAttribute('data-grip') === 'tab'
                 ? wrap(LayoutMessage.PressedTab({ panel: group.active, x: pointer.x, y: pointer.y, button: pointer.button }))
-                : wrap(LayoutMessage.PressedSource({ source: { kind, params: {} }, x: pointer.x, y: pointer.y }))
-            })
+                : undefined,
+            )
             .children(titleRow?.view ?? null, panel !== undefined && keyedBody(panel), overlayFor(group)),
         )
     }
