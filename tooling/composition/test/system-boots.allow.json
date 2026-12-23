@@ -51,7 +51,7 @@
     "apps/web/test/dock-fit.system.test.ts": 1,
     "apps/web/test/dock-r33.system.test.ts": 1,
     "apps/web/test/dock-review.system.test.ts": 1,
-    "apps/web/test/dock-tab-reveal.system.test.ts": 2,
+    "apps/web/test/dock-tab-reveal.system.test.ts": 1,
     "apps/web/test/draft-serve-restart.system.test.ts": 1,
     "apps/web/test/drag-handles.system.test.ts": 1,
     "apps/web/test/drop-files.system.test.ts": 1,

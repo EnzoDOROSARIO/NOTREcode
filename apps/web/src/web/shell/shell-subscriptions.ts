@@ -165,9 +165,8 @@ let rowPress: typeof import('./row-press.ts') | undefined
 const rowLookup = (registry: ShellRegistry) => ({ kinds: registry.rowKinds, editable })
 
 /**
- * A phone's long press on such a row is Mod+. on it: the same command, opened as a sheet. On a switcher tab or a rail
- * view it opens the tab's menu, hung from that item (`wb-switch-<panel>`, docklayout's `switchId`, or `wb-tab-<panel>`),
- * and on a rail folder the folder's menu, as iOS's and Android's tab switchers do.
+ * A phone's long press on such a row is Mod+. on it: the same command, opened as a sheet. On a rail view it
+ * opens the tab's menu, hung from that item (`wb-tab-<panel>`), and on a rail folder the folder's menu, as iOS's and Android's tab switchers do.
  */
 const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
   Stream.unwrap(
@@ -183,10 +182,7 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
             Stream.map(pressed =>
               ShellMessage.GotPanelsMessage({
                 message: LayoutMessage.ToggledMenu({
-                  menu:
-                    pressed._tag === 'RailFolder'
-                      ? `folder:${pressed.folder}`
-                      : TabMenu.keyFor(pressed.panel, pressed._tag === 'Switch' ? `wb-switch-${pressed.panel}` : `wb-tab-${pressed.panel}`),
+                  menu: pressed._tag === 'RailFolder' ? `folder:${pressed.folder}` : TabMenu.keyFor(pressed.panel, `wb-tab-${pressed.panel}`),
                 }),
               }),
             ),

@@ -118,7 +118,7 @@ const paneStyleDebt = (text: string): PaneStyleDebt => {
  */
 export const paneBaseline: ReadonlyMap<string, PaneStyleDebt> = new Map([
   // The remaining viewport conditions belong to the header and the composer; the title's phone shape, the message padding
-  // and the rail follow the pane, and the switcher room the dock counts.
+  // and the rail follow the pane.
   ['plugins/threads/src/ui/thread-panel-part.ts', { duration: 0, viewport: 7 }],
   ['plugins/inbox/src/ui/notifications.ts', { duration: 0, viewport: 0 }],
   ['apps/web/src/web/views/status-marks.ts', { duration: 0, viewport: 0 }],

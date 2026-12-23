@@ -924,10 +924,6 @@ const styles = {
     // runs out, the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many
     // fit and the rest move into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
     // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
-    // The dock's phone switcher folds to this bar's end ([tab icon] [×] [More panels], `plugins/docklayout`): its room.
-    // A thread's bar names the thread itself, so that switcher keeps More panels alone there and the title takes the
-    // strip's room; the layout counts the room once (`--wb-panel-bar-room`), for this bar to keep.
-    phoneLayout: { $raw: { paddingRight: 'var(--wb-panel-bar-room, 8px)' } },
     phone: {
       minHeight: '52px',
       // The title starts the row (the bottom bar is the way around), on the page's 16 px edge; the ⋯ keeps 8 px.

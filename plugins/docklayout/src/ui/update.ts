@@ -20,7 +20,7 @@ import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
 
-/** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
+/** The preset's `phone` condition: below it the layout shows one panel at a time. */
 const phoneQuery = '(max-width: 767px)'
 
 /** Scrolls a control into view with the chunk that measures it; a chunk that does not load leaves the scroll where it is. */
@@ -263,16 +263,13 @@ const documentOf = (model: { readonly layout: Layout }): LayoutDocument => ({ ve
 const deviceDocumentOf = (model: { readonly layout: Layout; readonly preset: string | null }): LayoutDocument =>
   model.preset === null ? documentOf(model) : { ...documentOf(model), preset: model.preset }
 
-/**
- * The control that shows a panel: a strip's tab, or a phone's switcher item (a phone draws no tabs at all, so focusing
- * the tab there would leave the keyboard where it was).
- */
-const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch="${panel}"]` : `[data-wb-tab="${panel}"]`)
+/** What stands for a panel on the page: its tab in a strip or a rail, or its body on a phone, which draws no tabs. */
+const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-body="${panel}"]` : `[data-wb-tab="${panel}"]`)
 
 /** The focus an open runs: the panel's tab, then on a desktop the view's first field once drawn (a phone's keyboard would cover it). */
 const focusOpened = (panel: string, phone: boolean, reopen = false) =>
   FocusSelector.make({
-    selector: phone && reopen ? `[data-wb-body="${panel}"]` : tabSelector(panel, phone),
+    selector: tabSelector(panel, phone),
     ...(!phone || reopen ? { opened: panel } : {}),
   })
 
@@ -845,7 +842,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
       const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
       const shown = retarget ? Layouts.retargetPanel(kept, { panel: existing.id, params }) : kept
-      // On a phone the switcher can be closed. An explicit reopen can still focus the search in the visible body.
+      // A phone draws no tab to focus. An explicit reopen can still focus the search in the visible body.
       return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone, reuse)])
     }
     const into = openTarget(model)
@@ -1444,8 +1441,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     keyState.closing = model.closing !== null
     return [
       Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
-      // The window's own resize, which the breakpoint query above does not see: a strip narrows while the phone's
-      // panel switcher stays off, and the shown tab has to come back into view. The stream outlives the Model it was
+      // The window's own resize, which the breakpoint query above does not see: a strip narrows while the page
+      // stays wider than a phone, and the shown tab has to come back into view. The stream outlives the Model it was
       // made from, so it reads the breakpoint at each resize: a captured `model.phone` would undo the query's switch.
       Subscription.make(
         'docklayout-resize',

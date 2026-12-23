@@ -2,8 +2,8 @@
 const revealInset = 4
 
 /**
- * Scrolls the control into view inside its own scroller, and only as far as it needs: a strip of tabs or a phone's
- * switcher moves, the page and the panel under it never do (`scrollIntoView` would move all three).
+ * Scrolls the control into view inside its own scroller, and only as far as it needs: a strip of tabs or a
+ * rail moves, the page and the panel under it never do (`scrollIntoView` would move all three).
  */
 export const revealInside = (element: HTMLElement) => {
   const scroller = scrollableAround(element)
@@ -21,7 +21,7 @@ export const revealInside = (element: HTMLElement) => {
   }
 }
 
-/** The nearest ancestor of a control that hides part of itself and scrolls: a tab strip, a rail, a switcher. */
+/** The nearest ancestor of a control that hides part of itself and scrolls: a tab strip, a rail. */
 const scrollableAround = (element: HTMLElement): HTMLElement | undefined => {
   for (let node = element.parentElement; node !== null; node = node.parentElement) {
     const hides = node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight
