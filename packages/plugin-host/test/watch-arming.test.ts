@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Option } from 'effect'
+import { Effect, Fiber, FileSystem, Option, Stream } from 'effect'
 import { born, greet } from './fixtures.ts'
 import { expectTag, platform, untilOutcome, workspace } from './workspace.ts'
 
@@ -44,6 +44,30 @@ describe('the plugin watcher arming', () => {
       // The watch still reports what lands after it armed: the reconcile is one read, not a replacement for events.
       yield* ws.write('installation', 'born.plugin.ts', { id: 'born', born: true })
       const added = yield* expectTag(yield* untilOutcome(Effect.void, outcomes), 'Reloaded')
+      assert.deepStrictEqual(added.changes.added, ['born'])
+      assert.isNumber(yield* kernel.invoke(born, {}))
+
+      yield* Fiber.interrupt(watcher)
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a file that lands after the arm-time read, before events flow, is loaded without a second save', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi' })
+      const { kernel, host } = yield* ws.boot()
+      const outcomes = yield* host.subscribe
+      // macOS for the first milliseconds of an `fs.watch`: ready is reported, and a write fires nothing. Only one source
+      // arms, since the other's arm-time read would find the late file as well.
+      const silent = FileSystem.WatchBackend.of({
+        register: (directory, _stat, options) =>
+          Option.some(directory.endsWith('installation') ? Stream.unwrap(Effect.sync(() => (options?.onReady?.(), Stream.never))) : Stream.never),
+      })
+      const watcher = yield* Effect.forkChild(host.watch.pipe(Effect.provideService(FileSystem.WatchBackend, silent)))
+      // The arm-time read is over once it reports the file that was already there.
+      yield* expectTag(yield* untilOutcome(Effect.void, outcomes), 'Reloaded')
+
+      const added = yield* expectTag(yield* untilOutcome(ws.write('installation', 'born.plugin.ts', { id: 'born', born: true }), outcomes), 'Reloaded')
       assert.deepStrictEqual(added.changes.added, ['born'])
       assert.isNumber(yield* kernel.invoke(born, {}))
 
