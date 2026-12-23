@@ -15,7 +15,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
-import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch, withStore } from './harness.ts'
+import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch, sentinel, withEnv, withStore } from './harness.ts'
 
 // Each test spawns several Node processes (the fake CLIs, one per status or quota read); on a loaded machine a cold
 // `node` start alone can take a few hundred milliseconds.
@@ -54,6 +54,7 @@ const profiles: FakeProfiles = {
   'opencode-1': { loggedIn: true },
   'opencode-2': { loggedIn: false },
   'opencode-old': { loggedIn: true, usageEndpoint: 'missing' },
+  'copilot-1': { loggedIn: true, premiumUsed: 180 },
   'claude-r': { loggedIn: true },
   // Answers get_usage well after a select's deadline in these tests.
   'claude-slow': { loggedIn: true, fiveHour: 20, sevenDay: 20, resetsAt, usageDelayMs: 1_500 },
@@ -129,7 +130,7 @@ describe('status through the official CLIs, one profile per account', () => {
 
 describe('quota through the official CLIs', () => {
   it.live(
-    "Claude's get_usage, Codex's app-server rate limits and OpenCode's usage limits become windows; kinds without a source are unknown",
+    "Claude's get_usage, Codex's app-server rate limits and OpenCode's usage limits and Copilot's monthly allowance become windows",
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* kernelWithFakes()
@@ -166,10 +167,17 @@ describe('quota through the official CLIs', () => {
         const old = yield* kernel.invoke(accountsQuota, { account: 'opencode-old' })
         assert.deepInclude(old, { state: 'unknown', remainingPercent: null })
         assert.match(old.reason ?? '', /2\.2\.0/)
-        // Copilot has no non-interactive usage source: unknown, with the reason.
         const copilot = yield* kernel.invoke(accountsQuota, { account: 'copilot-1' })
-        assert.deepInclude(copilot, { state: 'unknown', remainingPercent: null })
-        assert.match(copilot.reason ?? '', /interactively/)
+        assert.deepInclude(copilot, { state: 'known', exhausted: false, remainingPercent: 40 })
+        assert.deepInclude(copilot.windows[0], { id: 'premium_interactions', used: 180, limit: 300, resetsAt: Date.UTC(2027, 0, 1) })
+        // Signed in by a token reference: the CLI gets the token as a turn does, and nothing recorded carries it.
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-token', kind: 'copilot', secret: 'secret:COPILOT_TEST_TOKEN' })
+        const byToken = yield* kernel.invoke(accountsQuota, { account: 'copilot-token' }).pipe(withEnv({ COPILOT_TEST_TOKEN: sentinel }))
+        assert.deepInclude(byToken, { state: 'known', remainingPercent: 100 })
+        assert.notInclude(JSON.stringify(byToken), sentinel)
+        const unresolved = yield* kernel.invoke(accountsQuota, { account: 'copilot-token' }).pipe(withEnv({}))
+        assert.deepInclude(unresolved, { state: 'unknown' })
+        assert.match(unresolved.reason ?? '', /secret:COPILOT_TEST_TOKEN could not be resolved/)
       }),
     spawns,
   )

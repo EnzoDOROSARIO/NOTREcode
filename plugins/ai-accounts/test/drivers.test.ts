@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Option } from 'effect'
+import { Option, type Schema } from 'effect'
 import type { Account, Candidate } from '../src/contracts.ts'
 import { drivers, profileEnvironment, ShellCommands } from '../src/drivers.ts'
 import { rankBy } from '../src/strategies.ts'
@@ -339,8 +339,65 @@ describe('quota parsing', () => {
     assert.isTrue(Option.isNone(probe.parse(['not json'])))
   })
 
-  it('Copilot and Vibe expose no sanctioned quota source and say so', () => {
-    assert.isNull(drivers.copilot.quota)
+  it("Copilot's account.getQuota: the monthly allowance used, its limit and the reset, with billed extra usage apart", () => {
+    const probe = drivers.copilot.quota
+    assert.isNotNull(probe)
+    if (probe === null) return
+    assert.isTrue(probe.framed)
+    const reply = (premium: Schema.JsonObject) =>
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        result: { quotaSnapshots: { chat: { isUnlimitedEntitlement: true }, premium_interactions: premium } },
+      })
+    const premium = {
+      isUnlimitedEntitlement: false,
+      entitlementRequests: 300,
+      usedRequests: 180,
+      usageAllowedWithExhaustedQuota: false,
+      remainingPercentage: 40,
+      overage: 0,
+      overageAllowedWithExhaustedQuota: false,
+      resetDate: '2027-01-01T00:00:00.000Z',
+    }
+    assert.isFalse(probe.done(JSON.stringify({ jsonrpc: '2.0', method: 'session.event', params: {} })))
+    assert.isTrue(probe.done(reply(premium)))
+    const reading = Option.getOrThrow(probe.parse([reply(premium)]))
+    assert.deepStrictEqual(reading.windows, [
+      {
+        id: 'premium_interactions',
+        label: 'Monthly allowance',
+        kind: 'monthly',
+        usedPercent: 60,
+        resetsAt: Date.UTC(2027, 0, 1),
+        windowMinutes: 43_200,
+        used: 180,
+        limit: 300,
+      },
+    ])
+    assert.strictEqual(reading.extraUsage?.enabled, false)
+    // GitHub bills past the plan: the plan guard reads this and stops the account first.
+    const billed = Option.getOrThrow(probe.parse([reply({ ...premium, usedRequests: 310, overage: 10, overageAllowedWithExhaustedQuota: true })]))
+    assert.strictEqual(billed.windows[0]?.usedPercent, 100)
+    assert.deepInclude(billed.extraUsage, { enabled: true, used: 10 })
+    const unlimited = Option.getOrThrow(probe.parse([reply({ ...premium, isUnlimitedEntitlement: true, entitlementRequests: -1 })]))
+    assert.deepInclude(unlimited.windows[0], { usedPercent: 0, label: 'Monthly allowance (unlimited)' })
+    assert.notProperty(unlimited.windows[0], 'limit')
+  })
+
+  it('a Copilot CLI that gives no monthly allowance says so and names the page that does', () => {
+    const probe = drivers.copilot.quota
+    assert.isNotNull(probe)
+    if (probe === null) return
+    const failed = Option.getOrThrow(probe.parse([JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'Not authenticated' } })]))
+    assert.isTrue(failed.missed)
+    assert.match(failed.unavailable ?? '', /Not authenticated.*github\.com\/settings\/billing/)
+    const none = Option.getOrThrow(probe.parse([JSON.stringify({ jsonrpc: '2.0', id: 1, result: { quotaSnapshots: {} } })]))
+    assert.lengthOf(none.windows, 0)
+    assert.match(none.unavailable ?? '', /no monthly allowance.*github\.com\/settings\/billing/)
+  })
+
+  it('Vibe exposes no sanctioned quota source and says so', () => {
     assert.isNull(drivers.vibe.quota)
     assert.match(drivers.vibe.quotaUnknown, /cannot read Vibe & Studio or API credit.*interactive footer/)
   })

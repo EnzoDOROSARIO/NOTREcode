@@ -45,6 +45,27 @@ describe('a CLI probe bounds what it keeps', () => {
     }),
   )
 
+  it.live('reads Content-Length messages when they arrive, with no newline between them', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const kernel = yield* makeKernel([]).pipe(Effect.orDie)
+        const output = yield* CliRunners.local(spawner)
+          .run({
+            binary: process.execPath,
+            args: [fixture, 'framed'],
+            environment: {},
+            framed: true,
+            stdin: ['{"id":1}'],
+            done: message => message.includes('"id":1'),
+            timeout: '8 seconds',
+          })
+          .pipe(Effect.provideService(Kernel, kernel))
+        assert.deepStrictEqual(output.stdout, ['{"method":"hello"}', '{"id":1,"name":"é"}'])
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   // The endless fixture is killed after the probe's bound, so this test's 10 s budget covers process start and the kill.
   it.live(
     'a CLI that writes forever with no newline ends at its timeout instead of growing the heap',

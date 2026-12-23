@@ -511,6 +511,46 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // The visual council, 2026-12-24: `5,234 left` named no total, `7d 22h` no reset day, and the row said `Not checked` beside both.
+  it.effect('scene: a count of units says the share and how many are left, how many of how many are used and when it resets, and is no unchecked account', () =>
+    Effect.gen(function* () {
+      const resetsAt = readAt + 8 * 24 * hour
+      const day = new Date(resetsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+      const allowance = { id: 'premium_interactions', label: 'Monthly allowance', kind: 'monthly' as const, usedPercent: 25.2, windowMinutes: 43_200 }
+      const copilot = (at: number): AccountView => ({
+        ...view('copilot-1', { kind: 'copilot', displayName: 'GitHub Copilot 1' }),
+        auth: null,
+        quota: {
+          account: 'copilot-1',
+          state: 'known',
+          windows: [{ ...allowance, resetsAt: at, used: 1_766, limit: 7_000 }],
+          extraUsage: null,
+          exhausted: false,
+          exhaustedUntil: null,
+          limitedRoutes: [],
+          remainingPercent: 74.8,
+          reason: null,
+          checkedAt: readAt,
+        },
+      })
+      const cell = Locator.inside(Locator.attr('data-account-row', 'copilot-1'), Locator.attr('data-account-window', 'premium_interactions'))
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(resetsAt)], recovery: [], now: readAt, focus: '' }))
+        .expect(cell)
+        .toHaveText(`75% · 5,234 left1,766 of 7,000 used8d 0h · ${day}`)
+        .expect(Locator.inside(Locator.attr('data-account-row', 'copilot-1'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('')
+        .expect(Locator.attr('data-account-row', 'copilot-1'))
+        .toHaveText(/Signed in/)
+
+      const last = yield* fresh()
+      last
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(readAt + 5 * hour)], recovery: [], now: readAt, focus: '' }))
+        .expect(cell)
+        .toHaveText(/^75% · 5,234 left1,766 of 7,000 used5h 0m · /)
+    }),
+  )
+
   it.effect('scene: a failed read says why', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

@@ -44,6 +44,8 @@ interface QuotaProbe {
   readonly args: ReadonlyArray<string>
   readonly stdin: ReadonlyArray<string>
   readonly done: (line: string) => boolean
+  /** The CLI frames its messages with `Content-Length`: each entry of `stdin` and each parsed line is one message. */
+  readonly framed?: true
   readonly parse: (lines: ReadonlyArray<string>) => Option.Option<QuotaReading>
 }
 
@@ -518,6 +520,78 @@ const opencodeDriver: Driver = {
   turnWindows: {},
 }
 
+const CopilotSnapshot = Schema.Struct({
+  isUnlimitedEntitlement: Schema.Boolean,
+  entitlementRequests: Schema.Number,
+  usedRequests: Schema.Number,
+  remainingPercentage: Schema.Number,
+  overage: Schema.Number,
+  overageAllowedWithExhaustedQuota: Schema.Boolean,
+  resetDate: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+const copilotQuotaRequest = 1
+const CopilotQuotaReply = Schema.Struct({
+  id: Schema.Literal(copilotQuotaRequest),
+  result: Schema.optionalKey(Schema.Struct({ quotaSnapshots: Schema.Record(Schema.String, Schema.Json) })),
+  error: Schema.optionalKey(Schema.Struct({ message: Schema.String })),
+})
+const decodeCopilotReply = Schema.decodeUnknownOption(CopilotQuotaReply)
+const decodeCopilotSnapshot = Schema.decodeUnknownOption(CopilotSnapshot)
+
+/** Where a person reads the same number when the CLI gives none. */
+const copilotUsagePage = 'https://github.com/settings/billing'
+
+/**
+ * `account.getQuota` of the Copilot CLI's own server mode (`schemas/api.schema.json`, CLI 1.0.129): the monthly
+ * allowance of the signed-in user, counted by GitHub: AI credits on today's plans, premium requests on an annual plan from
+ * before June 2026. The answer does not name its unit, so neither do the words. Chat and completions are not what a turn spends, so they are left out.
+ */
+const copilotQuota = (messages: ReadonlyArray<string>): Option.Option<QuotaReading> => {
+  for (const message of messages) {
+    const decoded = Option.flatMap(parseJson(message), decodeCopilotReply)
+    if (Option.isNone(decoded)) continue
+    if (decoded.value.error !== undefined)
+      return Option.some({
+        windows: [],
+        extraUsage: null,
+        missed: true,
+        unavailable: `The Copilot CLI could not read the monthly allowance: ${decoded.value.error.message}. See ${copilotUsagePage}`,
+      })
+    const snapshot = decodeCopilotSnapshot(decoded.value.result?.quotaSnapshots.premium_interactions)
+    if (Option.isNone(snapshot))
+      return Option.some({
+        windows: [],
+        extraUsage: null,
+        unavailable: `The Copilot CLI reports no monthly allowance for this login. See ${copilotUsagePage}`,
+      })
+    const { isUnlimitedEntitlement: unlimited, entitlementRequests: limit, usedRequests: used } = snapshot.value
+    const counted = !unlimited && limit > 0
+    return Option.some({
+      windows: [
+        {
+          id: 'premium_interactions',
+          label: unlimited ? 'Monthly allowance (unlimited)' : 'Monthly allowance',
+          kind: 'monthly',
+          usedPercent: unlimited ? 0 : clamp(counted ? (used / limit) * 100 : 100 - snapshot.value.remainingPercentage),
+          resetsAt: isoMillis(snapshot.value.resetDate),
+          windowMinutes: monthMinutes,
+          ...(counted ? { used, limit } : {}),
+        },
+      ],
+      // Usage past the plan is billed: the plan guard stops the account before them unless the owner allowed it.
+      extraUsage: {
+        enabled: snapshot.value.overageAllowedWithExhaustedQuota,
+        usedPercent: null,
+        used: snapshot.value.overage,
+        monthlyLimit: null,
+        currency: null,
+      },
+      unavailable: null,
+    })
+  }
+  return Option.none()
+}
+
 const copilotDriver: Driver = {
   kind: 'copilot',
   binary: 'copilot',
@@ -535,8 +609,18 @@ const copilotDriver: Driver = {
     'The GitHub Copilot CLI has no non-interactive status command to ask on another host; run accounts.login there once, then routing treats the account as usable.',
   login: ['login'],
   loginNote: 'Uses the browser flow on a desktop and a device code on a headless machine (force one with --device-code).',
-  quota: null,
-  quotaUnknown: 'The GitHub Copilot CLI shows premium-request usage only interactively; usage windows stay unknown.',
+  quota: {
+    args: ['--headless', '--stdio', '--no-auto-update'],
+    framed: true,
+    // `connect` is the handshake the CLI's own SDK opens with; its answer is not waited for.
+    stdin: [
+      JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'connect', params: {} }),
+      JSON.stringify({ jsonrpc: '2.0', id: copilotQuotaRequest, method: 'account.getQuota', params: {} }),
+    ],
+    done: message => Option.isSome(Option.flatMap(parseJson(message), decodeCopilotReply)),
+    parse: copilotQuota,
+  },
+  quotaUnknown: '',
   turnWindows: {},
 }
 

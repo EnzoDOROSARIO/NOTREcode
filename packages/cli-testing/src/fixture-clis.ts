@@ -3,10 +3,17 @@ import { checkout } from './checkout.ts'
 
 /**
  * A fixture profile, keyed by its directory's basename (`claude`, `codex`, `opencode`, or an account's id): whether it is
- * signed in, and what Codex reports of its weekly window (percent used, reset in epoch seconds).
+ * signed in, what Codex reports of its weekly window (percent used, reset in epoch seconds), and how much of Copilot's
+ * monthly allowance is used.
  */
 export interface FixtureProfiles {
-  readonly [profile: string]: { readonly loggedIn: boolean; readonly secondary?: number; readonly resetsAtSeconds?: number }
+  readonly [profile: string]: {
+    readonly loggedIn: boolean
+    readonly secondary?: number
+    readonly resetsAtSeconds?: number
+    readonly premiumUsed?: number
+    readonly premiumLimit?: number
+  }
 }
 
 /**
@@ -15,9 +22,15 @@ export interface FixtureProfiles {
  * installed; these shims answer the drivers' own arguments from the same `fake-cli.mjs` the ai-accounts tests use.
  * An account on its CLI's default profile runs with no variable to move its home, so each shim names its own: the
  * fixture home's profile directory, never the machine's. `#!/bin/sh` with an absolute node keeps them runnable when
- * PATH holds nothing else. Returns the directory to put on PATH (`onlyOnPath`).
+ * PATH holds nothing else. `copilot` joins them only when asked, so the other callers keep a machine without it. Returns
+ * the directory to put on PATH (`onlyOnPath`).
  */
-export const fixtureClis = Effect.fn('fixture clis')(function* (options: { readonly root: string; readonly home: string; readonly profiles: FixtureProfiles }) {
+export const fixtureClis = Effect.fn('fixture clis')(function* (options: {
+  readonly root: string
+  readonly home: string
+  readonly profiles: FixtureProfiles
+  readonly copilot?: boolean
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const bin = path.join(options.root, 'bin')
@@ -29,6 +42,7 @@ export const fixtureClis = Effect.fn('fixture clis')(function* (options: { reado
     claude: { variable: 'CLAUDE_CONFIG_DIR', directory: path.join(options.home, '.claude') },
     codex: { variable: 'CODEX_HOME', directory: path.join(options.home, '.codex') },
     opencode: { variable: 'XDG_CONFIG_HOME', directory: path.join(options.home, '.local', 'share', 'opencode', 'config') },
+    ...(options.copilot === true ? { copilot: { variable: 'COPILOT_HOME', directory: path.join(options.home, '.copilot') } } : {}),
   } satisfies Record<string, { readonly variable: string; readonly directory: string }>
   yield* fs.makeDirectory(bin, { recursive: true })
   yield* Effect.forEach(

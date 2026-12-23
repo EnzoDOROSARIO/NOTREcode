@@ -2,7 +2,7 @@ import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schedule, Schema, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, Redacted, type Result, Schedule, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
@@ -589,7 +589,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
         })
         continue
       }
-      const login = detected?.logins.find(each => each.kind === kind && each.adoptable && each.account === null && !claimed.has(each.profileDir) && !gone.some(removal => removal.profileDir === each.profileDir))
+      const login = detected?.logins.find(
+        each =>
+          each.kind === kind &&
+          each.adoptable &&
+          each.account === null &&
+          !claimed.has(each.profileDir) &&
+          !gone.some(removal => removal.profileDir === each.profileDir),
+      )
       if (login !== undefined) claimed.add(login.profileDir)
       // The note says something about the account, which is not what a row is named by (owner round 37).
       const base = {
@@ -888,14 +895,25 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (driver.quota === null) return yield* save(unknownQuota(account, driver.quotaUnknown, now))
     const { binary, prefix } = binaryOf(driver)
     const environment = environmentOf(account)
+    // A Copilot account signed in with a token reference: the CLI gets the token as a turn does, resolved at the spawn.
+    const token =
+      account.kind === 'copilot' && account.secret !== null && Option.isSome(deps.secrets)
+        ? yield* Effect.option(deps.secrets.value.resolve(account.secret))
+        : Option.none()
+    if (account.kind === 'copilot' && account.secret !== null && Option.isNone(token))
+      return yield* save(unknownQuota(account, `${account.secret} could not be resolved; check \`notre secrets list\``, now))
     // The same runner status uses: here, or the worker holding the profile, where the exchange streams through fleet.exec.
     const probe = yield* Effect.result(
       runnerFor(account)
         .run({
           binary,
-          args: [...prefix, ...driver.quota.args],
-          environment,
+          // The server mode reads a token only from the variable named to it, as the CLI's own SDK starts it.
+          args: [...prefix, ...driver.quota.args, ...(Option.isSome(token) ? ['--auth-token-env', 'COPILOT_GITHUB_TOKEN'] : [])],
+          environment: Option.isSome(token) ? { ...environment, COPILOT_GITHUB_TOKEN: Redacted.value(token.value) } : environment,
           cwd: cwdOf(account),
+          framed: driver.quota.framed,
+          // A framed server stops at the end of its input: a worker keeps it open until the answer came.
+          keepStdinOpen: driver.quota.framed,
           stdin: driver.quota.stdin,
           done: driver.quota.done,
           timeout: deps.settings.quotaReadTimeout,
@@ -1535,7 +1553,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const statusDueAt =
       awaitingSignIn.has(stored.account.id) || state.auth === null ? 0 : Math.max(state.auth.checkedAt, statusReadAt.get(stored.account.id) ?? 0) + statusTtl
     const statusDue = statusDueAt <= now
-    const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
+    // A Copilot profile naming nobody has no allowance to read: the CLI would be started for a refusal at every check.
+    const nobody = stored.account.kind === 'copilot' && state.auth?.state === 'unknown' && CopilotSignIn.namesNobody(state.auth.detail)
+    const signedOut = nobody || (!statusDue && state.auth?.state === 'unauthenticated')
     const driver = driverOf(stored.account)
     const readable =
       driver === null
@@ -1549,7 +1569,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       : undefined
     // A spent account reads its quota on the slow interval and nothing else: no status check is what lifts a spend.
     const frozen = held && !behindLanes && !laned
-    const quotaAt = readable && state.auth?.state !== 'unauthenticated' ? quotaStaleFrom : Number.POSITIVE_INFINITY
+    const quotaAt = readable && !nobody && state.auth?.state !== 'unauthenticated' ? quotaStaleFrom : Number.POSITIVE_INFINITY
     const dueAt = waitsForHold ? (heldUntil ?? now) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
     return { status: statusDue && !frozen, quota: quotaDue, dueAt }
   }

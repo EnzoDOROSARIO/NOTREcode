@@ -71,6 +71,44 @@ const flushBounded = (state: LineBuffer): ReadonlyArray<string> => {
   return kept.length === 0 ? [] : [new TextDecoder().decode(kept)]
 }
 
+const frameHeader = /content-length: *(\d+)/iu
+
+/**
+ * Splits the messages of a CLI that frames its JSON-RPC as language servers do (`Content-Length: n`, a blank line, then
+ * n bytes with no newline after them), so an answer is seen when it arrives and not when the next one starts. The buffer
+ * keeps the stream's bounds: a message past `maxCapturedBytes` ends the reading instead of growing the heap.
+ */
+const splitFramed = (state: LineBuffer, chunk: Uint8Array): readonly [LineBuffer, ReadonlyArray<string>] => {
+  if (state.truncated) return [state, []]
+  const decoder = new TextDecoder()
+  const messages: string[] = []
+  let captured = state.captured
+  let rest = concatBytes(state.line, chunk)
+  while (true) {
+    // The header is ASCII, so one character is one byte up to the blank line.
+    const blank = rest.findIndex((byte, index) => byte === 13 && rest[index + 1] === 10 && rest[index + 2] === 13 && rest[index + 3] === 10)
+    if (blank === -1) break
+    const length = Number(frameHeader.exec(decoder.decode(rest.subarray(0, blank)))?.[1] ?? 0)
+    const start = blank + 4
+    if (captured + length > maxCapturedBytes) return [{ line: new Uint8Array(0), truncated: true, captured }, messages]
+    if (rest.length < start + length) break
+    if (length > 0) messages.push(decoder.decode(rest.subarray(start, start + length)))
+    captured += length
+    rest = rest.slice(start + length)
+  }
+  // Only a message being received may wait here: its header was checked above, so anything longer is not this protocol.
+  if (rest.length > maxCapturedBytes + maxLineBytes) return [{ line: new Uint8Array(0), truncated: true, captured }, messages]
+  return [{ line: rest, truncated: false, captured }, messages]
+}
+
+/** Framed output ends with its last whole message: what is left is a cut one. */
+const flushOf = (call: Pick<CliCall, 'framed'>) => (state: LineBuffer) => (call.framed === true ? [] : flushBounded(state))
+const splitOf = (call: Pick<CliCall, 'framed'>) => (call.framed === true ? splitFramed : splitBounded)
+
+/** One request as the CLI reads it on stdin: a line, or a framed message. */
+const wire = (call: Pick<CliCall, 'framed'>, line: string) =>
+  call.framed === true ? `Content-Length: ${new TextEncoder().encode(line).length}\r\n\r\n${line}` : `${line}\n`
+
 interface CliCall {
   readonly binary: string
   readonly args: ReadonlyArray<string>
@@ -78,6 +116,8 @@ interface CliCall {
   readonly cwd?: string | undefined
   /** Lines written to stdin, which then stays open until `done` matches or the process exits. */
   readonly stdin?: ReadonlyArray<string> | undefined
+  /** `stdin` and stdout carry `Content-Length` framed messages instead of lines; `done` then sees one message at a time. */
+  readonly framed?: boolean | undefined
   /** On fleet workers, opt out of EOF after the fixed input when it cancels the protocol exchange. */
   readonly keepStdinOpen?: boolean | undefined
   /** Lines to write back after an output line, for an exchange whose next request needs an answer. Only a CLI here takes it. */
@@ -116,7 +156,7 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
           call.stdin === undefined || call.stdin.length === 0
             ? ('ignore' as const)
             : {
-                stream: Stream.concat(Stream.fromIterable(call.stdin), Stream.fromQueue(replies)).pipe(Stream.map(line => encoder.encode(`${line}\n`))),
+                stream: Stream.concat(Stream.fromIterable(call.stdin), Stream.fromQueue(replies)).pipe(Stream.map(line => encoder.encode(wire(call, line)))),
                 endOnDone: false,
               }
         const handle = yield* spawner
@@ -145,7 +185,7 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
         const answered = yield* Deferred.make<void>()
         const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, into: Ref.Ref<ReadonlyArray<string>>, watch: boolean) =>
           stream.pipe(
-            Stream.mapAccum(emptyLineBuffer, splitBounded, { onHalt: flushBounded }),
+            Stream.mapAccum(emptyLineBuffer, watch ? splitOf(call) : splitBounded, { onHalt: watch ? flushOf(call) : flushBounded }),
             Stream.runForEach(line =>
               Effect.gen(function* () {
                 yield* bounded(into, line)
@@ -333,7 +373,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
 
       const feed = (into: Ref.Ref<ReadonlyArray<string>>, buffer: Ref.Ref<LineBuffer>, watch: boolean, text: string) =>
         Effect.gen(function* () {
-          const [next, lines] = splitBounded(yield* Ref.get(buffer), new TextEncoder().encode(text))
+          const [next, lines] = (watch ? splitOf(call) : splitBounded)(yield* Ref.get(buffer), new TextEncoder().encode(text))
           yield* Ref.set(buffer, next)
           yield* Effect.forEach(lines, line => record(into, watch, line), { discard: true })
         })
@@ -341,7 +381,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
       /** A line the CLI left without a newline is still its answer, cut and capped like every other one. */
       const finish = (into: Ref.Ref<ReadonlyArray<string>>, buffer: Ref.Ref<LineBuffer>, watch: boolean) =>
         Effect.gen(function* () {
-          const flushed = flushBounded(yield* Ref.get(buffer))
+          const flushed = (watch ? flushOf(call) : flushBounded)(yield* Ref.get(buffer))
           yield* Ref.set(buffer, emptyLineBuffer())
           yield* Effect.forEach(flushed, line => record(into, watch, line), { discard: true })
         })
@@ -356,7 +396,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
           yield* Ref.set(stopped, { exitCode: frame.exitCode, timedOut: frame.timedOut })
         })
 
-      const stdin = call.stdin === undefined || call.stdin.length === 0 ? undefined : `${call.stdin.join('\n')}\n`
+      const stdin = call.stdin === undefined || call.stdin.length === 0 ? undefined : call.stdin.map(line => wire(call, line)).join('')
       const exec = {
         workerId,
         binary: call.binary,

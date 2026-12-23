@@ -93,7 +93,7 @@ interface AccountStatus {
 /**
  * Port of DSH's `AccountConnection.status`, over the recorded readings `accounts.list` answers. A check that ran but
  * could not confirm the sign-in is `Unconfirmed`, never `Not checked` (owner round 13), and nothing claims credentials
- * the reading never saw.
+ * the reading never saw. Quota windows its CLI just read are such a reading: no row says `Not checked` beside them.
  */
 const accountStatus = (view: AccountView): AccountStatus => {
   const auth = view.auth
@@ -102,7 +102,8 @@ const accountStatus = (view: AccountView): AccountStatus => {
   // Nothing to probe on this machine: the account offers to adopt the login here instead (`Adopt this login`).
   if (method === noLocalProfile) return { health: 'unchecked', label: 'No local profile', identity: 'No local profile', detail }
   if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
-  const signedIn = auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null)
+  const readQuota = auth === null && view.quota?.state === 'known' && view.quota.windows.length > 0
+  const signedIn = auth?.state === 'authenticated' || readQuota || (view.account.kind === 'api' && view.account.secret !== null)
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }
   // A lane spent and another still there names the lane (`API credit limited`): the account itself is not out, so it
   // never reads `Limit reached` while its Vibe allowance has headroom.

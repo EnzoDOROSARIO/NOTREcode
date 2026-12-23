@@ -120,6 +120,8 @@ const styles = {
     whiteSpace: 'nowrap',
     paneCompact: { gridColumn: '1 / -1' },
   }),
+  // A count of units says more than a percent (`75% · 5,234 left`, `1,766 of 7,000 used`): it runs on into a column its group leaves empty.
+  wide: css.class({ gridColumn: 'span 2', minWidth: 0, paneCompact: { gridColumn: 'auto' } }),
   none: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   // The state and the tools keep the last two columns, however many windows the row fills before them.
   state: css.class({
@@ -260,6 +262,7 @@ const row = <M>(
             ? h.span.key(column.id).class(styles.none).attr('data-dim', '').children('—')
             : h.div
                 .key(column.id)
+                .class(columns.length === 1 && width > 1 && QuotaWindowView.unitsOf(window) !== undefined ? styles.wide : '')
                 .attr('data-dim', '')
                 .children(QuotaWindowView.cell(h, { window, now: input.now }))
         })

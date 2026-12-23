@@ -53,6 +53,7 @@ const styles = {
     '[data-spent] > &': { color: 'danger-ink', fontWeight: 'semibold' },
     phone: { fontSize: '2xs' },
   }),
+  resetEnds: css.class({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 1 }),
   bar: css.class({ gridColumn: '1 / -1', position: 'relative', height: '4px', borderRadius: 'full', backgroundColor: 'bg-active', overflow: 'hidden' }),
   fill: css.class({
     position: 'absolute',
@@ -96,6 +97,15 @@ const styles = {
   // No colour of its own: a healthy window takes `cellOk`, the others their tone (one colour class per element).
   cellLeft: css.class({ fontWeight: 'semibold', overflow: 'hidden', textOverflow: 'ellipsis' }),
   cellOk: css.class({ color: 'fg' }),
+  cellUsed: css.class({
+    flex: '1 1 0',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    color: 'fg-muted',
+    fontSize: '3xs',
+    phone: { fontSize: '2xs' },
+  }),
   cellReset: css.class({ flex: 'none', color: 'fg-muted', fontSize: '3xs', phone: { fontSize: '2xs' } }),
 }
 
@@ -127,23 +137,55 @@ const amountOf = (window: QuotaWindow) =>
     ? undefined
     : { used: window.used, limit: window.limit, currency: window.currency }
 
+/** A window the provider counts in units it does not price (Copilot's monthly allowance): how many of how many. */
+const unitsOf = (window: QuotaWindow) =>
+  window.used === undefined || window.limit === undefined || window.currency !== undefined ? undefined : { used: window.used, limit: window.limit }
+
+const count = (units: number) => units.toLocaleString('en-US')
+
+const unitsLeft = (units: { readonly used: number; readonly limit: number }) => count(Math.max(0, Math.floor(units.limit - units.used)))
+
 const leftWords = (window: QuotaWindow, now: number) => {
   if (QuotaSummary.isOver(window, now)) return 'Reset'
   if (QuotaSummary.isSpent(window, now)) return '0% left · limit reached'
   const amount = amountOf(window)
   if (amount !== undefined) return `${Math.max(0, amount.limit - amount.used).toFixed(2)} ${amount.currency} left`
+  const units = unitsOf(window)
+  if (units !== undefined) return `${unitsLeft(units)} left`
   return `${Math.round(QuotaSummary.percentLeft(window))}% left`
 }
 
-/** When it resets, after the window's spend when it is money (dshfiles' caption: "$12.34 of $50.00 · resets in 3d"). */
-const resetWords = (window: QuotaWindow, now: number) => {
-  const amount = amountOf(window)
-  const spend = amount === undefined ? undefined : `${amount.used.toFixed(2)} of ${amount.limit.toFixed(2)} ${amount.currency}`
-  const reset = QuotaSummary.formatResetShort(window.resetsAt, now)
-  if (window.resetsAt === null || reset === null) return spend ?? 'Reset time unavailable'
-  const when = QuotaSummary.isOver(window, now) ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}` : `Resets in ${reset}`
-  return spend === undefined ? when : `${spend} · ${when}`
+/** `75% · 5,234 left`: a count of units with the share its bar draws, as a percent window says it under the same bar. */
+const unitsHeadline = (window: QuotaWindow, units: { readonly used: number; readonly limit: number }) =>
+  `${Math.round(QuotaSummary.percentLeft(window))}% · ${unitsLeft(units)} left`
+
+/** What the account's own Usage tab says is left: the words of `leftWords`, a count of units with its share. */
+const headline = (window: QuotaWindow, now: number) => {
+  const units = unitsOf(window)
+  return units === undefined || QuotaSummary.isOver(window, now) || QuotaSummary.isSpent(window, now) ? leftWords(window, now) : unitsHeadline(window, units)
 }
+
+/** `Jan 1`: the day a monthly count starts again, which a countdown in days leaves the reader to work out. */
+const resetDay = (resetsAt: number) => new Date(resetsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
+const unitsUsed = (units: { readonly used: number; readonly limit: number }) => `${count(Math.ceil(units.used))} of ${count(units.limit)} used`
+
+/** What a counted window spent (`1,766 of 7,000 used`, `12.34 of 50.00 EUR`) and when it resets, each when it is known. */
+const resetParts = (window: QuotaWindow, now: number): ReadonlyArray<string> => {
+  const amount = amountOf(window)
+  const units = unitsOf(window)
+  const spend =
+    amount !== undefined ? [`${amount.used.toFixed(2)} of ${amount.limit.toFixed(2)} ${amount.currency}`] : units === undefined ? [] : [unitsUsed(units)]
+  const reset = QuotaSummary.formatResetShort(window.resetsAt, now)
+  if (window.resetsAt === null || reset === null) return spend.length === 0 ? ['Reset time unavailable'] : spend
+  const when = QuotaSummary.isOver(window, now)
+    ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}`
+    : `Resets in ${reset}${units === undefined ? '' : ` · ${resetDay(window.resetsAt)}`}`
+  return [...spend, when]
+}
+
+/** When it resets, after the window's spend when it is money (dshfiles' caption: "$12.34 of $50.00 · resets in 3d"). */
+const resetWords = (window: QuotaWindow, now: number) => resetParts(window, now).join(' · ')
 
 /** `4d 9h · Thu 08:00` before the reset, `13h ago · Thu 08:00` after it; null when the provider names no reset. */
 const resetWhen = (window: QuotaWindow, now: number) => {
@@ -186,7 +228,7 @@ const row = <M>(h: Html.Tags<M>, input: { readonly window: QuotaWindow; readonly
       h.span
         .class(styles.left, input.pane === true ? styles.leftPane : '', windowTone === 'ok' ? '' : toneText[windowTone])
         .attr('data-tip', input.dense === true && window.resetsAt !== null ? `Resets ${TextKit.timestamp({ at: window.resetsAt })}` : undefined)
-        .children(input.dense === true ? denseWords(window, input.now) : leftWords(window, input.now)),
+        .children(input.dense === true ? denseWords(window, input.now) : headline(window, input.now)),
       meter(h, { left: over ? 0 : QuotaSummary.percentLeft(window), tone: windowTone, pane: input.pane === true }),
       ...(input.dense === true
         ? []
@@ -194,7 +236,12 @@ const row = <M>(h: Html.Tags<M>, input: { readonly window: QuotaWindow; readonly
             h.span
               .class(styles.reset)
               .attr('data-tip', window.resetsAt === null ? undefined : TextKit.timestamp({ at: window.resetsAt }))
-              .children(resetWords(window, input.now)),
+              // A count of units has two answers under its bar: what is used at one end, when it resets at the other.
+              .children(
+                ...(unitsOf(window) === undefined
+                  ? [resetWords(window, input.now)]
+                  : [h.span.class(styles.resetEnds).children(...resetParts(window, input.now).map(part => h.span.key(part).children(part)))]),
+              ),
           ]),
     )
 }
@@ -238,24 +285,35 @@ const compact = <M>(h: Html.Tags<M>, input: { readonly windows: ReadonlyArray<Qu
     )
 }
 
-/** What a table cell says is left: `74%`, `Spent`, `6.13 EUR`, or `—` for a window that is over. */
+/** What a table cell says is left: `74%`, `Spent`, `6.13 EUR`, `75% · 5,234 left`, or `—` for a window that is over. */
 const shortLeft = (window: QuotaWindow, now: number) => {
   if (QuotaSummary.isOver(window, now)) return '—'
   if (QuotaSummary.isSpent(window, now)) return 'Spent'
   const amount = amountOf(window)
   if (amount !== undefined) return `${Math.max(0, amount.limit - amount.used).toFixed(2)} ${amount.currency}`
+  const units = unitsOf(window)
+  if (units !== undefined) return unitsHeadline(window, units)
   return `${Math.round(QuotaSummary.percentLeft(window))}%`
+}
+
+/** A table cell's reset: the countdown, and for a count of units its day (`7d 21h · Jan 1`), which a month hides. */
+const shortReset = (window: QuotaWindow, now: number) => {
+  if (window.resetsAt === null || QuotaSummary.isOver(window, now)) return null
+  const countdown = QuotaSummary.formatResetShort(window.resetsAt, now)
+  return unitsOf(window) === undefined ? countdown : `${countdown} · ${resetDay(window.resetsAt)}`
 }
 
 /**
  * One window as a cell of the accounts list (a column per window, Datadog's status cells): the bar of what is left,
  * then what is left and the countdown on one line; the reset's day and time on hover, the window's name in the label.
+ * A count of units also says how many of how many are used, and that part is the one cut when the column is narrow.
  */
 const cell = <M>(h: Html.Tags<M>, input: { readonly window: QuotaWindow; readonly now: number }) => {
   const window = input.window
   const over = QuotaSummary.isOver(window, input.now)
   const windowTone = tone(window, input.now)
-  const reset = over ? null : QuotaSummary.formatResetShort(window.resetsAt, input.now)
+  const reset = shortReset(window, input.now)
+  const units = over ? undefined : unitsOf(window)
   return h.div
     .class(styles.cell)
     .attr('data-account-window', window.id)
@@ -269,6 +327,7 @@ const cell = <M>(h: Html.Tags<M>, input: { readonly window: QuotaWindow; readonl
         .attr('aria-hidden', 'true')
         .children(
           h.span.class(styles.cellLeft, windowTone === 'ok' ? styles.cellOk : toneText[windowTone]).children(shortLeft(window, input.now)),
+          ...(units === undefined ? [] : [h.span.class(styles.cellUsed).children(unitsUsed(units))]),
           ...(reset === null ? [] : [h.span.class(styles.cellReset).children(reset)]),
         ),
     )
@@ -290,4 +349,5 @@ export class QuotaWindowView {
   static readonly compact = compact
   static readonly cell = cell
   static readonly labelOf = labelOf
+  static readonly unitsOf = unitsOf
 }

@@ -6,7 +6,7 @@
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
 // The fixture maps a profile directory's basename to { loggedIn, method, email, orgName, orgId, integration, rolling,
-// weekly, monthly, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, signedInFile, extra, primary, secondary, spawnLog }; `spawnLog`
+// weekly, monthly, premiumUsed, premiumLimit, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, signedInFile, extra, primary, secondary, spawnLog }; `spawnLog`
 // gets one line per start.
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { appendFileSync, existsSync } from 'node:fs'
@@ -196,6 +196,52 @@ const opencode = () => {
   process.exitCode = 2
 }
 
+/** Copilot's server mode: JSON-RPC framed with Content-Length and no newline, answered from the token the caller passed. */
+const copilot = () => {
+  if (rest[0] === 'login') return
+  if (!rest.includes('--headless') || !rest.includes('--stdio')) {
+    process.stderr.write(`fake copilot: unexpected args ${rest.join(' ')}\n`)
+    process.exitCode = 2
+    return
+  }
+  const send = message => {
+    const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }))
+    process.stdout.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]))
+  }
+  const answer = message => {
+    if (message.method === 'connect') send({ id: message.id, result: { ok: true, protocolVersion: 3, version: 'fake' } })
+    if (message.method !== 'account.getQuota') return
+    if (profile?.loggedIn !== true && process.env[flag('--auth-token-env')] === undefined) {
+      send({ id: message.id, error: { code: -32603, message: 'Not authenticated' } })
+      return
+    }
+    const premium = {
+      isUnlimitedEntitlement: false,
+      entitlementRequests: profile?.premiumLimit ?? 300,
+      usedRequests: profile?.premiumUsed ?? 0,
+      usageAllowedWithExhaustedQuota: false,
+      remainingPercentage: 0,
+      overage: 0,
+      overageAllowedWithExhaustedQuota: false,
+      resetDate: '2027-01-01T00:00:00.000Z',
+    }
+    send({ id: message.id, result: { quotaSnapshots: { premium_interactions: premium } } })
+  }
+  let buffer = Buffer.alloc(0)
+  process.stdin.on('data', chunk => {
+    buffer = Buffer.concat([buffer, chunk])
+    let blank = buffer.indexOf('\r\n\r\n')
+    while (blank >= 0) {
+      const start = blank + 4
+      const length = Number(/content-length: *(\d+)/i.exec(buffer.subarray(0, blank).toString())?.[1])
+      if (buffer.length < start + length) return
+      answer(JSON.parse(buffer.subarray(start, start + length).toString()))
+      buffer = buffer.subarray(start + length)
+      blank = buffer.indexOf('\r\n\r\n')
+    }
+  })
+}
+
 const vibe = () => {
   // `vibe --setup` completes the sign-in; the fake has nothing to ask.
   if (rest[0] === '--setup') return
@@ -206,7 +252,7 @@ const vibe = () => {
 if (kind === 'claude') claude()
 else if (kind === 'codex') codex()
 else if (kind === 'opencode') opencode()
-else if (kind === 'copilot' && rest[0] === 'login') process.exitCode = 0
+else if (kind === 'copilot') copilot()
 else if (kind === 'vibe') vibe()
 else {
   process.stderr.write(`fake cli: unknown kind ${kind}\n`)

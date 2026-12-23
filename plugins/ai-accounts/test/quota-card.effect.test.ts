@@ -63,6 +63,14 @@ const host = (shown: QuotaChip, updated?: boolean) =>
   })
 
 describe('the account card', () => {
+  it.effect('scene: a window counted in units says how many are left, not a percent', () =>
+    Effect.gen(function* () {
+      const allowance = { id: 'premium_interactions', label: 'Monthly allowance', kind: 'monthly' as const, usedPercent: 25.2, windowMinutes: 43_200 }
+      const s = yield* HtmlScene.make(host(chip({ kind: 'copilot', windows: [{ ...allowance, resetsAt: now + 200 * hour, used: 1_766, limit: 7_000 }] })), {})
+      s.expect(Locator.attr('data-account-window', 'premium_interactions')).toHaveText(/Monthly allowance.*5,234 left/)
+    }),
+  )
+
   it.effect('scene: the plan badge, each window with what is left and its reset, and when it was read', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host(chip()), {})

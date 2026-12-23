@@ -17,6 +17,7 @@ const decodeSignedIn = Schema.decodeUnknownOption(Schema.fromJsonString(SignedIn
 type Reading = Pick<AuthStatus, 'state' | 'method' | 'detail' | 'identity'>
 
 const signedInPrefix = 'The Copilot CLI is signed in as'
+const nobodyPrefix = 'The Copilot CLI records no signed-in user'
 
 // The CLI writes `//` comment lines above the JSON.
 const withoutComments = (text: string) =>
@@ -29,7 +30,7 @@ const withoutComments = (text: string) =>
 const noUser = (profileDir: string): Reading => ({
   state: 'unknown',
   method: null,
-  detail: `The Copilot CLI records no signed-in user in ${profileDir}: run accounts.login for this account (it opens \`copilot login\` in its profile), then check again.`,
+  detail: `${nobodyPrefix} in ${profileDir}: run accounts.login for this account (it opens \`copilot login\` in its profile), then check again.`,
 })
 
 const readingOf = (text: string, profileDir: string): Reading => {
@@ -60,4 +61,6 @@ export class CopilotSignIn {
   static readonly read = read
   /** A recorded verdict that came from the record itself: once the record names nobody, it no longer holds. */
   static readonly fromRecord = (detail: string) => detail.startsWith(signedInPrefix)
+  /** A recorded reading of a profile nobody signed in to. */
+  static readonly namesNobody = (detail: string) => detail.startsWith(nobodyPrefix)
 }

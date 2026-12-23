@@ -42,6 +42,8 @@ export type FakeProfiles = Record<
     readonly resetsAt?: string
     /** Claude's `extra_usage` block, in its wire shape. */
     readonly extra?: { readonly is_enabled: boolean; readonly monthly_limit?: number; readonly used_credits?: number; readonly utilization?: number }
+    /** Copilot's monthly allowance used, of 300. */
+    readonly premiumUsed?: number
     readonly primary?: number
     readonly secondary?: number
     readonly resetsAtSeconds?: number
