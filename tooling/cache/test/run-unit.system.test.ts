@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Console, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ShardPlan } from '../../land-shard/shard-plan.ts'
 import type { CacheContext } from '../cache.ts'
 import { runVitest } from '../run-unit.ts'
 import { Stores } from '../store.ts'
@@ -254,7 +255,7 @@ describe('unit verdicts', () => {
   )
 
   it.effect(
-    'leave out a quarantined file somebody names, and still call an unreported one red',
+    'leave out a quarantined file and one of another project somebody names, and still call an unreported one red',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -265,6 +266,19 @@ describe('unit verdicts', () => {
           assert.deepStrictEqual([both.failed, both.unhandled, both.files, both.ran], [[], 0, 1, 1])
           const alone = yield* runVitest({ context: repo.context, filters: ['later.test.ts'] })
           assert.deepStrictEqual([alone.failed, alone.unhandled, alone.files, alone.ran], [[], 0, 0, 0])
+
+          // Another project's file by its folder, although its name has no `.system`.
+          const elsewhere = ['poc/interop/test/pipe.test.ts', 'verification/bench/speed/one.test.ts']
+          for (const file of elsewhere) yield* repo.write(file, lanes['plain.test.ts'])
+          yield* sh(repo.root, 'git', ['add', '.'])
+          const said: Array<string> = []
+          const heard: Console.Console = Object.assign(Object.create(globalThis.console), {
+            log: (...parts: ReadonlyArray<unknown>) => void said.push(parts.join(' ')),
+          })
+          const filters = ['plain.test.ts', ...elsewhere, 'later.test.ts']
+          const others = yield* runVitest({ context: repo.context, filters }).pipe(Effect.provideService(Console.Console, heard))
+          assert.deepStrictEqual([others.failed, others.unhandled, others.files], [[], 0, 1])
+          assert.isTrue(ShardPlan.complete({ log: said.join('\n'), expected: filters.length }), 'a shard given these files has ended, not broken off')
 
           // Not collected and not quarantined: nobody decided to leave it out.
           yield* repo.write('nested/lost.test.ts', lanes['plain.test.ts'])

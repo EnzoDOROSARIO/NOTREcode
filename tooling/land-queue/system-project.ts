@@ -9,6 +9,12 @@ export type SystemProjectName = 'system' | 'acceptance' | 'quarantine'
 
 const Quarantine = Schema.fromJsonString(Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) }))
 
+/**
+ * Test files without `.system` in their name that the `unit` project never collects: the first two folders run in
+ * `system`, the third in `acceptance`, and a benchmark's proofs run in no project (`vitest.config.ts`).
+ */
+const outsideUnit = ['poc/interop/test/', 'poc/machine-home-handoff/test/', 'verification/acceptance/', 'verification/bench/']
+
 /** The list, from the root of a checkout. */
 export const quarantineList = 'tooling/quarantine/quarantine.json'
 
@@ -17,6 +23,11 @@ export class SystemProject {
     if (quarantined.has(file)) return 'quarantine'
 
     return file.startsWith('verification/acceptance/') ? 'acceptance' : 'system'
+  }
+
+  /** Whether the `unit` project leaves this file out by its folder; a quarantined one is `quarantinedIn`'s to name. */
+  static outsideUnit(file: string): boolean {
+    return outsideUnit.some(folder => file.startsWith(folder))
   }
 
   /** The files the checkout in the working directory quarantines; none when it has no list that reads. */

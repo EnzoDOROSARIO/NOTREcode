@@ -88,8 +88,9 @@ const unseenReaders = Effect.fn('cache unseen readers')(function* (input: { read
 
 /**
  * The unit files the filters name. Exact test files are taken as they are: asking Vitest costs seconds a gate already spent.
- * Only a quarantined one is left out here, as the `unit` project leaves it out: handed over, Vitest never reports it, and
- * an unreported file counts as red (2026-12-23: a quarantined tree guard refused every full gate).
+ * Only a quarantined one and one of another project are left out here, as the `unit` project leaves them out: handed over,
+ * Vitest never reports them, and an unreported file counts as red (2026-12-23: a quarantined tree guard refused every
+ * full gate). `left` counts them, for a caller that checks every file it named is answered for.
  */
 const filesOf = Effect.fn('cache unit files')(function* (input: {
   readonly cwd: string
@@ -99,10 +100,14 @@ const filesOf = Effect.fn('cache unit files')(function* (input: {
   const exact = input.filters.every(filter => /(?<!\.system)\.test\.ts$/u.test(filter) && input.tracked.has(filter))
   if (input.filters.length > 0 && exact) {
     const quarantined = yield* SystemProject.quarantinedIn(input.cwd)
-    const out = [...new Set(input.filters)].filter(file => quarantined.has(file))
+    const named = [...new Set(input.filters)]
+    const out = named.filter(file => quarantined.has(file))
     if (out.length > 0) yield* Console.error(`quarantined, not run: ${out.join(', ')}`)
+    const elsewhere = named.filter(file => !quarantined.has(file) && SystemProject.outsideUnit(file))
+    if (elsewhere.length > 0) yield* Console.error(`not in the unit project, not run: ${elsewhere.join(', ')}`)
+    const files = named.filter(file => !quarantined.has(file) && !SystemProject.outsideUnit(file))
 
-    return [...new Set(input.filters)].filter(file => !quarantined.has(file))
+    return { files, left: named.length - files.length }
   }
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -114,7 +119,7 @@ const filesOf = Effect.fn('cache unit files')(function* (input: {
   const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(yield* fs.readFileString(target))
   const root = yield* fs.realPath(input.cwd)
 
-  return listed.map(entry => path.relative(root, entry.file))
+  return { files: listed.map(entry => path.relative(root, entry.file)), left: 0 }
 })
 
 /** What each file of the run that just ended read, listed, probed and started (`tooling/vitest/trace-reads.ts`). */
@@ -145,13 +150,14 @@ const ownScope = Effect.fn('cache own scope')(function* (input: { readonly cwd: 
   return yield* digest(['vitest checkout v1', input.project, yield* fs.realPath(input.cwd), made])
 })
 
-/** Vitest's own closing line with the served files in it, for the readers that count files (`ShardPlan.complete`). */
-const summaryLine = (counts: { readonly failed: number; readonly passed: number; readonly cached: number }) =>
+/** Vitest's own closing line with the served and left out files in it, for the readers that count files (`ShardPlan.complete`). */
+const summaryLine = (counts: { readonly failed: number; readonly passed: number; readonly cached: number; readonly left: number }) =>
   ` Test Files  ${[
     ...(counts.failed > 0 ? [`${counts.failed} failed`] : []),
     ...(counts.passed > 0 ? [`${counts.passed} passed`] : []),
     ...(counts.cached > 0 ? [`${counts.cached} cached`] : []),
-  ].join(' | ')} (${counts.failed + counts.passed + counts.cached})`
+    ...(counts.left > 0 ? [`${counts.left} left out`] : []),
+  ].join(' | ')} (${counts.failed + counts.passed + counts.cached + counts.left})`
 
 export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   readonly context: CacheContext
@@ -170,7 +176,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       // Only a run that installed for itself speaks for others (`ownScope`).
       const signer = frozenInstall === true ? input.context.signer : undefined
       const tree = yield* readTree(cwd)
-      const files = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
+      const { files, left } = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const shelf = { stores: input.context.stores, trust: input.context.trust, trusted: input.context.trusted }
       const environment = { ...input.context.environment, ...pinned }
       const scopesOf = Effect.fn('cache unit scopes')(function* (at: Tree) {
@@ -204,7 +210,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const outcome = { files: files.length, hits: cached, missFiles, ranFiles: missFiles.slice(0, 15) }
       const nothing = { failed: [], unhandled: 0, stored: 0, notes: [], passedTests: 0, ran: 0 }
       if (input.plan === true || missFiles.length === 0) {
-        if (input.plan !== true) yield* Console.log(summaryLine({ failed: 0, passed: 0, cached }))
+        if (input.plan !== true) yield* Console.log(summaryLine({ failed: 0, passed: 0, cached, left }))
         return { ...outcome, ...nothing, ranFiles: [], millis: (yield* Clock.currentTimeMillis) - started } satisfies VitestOutcome
       }
 
@@ -273,7 +279,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       // stored red ends the file's passes.
       const cut = verdicts.cut || code > 1
       const unhandled = verdicts.unhandled === 0 && (cut || (code !== 0 && failed.length === 0)) ? 1 : verdicts.unhandled
-      yield* Console.log(summaryLine({ failed: failed.length, passed: missFiles.length - failed.length, cached }))
+      yield* Console.log(summaryLine({ failed: failed.length, passed: missFiles.length - failed.length, cached, left }))
       if (cut) notes.push('the run was cut short: nothing from it was stored, neither pass nor red')
       else if (unhandled > 0) notes.push(`${unhandled} error(s) outside a test: nothing from this run was stored`)
 
