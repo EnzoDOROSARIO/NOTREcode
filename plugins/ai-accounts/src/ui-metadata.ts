@@ -77,7 +77,7 @@ export const accountsSettingsSection = {
   description: 'The provider accounts agents run on, and how each signs in.',
   rank: 0,
   // A turn with no model, and the model picker with nothing to run, are fixed by adding an account here.
-  fixes: ['AgentModelMissing'],
+  fixes: ['AgentModelMissing', 'TurnRouteMissing'],
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/accounts' },
 } satisfies UiContribution
 

@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { accountsSettingsSection } from '@notrecode/ai-accounts/ui-metadata'
 import { Effect, Option, Stream } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { OpenFix, SettingsFix } from '@notrecode/threads/web/settings-fix-component'
@@ -27,6 +28,18 @@ describe('the fix beside an error', () => {
       s.expectExact(OpenFix.make({ section: 'plugin:ai-accounts.accounts' })).resolve(OpenFix, { _tag: 'Opened' })
     }),
   )
+
+  // With no model at all, a person's first send fails with `TurnRouteMissing` and an agent's with `AgentModelMissing`.
+  for (const need of ['TurnRouteMissing', 'AgentModelMissing'])
+    it.effect(`the shipped Accounts section fixes a send refused with ${need}`, () =>
+      Effect.gen(function* () {
+        const { plugin, id, title, group, fixes } = accountsSettingsSection
+        const remove = pageRegistry.registerSettingsSection({ plugin, id, title, group, fixes })
+        yield* Effect.addFinalizer(() => Effect.sync(remove))
+        const s = yield* HtmlScene.make(SettingsFix, { need })
+        s.expect(Locator.attr('data-part', 'settings-fix')).toHaveText('Open Accounts')
+      }),
+    )
 
   // A section registered between a view's first read and its subscription was lost: the lander's loaded run drew no fix.
   it.effect('a subscription starts from the fix the registry holds when it opens', () =>
