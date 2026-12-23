@@ -2,13 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { notreCli, openSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * R13-H (owner 2026-12-04): "if user selected something explicitly then stay on the selected one; otherwise default
  * either to none or to the focused thread". The VCS graph follows the thread the chrome acts on; a repository picked in
  * its picker sticks while other threads are focused, lives in the address bar (`p.vcs-history.<panel>.root`), and survives a
- * reload and the phone layout's redraw.
+ * reload and the phone layout's redraw. The graph's width on a phone is measured in `apps/web/test/menu-boxes.system.test.ts`.
  *
  * Screenshots under `plugins/workspace/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -112,11 +112,11 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           const { alpha, beta, gamma } = yield* makeRepositories
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const session = yield* openSession(JSON.stringify([{ text: ['Answer A.'] }, { text: ['Answer B.'] }]), {
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Answer A.'] }, { text: ['Answer B.'] }]), {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(session.paths.artifacts, 'vcs-r13'), { recursive: true })
-          for (const folder of [gamma, beta, alpha]) yield* notreCli(session.home, ['projects', 'add', folder])
+          for (const folder of [gamma, beta, alpha]) yield* session.invoke('projects.add', { path: folder })
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
@@ -138,18 +138,6 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           // Pick C: it sticks while thread B is focused, and the address bar carries it for this panel.
           yield* Effect.promise(() => picker.click())
           yield* seeVisible(page, '[data-select-option="vcs-history-root"][data-value="follow"]')
-          // The kit places the list under its trigger once it measured it: shoot it there, not at the viewport's corner.
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () => {
-                const option = document.querySelector('[data-select-option="vcs-history-root"][data-value="follow"]')?.getBoundingClientRect()
-                const trigger = document.querySelector('#vcs-history-panel [data-select-field="vcs-history-root"]')?.getBoundingClientRect()
-                return option !== undefined && trigger !== undefined && option.top >= trigger.bottom
-              },
-              null,
-              { timeout: 5_000 },
-            ),
-          )
           yield* session.paths.shoot(page, 'vcs-r13/desktop-05-picker-follow.png')
           yield* Effect.promise(() => page.locator(`[data-select-option="vcs-history-root"][data-value="${gamma}"]`).click())
           yield* seeRoot(page, gamma)
@@ -170,23 +158,10 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* showGraph(page)
           yield* seeRoot(page, gamma)
 
-          // A phone shows one pane, the thread: the palette brings the graph forward. The page may move the drawn panel there
-          // rather than draw a new one, so wait for a graph as wide as the phone: still C.
+          // A phone shows one pane, the thread: the palette brings the graph forward. Still C.
           yield* Effect.promise(() => page.setViewportSize(phone))
           yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              width => {
-                const box = document.querySelector('#vcs-history-panel[data-vcs="git"]')?.getBoundingClientRect()
-                return box !== undefined && box.left === 0 && box.width === width
-              },
-              phone.width,
-              { timeout: 30_000 },
-            ),
-          )
           yield* seeVisible(page, `${graph}[aria-busy="false"][data-vcs-root="${gamma}"] [data-vcs-rows]`, 60_000)
-          const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
-          assert.isAtMost(overflow, 0)
           yield* session.paths.shoot(page, 'vcs-r13/phone-02-picked-sticks.png')
 
           // Follow focused thread: the graph follows focus again.
@@ -199,8 +174,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* seeRoot(page, beta)
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, two scripted turns, three CLI writes, a reload and the lazy panel chunk.
-      300_000,
+      liveTimeout,
     )
 
     // R13-L (the NOTREcode lead's decision): a server started with an explicit `--project` is read when no thread is
@@ -211,7 +185,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
         Effect.gen(function* () {
           const { gamma } = yield* makeRepositories
           const path = yield* Path.Path
-          const session = yield* openSession(JSON.stringify([]), {
+          const session = yield* openLiveSession(JSON.stringify([]), {
             devArgs: ['--project', gamma],
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
@@ -225,8 +199,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* session.paths.shoot(page, 'vcs-r13/desktop-08-server-project.png')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium and the lazy panel chunk.
-      180_000,
+      liveTimeout,
     )
   })
 })

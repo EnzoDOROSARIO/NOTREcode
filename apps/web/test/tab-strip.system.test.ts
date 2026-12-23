@@ -1,33 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { platform, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
- * A strip's `+` and a tab's menu (owner round 4, items 6 and 12): every strip ends with a `+` right after its last tab,
- * on the tabs' own centre line, that opens a new thread tab in that strip's group; a right click on a thread tab opens
- * DSH's tab menu, whose Pin tab, Edit title and Close other tabs act on that tab.
+ * A strip's `+` and a tab's menu (owner round 4, items 6 and 12): every strip ends with a `+` that opens a new thread tab
+ * in that strip's group; a right click on a thread tab opens DSH's tab menu, whose Pin tab, Edit title and Close other
+ * tabs act on that tab. Where the `+` sits is measured in `menu-boxes.system.test.ts`.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 const script = JSON.stringify([{ text: ['The strip answer.'] }])
 
 const strip = '[data-wb-center] [data-wb-strip]'
 const tabs = `${strip} [data-wb-tab]`
-
-/** The `+` and the strip's last tab, read in the page: the gap between them and their centre lines. */
-const measure = () => {
-  const area = document.querySelector('[data-wb-center] [data-wb-strip]')
-  const plus = area?.querySelector('[data-wb-new-tab]')
-  const last = [...(area?.querySelectorAll('[data-wb-tab]') ?? [])].at(-1)
-  if (plus === undefined || plus === null || last === undefined) return null
-  const button = plus.getBoundingClientRect()
-  const tab = last.getBoundingClientRect()
-  return {
-    gap: button.left - tab.right,
-    centres: { plus: button.top + button.height / 2, tab: tab.top + tab.height / 2 },
-    size: { width: button.width, height: button.height },
-  }
-}
 
 /** The tab menu is placed once the kit wrote its anchor's size on the positioner (before that it sits at the corner). */
 const menuPlaced = () => {
@@ -48,10 +35,10 @@ const tabIds = (page: Page) => Effect.promise(() => page.locator(tabs).evaluateA
 describe('tab strip', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'ends every strip with a + on the tabs’ centre line, and a thread tab’s menu pins, renames and closes the others',
+      'ends every strip with a + that opens the launcher, and a thread tab’s menu pins, renames and closes the others',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
           // A thread with a first message (an empty one folds into Empty drafts).
@@ -61,15 +48,7 @@ describe('tab strip', () => {
           const [thread = ''] = yield* tabIds(page)
           assert.notStrictEqual(thread, '', 'the thread has a tab')
 
-          // The `+` sits right after the last tab, centred on it, and opens a new thread tab in that group.
-          const placed = yield* Effect.promise(() => page.evaluate(measure))
-          assert.isNotNull(placed, 'the strip ends with a +')
-          if (placed === null) return
-          assert.isAtLeast(placed.gap, 0, `the + is after the last tab: ${JSON.stringify(placed)}`)
-          assert.isAtMost(placed.gap, 8, `the + is right after the last tab: ${JSON.stringify(placed)}`)
-          assert.isAtMost(Math.abs(placed.centres.plus - placed.centres.tab), 1, `the + is on the tabs' centre line: ${JSON.stringify(placed)}`)
-          assert.isAtLeast(placed.size.width, 28)
-          assert.isAtMost(placed.size.width, 30)
+          // The `+` names itself under the pointer, and opens a new thread tab in that group.
           yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).hover())
           yield* Effect.promise(() => page.getByRole('tooltip').filter({ hasText: 'New tab' }).waitFor({ timeout: 10_000 }))
           yield* paths.shoot(page, 'tabs/desktop-tabs-01-plus.png')
@@ -103,9 +82,6 @@ describe('tab strip', () => {
           )
           assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-wb-tab="${opened[1]}"]`).innerText()), 'New thread')
           assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-wb-tab="${opened[2]}"]`).innerText()), 'Discover')
-          // The + still ends the strip after it grew.
-          const after = yield* Effect.promise(() => page.evaluate(measure))
-          assert.isTrue(after !== null && after.gap >= 0 && after.gap <= 8, `the + follows the new last tab: ${JSON.stringify(after)}`)
 
           // The thread tab's menu: DSH's entries, each with its icon.
           yield* openMenu(page, thread)
@@ -139,8 +115,7 @@ describe('tab strip', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and one scripted turn.
-      90_000,
+      liveTimeout,
     )
   })
 })

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -15,7 +17,7 @@ describe('web: every exposed operation is a palette action', () => {
       'the palette lists tools.list after the curated actions, runs a generated form and renders the result with its render spec',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-palette-tools-${name}.png`)
@@ -66,7 +68,6 @@ describe('web: every exposed operation is a palette action', () => {
             // The runs.list exposure renders a table: the agent turn's run is a row.
             yield* seeText(page, '#tool-result table', 'agent.turn')
             yield* seeText(page, '#tool-result table', 'completed')
-            yield* Effect.promise(() => page.locator('#tool-result').scrollIntoViewIfNeeded())
             yield* shoot('02-table-result')
 
             // A required field left empty is refused next to the form; filled, the mutation runs and prints its output.
@@ -79,7 +80,6 @@ describe('web: every exposed operation is a palette action', () => {
             yield* fill(page, '#tool-field-title', `From the palette (${viewport.name})`)
             yield* Effect.promise(() => page.locator('#tool-run').click())
             yield* seeText(page, '#tool-result', `From the palette (${viewport.name})`)
-            yield* Effect.promise(() => page.locator('#tool-result').scrollIntoViewIfNeeded())
             yield* shoot('03-form-result')
 
             // Owner round 22 (r22-img2..4): plumbing an agent drives is not an everyday row; `>` still lists it.
@@ -122,8 +122,7 @@ describe('web: every exposed operation is a palette action', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of a turn and three palette runs.
-      60_000,
+      liveTimeout,
     )
   })
 })

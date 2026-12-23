@@ -1,12 +1,26 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, Path } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
+import { Effect, Path, Schema } from 'effect'
+import {
+  fill,
+  liveTimeout,
+  openLiveSession,
+  pickOption,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  seeVisible,
+  text,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
- * The Agent toolkit panel on the real dev app, at 1280 and 390 px (DSH's page, owner round 7): the palette opens it on
- * the thread that just ran, the Tools table lists what that thread's agent is offered with its source and a read-only or
- * may-write pill, the filter narrows the rows and a tab switches the source. Screenshots under
+ * The Agent toolkit panel on the live app, at 1280 and 390 px (DSH's page, owner round 7): the palette opens it on
+ * Defaults, its picker switches to a thread, the Tools table lists what that agent is offered with its source and a read-only or
+ * may-write pill, the filter narrows the rows and a tab switches the source. A tab's 44 px target is measured in
+ * `apps/web/test/menu-boxes.system.test.ts`. Screenshots under
  * `plugins/agent-toolkit/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
@@ -14,6 +28,8 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
+
+const Threads = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })) })
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
@@ -40,24 +56,24 @@ describe('Agent toolkit panel', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted again.'] }]), {
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted again.'] }]), {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            // The pointer rests on the header first, so no segment is caught in its hover state.
-            const shoot = (name: string) =>
-              Effect.promise(() => page.mouse.move(Math.round(viewport.width * 0.6), 100)).pipe(
-                Effect.andThen(paths.shoot(page, `${name}-${viewport.name}.png`)),
-              )
+            const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
             if (viewport.name === 'desktop') {
-              // A thread with one turn: the panel opens on the newest thread, this one.
+              // A thread with one turn, for the picker: the panel itself opens on Defaults.
               yield* fill(page, '#message-draft', 'What can you use?')
               yield* press(page, '#message-draft', 'Enter')
               yield* seeText(page, '#messages', 'Noted.')
             }
             yield* openToolkit(page)
+            yield* seeText(page, '[data-agent-toolkit] [data-toolkit-note="tools"]', 'Defaults: what a new thread’s default agent gets.')
+            const { threads } = Schema.decodeUnknownSync(Threads)(yield* invoke('threads.list', {}))
+            yield* pickOption(page, 'agent-toolkit-thread', threads[0]?.id ?? '')
+            yield* seeText(page, '[data-agent-toolkit] [data-toolkit-note="tools"]', 'As the agent of this thread sees them.')
             // The dev app's agent: the demo tools and the goal tools, what this thread's agent is offered there.
             yield* seeVisible(page, '[data-agent-toolkit] [data-toolkit-tool="demo_write"]', 30_000)
 
@@ -65,7 +81,6 @@ describe('Agent toolkit panel', () => {
             const listed = Number(/\((\d+)\)/u.exec(heading)?.[1] ?? '0')
             assert.isAtLeast(listed, 3, `the thread's agent is offered its tools (${heading})`)
             assert.strictEqual(listed, (yield* rowsOf(page)).length, 'the heading counts the rows')
-            assert.strictEqual(yield* text(page, '[data-agent-toolkit] [data-toolkit-note="tools"]'), 'As the agent of this thread sees them.')
             assert.strictEqual(yield* text(page, '[data-toolkit-tool="demo_write"] [data-toolkit-source]'), 'plugin')
             assert.strictEqual(yield* text(page, '[data-toolkit-tool="demo_write"] [data-toolkit-access]'), 'may write')
             assert.strictEqual(yield* text(page, '[data-toolkit-tool="goals_get"] [data-toolkit-access]'), 'read-only')
@@ -94,10 +109,6 @@ describe('Agent toolkit panel', () => {
                 .evaluateAll(cells => [...new Set(cells.map(cell => cell.textContent))]),
             )
             assert.deepStrictEqual(sources, ['plugin'])
-            if (viewport.touch) {
-              const box = yield* Effect.promise(() => page.locator('[data-agent-toolkit] [data-toolkit-tab="plugin"]').boundingBox())
-              assert.isAtLeast(box?.height ?? 0, 44, 'a tab keeps a 44 px target on a phone')
-            }
             yield* shoot('plugins')
             // MCP: no server is configured in a fresh installation, and the panel names the way to add one.
             yield* Effect.promise(() => page.locator('[data-agent-toolkit] [data-toolkit-tab="mcp"]').click())
@@ -107,8 +118,7 @@ describe('Agent toolkit panel', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, runs one turn, then drives two viewports.
-      240_000,
+      liveTimeout,
     )
   })
 })
