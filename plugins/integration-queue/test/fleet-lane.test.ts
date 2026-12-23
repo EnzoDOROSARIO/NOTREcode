@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Array, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { vi } from 'vitest'
 import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
@@ -27,11 +27,45 @@ vi.setConfig({ testTimeout: 30_000, maxConcurrency: 10 })
 
 const copyRepositories = readyRepositories()
 
+/** Every live process of this machine: its group and its command line. */
+const processTable = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const out = yield* spawner.string(ChildProcess.make('ps', ['-ax', '-ww', '-o', 'pgid=,stat=,command='], { stdin: 'ignore' }))
+
+  return out.split('\n').flatMap(line => {
+    const [, group, state = '', command = ''] = /^\s*(\d+)\s+(\S+)\s+(.*)$/u.exec(line) ?? []
+
+    return group === undefined || state.startsWith('Z') ? [] : [{ group: Number(group), command }]
+  })
+})
+
+const groupsNaming = (root: string) => Effect.map(processTable, rows => new Set(rows.filter(row => row.command.includes(root)).map(row => row.group)))
+
+/**
+ * Stops every process a case started. A gate is detached on purpose (it outlives its consumer) and the stand-in ssh
+ * gives its command a group of its own, so closing the case's scope reaches neither: a case that timed out used to
+ * leave them running. Each names the case's own folder; what it started without that name (`sleep 30`) shares its group.
+ */
+const stopProcesses = (root: string) =>
+  Effect.gen(function* () {
+    const groups = new Set<number>()
+    yield* Effect.gen(function* () {
+      const rows = yield* processTable
+      for (const row of rows) if (row.command.includes(root)) groups.add(row.group)
+      const left = new Set(rows.filter(row => groups.has(row.group)).map(row => row.group))
+      yield* Effect.forEach(left, group => Effect.ignore(Effect.try(() => process.kill(-group, 'SIGKILL'))))
+
+      return left.size
+    }).pipe(Effect.repeat({ until: left => left === 0, times: 10, schedule: Schedule.spaced('25 millis') }))
+  }).pipe(Effect.ignore)
+
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lane-' })
+  // Forked landings use `forkScoped`: they end before this runs, so none starts a process after it.
+  yield* Effect.addFinalizer(() => stopProcesses(root))
   const git = yield* gitRunner
   const { origin, lander } = yield* copyRepositories(root)
   const queue = path.join(root, 'q')
@@ -252,6 +286,36 @@ describe.concurrent('fleet lane', () => {
     assert.isTrue(command.startsWith("LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_PUSH_WAIT=30 LAND_REGATE_DROP='l-pushed l-cancelled' $(command -v systemd-inhibit"))
   })
 
+  for (const { name, remote } of [
+    { name: 'on this host', remote: false },
+    { name: 'through ssh', remote: true },
+  ])
+    it.live(`a case cut off while its gate runs ${name} leaves no process behind`, () =>
+      live(
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const ready = yield* Deferred.make<string>()
+          // What Vitest does to a case past its time limit: it interrupts it, and the case's scope closes.
+          const running = yield* Effect.gen(function* () {
+            const { root, lane, scenario } = yield* fixture
+            yield* scenario('held')
+            yield* Deferred.succeed(ready, root)
+            yield* (yield* lane({}, Option.none(), Option.none(), remote)).land('selected', [{ seq: 1, branch: 'l-a' }])
+          }).pipe(Effect.scoped, Effect.forkScoped)
+          const root = yield* Deferred.await(ready)
+          yield* Effect.addFinalizer(() => stopProcesses(root))
+          assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
+          const groups = yield* groupsNaming(root)
+          assert.isAbove(groups.size, 0, 'the gate is not in the process table')
+          yield* Fiber.interrupt(running)
+          assert.deepStrictEqual(
+            (yield* processTable).filter(row => groups.has(row.group) || row.command.includes(root)),
+            [],
+          )
+        }),
+      ),
+    )
+
   it.live('pushes a verified commit fast-forward, records it pushed, appends its gate record and leaves the trailer', () =>
     live(
       Effect.gen(function* () {
@@ -423,7 +487,7 @@ describe.concurrent('fleet lane', () => {
           const { fs, path, root, queue, git, origin, lane, scenario, events, ledger, spawner } = yield* fixture
           yield* scenario('held')
           yield* ledger.append(2, 'l-b', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
-          let land = Effect.forkChild((yield* lane({}, Option.none(), Option.none(), true)).land('selected', [{ seq: 2, branch: 'l-b' }]))
+          let land = Effect.forkScoped((yield* lane({}, Option.none(), Option.none(), true)).land('selected', [{ seq: 2, branch: 'l-b' }]))
           let running = yield* land
           assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
           if (reattach) {
@@ -431,7 +495,7 @@ describe.concurrent('fleet lane', () => {
             const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
             yield* Fiber.interrupt(running)
             yield* cut({ root, fs, path })
-            land = Effect.forkChild(
+            land = Effect.forkScoped(
               (yield* lane({}, Option.none(), Option.none(), true)).land(
                 'selected',
                 [{ seq: 2, branch: 'l-b' }],
@@ -943,7 +1007,7 @@ describe.concurrent('fleet lane', () => {
         yield* Effect.forEach(lines, line => ledger.append(line.seq, line.branch, 'running', running))
         yield* scenario('split')
         yield* fs.writeFileString(path.join(root, 'hold'), '')
-        const first = yield* Effect.forkChild((yield* lane()).land('selected', lines))
+        const first = yield* Effect.forkScoped((yield* lane()).land('selected', lines))
         assert.isTrue(yield* appears(path.join(root, 'early'), 15), 'the green half was never pushed')
         const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
         yield* Fiber.interrupt(first)
@@ -997,7 +1061,7 @@ describe.concurrent('fleet lane', () => {
         const { fs, path, root, queue, git, origin, lane, scenario, events, ledger } = yield* fixture
         yield* scenario('held')
         yield* ledger.append(1, 'l-a', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
-        const first = yield* Effect.forkChild((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
+        const first = yield* Effect.forkScoped((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
         assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
         const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
         // The consumer dies here (a server restart): its follow of the gate ends, the gate on the lander does not.
@@ -1023,7 +1087,7 @@ describe.concurrent('fleet lane', () => {
         yield* ledger.append(1, 'l-a', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
         const base = yield* git(origin, ['rev-parse', 'main'])
         const owner = path.join(queue, 'consumer.lock', 'owner')
-        const first = yield* Effect.forkChild((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
+        const first = yield* Effect.forkScoped((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
         assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
         const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
         // Its heartbeat stalled and another consumer took the lease; then the gate ends and the first consumer wakes.
