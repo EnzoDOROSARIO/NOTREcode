@@ -478,8 +478,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const loginStatus = (kind: CliKind) => {
     const driver = drivers[kind]
-    if (driver.status === null) return Effect.succeed(null)
     const cwd = deps.settings.defaultProfiles[kind]
+    // The Copilot CLI has no status command but records who signed in: a folder naming nobody is no login to adopt.
+    if (kind === 'copilot')
+      return Effect.map(CopilotSignIn.read({ fs: deps.fs, path: deps.path, profileDir: cwd }), reading =>
+        reading.state === 'authenticated' ? reading.state : ('unauthenticated' as const),
+      )
+    if (driver.status === null) return Effect.succeed(null)
     return statusCommand({
       driver,
       status: driver.status,
@@ -545,11 +550,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const manual: Array<ManualAccount> = []
     const claimed = new Set<string>()
     const detected = declared.length === 0 ? null : yield* detect()
+    // An account a person removed stays removed, its CLI home included: only `accounts.add` or `accounts.adopt` brings it back.
+    const gone = yield* deps.store.removed()
+    const removed: Array<string> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each add reads the ids and profiles the previous one took
     for (const declaration of declared) {
       const id = declaration.name
       if (Option.isSome(yield* deps.store.get(id))) {
         present.push(id)
+        continue
+      }
+      if (gone.some(each => each.id === id)) {
+        removed.push(id)
         continue
       }
       const kind = Schema.is(AccountKind)(declaration.provider) ? declaration.provider : null
@@ -577,7 +589,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         })
         continue
       }
-      const login = detected?.logins.find(each => each.kind === kind && each.adoptable && each.account === null && !claimed.has(each.profileDir))
+      const login = detected?.logins.find(each => each.kind === kind && each.adoptable && each.account === null && !claimed.has(each.profileDir) && !gone.some(removal => removal.profileDir === each.profileDir))
       if (login !== undefined) claimed.add(login.profileDir)
       // The note says something about the account, which is not what a row is named by (owner round 37).
       const base = {
@@ -601,7 +613,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }
     yield* Effect.annotateCurrentSpan({ 'accounts.declared': declared.length, 'accounts.created': created.length, 'accounts.manual': manual.length })
 
-    const result: DeclareResult = { created, present, manual }
+    const result: DeclareResult = { created, present, removed, manual }
     return result
   })
 
@@ -1114,7 +1126,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const remove = Effect.fn('accounts remove')(function* (input: { readonly account: string; readonly deleteProfile?: boolean }) {
     const stored = yield* require(input.account)
-    yield* deps.store.remove(stored.account.id)
+    yield* deps.store.remove(stored.account.id, yield* Clock.currentTimeMillis)
     const directory = stored.account.profileDir
     const deletable = input.deleteProfile === true && stored.profileOwned && stored.account.host === localHost && directory !== null
     if (!deletable) return { account: stored.account.id, profileDeleted: false }

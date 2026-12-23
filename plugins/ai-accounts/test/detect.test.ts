@@ -114,6 +114,30 @@ describe('accounts.detect and accounts.adopt', () => {
     }),
   )
 
+  it.effect('a Copilot folder that records no signed-in user is never adopted; one that names a user is', () =>
+    Effect.gen(function* () {
+      const home = yield* fakeHome(['.copilot'])
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { kernel } = yield* accountsKernel()
+        const signedOut = yield* kernel.invoke(accountsDetect, {})
+        assert.deepStrictEqual(
+          signedOut.logins.map(login => [login.kind, login.adoptable]),
+          [['copilot', false]],
+        )
+        assert.include(signedOut.logins[0]?.hint, 'signed out')
+        assert.deepStrictEqual((yield* kernel.invoke(accountsAdopt, {})).adopted, [])
+        assert.lengthOf(yield* kernel.invoke(accountsList, {}), 0)
+
+        yield* fs.writeFileString(`${home}/.copilot/config.json`, JSON.stringify({ lastLoggedInUser: { host: 'https://github.com', login: 'octocat' } }))
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(accountsAdopt, {})).adopted.map(account => account.id),
+          ['copilot-default'],
+        )
+      }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
+    }),
+  )
+
   it.effect('an empty HOME detects nothing and is settled', () =>
     Effect.gen(function* () {
       const home = yield* fakeHome([])

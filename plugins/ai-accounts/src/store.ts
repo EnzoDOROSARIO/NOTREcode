@@ -162,6 +162,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
+  {
+    // The accounts a person removed, so a profile's declaration does not create them again at the next start.
+    id: '016-ai-accounts-removed',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE ai_accounts_removed (id TEXT PRIMARY KEY, profile_dir TEXT, removed_at INTEGER NOT NULL)`,
+    ),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -347,6 +355,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         VALUES (${account.id}, ${account.kind}, ${account.displayName}, ${account.host}, ${account.profileDir}, ${stored.profileOwned ? 1 : 0}, ${account.secret},
           ${account.provider}, ${account.enabled ? 1 : 0}, ${account.priority}, ${JSON.stringify(account.labels)}, ${account.models === undefined ? null : JSON.stringify(account.models)}, ${account.allowExtraUsage ? 1 : 0}, ${account.expectedIdentity ?? null}, ${account.createdAt})`
       yield* sql`INSERT INTO ai_accounts_state (account_id) VALUES (${account.id})`
+      yield* sql`DELETE FROM ai_accounts_removed WHERE id = ${account.id} OR profile_dir = ${account.profileDir}`
     }).pipe(sql.withTransaction, Effect.mapError(storeFailure('add the account')), announce(stored.account.id, 'added'))
 
   const setEnabled = (id: string, enabled: boolean) =>
@@ -402,8 +411,16 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         ON CONFLICT (account_id) DO UPDATE SET settings = excluded.settings`,
     ).pipe(Effect.asVoid, Effect.mapError(storeFailure('record the model settings')), announce(id, 'updated'))
 
-  const remove = (id: string) =>
+  /** The accounts a person removed and did not add again, with the CLI home each one held. */
+  const removed = () =>
+    sql<{ readonly id: string; readonly profile_dir: string | null }>`SELECT id, profile_dir FROM ai_accounts_removed`.pipe(
+      Effect.map(rows => rows.map(row => ({ id: row.id, profileDir: row.profile_dir }))),
+      Effect.mapError(storeFailure('read the removed accounts')),
+    )
+
+  const remove = (id: string, removedAt: number) =>
     Effect.all([
+      sql`INSERT OR REPLACE INTO ai_accounts_removed (id, profile_dir, removed_at) SELECT id, profile_dir, ${removedAt} FROM ai_accounts WHERE id = ${id}`,
       sql`DELETE FROM ai_accounts_model_settings WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_catalogs WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_sticky WHERE account_id = ${id}`,
@@ -608,6 +625,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     modelSettings,
     saveModelSettings,
     remove,
+    removed,
     fold,
     states,
     state,

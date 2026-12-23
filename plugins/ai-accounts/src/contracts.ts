@@ -653,6 +653,8 @@ export const DeclareResult = Schema.Struct({
   created: Schema.Array(Account),
   /** Declarations the store already had. */
   present: Schema.Array(Schema.String),
+  /** Declarations of an account a person removed: it stays removed until accounts.add or accounts.adopt brings it back. */
+  removed: Schema.Array(Schema.String),
   /** Declarations that need a person: an API key's models provider cannot be read from a profile, a bad id, an unknown provider. */
   manual: Schema.Array(ManualAccount),
 })
@@ -663,7 +665,7 @@ export const accountsDeclare = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",
+    "Creates the accounts the active user profile declares, with the ids it names: a declaration matching an unused official CLI login adopts it on the CLI's own profile, and one with none gets its own profile directory (0700) to sign in to. An account a person removed stays removed. Never reads a token. `declarations` defaults to the active profile's `accounts` block. Runs only when the user asked.",
   input: Schema.Struct({ declarations: Schema.optionalKey(Schema.Array(DeclaredAccount)) }),
   output: DeclareResult,
   error: AccountsError,

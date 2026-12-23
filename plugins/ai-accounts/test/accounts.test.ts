@@ -1154,6 +1154,32 @@ describe('the accounts an active profile declares', () => {
       assert.lengthOf((yield* kernel.invoke(accountsDeclare, { declarations })).created, 0)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('a removed account stays removed at the next start, and its CLI login is not taken under another name', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const where = yield* scratch
+      const home = path.dirname(where.profilesRoot)
+      yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
+      const mine = [{ provider: 'claude', name: 'claude-work' }]
+      yield* Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({ profile: mine })
+        assert.lengthOf(yield* kernel.invoke(accountsList, {}), 1)
+        yield* kernel.invoke(accountsRemove, { account: 'claude-work', confirm: true })
+        // What every new process does with the active profile on its first read.
+        const again = yield* kernel.invoke(accountsDeclare, { declarations: mine })
+        assert.deepStrictEqual([again.created, again.removed, again.manual], [[], ['claude-work'], []])
+        assert.lengthOf(yield* kernel.invoke(accountsList, {}), 0)
+        const renamed = yield* kernel.invoke(accountsDeclare, { declarations: [{ provider: 'claude', name: 'claude-other' }] })
+        assert.notStrictEqual(renamed.created[0]?.profileDir, path.join(home, '.claude'))
+        // Adding it by hand is the person changing their mind: the declaration finds it again.
+        yield* kernel.invoke(accountsAdd, { id: 'claude-work', kind: 'claude' })
+        const back = yield* kernel.invoke(accountsDeclare, { declarations: mine })
+        assert.deepStrictEqual([back.present, back.removed], [['claude-work'], []])
+      }).pipe(withEnv({ HOME: home }))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
 
 describe('a probe of an official CLI that never answers', () => {
