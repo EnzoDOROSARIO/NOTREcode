@@ -184,7 +184,6 @@ export interface WebBoot {
   }) => WebEffect<void>
   readonly composerValue: (locator: Locator) => Promise<string>
   readonly pairedTools: (page: Page, viewport: Viewport) => WebEffect<SeamPageTools>
-  readonly pageCaller: (page: Page) => WebEffect<SeamCaller>
   readonly notreCli: (home: string, args: ReadonlyArray<string>) => WebEffect<string>
   /** An executable that only exits 0, gone with the test's scope: an account's CLI that counts as installed on any host. */
   readonly stubCli: (name: string) => WebEffect<string>

@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Schedule, Schema } from 'effect'
-import { notreCli, openSession, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A "Since you left" line drawn while the thread stays open (the reader came back to the tab after a long absence) does
@@ -54,7 +53,7 @@ const exported = (now: number) => {
   }
 }
 
-const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const Imported = Schema.Struct({ id: Schema.String })
 const Seen = Schema.Struct({ seq: Schema.Number })
 const Newest = Schema.Struct({ messages: Schema.Array(Schema.Struct({ seq: Schema.Number })) })
 
@@ -85,16 +84,14 @@ describe('web: scrolling above a "Since you left" line drawn while the thread is
       "after the socket redials while away, the reader wheels up past the line to the thread's first message",
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Answered while you were away.'] }]))
+          const { open, pageErrors, invoke } = yield* openSession(JSON.stringify([{ text: ['Answered while you were away.'] }]))
           const page = yield* open(desktop)
           // The thread's last turn ended just now, so housekeeping leaves it open.
           // oxlint-disable-next-line notrecode/no-wall-clock-in-tests, no-restricted-properties -- runs inside the page, where WallClock is not loaded; the clock the server dates the thread's idleness by
           const now = yield* Effect.promise(() => page.evaluate(() => Date.now()))
-          const imported = yield* Schema.decodeEffect(Imported)(
-            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(now), asNew: true }), '--json']),
-          )
+          const imported = Schema.decodeUnknownSync(Imported)(yield* invoke('threads.import', { document: exported(now), asNew: true }))
           // The reader had read the thread to its end before: it opens with no line.
-          yield* notreCli(home, ['ops', 'run', 'threads.see', JSON.stringify({ thread: imported.id, seq: turns * 2 }), '--json'])
+          yield* invoke('threads.see', { thread: imported.id, seq: turns * 2 })
           const sockets: Array<WebSocketRoute> = []
           yield* Effect.promise(() =>
             page.routeWebSocket(
@@ -112,17 +109,13 @@ describe('web: scrolling above a "Since you left" line drawn while the thread is
           yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
           yield* seeAttached(page, '[id^="thread-scroll"][data-seen="read"]')
 
-          const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
-          const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
-          if (server === null || token === null) return assert.fail('the page carries its transport URL and token')
-          const invoke = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
           const thread = imported.id
           const newest = invoke('messages.list', { thread, order: 'desc', limit: 1 }).pipe(
-            Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Newest))(body)),
+            Effect.flatMap(body => Schema.decodeUnknownEffect(Newest)(body)),
             Effect.map(listed => listed.messages[0]?.seq ?? 0),
           )
           const seen = invoke('threads.seen', { thread }).pipe(
-            Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Seen))(body)),
+            Effect.flatMap(body => Schema.decodeUnknownEffect(Seen)(body)),
             Effect.map(place => place.seq),
           )
           const top = yield* newest

@@ -114,7 +114,7 @@
         {
           "kind": "system",
           "file": "plugins/web-app/test/timeline-density.system.test.ts",
-          "test": "Thought, tool and group rows are 24 px lines on a 26 px pitch, with 44 px hit areas on a phone, and thoughts collapse into \"Ran 4 commands\""
+          "test": "Thought, tool and group rows are 24 px lines on a 26 px pitch, with 44 px hit areas on a phone, and thoughts collapse into the group of their four commands"
         },
         {
           "kind": "screenshot",

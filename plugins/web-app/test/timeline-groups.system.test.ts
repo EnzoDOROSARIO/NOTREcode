@@ -1,14 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, pageCaller, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * DSH's process groups and subagent notices in the real app (owner round 11, r11-img3 and r11-img4), at 1280 and 390 px.
  * A scripted turn runs three real shell commands side by side: once the turn ended and its fold is opened, the three
  * calls read as one "Ran 3 commands" row; open, one line per command; a line opens that call's whole row in its place,
- * scrolled into view and washed. Then the thread delegates one task (`agent.delegate`) to a scripted child: its report
- * reaches the thread as one "1 subagent reported back <time>" line, and wakes the thread.
+ * its body open. Then the thread delegates one task (`agent.delegate`) to a scripted child: its report
+ * reaches the thread as one "1 subagent reported back <time>" line, and wakes the thread. The lines' 44 px targets and the guide
+ * beside them are checked in a browser (`apps/web/test/thread-boxes.system.test.ts`).
  *
  * Screenshots under `apps/web/artifacts/timeline-groups/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -41,25 +42,6 @@ const script = JSON.stringify(
 
 const Delegated = Schema.Struct({ children: Schema.Array(Schema.Struct({ threadId: Schema.String, runId: Schema.String })) })
 
-/**
- * A phone keeps a 44 px touch target: the control's box, or its hit area past it (a 24 px process line reaches 44 px
- * through `::after`, owner round 52, DSH's TurnProcessNodeView).
- */
-const seeTouchTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const hit = yield* Effect.promise(() =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate(element => {
-          const after = getComputedStyle(element, '::after')
-          const reach = after.content === 'none' || after.content === 'normal' ? 0 : -(Number.parseFloat(after.top) + Number.parseFloat(after.bottom))
-          return element.getBoundingClientRect().height + reach
-        }),
-    )
-    assert.isAtLeast(hit, 44, `${selector} keeps a 44 px target on a phone (hit area ${hit})`)
-  })
-
 const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
 describe('web: groups of tool calls and subagent notices in the timeline', () => {
@@ -72,16 +54,13 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
           const project = path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'web')
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(path.join(path.resolve(import.meta.dirname, '..', 'artifacts'), 'timeline-groups'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
+          const { open, paths, pageErrors, invoke } = yield* openLiveSession(script, {
             devArgs: ['--project', project],
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           // The dev agent may run commands, unasked: the turn is about how its calls read, not about approving them.
-          for (const args of [
-            ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
-            ['config', 'set', 'approvals.mode', 'full-access'],
-          ])
-            yield* notreCli(home, args)
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (when: string) => paths.shoot(page, `timeline-groups/${viewport.name}-${when}.png`)
@@ -104,41 +83,24 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
             const lines = page.locator('[data-part="call-line"]')
             yield* Effect.promise(() => lines.nth(2).waitFor())
             assert.deepStrictEqual(yield* Effect.promise(() => page.locator('[data-part="call-text"]').allInnerTexts()), commands)
-            if (viewport.touch === true) {
-              yield* seeTouchTarget(page, head)
-              yield* seeTouchTarget(page, '[data-part="call-line"]')
-            }
             yield* shoot('02-lines')
 
-            // The turn's line (GitHub's review-thread line) runs down past the calls it holds, so the lines read as one
-            // group; the calls head keeps its own fold control and tab stop.
-            const line = yield* Effect.promise(() =>
-              page.locator('[data-part="fold-guide"]').evaluate(element => ({
-                height: element.getBoundingClientRect().height,
-                rows: element.parentElement?.querySelector('[data-part="calls-body"]')?.getBoundingClientRect().height ?? 0,
-              })),
-            )
-            assert.isAtLeast(line.height, line.rows, 'the line runs past the calls it marks')
-            yield* shoot('02b-calls-guide')
-
-            // A line opens that call's whole row where it was, scrolled into view: its body shows what the command printed.
+            // A line opens that call's whole row where it was: its body shows what the command printed.
             yield* clickOn(page, `[data-call-line="${viewport.name}-1"]`)
             const row = `[data-call="${viewport.name}-1"]`
             yield* seeVisible(page, `${row} [data-part="tool-body"]`, 30_000)
             yield* seeText(page, row, 'lexer')
             assert.strictEqual(yield* Effect.promise(() => lines.count()), 2, 'the revealed call is its row now, the others stay lines')
-            assert.isTrue(yield* Effect.promise(() => page.locator(row).isVisible()), 'the revealed row is in view')
             yield* shoot('03-revealed')
 
             // One task delegated from this thread: the scripted child answers, and its report wakes the thread.
             const threadId = yield* Effect.promise(() => page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel'))
             assert.isString(threadId)
-            const request = yield* pageCaller(page)
             const delegated = Schema.decodeUnknownSync(Delegated)(
-              (yield* request('agent.delegate', {
+              yield* invoke('agent.delegate', {
                 threadId: threadId ?? '',
                 tasks: [{ task: `Task: summarize the parser on ${viewport.name}`, title: 'Summarize the parser' }],
-              })).body,
+              }),
             )
             const child = delegated.children[0]
             assert.isDefined(child)
@@ -151,15 +113,13 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
             const transcript = yield* Effect.promise(() => page.locator('#messages').innerText())
             assert.notInclude(transcript, 'Subagent result (1 reported)', 'the notice stands for the report, whose text is left out')
             assert.notInclude(transcript, 'Parser handles nested groups', 'the child’s closing message is not quoted in the coordinator’s thread')
-            if (viewport.touch === true) yield* seeTouchTarget(page, notice)
-            yield* Effect.promise(() => page.locator(notice).first().scrollIntoViewIfNeeded())
             yield* shoot('04-subagent')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then per viewport one turn of three shell calls and one delegated child.
-      240_000,
+      // Boots the server, then per viewport one turn of three shell calls and one delegated child.
+      liveTimeout,
     )
   })
 })

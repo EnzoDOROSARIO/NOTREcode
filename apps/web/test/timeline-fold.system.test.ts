@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * An expanded turn folds back in one press, in the real app at 1280 and 390 px (VS Code's sticky scroll): a scripted turn
@@ -55,13 +55,10 @@ describe('web: an expanded turn folds back in one press', () => {
           const project = path.resolve(import.meta.dirname, '..')
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-fold'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, paths, pageErrors, invoke } = yield* openSession(script, { devArgs: ['--project', project] })
           // The dev agent may run commands, unasked: the turn is about how its work folds, not about approving it.
-          for (const args of [
-            ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
-            ['config', 'set', 'approvals.mode', 'full-access'],
-          ])
-            yield* notreCli(home, args)
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (when: string) => paths.shoot(page, `timeline-fold/${viewport.name}-${when}.png`)

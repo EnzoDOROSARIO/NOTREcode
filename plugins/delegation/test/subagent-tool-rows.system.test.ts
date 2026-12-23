@@ -1,18 +1,19 @@
-import { expect, assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
+import { fill, liveTimeout, notreCli, openLiveSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Claude Code's subagent calls in the real app at 1280 and 390 px, as dshfiles draws them (owner 2026-12-14): a launch
  * reads as its task with its model and a live time, "Done · 1h 19m" or "Turn failed"; a message reads "Send message" with
  * the subagent it went to and "Message queued". A turn holds on a gate
- * while the calls Claude Code posts for it, imported as an agent's message, read it as still running.
+ * while the calls Claude Code posts for it, imported as an agent's message, read it as still running. That a launch's name
+ * gives way to the meta beside it is checked in a browser (`apps/web/test/thread-boxes.system.test.ts`).
  *
  * Screenshots under `plugins/delegation/artifacts/subagent-tool-rows/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-const decodeRuns = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String }))))
-const decodeThread = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))
+const decodeRuns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ runId: Schema.String })))
+const decodeThread = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -41,17 +42,14 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(artifacts, 'subagent-tool-rows'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
+          const { open, paths, pageErrors, home, invoke } = yield* openLiveSession(script, {
             devArgs: ['--project', project],
             artifacts,
             // Claude Code's tool views come with the runtimes plugin, which a scratch page leaves off.
             env: { NOTRECODE_WEB_ENABLE: 'agent-runtimes' },
           })
-          for (const args of [
-            ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
-            ['config', 'set', 'approvals.mode', 'full-access'],
-          ])
-            yield* notreCli(home, args)
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', `Coordinate on ${viewport.name}`)
@@ -59,14 +57,9 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
             yield* Effect.promise(() => page.waitForURL(url => (url.searchParams.get('thread') ?? '') !== '', { timeout: 60_000 }))
             const threadId = new URL(page.url()).searchParams.get('thread') ?? ''
             // The turn holds on its gate: its run is listed once it started.
-            const runId = yield* notreCli(home, ['ops', 'run', 'runs.list', JSON.stringify({ threadId, kind: 'agent.turn', limit: 1 }), '--json']).pipe(
-              Effect.map(runs =>
-                Option.getOrElse(
-                  Option.map(decodeRuns(runs.trim()), found => found[0]?.runId ?? ''),
-                  () => '',
-                ),
-              ),
-              Effect.repeat({ schedule: Schedule.spaced('500 millis'), until: found => found !== '' }),
+            const runId = yield* invoke('runs.list', { threadId, kind: 'agent.turn', limit: 1 }).pipe(
+              Effect.map(runs => decodeRuns(runs)[0]?.runId ?? ''),
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found !== '' }),
               Effect.timeout('60 seconds'),
             )
             // The turn the calls belong to runs while its gate holds; Claude Code's own subagent calls are an agent's
@@ -82,7 +75,7 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
             const human = { id: 'local', kind: 'human', installation: null }
             const agent = { id: 'agent:default', kind: 'agent', installation: null }
             const coordinator = `coordinator-${viewport.name}`
-            const message = (seq: number, author: typeof human, parts: ReadonlyArray<unknown>) => ({
+            const message = (seq: number, author: typeof human, parts: ReadonlyArray<Schema.Json>) => ({
               id: `${coordinator}-${String(seq)}`,
               thread: coordinator,
               seq,
@@ -92,11 +85,7 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
               correlationId: `${coordinator}-${String(seq)}`,
               at: now - 60_000 + seq * 1_000,
             })
-            const made = yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title: `Refusal slice X1 on ${viewport.name}` }), '--json'])
-            const subThread = Option.getOrElse(
-              Option.map(decodeThread(made.trim()), found => found.id),
-              () => '',
-            )
+            const subThread = decodeThread(yield* invoke('threads.create', { title: `Refusal slice X1 on ${viewport.name}` })).id
             const document = {
               format: 'notrecode.threads.export',
               version: 1,
@@ -149,11 +138,8 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
                 ]),
               ],
             }
-            const imported = yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document, asNew: true }), '--json'])
-            const coordinatorId = Option.getOrElse(
-              Option.map(decodeThread(imported.trim()), found => found.id),
-              () => '',
-            )
+            const coordinatorId = decodeThread(yield* invoke('threads.import', { document, asNew: true })).id
+            // No page may link threads (`threads.link` is a delegation's own write): the command line does.
             yield* notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId: subThread, parentId: coordinatorId, kind: 'subagent' })])
             yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${coordinatorId}`))
             yield* seeText(page, '#messages', 'Refusal slice X1 post-merge backstop')
@@ -179,19 +165,6 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
               if ((await line.count()) > 0) await line.click()
               const opener = page.locator(`button[data-call-subagent="${call('land')}"]`)
               await opener.waitFor({ state: 'visible', timeout: 30_000 })
-              // On a phone the turn's running subagents stay pinned over the lower half of the conversation: scroll the row
-              // clear of them, just below the turn's own header, as a person does before pressing it.
-              await opener.evaluate(button => {
-                const scroller = button.closest('#thread-scroll')
-                scroller?.scrollBy(0, button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 60)
-              })
-              // The name gives way to the meta beside it, so a press on the meta reaches it.
-              const [title, meta] = await Promise.all([
-                page.locator(`[data-call="${call('land')}"] [data-part="tool-title"]`).boundingBox(),
-                opener.boundingBox(),
-              ])
-              if (title === null || meta === null) throw new Error('the opened launch draws no title or no meta')
-              expect(title.x + title.width).toBeLessThanOrEqual(meta.x)
               await opener.click({ timeout: 30_000 })
             })
             yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') === subThread, { timeout: 30_000 }))
@@ -201,8 +174,8 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then per viewport one turn held on a gate while the subagent calls land.
-      240_000,
+      // Boots the server, then per viewport one turn held on a gate while the subagent calls land.
+      liveTimeout,
     )
   })
 })

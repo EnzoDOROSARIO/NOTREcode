@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { prefetchScreens } from '@notrecode/web-plugin/reach-edge'
 import { Effect, Schema } from 'effect'
-import { notreCli, openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Paged lists read their next page well before the reader reaches its end (owner round 21, item 2): one rule,
@@ -47,7 +47,7 @@ const exported = (now: number) => {
   }
 }
 
-const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const Imported = Schema.Struct({ id: Schema.String })
 
 describe('web: paged lists read ahead', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -55,10 +55,8 @@ describe('web: paged lists read ahead', () => {
       'the earlier page of a long thread is read while its row is still a screen and a half above the reader',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, home } = yield* openSession('[]')
-          const imported = yield* Schema.decodeEffect(Imported)(
-            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
-          )
+          const { open, pageErrors, invoke } = yield* openSession('[]')
+          const imported = Schema.decodeUnknownSync(Imported)(yield* invoke('threads.import', { document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }))
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
           yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}.")`, 15_000)

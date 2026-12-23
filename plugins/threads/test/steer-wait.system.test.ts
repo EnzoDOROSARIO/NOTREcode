@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openSession, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A queued steering message says what it waits for, and one press beside it takes it now (owner 2026-12-22: a steer sat
@@ -85,10 +85,27 @@ describe('web: a queued steer says what it waits for', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(artifacts, 'steer-wait'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { artifacts, devArgs: ['--project', project] })
+          const { invoke, open, paths, pageErrors } = yield* openSession(script, { artifacts, devArgs: ['--project', project] })
           // The demo tool's `ask` guard is the approval card; the turn's command is the one this app's shell runs.
-          for (const args of [['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['demo.write', 'shell.run'] }])]])
-            yield* notreCli(home, args)
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['demo.write', 'shell.run'] }] })
+
+          // Both commands start first: their lines appear 10 s into the call, while the parked turns are read.
+          const held = yield* Effect.forEach(viewports, viewport =>
+            Effect.gen(function* () {
+              // A turn in a command: the approval of `shell.run` first, then the command holds until the gate opens.
+              const running = yield* open(viewport)
+              yield* fill(running, '#message-draft', `Long on ${viewport.name}`)
+              yield* press(running, '#message-draft', 'Enter')
+              yield* seeVisible(running, '#approval', 30_000)
+              // The approval answered, the command runs: its row is the group's own, with no head of its own to read.
+              yield* Effect.promise(() => running.getByRole('button', { name: 'Allow once', exact: true }).click())
+              yield* seeGone(running, '#approval')
+              yield* fill(running, '#message-draft', 'Take it while the command runs')
+              yield* press(running, '#message-draft', 'Alt+Enter')
+
+              return { viewport, running }
+            }),
+          )
 
           for (const viewport of viewports) {
             // A turn parked on a person: the steer beside it says so at once, with nothing to count.
@@ -113,17 +130,9 @@ describe('web: a queued steer says what it waits for', () => {
             yield* Effect.promise(() => parked.getByRole('button', { name: 'Allow once', exact: true }).click())
             yield* seeVisible(parked, '#messages [data-turn="agent"]:has-text("Wrote it.")', 30_000)
             yield* Effect.promise(() => parked.close())
+          }
 
-            // A turn in a command: the approval of `shell.run` first, then the command holds until the gate opens.
-            const running = yield* open(viewport)
-            yield* fill(running, '#message-draft', `Long on ${viewport.name}`)
-            yield* press(running, '#message-draft', 'Enter')
-            yield* seeVisible(running, '#approval', 30_000)
-            // The approval answered, the command runs: its row is the group's own, with no head of its own to read.
-            yield* Effect.promise(() => running.getByRole('button', { name: 'Allow once', exact: true }).click())
-            yield* seeGone(running, '#approval')
-            yield* fill(running, '#message-draft', 'Take it while the command runs')
-            yield* press(running, '#message-draft', 'Alt+Enter')
+          for (const { viewport, running } of held) {
             // The line appears once the call has run a while (10 s), and its clock moves after that.
             yield* seeVisible(running, '[data-part="steer-wait"][data-wait="running"]', 40_000)
             const inCommand = yield* readWait(running)

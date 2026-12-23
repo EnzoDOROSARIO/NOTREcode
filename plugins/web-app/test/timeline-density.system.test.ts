@@ -1,15 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 import { tappableHeight } from '@notrecode/web-testing/targets'
 
 /**
  * The timeline's process list as dense as DSH's transcript (owner round 52): "›_ Bash · Check stuck process 2s", one
  * 24 px line per Thought, tool or group row, 2 px apart (a 26 px pitch) at 1280 and on a phone, whose 44 px touch
  * target comes from the hit area, not the drawn height. A scripted turn thinks before each of four
- * real shell commands and one more turn thinks once and runs one: the first reads "Ran 4 commands" with its thoughts
- * inside, the second a Thought row and a one-line tool row with its duration.
+ * real shell commands and one more turn thinks once and runs one: the first is one group with its thoughts
+ * inside, straight under the fold (a turn's only group has no second header to open), the second a Thought row and a
+ * one-line tool row with its duration.
  *
  * Screenshots under `apps/web/artifacts/r52-timeline/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -72,22 +73,19 @@ const clickOn = (page: Page, selector: string) => Effect.promise(() => page.loca
 describe('web: the process list is as dense as DSH’s transcript', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Thought, tool and group rows are 24 px lines on a 26 px pitch, with 44 px hit areas on a phone, and thoughts collapse into "Ran 4 commands"',
+      'Thought, tool and group rows are 24 px lines on a 26 px pitch, with 44 px hit areas on a phone, and thoughts collapse into the group of their four commands',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'web')
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(path.join(path.resolve(import.meta.dirname, '..', 'artifacts'), 'r52-timeline'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
+          const { open, paths, pageErrors, invoke } = yield* openSession(script, {
             devArgs: ['--project', project],
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
-          for (const args of [
-            ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
-            ['config', 'set', 'approvals.mode', 'full-access'],
-          ])
-            yield* notreCli(home, args)
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           // The numbers the change description quotes, read from the run rather than written by hand.
           const measured: Record<
             string,
@@ -136,7 +134,9 @@ describe('web: the process list is as dense as DSH’s transcript', () => {
               )
 
             // The first turn: its four thoughts collapsed into the run of its four calls, one group under the fold.
-            yield* seeText(page, '[data-part="calls-head"]', 'Ran 4 commands')
+            // It is all the fold holds, so its lines stand straight under it: no second header to open (owner 2026-12-16).
+            yield* seeAttached(page, '[data-part="calls"][data-calls="4"][data-sole="true"]')
+            assert.strictEqual(groups, 0, 'a turn’s only group draws no header of its own')
             assert.strictEqual(
               // An open turn's rows sit in its fold group, not directly under #messages; a grouped thought is a call-thought.
               yield* Effect.promise(() => page.locator('#messages [data-part="thought"]').count()),

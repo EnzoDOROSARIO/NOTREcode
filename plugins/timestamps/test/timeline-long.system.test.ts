@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { notreCli, openSession, platform, runPageCommand, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, platform, runPageCommand, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A long thread in the browser (owner rounds 10 and 52): 400 messages imported in one call, so the page opens on its last
@@ -74,8 +74,8 @@ const exported = (now: number) => {
   }
 }
 
-const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
-const Listed = Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+const Imported = Schema.Struct({ id: Schema.String })
+const Listed = Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String })) })
 
 /**
  * Scrolls so the oldest drawn row sits `screens` screens above the scroll box's top, inside the read-ahead and nowhere
@@ -129,15 +129,11 @@ describe('web: a long thread', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors, home } = yield* openSession('[]', {
+          const { paths, open, pageErrors, invoke } = yield* openSession('[]', {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
-          const imported = yield* Schema.decodeEffect(Imported)(
-            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(postedUntil), asNew: true }), '--json']),
-          )
-          const listed = yield* Schema.decodeEffect(Listed)(
-            yield* notreCli(home, ['ops', 'run', 'messages.list', JSON.stringify({ thread: imported.id, order: 'asc', limit: 3 }), '--json']),
-          )
+          const imported = Schema.decodeUnknownSync(Imported)(yield* invoke('threads.import', { document: exported(postedUntil), asNew: true }))
+          const listed = Schema.decodeUnknownSync(Listed)(yield* invoke('messages.list', { thread: imported.id, order: 'asc', limit: 3 }))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
@@ -152,11 +148,15 @@ describe('web: a long thread', () => {
             const mark = yield* Effect.promise(() => page.locator('#timeline-earlier').boundingBox())
             assert.isAtMost(mark?.height ?? 0, 1, 'the read-ahead mark takes no room')
 
-            // Every message carries its time; the plugin draws it, not the timeline. A tool row is one line with no clock
-            // of its own (owner round 52): its message has the time.
+            // Every message carries its time; the plugin draws it, not the timeline. A tool row carries the
+            // time its call started.
             yield* seeAny(page, '#messages [data-turn="user"] [data-part="timestamp"]')
             yield* seeAny(page, '#messages [data-turn="agent"] [data-part="timestamp"]')
-            assert.strictEqual(yield* Effect.promise(() => page.locator('#messages [data-part="tool"] [data-part="timestamp"]').count()), 0)
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#messages [data-part="tool"] [data-part="timestamp"]').count()),
+              1,
+              'the one tool row on screen stamps its start',
+            )
             const datetime = yield* Effect.promise(() => page.locator('#messages [data-turn="user"] [data-part="timestamp"]').last().getAttribute('datetime'))
             assert.match(datetime ?? '', /^\d{4}-\d{2}-\d{2}T/u, 'the stamp carries a machine-readable time')
 
