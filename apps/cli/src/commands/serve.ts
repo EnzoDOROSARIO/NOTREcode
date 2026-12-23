@@ -31,6 +31,7 @@ import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
+import { takeHotSince } from '../serve-successor.ts'
 import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
@@ -476,6 +477,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     })
   }
   const takeover = options.successor === true
+  // Taken by every serve, used by a successor alone: one started from a shell that inherited it missed no save.
+  const startedAt = yield* takeHotSince
+  const hotSince = takeover ? startedAt : undefined
   // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
   const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
   const ownerLoss = Array.isReadonlyArrayEmpty(losses) ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
@@ -634,7 +638,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
         pluginLoad: 'config',
         hot,
         plugins: [announcer, serveHandoff.drainGate(draining)],
-        server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain) },
+        server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain), hotSince },
       },
     ).pipe(
       // Rollback: a takeover that failed before it bound the port never stopped the server it displaced, so the

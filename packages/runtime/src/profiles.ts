@@ -166,6 +166,8 @@ export interface ProfileOptions {
     readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
     /** Emits when a successor `restart` started died and this server serves on (`--hot` watches core saves again). */
     readonly servingAgain?: Stream.Stream<void> | undefined
+    /** A takeover's successor under `--hot`: when it was started, so it serves the saves made while it booted. */
+    readonly hotSince?: number | undefined
   }
   /**
    * Storage drivers this profile adds beside `sqlite` (`@notrecode/storage-sqlite`), selected by `storage.driver`: an
@@ -1051,6 +1053,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                 ? undefined
                 : () => Effect.map(restartForHot, started => `handed over to pid ${started.nextPid}; this one finishes its runs and exits`),
             servingAgain: options.server?.servingAgain,
+            hotSince: options.server?.hotSince,
             onReload: uptimeReloaded,
             reportChange: change => setHot({ last: change }),
           }).pipe(Effect.catchCause(cause => Effect.logWarning('hot: built-in plugin sources are not watched; restart notre serve --hot', cause)))

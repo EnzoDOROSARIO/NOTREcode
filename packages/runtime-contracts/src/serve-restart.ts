@@ -10,7 +10,8 @@ import { Schema } from 'effect'
 /**
  * Set by a `notre serve --hot` on the successor it starts: when that successor was started, in epoch milliseconds. A core
  * file saved since then reached neither server (the old one already handed over, the new one not yet watching), so the
- * successor hands over once more when it finds one.
+ * successor hands over once more when it finds one. The successor takes it out of its environment as it starts
+ * (`apps/cli/src/serve-successor.ts` `takeHotSince`), so nothing it runs inherits it.
  */
 export const hotSinceVariable = 'NOTRECODE_HOT_SINCE'
 

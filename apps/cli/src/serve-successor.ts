@@ -26,6 +26,21 @@ export const successorArguments = (options: { readonly port: string; readonly ho
   ...successorHotFlags(options.hot),
 ]
 
+/**
+ * When the server that handed over started this one (`hotSinceVariable`), taken out of this process's environment: left
+ * there, every agent, tool and scratch `notre serve --hot` this server starts would inherit it and replay saves it never
+ * missed. `undefined` when no server handed over, and on a second call.
+ */
+export const takeHotSince = Effect.sync(() => {
+  const env = globalThis.process?.env
+  const value = env?.[hotSinceVariable]
+  if (env === undefined || value === undefined) return undefined
+  delete env[hotSinceVariable]
+  const since = Number(value)
+
+  return value !== '' && Number.isSafeInteger(since) ? since : undefined
+})
+
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
   function* (options: {

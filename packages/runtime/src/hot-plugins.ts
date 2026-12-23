@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { importClosure, makeModuleGraph, watchTree, type ModuleGraph } from '@notrecode/plugin-host'
-import { hotSinceVariable, type HotChange } from '@notrecode/runtime-contracts/serve-restart'
+import type { HotChange } from '@notrecode/runtime-contracts/serve-restart'
 import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
@@ -49,6 +49,8 @@ export interface HotBuiltinsOptions {
   readonly onCoreEdit?: ((file: string) => Effect.Effect<string, { readonly message: string }>) | undefined
   /** Emits when a successor `onCoreEdit` started died and this server serves on: it watches core saves again. */
   readonly servingAgain?: Stream.Stream<void> | undefined
+  /** This server is a takeover's successor, started then (epoch milliseconds): a save made since may have reached neither server, so it is served once this one watches. */
+  readonly hotSince?: number | undefined
   /**
    * Held while an update rewrites this checkout (`PluginControl.hotSources`): saves made meanwhile are kept, not served,
    * and on release the built-in ones reload when the update says so; a core save is left to the update's own restart.
@@ -672,17 +674,17 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     yield* options.report(`hot: watching the sources of ${packages.length} built-in plugin packages and ${cores.watched.length} core places`)
     // A takeover's successor: a save made since it started may have reached neither server (R4, B5). A core save hands
     // over once more (that server imports every built-in afresh); a built-in saved after this one imported it reloads here.
-    const since = yield* Config.option(Config.Int(hotSinceVariable)).pipe(Effect.orElseSucceed(() => Option.none<number>()))
-    if (Option.isSome(since)) {
+    const since = options.hotSince
+    if (since !== undefined) {
       const left = yield* fs.readFileString(handedOverPaths).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(HandedOverPaths)),
         Effect.map(record => record.paths),
         Effect.option,
       )
       yield* Effect.gen(function* () {
-        yield* replay({ since: since.value, paths: Option.getOrUndefined(left) })
+        yield* replay({ since, paths: Option.getOrUndefined(left) })
         if (yield* Ref.get(handedOver)) return
-        yield* Effect.flatMap(builtinsSavedSince(since.value), serveSaves)
+        yield* Effect.flatMap(builtinsSavedSince(since), serveSaves)
       }).pipe(Effect.forkScoped)
     }
   }).pipe(Effect.provide(Digest.layerWebCrypto))

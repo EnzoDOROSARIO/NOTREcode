@@ -138,7 +138,7 @@ describe('notre serve --hot: a takeover keeps the address on the latest code', (
           yield* watcherModule.write(
             [
               watcherModule.original,
-              `if (globalThis.process.env['NOTRECODE_TEST_HOT_NONCE'] === ${JSON.stringify(served.nonce)} && globalThis.process.env['NOTRECODE_HOT_SINCE'] !== undefined) {`,
+              `if (globalThis.process.env['NOTRECODE_TEST_HOT_NONCE'] === ${JSON.stringify(served.nonce)} && globalThis.process.pid !== ${served.serve.pid}) {`,
               "  const probeFs = globalThis.process.getBuiltinModule('node:fs')",
               `  probeFs.writeFileSync(${JSON.stringify(reached)}, '')`,
               `  while (!probeFs.existsSync(${JSON.stringify(gate)})) await new Promise(resolve => setTimeout(resolve, 50))`,

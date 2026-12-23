@@ -308,6 +308,8 @@ export interface CliRuntimeOptions {
     readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
     /** Emits when a successor `restart` started died and this server serves on (`--hot` watches core saves again). */
     readonly servingAgain?: Stream.Stream<void> | undefined
+    /** A takeover's successor under `--hot`: when it was started, so it serves the saves made while it booted. */
+    readonly hotSince?: number | undefined
   }
 }
 
