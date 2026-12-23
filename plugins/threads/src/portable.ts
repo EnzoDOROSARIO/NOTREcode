@@ -859,11 +859,11 @@ export const makePortableThreadsPlugin = (
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })
-              // The drafts on this page, read with it: a thread missing from the count has no message, so the list can
-              // group it apart on the first draw instead of moving the row once its facts arrive.
-              const counts = yield* store.messageCounts(page.threads.map(thread => thread.id))
+              // The drafts on this page, read with it: a thread with no message, so the list can group it apart on the
+              // first draw instead of moving the row once its facts arrive.
+              const written = yield* store.withMessages(page.threads.map(thread => thread.id))
 
-              return { ...page, empty: page.threads.flatMap(thread => (counts.has(thread.id) ? [] : [thread.id])), since }
+              return { ...page, empty: page.threads.flatMap(thread => (written.has(thread.id) ? [] : [thread.id])), since }
             }),
         }),
         contribute(threadsSearch).impl({

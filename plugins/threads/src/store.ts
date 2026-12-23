@@ -958,6 +958,17 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             Effect.map(rows => new Map(rows.map(row => [row.thread_id, { messages: row.messages, lastSeq: row.last_seq }] as const))),
           ),
 
+    /** Of these threads, the ones with at least one message: the first is looked for, none is counted. */
+    withMessages: (threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed<ReadonlySet<string>>(new Set())
+        : sql`SELECT named.value AS id FROM json_each(${JSON.stringify(threads)}) AS named
+            WHERE EXISTS (SELECT 1 FROM messages WHERE thread_id = named.value)`.pipe(
+            Effect.flatMap(decodeThreadIds),
+            Effect.mapError(storageFailure),
+            Effect.map((rows): ReadonlySet<string> => new Set(rows.map(row => row.id))),
+          ),
+
     /** Archived threads archived at or before `before`, oldest archive first; `limit + 1` reads tell whether more exist. */
     archivedBefore: (input: { readonly before: number; readonly project?: string | undefined; readonly limit: number }) =>
       threads(
