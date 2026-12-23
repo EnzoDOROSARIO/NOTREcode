@@ -44,6 +44,9 @@ export const adapters: ReadonlyArray<string> = [
   "packages/runtime/test/boot-closure-probe.ts: from 'node:module",
   // The same module load hook under the SDK's in-process client, to list what a client without the agent loop evaluates.
   "packages/sdk/test/local-closure-probe.ts: from 'node:module",
+  // The growth guard counts the rows every plugin's statements return and multiplies a home's tables: the driver's own
+  // prototype is the one place all of them pass, and no Effect service sees them.
+  "packages/sdk/test/fixtures-read-cost.ts: from 'node:sqlite",
   // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
   "packages/storage/src/cold-segments.ts: from 'node:zlib",
   // The database's log is copied on a thread of its own: no Effect service starts a worker from text, and the thread loads
