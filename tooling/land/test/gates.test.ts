@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { FanInGraph } from '../../fan-in/graph.ts'
+import { generated } from '../../regen/generated.ts'
 import { parseRequest } from '../../test-remote/route.ts'
 import { Gates, testReportSchema } from '../gates.ts'
 import { planSelection } from '../selection.ts'
@@ -39,6 +41,27 @@ describe('gates', () => {
       assert.match(failed[0] ?? '', /failing\.test\.ts$/u)
       assert.strictEqual(reports.failing.success, false)
       assert.isAbove(reports.failing.numFailedTests, 0)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('names the tooling folders the generators import for the regen gate, no more and no fewer', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const scripts = generated
+        .flatMap(entry => [...entry.regenerate('scratch'), ...(entry.verify?.('scratch') ?? [])])
+        .filter(argument => argument.endsWith('.ts') && !argument.startsWith('scratch/'))
+      const closures = yield* Effect.forEach(new Set(['tooling/regen/main.ts', ...scripts]), entry =>
+        Effect.map(FanInGraph.closure({ root, entry }), files => {
+          assert.include(files, entry, 'a generator script the tree does not have')
+
+          return files
+        }),
+      )
+      const imported = new Set(closures.flat().flatMap(file => /^tooling\/[^/]+(?=\/)/u.exec(file) ?? []))
+      const regen = Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } }).find(gate => gate.name === 'regen')
+      const listed = regen?.paths?.filter(path => path.startsWith('tooling/')) ?? []
+      assert.deepStrictEqual(listed.toSorted(), [...imported].toSorted(), 'fix `regeneratedFrom` in tooling/land/gates.ts')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
