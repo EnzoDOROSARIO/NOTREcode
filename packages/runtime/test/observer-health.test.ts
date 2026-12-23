@@ -3,7 +3,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { healthList, healthReport } from '@notrecode/runtime-contracts/health'
-import { Deferred, Effect, Layer } from 'effect'
+import { Deferred, Effect, Layer, Option } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { local, runtimeInfo } from '../src/index.ts'
 import { environment, scratch } from './harness.ts'
 
@@ -39,6 +40,40 @@ describe('observer failures', () => {
         assert.include(entry?.hint ?? '', 'notre plugins disable broken-observer')
       }).pipe(Effect.scoped, Effect.provide(environment({}))),
     // Boots the local runtime profile with every built-in on a temp home (SQLite files): about 1 s on a loaded laptop.
+    10_000,
+  )
+
+  it.live(
+    'an observer of a call made in a transaction starts outside it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const inside = yield* Deferred.make<boolean>()
+        const observer = definePlugin({
+          id: 'transaction-observer',
+          version: '1.0.0',
+          setup: Effect.map(SqlClient.SqlClient, sql => [
+            contribute(runtimeInfo).observe({
+              name: 'look',
+              tap: event =>
+                event._tag !== 'Succeeded'
+                  ? Effect.void
+                  : Effect.flatMap(Effect.serviceOption(sql.transactionService), found => Effect.asVoid(Deferred.succeed(inside, Option.isSome(found)))),
+            }),
+          ]),
+        })
+        const answer = yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const sql = yield* SqlClient.SqlClient
+          yield* sql.withTransaction(kernel.invoke(runtimeInfo, {}))
+
+          return yield* Deferred.await(inside)
+        }).pipe(
+          Effect.provide(local({ project: null, pluginLoad: 'off', plugins: [observer] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))),
+        )
+        assert.isFalse(answer)
+      }).pipe(Effect.scoped, Effect.provide(environment({}))),
+    // Boots the local runtime profile, as above.
     10_000,
   )
 })

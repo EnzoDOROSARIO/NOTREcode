@@ -35,6 +35,7 @@ import { openStorage, type StorageDriver } from '@notrecode/storage'
 import { freshDatabase } from '@notrecode/storage/fresh-database'
 import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
 import { sqlIdempotencyStore } from '@notrecode/storage/idempotency-store'
+import { sqlObserverStart } from '@notrecode/storage/observer-start'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@notrecode/plugin-host'
 import { makeConnectionRegistry, type RunningServer } from '@notrecode/transport'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
@@ -631,6 +632,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         envSecrets,
         // An idempotency key answered before a restart still answers the first result instead of running the write again.
         sqlIdempotencyStore,
+        // An observer of a call made inside a transaction starts after the commit, outside that transaction.
+        sqlObserverStart,
         Layer.succeed(FederationMount, federationMount),
         // Federation's peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others
         // stay plain HTTP. Imported only when the federation built-in sets up, so a default boot never evaluates the relay.

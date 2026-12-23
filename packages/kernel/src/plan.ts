@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { erase, type ErasedValue } from './erase.ts'
 import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
 import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
@@ -198,6 +198,20 @@ export type ObserverFailureHandler = (failure: ObserverFailure) => Effect.Effect
 const logObserverFailure: ObserverFailureHandler = failure =>
   Effect.logWarning(`observer ${failure.contribution} on ${failure.operationId} failed; the call it watched was not affected`, failure.cause)
 
+/**
+ * Starts the observers of one event, detached from the call. A storage plugin provides it, because it knows whether the
+ * call runs inside its caller's transaction: what a call wrote there is not true before the commit, and the transaction is
+ * gone by the time a detached observer uses it.
+ */
+export interface ObserverStartShape {
+  readonly start: (event: ObserveEvent<unknown, unknown, unknown>['_tag'], observers: Effect.Effect<void, never, Kernel>) => Effect.Effect<void, never, Kernel>
+}
+
+/** How the kernel starts observers; at once when no plugin provides it. */
+export class ObserverStart extends Context.Service<ObserverStart, ObserverStartShape>()('notrecode/ObserverStart') {}
+
+export const startObserversAtOnce: ObserverStartShape = { start: (_event, observers) => Effect.asVoid(Effect.forkDetach(observers)) }
+
 export interface PlanInput {
   readonly operation: AnyOperation
   readonly generation: number
@@ -211,6 +225,7 @@ export interface PlanInput {
   readonly approverOf: ApprovalIssuerShape['approverOf']
   /** Called for each observer that fails, off the result path; a failing handler is ignored. */
   readonly onObserverFailure?: ObserverFailureHandler
+  readonly observerStart: ObserverStartShape
 }
 
 export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => {
@@ -292,7 +307,12 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
         ),
       )
   const notify = (event: ObserveEvent<unknown, unknown, unknown>) =>
-    observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => tapSafely(item, event), { discard: true }))
+    observers.length === 0
+      ? Effect.void
+      : plan.observerStart.start(
+          event._tag,
+          Effect.forEach(observers, item => tapSafely(item, event), { discard: true }),
+        )
 
   const admit = (input: ErasedValue): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
     admits.length === 0

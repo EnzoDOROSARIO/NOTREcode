@@ -84,7 +84,7 @@ Each operation has fixed phases. Each phase has one narrow power.
 | 6   | `finalize` | `Output → Output`, or per-element stream mapper                               | sequential, reverse of `around`                             | yes      |
 | 7   | `observe`  | taps inputs/outputs/errors/elements; cannot change results; isolated failures | unordered, off the hot path                                 | no       |
 
-`after-commit` effects (notifications, indexing) are `observe` or durable follow-up activities, never part of the transaction that produces the result.
+`after-commit` effects (notifications, indexing) are `observe` or durable follow-up activities, never part of the transaction that produces the result. A call made inside its caller's transaction is no exception: its `Succeeded` reaches observers once that transaction commits and never when it rolls back, every other event at once, and none of them runs in the transaction (`ObserverStart`, provided by `@notrecode/storage/observer-start`).
 
 Combinators (`branch`, `sequence`, `parallel`, `fallback`) are implementations built from other operations — e.g. `impl: fallback(models.invoke.anthropic, models.invoke.deepseek)` on Effect `ExecutionPlan` — not hooks.
 

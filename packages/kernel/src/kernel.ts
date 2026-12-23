@@ -30,7 +30,7 @@ import { DecisionLog } from './explain.ts'
 import { ContentHash } from './hash.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
-import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
+import { type CompiledPlan, compilePlan, ObserverStart, orderContributions, type Registered, startObserversAtOnce } from './plan.ts'
 import { makePlanCache, type PlanCache } from './plan-cache.ts'
 import type { Plugin } from './plugin.ts'
 import { coreScopeModel } from './vocabulary.ts'
@@ -453,6 +453,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   const makeCache = options?.planCachePolicy ?? makePlanCache
   const scopes = scopeRanking(options?.scopes ?? coreScopeModel)
   const issuer = options?.approvalIssuer ?? makeApprovalIssuer()
+  const observerStart = Option.getOrElse(yield* Effect.serviceOption(ObserverStart), () => startObserversAtOnce)
   const ready = yield* Deferred.make<KernelShape>()
   let live: KernelShape | undefined
   // Setups capture the handle for fibers they fork; the kernel itself does not exist while generation 1 builds.
@@ -575,6 +576,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       key,
       scopes,
       approverOf: issuer.approverOf,
+      observerStart,
       ...(options?.onObserverFailure ? { onObserverFailure: options.onObserverFailure } : {}),
       ...(guards ? { guards } : {}),
     })
@@ -719,6 +721,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       key,
       scopes,
       approverOf: issuer.approverOf,
+      observerStart,
     })
     if (plan instanceof ResolutionError) return Effect.fail(plan)
     return Effect.succeed({ ...plan.explanation, skipped: [...plan.explanation.skipped, ...(arranged.disabled.get(operation.id) ?? [])] })

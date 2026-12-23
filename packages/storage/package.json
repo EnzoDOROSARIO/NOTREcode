@@ -10,6 +10,7 @@
     "./durable-object": "./src/durable-object.ts",
     "./fresh-database": "./src/fresh-database.ts",
     "./idempotency-store": "./src/idempotency-store.ts",
+    "./observer-start": "./src/observer-start.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
     "./settings": "./src/settings.ts",
     "./sync-sqlite": "./src/sync-sqlite.ts",
