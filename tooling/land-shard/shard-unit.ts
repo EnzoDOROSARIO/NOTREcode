@@ -23,6 +23,11 @@ import { mergeRecordCaches } from './shard-record.ts'
  * `SHARD_LOCAL_AFTER` names a file: the local host claims its first files once it exists (the gate's floor still runs
  * there), the other hosts start at once.
  *
+ * `SHARD_AWAY_FILES` names a list of files the local host runs itself (a gate's floor: the line's own test files). Those
+ * whose tests may skip here (`hostBound`) also run on the first other host that answers, with its first batch, whatever
+ * the record says of them: it predates the change. `away.note` says where, or why no host did, which is never a red. With
+ * an empty `SHARD_FILES` nothing else runs.
+ *
  * One shared queue: a host that is free plans every file left over every host, from the time each file takes there and
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
  * (`ShardPlan.claim`). A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
@@ -455,6 +460,12 @@ const program = Effect.gen(function* () {
     }
     picked = fileText.value.split('\n').filter(line => line !== '')
   }
+  const awayEnv = record ? '' : yield* envString('SHARD_AWAY_FILES')
+  const awayListed = awayEnv === '' ? [] : (yield* readText(awayEnv)).split('\n').filter(file => file !== '' && !(picked ?? []).includes(file))
+  const awayFiles = yield* Effect.filter(awayListed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)))
+  const awayHost = active.find(h => targets[h] !== 'local')
+  let awayWhy = awayHost === undefined ? 'none answered' : `${awayHost} did not finish`
+  let awayLeft = awayHost === undefined ? [] : awayFiles
   const start = yield* nowSeconds
 
   const runBatch = (h: string, listPath: string, w: number, log: string) =>
@@ -605,7 +616,7 @@ const program = Effect.gen(function* () {
       const installed = yield* nowSeconds
       let finished = installed
       let batch = 0
-      while (left.size > 0 || running.size > 0) {
+      while (left.size > 0 || running.size > 0 || (h === awayHost && awayLeft.length > 0)) {
         const now = yield* Clock.currentTimeMillis
         const claimed = ShardPlan.claim({
           files: [...left.values()],
@@ -613,7 +624,8 @@ const program = Effect.gen(function* () {
           host: h,
           rounds,
         })
-        if (claimed.files.length === 0) {
+        const away = h === awayHost ? awayLeft : []
+        if (claimed.files.length === 0 && away.length === 0) {
           // The others finish what is left sooner, or run it now: ask again, for one that is late or drops.
           yield* Effect.sleep('250 millis')
           continue
@@ -624,14 +636,14 @@ const program = Effect.gen(function* () {
         state.freeAt = now + state.roundCost + claimed.ms
         batch += 1
         const listPath = path.join(queue, `${h}-${String(batch)}.files`)
-        yield* writeText(listPath, `${claimed.files.join('\n')}\n`)
+        yield* writeText(listPath, `${[...claimed.files, ...away].join('\n')}\n`)
         const batchLog = `${log}.batch`
         yield* runBatch(h, listPath, workers[h] ?? 0, batchLog)
         const rc = (yield* readText(`${batchLog}.rc`)).trim()
         const batchContent = yield* readText(batchLog)
         const ended = yield* Clock.currentTimeMillis
-        const completed = ShardPlan.complete({ log: batchContent, expected: taken.length })
-        const header = completed ? `${String(taken.length)} files` : '(did not complete)'
+        const completed = ShardPlan.complete({ log: batchContent, expected: taken.length + away.length })
+        const header = completed ? `${String(taken.length + away.length)} files` : '(did not complete)'
         yield* writeText(log, `=== batch ${String(batch)} ${h} ${header}\n${batchContent}`, true)
         finished = Math.floor(ended / 1000)
         running.delete(h)
@@ -641,9 +653,14 @@ const program = Effect.gen(function* () {
           break
         }
         if (rc !== '0') red = true
+        if (away.length > 0) {
+          awayLeft = []
+          awayWhy = ''
+        }
         state.files += taken.length
         state.freeAt = ended
-        state.load = ShardPlan.measuredLoad({ load: state.load, expectedMs: claimed.ms, tookMs: ended - now - state.roundCost })
+        // The plan priced no away file, so a batch with one says nothing of the load.
+        if (away.length === 0) state.load = ShardPlan.measuredLoad({ load: state.load, expectedMs: claimed.ms, tookMs: ended - now - state.roundCost })
       }
       state.rounds = batch
       state.times = { install: installed - started, run: finished - installed, end: finished - start }
@@ -920,7 +937,21 @@ const program = Effect.gen(function* () {
     return yield* new ToolExit({ code: 75 })
   }
   yield* writeText(path.join(out, 'plan.txt'), `${plan.value.planLine}\n`)
-  if (plan.value.files.length === 0) {
+  // Nothing but away files: this host and the ones that would only wait stay out.
+  const hosts = plan.value.files.length > 0 ? active : active.filter(h => h === awayHost && awayFiles.length > 0)
+  const awayNote = Effect.suspend(() => {
+    if (awayFiles.length === 0) return Effect.void
+    const names = awayFiles.join(', ')
+
+    return writeText(
+      path.join(out, 'away.note'),
+      awayWhy === ''
+        ? `host-bound, also ran on ${awayHost ?? ''}: ${names}\n`
+        : `host-bound, not run on another host (${awayWhy}): ${names}, left to main-check\n`,
+    )
+  })
+  if (hosts.length === 0) {
+    yield* awayNote
     yield* writeText(path.join(out, 'tests.log'), '')
     yield* writeText(path.join(out, 'shards.note'), 'sharded 0m00s: nothing to run\n')
     yield* writeText(path.join(out, 'rc'), '0\n')
@@ -928,17 +959,17 @@ const program = Effect.gen(function* () {
     return
   }
   for (const entry of plan.value.files) left.set(entry.file, entry)
-  for (const h of active) queueHost(h)
+  for (const h of hosts) queueHost(h)
   const fibers: Array<Fiber.Fiber<void, never>> = []
-  for (const h of active) {
+  for (const h of hosts) {
     if (targets[h] === 'local') continue
     fibers.push(yield* Effect.forkChild(runHostQueue(h, path.join(out, `${h}.log`))))
   }
-  for (const h of active) {
+  for (const h of hosts) {
     if (targets[h] === 'local') continue
     yield* waitForAny([path.join(out, `${h}.log.shipped`), path.join(out, `${h}.failed`)])
   }
-  for (const h of active) {
+  for (const h of hosts) {
     if (targets[h] !== 'local') continue
     fibers.push(yield* Effect.forkChild(runHostQueue(h, path.join(out, `${h}.log`))))
   }
@@ -946,7 +977,7 @@ const program = Effect.gen(function* () {
 
   // Only when every host dropped is something left here: each that could start tries the rest once more.
   let retried = ''
-  for (const h of active) {
+  for (const h of hosts) {
     if (left.size === 0) break
     if (yield* exists(path.join(out, `${h}.failed`))) continue
     const rest = [...left.keys()]
@@ -967,7 +998,7 @@ const program = Effect.gen(function* () {
   let endsNote = ''
   let roundsNote = ''
   const finals: Array<string> = []
-  for (const h of active) {
+  for (const h of hosts) {
     const log = path.join(out, `${h}.log`)
     if (!(yield* exists(log))) yield* touch(log)
     const { times, files, rounds: ran } = queueHost(h)
@@ -985,6 +1016,7 @@ const program = Effect.gen(function* () {
   let tests = ''
   for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
   yield* writeText(path.join(out, 'tests.log'), tests)
+  yield* awayNote
   const rc = left.size > 0 ? 75 : red ? 1 : 0
   const spread = ends.length === 0 ? 0 : Math.max(...ends) - Math.min(...ends)
   const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${endsNote} spread ${secs(spread)}; ${plan.value.planLine}, rounds${roundsNote}${retried}`

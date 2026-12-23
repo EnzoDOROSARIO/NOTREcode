@@ -35,6 +35,8 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    when the selection is small. A host with no share asks again while files are left or a batch runs.
    A file that calls `skipIf` or `runIf` is not moved because it is cheap somewhere: a host that skips its cases records
    it as cheap. It goes to the host where it takes longest, while that host is present, in the static split too.
+   `SHARD_AWAY_FILES` names files this host runs itself (the line's own test files in a gate): the host-bound ones among
+   them also run on one other host that answers, and `away.note` says where, or that none did.
    A host whose run leaves no Vitest summary (OOM, ssh drop) stops claiming and its files go back to the queue; when every
    host dropped, each one that can start tries the rest once more. One Vitest per small chunk was the first design:
    11m19s against 9m06s for the static split, because Vitest's startup was paid per chunk.

@@ -15,6 +15,7 @@ describe.concurrent('floor-early', () => {
     'refuses a red floor or a red rest without shards, a red file over the cap and a red shard': { part: 'red-rest', checks: 5 },
     "lets the selection and the cache plan read the whole record beside the floor's own": { part: 'record', checks: 3 },
     "takes the gated tree's own guards alone, and refuses a list that does not load": { part: 'guards', checks: 4 },
+    "runs the line's own host-bound file on another host too, and names it when none does": { part: 'away', checks: 8 },
     'runs every selected file once with the default LAND_RELATED and LAND_RED_BEFORE': { part: 'settings', checks: 4 },
   })
 })

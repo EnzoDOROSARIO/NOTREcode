@@ -134,6 +134,24 @@ check "selected: exit 0 and only its two files ran" '[ "$rc4" = 0 ] && [ "$(runs
 SHARD_FILES=$S/empty.files node "$SU" "$S/tree" "$S/run5" 2>/dev/null; rc5=$?
 check "empty selection: exit 0 and nothing to run" '[ "$rc5" = 0 ] && grep -q "nothing to run" "$S/run5/shards.note"'
 
+# 5. SHARD_AWAY_FILES, the line's own changed files, ran here already. One whose tests may skip here runs on another host
+# too, once, whatever the record says of it; the others do not, and no host's answer is a note, never a red.
+printf 's.test.ts\nb.test.ts\n' >"$S/away.files"
+away() { : >"$S/calls"; SHARD_AWAY_FILES=$S/away.files SHARD_FILES=$2 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; }
+out=$S/run5a; away "$out" "$S/empty.files"
+check "own file alone: it runs on one other host, not here, and the plain one nowhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs)" = s.test.ts ] && ! grep -q "^local" "$S/calls" && grep -q "s.test.ts (1 test)" "$out/tests.log"'
+check "own file alone: the note names the host" 'grep -q "also ran on emi: s.test.ts" "$out/away.note"'
+out=$S/run5b; away "$out" "$S/selected.files"
+check "own file beside a selection: every file once, the own one elsewhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | tr "\n" " ")" = "a.test.ts c.test.ts s.test.ts " ] && ! grep -q "^local .*s.test.ts" "$S/calls"'
+echo "emi s.test.ts" >"$S/rules"; out=$S/run5c; away "$out" "$S/empty.files"; : >"$S/rules"
+check "own file red elsewhere: exit 1 and its FAIL line is in the merged log" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| s.test.ts" "$out/tests.log"'
+touch "$S/dies-emi"; out=$S/run5d; away "$out" "$S/selected.files"; rm -f "$S/dies-emi"
+check "the other host dies: the selection still ends green, the own file is named as not run" '[ "$(cat "$out.rc")" = 0 ] && grep -q "not run on another host (emi did not finish): s.test.ts" "$out/away.note"'
+for h in emi@emi me@cachyos; do mv "$S/hosts/$h/load" "$S/hosts/$h/off"; done
+out=$S/run5e; away "$out" "$S/empty.files"
+for h in emi@emi me@cachyos; do mv "$S/hosts/$h/off" "$S/hosts/$h/load"; done
+check "no other host answers: nothing runs, exit 0, the note says so" '[ "$(cat "$out.rc")" = 0 ] && [ ! -s "$S/calls" ] && grep -q "not run on another host (none answered): s.test.ts" "$out/away.note"'
+
 # 6. SHARD_LOCAL_AFTER: the gate's floor still runs on this host, so the other hosts start and this one waits for its answer.
 out=$S/run6; export FAKE_FLOOR=$S/floor.rc SHARD_LOCAL_AFTER=$S/floor.rc; run "$out"; unset FAKE_FLOOR SHARD_LOCAL_AFTER
 check "floor running: another host ran a batch, this one claimed nothing before the floor's answer" 'grep -qv "^local " "$S/calls" && [ ! -e "$S/local-early" ]'

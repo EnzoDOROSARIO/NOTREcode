@@ -547,10 +547,42 @@ floor_first() {
 }
 # floor_alone: the step's answer when the selection leaves nothing else to run: the early floor's, its log in front.
 floor_alone() {
-  local rc n; floor_wait; rc=$?; n=$(grep -c . "$G/floor.early")
+  local rc n; away_start; floor_wait; rc=$?; n=$(grep -c . "$G/floor.early")
   cat "$G/floor.log" "$G/tests.log" >"$G/tests.log.all"; mv "$G/tests.log.all" "$G/tests.log"
   [ "$n" -gt "$(cat "$G/tests.ran" 2>/dev/null || echo 0)" ] && echo "$n" >"$G/tests.ran"
+  away_end "$rc"
+}
+# away (2026-12-23): the line's own unit files whose tests may skip on this host (`skipIf`, `runIf`) ran here only, so a gate
+# on m1 landed a changed case no gate had run. They also run on another host that answers: with the shards' own files, or
+# alone beside the floor of an unsharded gate. Their red is the line's; no host for them is a clause of the verdict, not a
+# red: main-check runs a host-bound file where its cases run.
+away_files() { # → $G/away.files
+  local own; own=$(printf '%s\n' $TESTS | grep -Fx -f <(unit_files))
+  rm -f "$G/shards/away.note"; : >"$G/away.files"
+  [ -z "$own" ] || grep -lE '\.(skipIf|runIf)\(' $own >"$G/away.files" 2>/dev/null
+}
+away_start() { # a gate without shards: $G/shards.none (a rerun of the early triage may ship to the fleet folders) waits for it
+  AWAY_PID=""
+  if [ -s "$G/away.files" ] && [ "$NO_SHARD" != 1 ]; then
+    : >"$G/away.rest"
+    SHARD_FILES="$G/away.rest" SHARD_AWAY_FILES="$G/away.files" node "$(helper shard-unit.ts tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+    AWAY_PID=$!
+  else : >"$G/shards.none"; fi
+}
+away_end() { # away_end <rc> → 1 when only the other host was red, else <rc>
+  local rc=$1 away=0
+  if [ -n "$AWAY_PID" ]; then
+    wait "$AWAY_PID"; away=$?; : >"$G/shards.none"
+    cat "$G/shards/tests.log" >>"$G/tests.log" 2>/dev/null
+  fi
+  away_note
+  [ "$rc" = 0 ] && [ "$away" = 1 ] && rc=1
   return "$rc"
+}
+away_note() {
+  [ -s "$G/away.files" ] || return 0
+  SELECTNOTE="$SELECTNOTE; $(cat "$G/shards/away.note" 2>/dev/null || echo "host-bound, $(echo $(cat "$G/away.files")) not run on another host, left to main-check")"
+  echo "$SELECTNOTE" >"$G/select.note"
 }
 # extra_done <rc>: the floor's log goes in front of the rest's, so triage and the known-reds read both.
 extra_done() {
@@ -564,14 +596,15 @@ extra_done() {
 # only on a tree guard main already had red returned before the rest ran, triage excused the guard as "already red on
 # main", and l-dock-sidebar-menu landed a red in a file the rest held.
 floor_then_rest() {
-  local floor rc
-  : >"$G/shards.none"  # no shard uses the fleet folders: a rerun of the early triage may ship there
+  local floor rc=0
+  away_start
   floor_first "$1"; floor=$?
-  [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
-  phase rest
-  "$1" tests $(cat "$G/extra.files"); extra_done $?; rc=$?
-  [ "$rc" != 0 ] && return "$rc"
-  return "$floor"
+  if [ -s "$G/extra.files" ]; then
+    phase rest
+    "$1" tests $(cat "$G/extra.files"); extra_done $?; rc=$?
+  else cp "$G/floor.log" "$G/tests.log"; fi
+  [ "$rc" != 0 ] || rc=$floor
+  away_end "$rc"
 }
 # record_copy: the record the selection and the cache plan read, in a folder no Vitest run writes: the early floor runs
 # beside them and writes node_modules/.vitest when it ends. Vitest merges and renames there, but a merge whose read failed
@@ -594,6 +627,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   record_copy
   : >"$G/phases.tsv"; phase start
   tree_guards || { { echo "plugins/project-checks/src/tree-guards.ts does not load, so no tree guard can run:"; cat "$G/guards.err"; } | tee "$G/tests.log" >&2; return 1; }
+  away_files
   floor_early
   local budget=() selector=(node)
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
@@ -632,7 +666,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
-      [ -s "$G/extra.files" ] || { local only; floor_first unit_run; only=$?; cp "$G/floor.log" "$G/tests.log"; return "$only"; }
+      [ -s "$G/extra.files" ] || { floor_then_rest unit_run; return; }
       # The other hosts take the rest while the floor still runs here; this host's own shard waits until the whole floor
       # answered (SHARD_LOCAL_AFTER), so it never holds two test runs. No early floor, or a gated tree whose shard-unit.ts
       # cannot wait, keeps the order floor, then rest.
@@ -643,12 +677,12 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
       phase shards
-      SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+      SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
       local shards=$!
       [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
       wait "$shards"; rc=$?; phase shards-end
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
-      SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
+      SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"; away_note
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
       extra_done $rc; rc=$?
       [ "$rc" != 0 ] && return "$rc"
@@ -1686,7 +1720,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

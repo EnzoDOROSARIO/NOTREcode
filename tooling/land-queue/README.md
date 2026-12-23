@@ -459,6 +459,11 @@ slowest step. The selection and the cache plan read a copy of the record (`node_
 `LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
 that a red in any part refuses.
 
+A changed test file that calls `skipIf` or `runIf` may skip the very case the line changed on the gating host, so it also
+runs on another host that answers: with the other shards' files, or alone beside the floor of a gate that does not shard.
+A red there refuses. When no other host runs it, the verdict's note names the file and leaves it to main-check, which
+runs such a file where its cases run. Only the line's own files travel, never the rest of the floor.
+
 The guards of a gate are the gated tree's own list (`plugins/project-checks/src/tree-guards.ts`), read once into
 `<gate>/guards.txt`. A list that does not load refuses the line. No host keeps a copy.
 

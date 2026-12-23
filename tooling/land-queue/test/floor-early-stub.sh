@@ -35,6 +35,11 @@ fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync("$T/shard-started", process.env.SHARD_LOCAL_AFTER ?? '')
 const files = fs.readFileSync(process.env.SHARD_FILES, 'utf8').trim().split('\n')
 fs.writeFileSync("$T/shard-files", files.join(' ') + '\n')
+if (process.env.SHARD_AWAY_FILES && !fs.existsSync("$T/old-shard")) {
+  const away = fs.readFileSync(process.env.SHARD_AWAY_FILES, 'utf8').trim()
+  fs.writeFileSync("$T/shard-away", away)
+  if (away) fs.writeFileSync(out + '/away.note', 'stub ran ' + away)
+}
 fs.writeFileSync(out + '/tests.log', files.map(file => ' ✓ ' + file + ' (1 test) 3ms').join('\n') + '\n')
 fs.writeFileSync(out + '/shards.note', 'stub\n')
 process.exit(fs.existsSync("$T/red-shard") ? 1 : 0)
@@ -171,6 +176,26 @@ check "a list that does not load refuses the line and says so, and nothing ran w
 rm plugins/project-checks/src/tree-guards.ts; run changed.test.ts extra1.test.ts
 check "a line that deletes the list is refused the same way" 'red && grep -q "tree-guards.ts does not load" "$G/tests.log" && [ ! -e "$T/runs" ]'
 fake_guards guard.test.ts removed.test.ts
+fi
+
+if want away; then
+# The line's own file whose tests may skip on this host runs on another one too, in a sharded gate and in an unsharded one.
+echo "it.skipIf(mac)('runs there', () => {})" >>changed.test.ts
+run guard.test.ts changed.test.ts extra1.test.ts
+check "a sharded gate hands its shards the line's own host-bound file beside the rest, and the note says so" '[ "$RC" = 0 ] && [ "$(cat "$T/shard-away")" = changed.test.ts ] && [ "$(cat "$T/shard-files")" = extra1.test.ts ] && grep -q "stub ran changed.test.ts" "$G/select.note"'
+touch "$T/hold-floor"; OWN=old.test.ts run guard.test.ts changed.test.ts old.test.ts; rm "$T/hold-floor"
+check "an unsharded gate sends that file alone, beside its floor" '[ "$RC" = 0 ] && [ -e "$T/shard-was-beside" ] && [ "$(cat "$T/shard-away")" = changed.test.ts ] && [ -z "$(tr -d "\n" <"$T/shard-files")" ] && [ "$(ran changed.test.ts)" = 1 ]'
+check "its note says where the file ran, and a rerun may use the fleet folders only now" 'grep -q "stub ran changed.test.ts" "$G/select.note" && [ -f "$G/shards.none" ]'
+touch "$T/red-shard"; run guard.test.ts changed.test.ts
+check "a red there refuses an unsharded gate whose own run is green, and triage reads it" 'red && grep -q "changed.test.ts (1 test)" "$G/tests.log" && [ "$(cat "$G/tests.floor.rc")" = 0 ]'
+run
+check "so does an empty selection" 'red && [ -e "$T/shard-started" ]'; rm "$T/red-shard"
+SINGLE=1 run guard.test.ts changed.test.ts
+check "a gate without shards stays here and names the file as main-check's" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && grep -q "changed.test.ts not run on another host.*main-check" "$G/select.note"'
+touch "$T/old-shard"; run guard.test.ts changed.test.ts; rm "$T/old-shard"
+check "a shard-unit.ts that knows no such file says the same" '[ "$RC" = 0 ] && grep -q "changed.test.ts not run on another host.*main-check" "$G/select.note"'
+echo '// plain' >changed.test.ts; run guard.test.ts changed.test.ts
+check "a file with no such test asks no other host" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && ! grep -q "another host" "$G/select.note"'
 fi
 
 if want settings; then
