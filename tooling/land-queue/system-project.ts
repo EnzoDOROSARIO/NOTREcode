@@ -9,6 +9,9 @@ export type SystemProjectName = 'system' | 'acceptance' | 'quarantine'
 
 const Quarantine = Schema.fromJsonString(Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) }))
 
+/** The list, from the root of a checkout. */
+export const quarantineList = 'tooling/quarantine/quarantine.json'
+
 export class SystemProject {
   static of(file: string, quarantined: ReadonlySet<string>): SystemProjectName {
     if (quarantined.has(file)) return 'quarantine'
@@ -23,10 +26,14 @@ export class SystemProject {
   static quarantinedIn(cwd: string) {
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const text = yield* fs.readFileString(`${cwd}/tooling/quarantine/quarantine.json`).pipe(Effect.orElseSucceed(() => ''))
-      const list = Schema.decodeUnknownOption(Quarantine)(text)
+      const text = yield* fs.readFileString(`${cwd}/${quarantineList}`).pipe(Effect.orElseSucceed(() => ''))
 
-      return new Set(Option.isSome(list) ? list.value.entries.map(entry => entry.file) : [])
+      return Option.getOrElse(SystemProject.listedIn(text), () => new Set<string>())
     })
+  }
+
+  /** The files one version of the list names; `none` when it is no list. */
+  static listedIn(text: string): Option.Option<ReadonlySet<string>> {
+    return Option.map(Schema.decodeUnknownOption(Quarantine)(text), list => new Set(list.entries.map(entry => entry.file)))
   }
 }

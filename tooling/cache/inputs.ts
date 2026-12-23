@@ -16,7 +16,7 @@ class InputsFailed extends Schema.TaggedError<InputsFailed>()('InputsFailed', { 
 /** Repository-relative path to its content id: `<mode> <blob>` for every file the tree holds now. */
 export type Tree = ReadonlyMap<string, string>
 
-const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> | undefined }) =>
+export const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> | undefined }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

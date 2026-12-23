@@ -4,12 +4,13 @@ import { Host } from '@notrecode/host'
 import { recordOf, traceOf } from '@notrecode/project-checks/test-select'
 import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
-import { SystemProject } from '../land-queue/system-project.ts'
+import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
 import { linksOf, listingOf, resolutionParts } from './closure.ts'
 import { installedIn, isInstalledPath } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
+import { releasedIn } from './released.ts'
 import { harnessOnly, vitestEnv } from './tasks.ts'
 
 /**
@@ -175,20 +176,27 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const scopesOf = Effect.fn('cache unit scopes')(function* (at: Tree) {
         const resolution = yield* resolutionParts({ cwd, tree: at })
         const project = yield* digest(['vitest project v5', ...(yield* toolchainOf(cwd)), ...resolution, ...envParts(vitestEnv(environment), environment)])
-        const scopes: Scopes = frozenInstall === true ? [project] : [yield* ownScope({ cwd, project }), project]
+        const released = yield* releasedIn({ cwd, tree: at })
 
-        return scopes
+        return Effect.fn('cache unit file scopes')(function* (file: string) {
+          const part = released(file)
+          const scope = part === undefined ? project : yield* digest([project, part])
+          const scopes: Scopes = frozenInstall === true ? [scope] : [yield* ownScope({ cwd, project: scope }), scope]
+
+          return scopes
+        })
       })
-      const projects = yield* scopesOf(tree)
+      const scopes = yield* scopesOf(tree)
       const listing = listingOf(tree)
       const links = yield* linksOf({ cwd, tree })
       const installed = yield* installedIn(cwd)
       const looked = yield* Effect.forEach(
         files,
         file =>
-          (input.context.read ? Passes.find({ shelf, file, projects, tree, links, listing, installed }) : Effect.succeedNone).pipe(
-            Effect.map(pass => ({ file, pass })),
-          ),
+          (input.context.read
+            ? Effect.flatMap(scopes(file), projects => Passes.find({ shelf, file, projects, tree, links, listing, installed }))
+            : Effect.succeedNone
+          ).pipe(Effect.map(pass => ({ file, pass }))),
         { concurrency: 16 },
       )
       const missFiles = looked.filter(entry => Option.isNone(entry.pass)).map(entry => entry.file)
@@ -243,7 +251,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         ),
       )
       const after = yield* readTree(cwd)
-      const afterProjects = yield* scopesOf(after)
+      const afterScopes = yield* scopesOf(after)
       const afterListing = listingOf(after)
       const afterLinks = yield* linksOf({ cwd, tree: after })
       const afterInstalled = yield* installedIn(cwd)
@@ -286,16 +294,20 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         const refuse = (why: string) => Effect.sync(() => void notes.push(`${file}: ${why}, not stored`)).pipe(Effect.as(0))
         if (verdict.state !== 'passed' && verdict.state !== 'failed') return 0
         if (modules === undefined || trace === undefined || record === undefined) return yield* refuse('its run left no record')
+        // The config loads the quarantine list only to choose which files run, so what it holds is no input of one that ran
+        // (an edit ended every stored pass, 2026-12-23); `released.ts` has the one thing it does say. `entries.ts`, which
+        // reads it, stays an input, and so does the list for a test that loads or reads it itself.
         const closure: Closure = {
-          read: [...record.inputs, ...modules, ...trace.read, ...(earlier?.read ?? [])],
+          read: [...record.inputs.filter(path => path !== quarantineList), ...modules, ...trace.read, ...(earlier?.read ?? [])],
           listed: [...trace.listed, ...(earlier?.listed ?? [])],
           probed: [...trace.probed, ...(earlier?.probed ?? [])],
           everything: trace.spawned || unseen([file, ...modules], trace.addons),
         }
+        const projects = yield* scopes(file)
         const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed })
         const [afterKey] = yield* Passes.passKeysOf({
           file,
-          projects: afterProjects,
+          projects: yield* afterScopes(file),
           closure,
           tree: after,
           links: afterLinks,

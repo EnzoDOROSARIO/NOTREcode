@@ -45,7 +45,8 @@ ended and its passes are stored.
    the modules Vitest recorded, the files it read, the listing of every folder it listed and whether each path it probed
    exists (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node environment allowlist
    (`CI=1` and `NOTRECODE_HEAVY_QUEUE=off` in every keyed run, so a gate and its shard share one key) and the project's config
-   and global setup modules. What decides which file an import reaches is in the key too, because no loaded file shows it: the
+   and global setup modules, except the quarantine list, which only chooses the files that run: a file that left it lately
+   is keyed by the commit that last listed it (`released.ts`), so no pass from before its quarantine answers for it. What decides which file an import reaches is in the key too, because no loaded file shows it: the
    manifests nearest to every loaded file, the compiler options of every tsconfig (not its `include`), `pnpm-workspace.yaml`
    and `.npmrc`. Aliases are in `vitest.config.ts`; Vitest's own module cache gets the same inputs from
    `tooling/vitest/cache-key.ts`. A file that started a child process or a worker over the checkout is

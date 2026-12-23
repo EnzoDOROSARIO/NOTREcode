@@ -278,6 +278,92 @@ describe('unit verdicts', () => {
   )
 
   it.effect(
+    'outlive an edit of the quarantine list, which only chooses files, unless the test itself loads or reads it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const list = 'tooling/quarantine/quarantine.json'
+          const holding = (...files: ReadonlyArray<string>) => `${JSON.stringify({ entries: files.map(file => ({ file })) })}\n`
+          const entries = `import list from './quarantine.json' with { type: 'json' }\nexport const files: ReadonlyArray<string> = list.entries.map(entry => entry.file)\n`
+          const repo = yield* fixture({
+            [list]: holding('flaky.test.ts'),
+            'tooling/quarantine/entries.ts': entries,
+            'vitest.config.ts': `import { defineConfig } from 'vitest/config'
+import { files } from './tooling/quarantine/entries.ts'
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
+export default defineConfig({
+  cacheDir: 'node_modules/.vitest',
+  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', isolate: false, pool: 'threads', maxWorkers: 1, setupFiles, include: ['*.test.ts'], exclude: files } }] },
+})
+`,
+            'plain.test.ts': lanes['plain.test.ts'],
+            'flaky.test.ts': lanes['plain.test.ts'],
+            'loads.test.ts': `import { expect, test } from 'vitest'\nimport { files } from './tooling/quarantine/entries.ts'\ntest('loads the list', () => expect(files.length).toBe(1))\n`,
+            'reads.test.ts': `${imports}test('reads the list', async () => expect(JSON.parse(await read('${list}')).entries.length).toBe(1))\n`,
+          })
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.stored], [[], 3], first.notes.join(' | '))
+          assert.deepStrictEqual(yield* missing(repo.context), [], 'the clean passes are stored and served')
+
+          yield* repo.write(list, holding('flaky.test.ts', 'gone.test.ts'))
+          assert.deepStrictEqual(yield* missing(repo.context), ['loads.test.ts', 'reads.test.ts'], 'the list grew')
+          yield* repo.write(list, holding('flaky.test.ts'))
+          yield* repo.write('tooling/quarantine/entries.ts', `${entries}// how the list is read\n`)
+          assert.deepStrictEqual(yield* missing(repo.context), ['loads.test.ts', 'plain.test.ts', 'reads.test.ts'], 'the module the config imports')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // One real Vitest run and four tree reads.
+    120_000,
+  )
+
+  it.effect(
+    'from before a quarantine never answer for the released file, and the one it earns after its release does',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const list = 'tooling/quarantine/quarantine.json'
+          const holding = (...files: ReadonlyArray<string>) => `${JSON.stringify({ entries: files.map(file => ({ file })) })}\n`
+          const repo = yield* fixture({ [list]: holding(), 'plain.test.ts': lanes['plain.test.ts'], 'flaky.test.ts': lanes['plain.test.ts'] })
+          const { context } = repo
+          const land = (title: string, ...files: ReadonlyArray<string>) =>
+            Effect.andThen(repo.write(list, holding(...files)), sh(repo.root, 'git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', title]))
+          const first = yield* runVitest({ context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.stored], [[], 2], first.notes.join(' | '))
+          yield* land('another file is listed', 'gone.test.ts')
+          assert.deepStrictEqual(yield* missing(context), [], 'the entry of another file')
+
+          yield* land('listed', 'gone.test.ts', 'flaky.test.ts')
+          yield* repo.write(list, holding('gone.test.ts'))
+          assert.deepStrictEqual(yield* missing(context), ['flaky.test.ts'], 'released, not committed yet')
+          yield* land('released', 'gone.test.ts')
+          assert.deepStrictEqual(yield* missing(context), ['flaky.test.ts'], 'released')
+          const again = yield* runVitest({ context, filters: [] })
+          assert.deepStrictEqual([again.failed, again.ran, again.stored], [[], 1, 1], again.notes.join(' | '))
+          yield* land('another file is released')
+          assert.deepStrictEqual(yield* missing(context), [], 'its pass from after the release')
+
+          yield* land('listed again', 'flaky.test.ts')
+          yield* land('released again')
+          assert.deepStrictEqual(yield* missing(context), ['flaky.test.ts'], 'the pass between two quarantines')
+
+          // No history, so nobody can say what was released: nothing stored is served.
+          const fs = yield* FileSystem.FileSystem
+          const cloned = Effect.fn('clone')(function* (...depth: ReadonlyArray<string>) {
+            const cwd = `${yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-clone-' })}/repo`
+            yield* sh('/', 'git', ['clone', '-q', ...depth, `file://${repo.root}`, cwd])
+            yield* fs.symlink(`${repo.root}/node_modules`, `${cwd}/node_modules`)
+
+            return { ...context, cwd }
+          })
+          assert.deepStrictEqual(yield* missing(yield* cloned()), ['flaky.test.ts'], 'a whole clone')
+          assert.deepStrictEqual(yield* missing(yield* cloned('--depth', '1')), ['flaky.test.ts', 'plain.test.ts'], 'a shallow clone')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Two real Vitest runs and nine tree reads.
+    120_000,
+  )
+
+  it.effect(
     'are not served across platforms, toolchain files, environments or signers',
     () =>
       Effect.scoped(
