@@ -55,6 +55,18 @@ committed:
 The signed result cache (`tooling/cache`) stores pass verdicts per unit, not tsbuildinfo: buildinfo is mutable per-scope
 state that tsrs validates itself, so a mismatch costs a cold check, never a false pass.
 
+`--no-state` checks from scratch and reads and writes neither. The landing gate passes it (`tooling/cache`): it only
+checks the packages that moved, mostly a large part of the repository. Measured on 2026-12-23, whole repository at
+1bad0d72, 4 checkers, two runs each on busy hosts, CPU seconds with wall seconds in brackets:
+
+| host    | `--no-state`               | state of an earlier landing | `--incremental` from no state |
+| ------- | -------------------------- | --------------------------- | ----------------------------- |
+| m1      | 29.6 (9.0), 29.9 (9.2)     | 36.3 (26.3), 37.4 (26.5)    | 27.4 (10.3), 27.7 (10.5)      |
+| cachyos | 102.8 (34.6), 102.9 (32.5) | 106.5 (71.5), 127.0 (105.1) | 93.4 (38.2), 87.9 (32.7)      |
+
+Every other run keeps its state, which pays when one file changes between two runs
+([verification/bench/typecheck](../../verification/bench/typecheck/README.md)).
+
 ## Not done, and why
 
 1. **Project references and `tsrs -b`.** tsrs supports `composite`, `references` and `--build`, but `composite` forces

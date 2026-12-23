@@ -32,7 +32,7 @@ import { Orchestrator } from '../test-remote/orchestrator.ts'
  */
 
 const usage = [
-  'node tooling/typecheck/main.ts [--all] [--include <dir>...] [--no-cache] [<pkg>...] [-- <tsrs flags>]',
+  'node tooling/typecheck/main.ts [--all] [--include <dir>...] [--no-cache] [--no-state] [<pkg>...] [-- <tsrs flags>]',
   '',
   '`node --run typecheck`: typecheck the packages a change can reach, plus the incremental state tsrs keeps for them.',
   '`node --run typecheck -- <pkg>`: typecheck one workspace package (full name, short name or directory).',
@@ -43,6 +43,7 @@ const usage = [
   '--all        typecheck the whole repository',
   '--include    typecheck these repo-relative directories (comma separated), as the result cache names the units that moved',
   '--no-cache   run tsrs even when no input changed',
+  '--no-state   check from scratch: read and write no tsbuildinfo, as the landing gate does',
   '--allow-local run it here on the orchestrator (a machine with fleet workers configured), which refuses every typecheck by default',
   '<pkg>...     workspace package name (@notrecode/acp), short name (acp) or directory (plugins/a)',
   '-- <flags>   pass everything after -- to tsrs, over the whole repository, uncached',
@@ -162,7 +163,8 @@ const writeScopedConfig = Effect.fn('scoped config write')(function* (options: {
 const tsrs = (options: {
   readonly root: string
   readonly config: string
-  readonly buildInfo: string
+  /** The incremental state to read and write; `undefined` checks from scratch and leaves none. */
+  readonly buildInfo: string | undefined
   readonly checkers: number
   readonly extra: ReadonlyArray<string>
 }) =>
@@ -177,14 +179,12 @@ const tsrs = (options: {
         '--fast',
         '--checkers',
         String(options.checkers),
-        '--incremental',
-        '--tsBuildInfoFile',
-        options.buildInfo,
+        ...(options.buildInfo === undefined ? [] : ['--incremental', '--tsBuildInfoFile', options.buildInfo]),
         '-p',
         options.config,
         ...options.extra,
       ]
-      yield* fs.makeDirectory(path.dirname(options.buildInfo), { recursive: true })
+      if (options.buildInfo !== undefined) yield* fs.makeDirectory(path.dirname(options.buildInfo), { recursive: true })
       const handle = yield* spawner.spawn(
         ChildProcess.make(host.execPath, [path.join(options.root, 'node_modules', 'tsrs', 'bin', 'tsrs'), ...args], {
           cwd: options.root,
@@ -231,6 +231,7 @@ const typecheck = Effect.fn('typecheck run')(function* (options: Parameters<type
 interface Arguments {
   readonly all: boolean
   readonly noCache: boolean
+  readonly noState: boolean
   readonly allowLocal: boolean
   /** Repo-relative directories to check, when the result cache decided which units moved. */
   readonly include: ReadonlyArray<string> | undefined
@@ -239,7 +240,7 @@ interface Arguments {
   readonly extra: ReadonlyArray<string>
 }
 
-const flags = new Set(['--all', '--no-cache', '--allow-local'])
+const flags = new Set(['--all', '--no-cache', '--no-state', '--allow-local'])
 
 const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError> => {
   const separator = args.indexOf('--')
@@ -270,6 +271,7 @@ const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError
   return Effect.succeed({
     all,
     noCache: head.includes('--no-cache'),
+    noState: head.includes('--no-state'),
     allowLocal: head.includes('--allow-local'),
     include: include.length === 0 ? undefined : include,
     packages,
@@ -370,7 +372,7 @@ const program = Effect.gen(function* () {
   const store = yield* storeOf(root)
   const scope = chosen.mode === 'all' ? 'all' : yield* scopeNameOf(chosen.include)
   const configPath = chosen.mode === 'all' ? 'tsconfig.json' : yield* writeScopedConfig({ root, include: chosen.include, ambient: config.include, name: scope })
-  const buildInfo = path.join(store, `${scope}.tsbuildinfo`)
+  const buildInfo = options.noState ? undefined : path.join(store, `${scope}.tsbuildinfo`)
   const stateDirectory = TypecheckState.directoryOf(env)
   const cacheFile = stateDirectory === undefined ? undefined : path.join(stateDirectory, `${scope}.tsbuildinfo`)
   const run = (extra: ReadonlyArray<string>) =>
@@ -391,9 +393,9 @@ const program = Effect.gen(function* () {
         }
         if (admission._tag === 'Admitted') globalThis.process.env[HeavyRuns.heavySlotVariable] = admission.token
       }
-      if (cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
+      if (buildInfo !== undefined && cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
       const passed = yield* typecheck({ root, config: configPath, buildInfo, checkers, extra })
-      if (cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })
+      if (buildInfo !== undefined && cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })
 
       return passed
     })

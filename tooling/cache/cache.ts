@@ -265,7 +265,8 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
     return { task: 'typecheck', units: outcomes, ok: true, millis: (yield* Clock.currentTimeMillis) - started, detail: `${units.length} units served` }
   }
   // This machine can store or read a pass, so the units that did not move are served and the rest run together.
-  const args = ['tooling/typecheck/main.ts', '--include', include.join(','), '--no-cache']
+  // `--no-state`: these units moved, and a previous landing's tsbuildinfo costs more than it saves (measured, tooling/typecheck/README.md).
+  const args = ['tooling/typecheck/main.ts', '--include', include.join(','), '--no-cache', '--no-state']
   const result = yield* Gates.runCommand({ command: 'node', args, cwd, timeout: '1800 seconds' })
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started

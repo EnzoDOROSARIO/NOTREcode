@@ -11,7 +11,7 @@ import { type Entry, type Store, Stores } from '../store.ts'
 
 /**
  * What a typecheck does with its passes once the check is over. The fixture is a git repository of three packages whose
- * `tooling/typecheck/main.ts` only exits, so the units, their keys and the storing are the real ones and no checker runs.
+ * `tooling/typecheck/main.ts` only prints its arguments and exits, so the units, their keys and the storing are the real ones and no checker runs.
  */
 const layer = Layer.mergeAll(
   NodeServices.layer,
@@ -32,7 +32,7 @@ const fixture = Effect.fn('typecheck store fixture')(function* (input: { readonl
     'package.json': '{"name":"fixture","private":true}',
     'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
     'tsconfig.json': '{"include":["packages/*/src"]}',
-    'tooling/typecheck/main.ts': `process.exit(${String(input.exitCode)})\n`,
+    'tooling/typecheck/main.ts': `console.log(process.argv.slice(2).join(' '))\nprocess.exitCode = ${String(input.exitCode)}\n`,
     ...Object.fromEntries(
       names.flatMap(name => [
         [`packages/${name}/package.json`, `{"name":"@fixture/${name}"}`],
@@ -129,6 +129,17 @@ describe('the passes a typecheck stores', () => {
 
       assert.isFalse(outcome.ok)
       assert.deepStrictEqual(kept, [])
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  )
+})
+
+describe('the units that moved', () => {
+  it.effect('are checked in one run that keeps no checker state', () =>
+    Effect.gen(function* () {
+      const { store } = yield* meetingStore(1)
+      const outcome = yield* runTypecheck({ context: yield* fixture({ exitCode: 1, stores: [store] }) })
+
+      assert.strictEqual(outcome.detail, '--include packages/a/src,packages/b/src,packages/c/src --no-cache --no-state')
     }).pipe(Effect.scoped, Effect.provide(layer)),
   )
 })
