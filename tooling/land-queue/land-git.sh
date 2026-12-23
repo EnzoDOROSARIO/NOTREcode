@@ -73,10 +73,14 @@ export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDE
 # limit, 126/127 for a command that does not start; the command runs in its own process group. Two things more: every
 # group under the command ends with it (a nested timeout's, a detached child's), and what ignores TERM gets KILL after
 # LAND_TIMEOUT_GRACE seconds (5). LAND_TIMEOUT=perl uses it on a host that has GNU's, for its test.
+# own_timeout_keep <new> <file>: a file with the same text stays. macOS scans an executable it has not seen before it starts
+# it, one at a time for the whole machine: a replaced one took 178-269 ms on its first call on the m1 lander against 9-24 ms
+# (load 27), and up to 95 s behind a full queue of scans (2026-12-23).
+own_timeout_keep() { if [ -x "$2" ] && cmp -s "$1" "$2"; then rm -f "$1"; else mv -f "$1" "$2"; fi; }
 own_timeout() { # own_timeout <dir>: writes <dir>/timeout and puts <dir> first on PATH
   local dir=$1
   [ -x /usr/bin/perl ] || { echo "land-git: this host has neither timeout nor /usr/bin/perl: no step has a time limit; install GNU coreutils" >&2; timeout() { shift; "$@"; }; return 0; }
-  mkdir -p "$dir" && cat >"$dir/timeout.$$" <<'PERL' && chmod +x "$dir/timeout.$$" && mv -f "$dir/timeout.$$" "$dir/timeout" && export PATH=$dir:$PATH
+  mkdir -p "$dir" && cat >"$dir/timeout.$$" <<'PERL' && chmod +x "$dir/timeout.$$" && own_timeout_keep "$dir/timeout.$$" "$dir/timeout" && export PATH=$dir:$PATH
 #!/usr/bin/perl
 # timeout <seconds> <command> [args...], written by land-git.sh (own_timeout) on a host without GNU timeout.
 use strict;

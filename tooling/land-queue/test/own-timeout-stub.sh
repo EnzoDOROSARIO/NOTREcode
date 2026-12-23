@@ -55,5 +55,14 @@ check "a TERM to the timeout ends its command: 143" '[ "$RC" = 143 ] && ! left s
 
 run found 'command -v timeout; bash -c "command -v timeout"'
 check "bash children and shard-unit.ts find the same one on PATH" '[ "$(sort -u "$T/found.out")" = "$T/x/land-timeout/timeout" ]'
+# macOS scans an executable it has not seen before it starts it, one at a time for the whole machine: a gate that replaced
+# the file with the same text paid that again.
+OWN=$T/x/land-timeout/timeout; inode() { ls -i "$OWN" | awk '{print $1}'; }
+before=$(inode); run again 'timeout 5 true'
+check "the next gate keeps the file it finds" '[ "$RC" = 0 ] && [ -n "$before" ] && [ "$(inode)" = "$before" ] && [ "$(ls "$T/x/land-timeout")" = timeout ]'
+cp "$OWN" "$T/text"; printf '#!/bin/sh\nexit 9\n' >"$OWN"; run other 'timeout 5 true'
+check "a file with another text is replaced" '[ "$RC" = 0 ] && cmp -s "$OWN" "$T/text"'
+chmod -x "$OWN"; run mode 'timeout 5 true'
+check "a file that lost its execute bit is replaced" '[ "$RC" = 0 ] && [ -x "$OWN" ]'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

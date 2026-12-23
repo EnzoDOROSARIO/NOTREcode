@@ -278,7 +278,8 @@ a host without it gates uncached. A Linux lander cannot refresh the macOS-only T
 
 A lander without GNU `timeout` (macOS) writes its own to `land-timeout/` beside its known reds and puts it on the
 gate's PATH: a step that passes its limit ends with 124, with every process group under it (KILL after 5 s for what
-ignores TERM). Before that no step on such a host had a limit. `tooling/land-queue/test/own-timeout-stub.sh` proves it.
+ignores TERM). Before that no step on such a host had a limit. The next gate keeps the file while its text is
+the same: macOS scans every executable it has not seen before, one at a time. `tooling/land-queue/test/own-timeout-stub.sh` proves it.
 
 ## Precheck before queueing
 
