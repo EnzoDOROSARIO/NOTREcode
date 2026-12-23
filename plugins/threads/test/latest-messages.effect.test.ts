@@ -3,7 +3,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Deferred, Effect, Queue, Ref, Schema, Stream } from 'effect'
+import { Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type MessagePart, type MessagesEvent, messagesSend } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -52,6 +52,18 @@ const bytesOf = (event: MessagesEvent) => new TextEncoder().encode(JSON.stringif
 
 const messageOf = (event: MessagesEvent) => (event._tag === 'Snapshot' ? event.messages.at(-1) : event.message)
 
+/** Lets every fiber that can run do so, at the same clock time. */
+const settled = Effect.repeat(Effect.yieldNow, { times: 50 })
+
+/** Runs an effect that sleeps while the test's clock moves 10 s, in small steps so each new sleep is met. */
+const whileTimePasses = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const running = yield* Effect.forkChild(effect)
+    yield* Effect.repeat(settled.pipe(Effect.andThen(TestClock.adjust('500 millis'))), { times: 20 })
+
+    return yield* Fiber.join(running)
+  })
+
 describe('a thread’s latest messages', () => {
   it.effect('ask the newest message of the thread and replay it to a late reader, so a page shares one stream', () =>
     Effect.gen(function* () {
@@ -61,24 +73,17 @@ describe('a thread’s latest messages', () => {
     }),
   )
 
-  it.effect('ask a reader to read again once per window while the thread keeps changing, and never for an event it ignores', () =>
+  it.effect('ask a reader to read again for the events that change its read, and never for one it ignores', () =>
     Effect.gen(function* () {
       const opened = yield* Ref.make<ReadonlyArray<string>>([])
-      const sent = yield* Deferred.make<void>()
-      const events = Stream.fromIterable(Array.from({ length: 10 }, (_, cursor) => snapshot(cursor))).pipe(
-        Stream.concat(Stream.fromEffect(Deferred.succeed(sent, undefined)).pipe(Stream.drain)),
-        Stream.concat(Stream.never),
-      )
-      const reads = yield* Ref.make(0)
-      yield* threadChanged({ thread: 't1', changes: event => event.cursor > 0 }).pipe(
-        Stream.runForEach(() => Ref.update(reads, count => count + 1)),
-        Effect.provideService(KernelClient, recording({ opened, events })),
-        Effect.forkChild,
-      )
-      yield* Deferred.await(sent)
-      yield* Effect.repeat(Effect.yieldNow, { times: 50 })
-      yield* Effect.repeat(TestClock.adjust('500 millis'), { times: 20 })
-      assert.strictEqual(yield* Ref.get(reads), 1, 'nine changes in one window ask for one read')
+      const readsOf = (changes: (event: MessagesEvent) => boolean) =>
+        threadChanged({ thread: 't1', changes }).pipe(
+          Stream.runCollect,
+          Effect.provideService(KernelClient, recording({ opened, events: Stream.make(snapshot(0), snapshot(1)) })),
+          whileTimePasses,
+        )
+      assert.isAbove((yield* readsOf(event => event.cursor > 0)).length, 0)
+      assert.strictEqual((yield* readsOf(event => event.cursor > 1)).length, 0)
     }),
   )
 

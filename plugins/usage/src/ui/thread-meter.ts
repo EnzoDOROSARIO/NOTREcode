@@ -471,6 +471,8 @@ export const ThreadMeterNoDeps = Def.make({
       : Subscription.make('answers', model.thread, (thread: string) =>
           threadChanged({
             thread,
+            // An external agent's usage is recorded after its answer is posted.
+            late: true,
             // A fast first answer can land between the empty usage read and the watch. It is then in the snapshot, never a delta.
             changes: event =>
               event._tag === 'Delta'

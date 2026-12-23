@@ -8,7 +8,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { runsWatch } from '@notrecode/runs/contracts'
 import { messagesWatch } from '@notrecode/threads/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Deferred, Effect, Ref, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { threadChanges } from '../src/ui/thread-changes.ts'
 
@@ -61,8 +61,15 @@ describe('a thread’s subagent changes', () => {
       })
       const kernel = yield* makeKernel([fixture])
       const client = clientOf(kernel)
-      const changes = yield* threadChanges('t1').pipe(Stream.runCollect, Effect.provideService(KernelClient, client))
-      assert.strictEqual(changes.length, 1)
+      const reads = yield* Ref.make(0)
+      const following = yield* threadChanges('t1').pipe(
+        Stream.runForEach(() => Ref.update(reads, count => count + 1)),
+        Effect.provideService(KernelClient, client),
+        Effect.forkChild,
+      )
+      yield* Effect.repeat(Effect.yieldNow, { times: 50 })
+      assert.strictEqual(yield* Ref.get(reads), 1, 'the state change is read at once, and the progress is not')
+      yield* Fiber.interrupt(following)
       assert.deepStrictEqual(asked, ['t1'])
     }),
   )
@@ -98,7 +105,7 @@ describe('a thread’s subagent changes', () => {
       yield* Deferred.await(sent)
       yield* Effect.repeat(Effect.yieldNow, { times: 50 })
       yield* Effect.repeat(TestClock.adjust('500 millis'), { times: 20 })
-      assert.strictEqual(yield* Ref.get(reads), 1, 'ten changes in one window ask for one read')
+      assert.strictEqual(yield* Ref.get(reads), 2, 'ten changes in one window: the first is read at once, the rest in one read at its end')
     }),
   )
 })
