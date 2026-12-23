@@ -121,6 +121,17 @@ export const delegationChildCounts = defineOperation({
   error: DelegationError,
 })
 
+/** The threads a thread delegated to, by id alone: `agent.children` describes each child, which reads its runs and its last answer. */
+export const delegationChildThreads = defineOperation({
+  id: 'delegation.childThreads',
+  kind: 'query',
+  description:
+    'Internal to `goals.brief`: the threads this thread delegated to, the newest `limit` oldest first, in one read of the delegations. Not exposed. Read-only.',
+  input: Schema.Struct({ threadId: Schema.String, limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })) }),
+  output: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  error: DelegationError,
+})
+
 /**
  * Whose subagents these runs are (M38): each delegated run's coordinator turn, the run that called `agent.delegate`, so
  * presence draws a subagent as its coordinator's agent ("Scout via Didi") the way it does a child run (`parentRunId`).
@@ -533,6 +544,7 @@ export const operations = [
   agentDelegate,
   agentChildren,
   delegationChildCounts,
+  delegationChildThreads,
   delegationLineage,
   delegationFill,
   delegationActivity,

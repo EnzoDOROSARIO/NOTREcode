@@ -891,6 +891,7 @@ export const builtinContributors: Contributors = {
   "context.compact": ["mcp","self-improve"],
   "decide.ask": ["mcp","self-improve"],
   "decide.callers": ["agent-loop","agent-mail","delegation","goals","integration-queue","memory","notification-routing","notreui","plans","self-improve","tools","watchtower"],
+  "delegation.childThreads": ["members"],
   "delegation.fill": ["mcp","self-improve"],
   "delegation.report": ["mcp","self-improve"],
   "delegation.resolve": ["mcp","self-improve"],

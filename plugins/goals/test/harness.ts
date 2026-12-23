@@ -99,7 +99,7 @@ export const session = <A, E>(input: {
   /** Answer `decide.ask` with this rule instead of a model turn. */
   readonly judge?: (input: typeof decideAsk.input.Type) => Effect.Effect<'pass' | 'fail'>
   /** More plugins beside the ones under test: the operations a scenario's guard reads. */
-  readonly plugins?: ReadonlyArray<Plugin>
+  readonly plugins?: ReadonlyArray<Plugin | Plugin<SqlClient.SqlClient>>
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
   const extra = [

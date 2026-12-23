@@ -9,7 +9,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentChildren, delegationUnresolved } from '../src/contracts.ts'
+import { agentChildren, delegationChildThreads, delegationUnresolved } from '../src/contracts.ts'
 import { TurnRuns } from '../src/open-failures.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
@@ -160,6 +160,25 @@ describe("reading a coordinator's children in batches", () => {
             })
           }),
         )
+      }),
+    ),
+  )
+
+  it.live('names the same child threads in the same order as describing them does', () =>
+    withKernel(kernel =>
+      Effect.gen(function* () {
+        yield* seed({ children: 60, states: ['completed'], runs: 1 })
+        yield* Effect.forEach([1, 7, 59, 60, 500], limit =>
+          Effect.gen(function* () {
+            const described = yield* kernel.invoke(agentChildren, { threadId: parent, limit })
+            const named = yield* kernel.invoke(delegationChildThreads, { threadId: parent, limit })
+            assert.deepStrictEqual(
+              named.threads,
+              described.map(child => child.threadId),
+            )
+          }),
+        )
+        assert.deepStrictEqual(yield* kernel.invoke(delegationChildThreads, { threadId: 'nobody', limit: 5 }), { threads: [] })
       }),
     ),
   )

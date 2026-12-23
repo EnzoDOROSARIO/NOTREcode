@@ -93,8 +93,8 @@ const triggerPrefix = 'goal-'
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 
-/** `agent.children`'s answer, of which the brief needs only the threads: this plugin decodes the part it reads. */
-const decodeChildren = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ threadId: Schema.String })))
+/** `delegation.childThreads`'s answer. Never `agent.children`: describing 500 children to keep their ids cost several reads each. */
+const decodeChildren = Schema.decodeUnknownOption(Schema.Struct({ threads: Schema.Array(Schema.String) }))
 
 const ErrorDetail = Schema.Struct({
   _tag: Schema.String,
@@ -1009,18 +1009,20 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         })
 
       /**
-       * The threads this one delegated to (`agent.children` by operation id: the goals plugin depends on no delegation
+       * The threads this one delegated to (`delegation.childThreads` by operation id: the goals plugin depends on no delegation
        * plugin). None when it is not loaded, and none when it cannot answer — a brief is never worth failing a turn over.
        */
       const childThreads = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          if (Option.isNone(yield* Effect.option(kernel.operation('agent.children')))) return []
-          const listed = decodeChildren(yield* kernel.invokeEncoded('agent.children', { threadId, limit: 500 }))
+          if (Option.isNone(yield* Effect.option(kernel.operation('delegation.childThreads')))) return []
+          const listed = decodeChildren(yield* kernel.invokeEncoded('delegation.childThreads', { threadId, limit: 500 }))
 
-          return Option.match(listed, { onNone: () => [], onSome: rows => rows.map(row => row.threadId) })
+          return Option.match(listed, { onNone: () => [], onSome: found => found.threads })
         }).pipe(
-          Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: agent.children failed; the brief lists only its own goal`, cause), [])),
+          Effect.catchCause(cause =>
+            Effect.as(Effect.logDebug(`thread ${threadId}: delegation.childThreads failed; the brief lists only its own goal`, cause), []),
+          ),
         )
 
       /**

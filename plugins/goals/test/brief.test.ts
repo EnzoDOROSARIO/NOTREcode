@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { delegationPlugin } from '@notrecode/delegation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Schema, type Scope } from 'effect'
@@ -45,6 +46,47 @@ describe('goals.brief', () => {
               const stalled = yield* briefOf(thread.id)
               assert.include(stalled.text ?? '', 'Your goal, round 0/30, last round 3h ago, stalled: Ship the parser fix')
               assert.include(stalled.text ?? '', 'A stalled goal needs a step this turn, or goals_pause with the reason.')
+            }),
+          })
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a coordinator’s block names the open goal of each thread it delegated to, without describing those threads',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['working'] }),
+            plugins: [delegationPlugin({})],
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const sql = yield* SqlClient.SqlClient
+              const [coordinator, child, stranger] = yield* Effect.forEach(['coordinator', 'child', 'stranger'], title =>
+                kernel.invoke(threadsCreate, { title }),
+              )
+              if (coordinator === undefined || child === undefined || stranger === undefined) return assert.fail('three threads were created')
+              yield* sql`INSERT INTO delegations ${sql.insert({
+                child_thread: child.id,
+                parent_thread: coordinator.id,
+                run_id: 'no-such-run',
+                agent: 'worker',
+                title: 'child',
+                task: 'a task',
+                depth: 1,
+                created_at: 1,
+                reported_at: 1,
+              })}`
+              yield* kernel.invoke(goalsCreate, { threadId: child.id, objective: 'Port the parser', maxRounds: 30, start: false })
+              yield* kernel.invoke(goalsCreate, { threadId: stranger.id, objective: 'Unrelated work', maxRounds: 30, start: false })
+
+              const brief = yield* briefOf(coordinator.id)
+              assert.include(brief.text ?? '', 'Port the parser')
+              assert.notInclude(brief.text ?? '', 'Unrelated work', 'a thread it did not delegate to is not its concern')
             }),
           })
         }),

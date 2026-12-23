@@ -135,6 +135,7 @@ decisions.recent
 delegation.activity
 delegation.callSubagents
 delegation.childCounts
+delegation.childThreads
 delegation.fill
 delegation.lineage
 delegation.pageTurnChildren

@@ -46,6 +46,7 @@ import {
   type ChildStatus,
   delegationActivity,
   delegationChildCounts,
+  delegationChildThreads,
   delegationLineage,
   delegationFill,
   DelegationFailure,
@@ -425,6 +426,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.mapError(storage('read delegations')),
               Effect.map(rows => new Map(rows.map(row => [row.parent_thread, row.count] as const))),
             )
+
+      /** The newest `limit` threads this thread delegated to, oldest first, as `agent.children` orders them. */
+      const childThreads = (input: typeof delegationChildThreads.input.Type) =>
+        sql<{ readonly child_thread: string }>`
+          SELECT child_thread FROM delegations WHERE parent_thread = ${input.threadId}
+            ORDER BY created_at DESC, child_thread DESC LIMIT ${input.limit}`.pipe(
+          Effect.mapError(storage('read delegations')),
+          Effect.map(rows => ({ threads: rows.map(row => row.child_thread).toReversed() })),
+        )
 
       /**
        * One turn's delegations: the rows its run recorded (`parent_run`), plus rows of a delegation whose parent run was never
@@ -2336,6 +2346,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           name: 'threads',
           run: input => Effect.map(childCounts(input.threads), counts => ({ counts: [...counts].map(([thread, count]) => ({ thread, count })) })),
         }),
+        contribute(delegationChildThreads).impl({ name: 'threads', run: childThreads }),
         contribute(delegationLineage).impl({
           name: 'threads',
           run: input =>

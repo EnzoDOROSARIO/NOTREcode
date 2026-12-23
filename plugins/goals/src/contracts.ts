@@ -406,7 +406,7 @@ export const goalsProgress = defineOperation({
 /**
  * Internal: the `<goals>` block a turn of this thread opens with. A CLI runtime gets no agent-loop context injection, so
  * this is how an open goal — and a goal nothing moved for `staleAfterMinutes` — reaches a turn that runs on one. It reads
- * the thread's open goal and the open goals of the threads it delegated to (`agent.children` by id, when that plugin is
+ * the thread's open goal and the open goals of the threads it delegated to (`delegation.childThreads` by id, when that plugin is
  * loaded), and answers `text: null` when it has none.
  */
 export const goalsBrief = defineOperation({
