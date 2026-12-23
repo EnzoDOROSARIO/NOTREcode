@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
+import { Context, Effect, Layer } from 'effect'
 import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
@@ -8,6 +8,8 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@
  * trigger, its search (if any) has the focus, a press on the trigger closes it again, a press outside or Escape closes
  * it and gives the focus back to the trigger, opening it moves nothing on the page, and a menu shrinks and scrolls when
  * the window leaves little room. Screenshots under `apps/web/artifacts/popovers-r17/` with `NOTRECODE_SCREENSHOTS=1`.
+ *
+ * The ARIA pass (item 6) presses the same composer list on the same server; every case opens its own page.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -41,13 +43,107 @@ const seeFocusIn = (page: Page, selector: string, step: string) =>
 /** A press on the empty page, away from every control. */
 const pressOutside = (page: Page) => Effect.promise(() => page.mouse.click(page.viewportSize()!.width / 2, 120))
 
+class Session extends Context.Service<Session, Effect.Success<ReturnType<typeof openSession>>>()('test/PopoversSession') {}
+const session = Layer.effect(Session, openSession(JSON.stringify([{ text: ['Done.'] }]))).pipe(Layer.provideMerge(platform))
+
+/** The controls with no accessible name, and the popup triggers that do not say whether their popup is open. */
+const violations = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const visible = (element: Element) => element instanceof HTMLElement && element.offsetParent !== null && element.getClientRects().length > 0
+      const named = (element: Element) => {
+        const label = element.getAttribute('aria-label')?.trim() ?? ''
+        const labelledBy = (element.getAttribute('aria-labelledby') ?? '')
+          .split(/\s+/)
+          .some(id => (document.getElementById(id)?.textContent?.trim() ?? '') !== '')
+        const ownLabel = element instanceof HTMLInputElement && element.labels !== null && element.labels.length > 0
+        const text = (element instanceof HTMLElement ? element.innerText : element.textContent)?.trim() ?? ''
+        const title = element.getAttribute('title')?.trim() ?? ''
+        const placeholder = element.getAttribute('placeholder')?.trim() ?? ''
+        return label !== '' || labelledBy || ownLabel || text !== '' || title !== '' || placeholder !== ''
+      }
+      const describe = (element: Element) =>
+        `${element.tagName.toLowerCase()}${element.id === '' ? '' : `#${element.id}`}${element.getAttribute('data-part') === null ? '' : `[data-part=${element.getAttribute('data-part')}]`}`
+      const controls = [
+        ...document.querySelectorAll(
+          'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], [role="option"], [contenteditable="true"]',
+        ),
+      ].filter(visible)
+      const unnamed = controls.filter(element => !named(element)).map(describe)
+      const triggers = [...document.querySelectorAll('[aria-haspopup]:not([aria-haspopup="false"])')].filter(visible)
+      const silent = triggers.filter(element => element.getAttribute('aria-expanded') === null).map(describe)
+      return { unnamed, silent }
+    }),
+  )
+
 describe('web: one popover contract', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  // Justified: one dev process and Chromium start here, for every case.
+  it.layer(session, { excludeTestServices: true, timeout: '90 seconds' })(it => {
+    /**
+     * Owner round 17 (item 6): an ARIA pass over the main surfaces, as a focused check since no axe-style library is
+     * installed. On the thread page (sidebar, thread header, composer, start bar) and with the composer's menu open:
+     *
+     * 1. every control has an accessible name;
+     * 2. every popup trigger says whether its popup is open (`aria-haspopup` with `aria-expanded`);
+     * 3. the composer field announces its suggestion list as a combobox does (`aria-expanded`, `aria-controls`, and the
+     *    highlighted row as `aria-activedescendant`);
+     * 4. the run state is a live region, so a turn starting or ending is read out.
+     */
+    it.effect(
+      'names every control, says whether each popup is open, announces the composer list and the run state',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* Session
+          const page = yield* open(desktop)
+          const field = '[data-part="composer-card"] [contenteditable]'
+          yield* seeVisible(page, field, 15_000)
+          yield* seeVisible(page, '[data-part="start-bar-row"] button[data-start-host]', 15_000)
+          const closed = yield* violations(page)
+          assert.deepStrictEqual(closed, { unnamed: [], silent: [] }, 'the thread page')
+
+          // The composer's list: the field is its combobox.
+          yield* Effect.promise(() => page.locator(field).first().click())
+          yield* Effect.promise(() => page.keyboard.type('/'))
+          yield* seeAttached(page, '#mentions [data-mention] >> nth=0')
+          const combobox = yield* Effect.promise(() =>
+            page.evaluate(selector => {
+              const element = document.querySelector(selector)
+              const active = document.getElementById(element?.getAttribute('aria-activedescendant') ?? '')
+              return {
+                role: element?.getAttribute('role') ?? null,
+                expanded: element?.getAttribute('aria-expanded') ?? null,
+                controls: element?.getAttribute('aria-controls') ?? null,
+                active: active?.getAttribute('data-active') ?? null,
+              }
+            }, field),
+          )
+          assert.deepStrictEqual(
+            combobox,
+            { role: 'combobox', expanded: 'true', controls: 'mentions', active: 'true' },
+            'the composer field is the list’s combobox',
+          )
+          const opened = yield* violations(page)
+          assert.deepStrictEqual(opened, { unnamed: [], silent: [] }, 'with the composer list open')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.tryPromise(() =>
+            page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-expanded') === 'false', field, { timeout: 5_000 }),
+          ).pipe(Effect.catch(() => Effect.die(new Error('the field does not say its list closed'))))
+
+          // The run state reads out a turn starting and ending.
+          const live = yield* Effect.promise(() => page.evaluate(() => document.getElementById('run-state')?.closest('[aria-live], [role="status"]') !== null))
+          assert.isTrue(live, 'the run state is a live region')
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: a cold page load, and every wait keeps its own limit.
+      90_000,
+    )
+
     it.effect(
       'the machine menu hangs from its chip, takes the focus, and closes on the chip, Escape or a press outside',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors, paths } = yield* Session
           const page = yield* open(desktop)
           // This machine: the menu opens against its chip, not the window's corner (r17-img1).
           const host = '[data-part="start-bar-row"] button[data-start-host]'
@@ -81,9 +177,11 @@ describe('web: one popover contract', () => {
           assert.isAtMost(Math.abs(sheet.y + sheet.height - phone.height), 1, `the sheet sits on the bottom edge (${sheet.y + sheet.height})`)
           assert.isAtLeast((yield* box(small, '[data-host-option]')).height, 44, 'a row is a touch target')
           yield* paths.shoot(small, 'popovers-r17/phone-01-host-menu.png')
+          yield* Effect.promise(() => page.close())
+          yield* Effect.promise(() => small.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium.
+      // Justified: a cold page load, and every wait keeps its own limit.
       90_000,
     )
 
@@ -91,7 +189,7 @@ describe('web: one popover contract', () => {
       'the model picker focuses its search, moves nothing, and closes on its chip, a press outside or Escape',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors, paths } = yield* Session
           const page = yield* open(desktop)
           // The chip and the card stay where they were (r17-img3, r17-img4); the page's own late loads may still move
           // the row down, so the check is across the row.
@@ -125,9 +223,10 @@ describe('web: one popover contract', () => {
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* seeHidden(page, '#model-picker', 'Escape closes the picker')
           yield* seeFocusOn(page, '#model-chip', 'Escape gives the focus back to the chip')
+          yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium.
+      // Justified: a cold page load, and every wait keeps its own limit.
       90_000,
     )
 
@@ -135,7 +234,7 @@ describe('web: one popover contract', () => {
       'the composer menu keeps the conversation in sight on a short window and scrolls its rows; a phone keeps it above the field',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors, paths } = yield* Session
           for (const viewport of [short, phone]) {
             const page = yield* open(viewport)
             const field = '[data-part="composer-card"] [contenteditable], [data-part="composer-card"] textarea'
@@ -156,10 +255,11 @@ describe('web: one popover contract', () => {
             )
             assert.isAtMost(cap, viewport.height / 2 + 1, `the menu's rows scroll past half the window (${cap} of ${viewport.height})`)
             yield* paths.shoot(page, `popovers-r17/${viewport.name}-03-composer-menu.png`)
+            yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, two viewports.
+      // Justified: two cold page loads, and every wait keeps its own limit.
       90_000,
     )
   })
