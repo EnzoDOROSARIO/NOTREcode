@@ -160,6 +160,20 @@ const triageRerun = Effect.fn('lander triage rerun split')(function* (input: { r
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }), lines: split.flaky })
 })
 
+/** `triage-rerun <gates> <gate> cut`: the deadline stopped the rerun; prints the files it did not finish. */
+const triageCut = Effect.fn('lander triage cut rerun split')(function* (input: { readonly gates: string; readonly gate: string }) {
+  const log = yield* readLog(yield* gateFile({ gates: input.gates, name: `${input.gate}-rerun.log` }))
+  const redIds = yield* inTree(LanderTestLog.finishedRedIds(log))
+  const newFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.new` })
+  const split = LanderTriage.afterCut({ newIds: yield* readLines(newFile), ranFiles: LanderTestLog.ranFiles(log), redIds })
+  const flakyFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.rerun` }), lines: redIds })
+  yield* writeLines({ file: newFile, lines: split.newIds })
+  yield* writeLines({ file: flakyFile, lines: [...(yield* readLines(flakyFile)), ...split.flaky] })
+
+  return split.unanswered
+})
+
 const triageFlakes = Effect.fn('lander triage flakes record')(function* (input: {
   readonly gates: string
   readonly gate: string
@@ -672,6 +686,7 @@ const program = Effect.gen(function* () {
   }
   if (command === 'known-flaky') return yield* knownFlaky({ flakes: first, gates: second, gate: third, cut: rest[0] ?? '', tests: rest.slice(1) })
   if (command === 'triage-new') return yield* triageNew({ gates: first, gate: second })
+  if (command === 'triage-rerun' && third === 'cut') return yield* printLines(yield* triageCut({ gates: first, gate: second }))
   if (command === 'triage-rerun') return yield* triageRerun({ gates: first, gate: second, rerunCode: Number.parseInt(third, 10) || 0 })
   if (command === 'triage-flakes') return yield* triageFlakes({ gates: first, gate: second, flakes: third, time: rest[0] ?? '', members: rest[1] ?? '' })
   if (command === 'triage-verdict') {

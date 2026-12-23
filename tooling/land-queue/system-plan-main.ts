@@ -6,6 +6,7 @@ import { SystemOwn } from './system-own.ts'
 import { SystemPlan } from './system-plan.ts'
 
 const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] [--base <commit>] [--prior "<files>"] [--floor <file>] [--untested <file>] [--deferred <file>] -- <system files>
+node tooling/land-queue/system-plan-main.ts order --book <tsv> -- <system files>
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 
 plan    prints the files the gate's system step runs, one per line, and writes the gate note to --note. With --base, a file
@@ -13,6 +14,7 @@ plan    prints the files the gate's system step runs, one per line, and writes t
         --prior names files an earlier gate saw red: they run whatever the wall. --floor gets the files the step runs to
         completion, --untested the verdict's clause for own files the wall left out, --deferred every file left out, one
         own<TAB><file> or reached<TAB><file> line each
+order   prints the files shortest first by the book, one per line
 record  folds a system step's vitest JSON report into the book`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String }) {
@@ -105,6 +107,12 @@ const program = Effect.gen(function* () {
     if (floor !== '') yield* fs.writeFileString(floor, plan.floor.map(file => `${file}\n`).join(''))
     if (deferred !== '') yield* fs.writeFileString(deferred, SystemPlan.deferredList(plan))
     if (plan.run.length > 0) yield* Console.log(plan.run.join('\n'))
+    return
+  }
+  if (command === 'order') {
+    const named = SystemPlan.named({ durations, roots: yield* rootsOf(path.resolve('.')), moved: new Map() })
+    const files = SystemPlan.shortestFirst({ files: rest.filter(file => file !== ''), durations: named })
+    if (files.length > 0) yield* Console.log(files.join('\n'))
     return
   }
   if (command === 'record') {

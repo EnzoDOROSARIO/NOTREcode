@@ -66,6 +66,17 @@ export class SystemPlan {
     return Math.max(...runs) / 1000
   }
 
+  /**
+   * `files` shortest first, for a rerun a deadline can stop (2026-12-23, line 3154: phone-lock, 97 s, ran first and left no
+   * time for thread-model, 6 to 10 s). A file no run timed is priced as in a plan.
+   */
+  static shortestFirst(input: { readonly files: ReadonlyArray<string>; readonly durations: ReadonlyMap<string, ReadonlyArray<number>> }) {
+    const unknown = SystemPlan.unknownPrice(input.durations)
+    const seconds = (file: string) => SystemPlan.price(input.durations.get(file)) ?? unknown
+
+    return input.files.toSorted((a, b) => seconds(a) - seconds(b))
+  }
+
   /** The 75th percentile of the book's prices, what a file no run timed is priced at. */
   static unknownPrice(durations: ReadonlyMap<string, ReadonlyArray<number>>) {
     const prices = [...durations.values()].flatMap(runs => SystemPlan.price(runs) ?? []).sort((a, b) => a - b)

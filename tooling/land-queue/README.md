@@ -434,9 +434,20 @@ for the floor (`SHARD_LOCAL_AFTER`). A file the early floor could not know (over
 `red_first` adds) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. In two gates
 read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cachyos). `LAND_FLOOR_EARLY=0` restores the
 old order. `phases.tsv` in the gate's kept logs has one `<epoch>\t<phase>` row per phase: start, floor, floor-end,
-selected, planned, floor-late, shards, shards-end, rest. The selection and the cache plan read a copy of the record
-(`node_modules/.land-record`, named by `LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
+selected, planned, floor-late, shards, shards-end, rest, then steps-end, triaged and gates-end for the time after the
+slowest step. The selection and the cache plan read a copy of the record (`node_modules/.land-record`, named by
+`LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
 that a red in any part refuses.
+
+## A red is rerun on main and alone at the same time
+
+After the steps, `triage` asks two questions about a red main-check's record and `flakes.txt` do not answer: does main have
+it (a rerun in the main worktree), and does it pass alone (`rerun-alone.ts`)? Both reruns start together. The first answer
+that excuses every red ends the triage and stops the other rerun; a refusal needs both answers, and `landq.deadline` ends
+either wait with the red kept. A rerun on main nobody needs any more stops its tests at once, but finishes its checkout or
+install, so the worktree stays usable. In the 196 gates of 2026-12-19 to 2026-12-23 every wait over 30 s after the slowest
+step, among those with kept logs, held a rerun or a derived repair. `test/triage-beside-stub.sh [<land-git.sh>]` proves the
+order and the verdicts.
 
 ## The system step fits its wall and stops at its deadline
 
@@ -459,6 +470,10 @@ The step runs its floor (always files, earlier reds, the changed files the plan 
 the gate lands with `untested N system file(s)`, which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
+
+A red system step reruns its red files alone, shortest first by the same book, so the queue's deadline leaves the fewest
+without an answer: a file the rerun finished is answered, the others stay red and the note names them (line 3154,
+2026-12-23: a 97 s file ran first and left no time for two short ones; `test/triage-beside-stub.sh`).
 
 ## The system files a gate left out run right after its push
 

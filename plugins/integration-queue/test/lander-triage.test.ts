@@ -33,6 +33,14 @@ describe('LanderTriage', () => {
     assert.deepStrictEqual(LanderTriage.newReds({ failing: [real], mainReds: [] }), [real])
   })
 
+  it('answers the files a stopped rerun finished and names the ones it did not', () => {
+    assert.deepStrictEqual(LanderTriage.afterCut({ newIds: [real, known, flake], ranFiles: ['apps/b.test.ts', 'apps/c.test.ts'], redIds: [real] }), {
+      newIds: [real, known],
+      flaky: [flake],
+      unanswered: ['apps/a.test.ts'],
+    })
+  })
+
   it('splits the rerun: still failing stays new, the rest is a flake; a rerun that named nothing and failed proves nothing', () => {
     assert.deepStrictEqual(LanderTriage.afterRerun({ newIds: [real, flake], rerunIds: [real, 'apps/z.test.ts > noise'], rerunCode: 1 }), {
       newIds: [real],

@@ -21,6 +21,22 @@ export const LanderTriage = {
 
     return { newIds: still, flaky: input.newIds.filter(id => !stillSet.has(id)) }
   },
+  /**
+   * A rerun the deadline stopped: a file it finished is answered as in a whole rerun, a file it did not finish keeps its
+   * reds and is named (`unanswered`).
+   */
+  afterCut: (input: { readonly newIds: ReadonlyArray<string>; readonly ranFiles: ReadonlyArray<string>; readonly redIds: ReadonlyArray<string> }) => {
+    const ran = new Set(input.ranFiles)
+    const red = new Set(input.redIds)
+    const fileOf = (id: string) => id.split(' > ')[0] ?? id
+    const answered = (id: string) => ran.has(fileOf(id))
+
+    return {
+      newIds: input.newIds.filter(id => !answered(id) || red.has(id)),
+      flaky: input.newIds.filter(id => answered(id) && !red.has(id)),
+      unanswered: [...new Set(input.newIds.filter(id => !answered(id)).map(fileOf))],
+    }
+  },
   verdict: (input: {
     readonly gate: string
     readonly failing: ReadonlyArray<string>

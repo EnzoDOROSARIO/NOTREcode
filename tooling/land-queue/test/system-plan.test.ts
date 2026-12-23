@@ -129,6 +129,17 @@ describe('system plan', () => {
     })
   })
 
+  it('orders a rerun shortest first, an untimed file at the book p75 (line 3154)', () => {
+    const durations = new Map([
+      ['phone-lock.system.test.ts', [97_000]],
+      ['picker-efforts.system.test.ts', [20_000, 26_000]],
+      ['thread-model.system.test.ts', [10_000, 6_000]],
+    ])
+    const files = ['phone-lock.system.test.ts', 'picker-efforts.system.test.ts', 'thread-model.system.test.ts']
+    assert.deepStrictEqual(SystemPlan.shortestFirst({ files, durations }), files.toReversed())
+    assert.deepStrictEqual(SystemPlan.shortestFirst({ files: ['new.system.test.ts', files[2] ?? ''], durations }), [files[2], 'new.system.test.ts'])
+  })
+
   it('folds a gate report into the book, relative to the checkout, keeping the last three runs and the files it did not run', () => {
     const results = JSON.stringify({
       testResults: [{ name: '/w/apps/cli/test/serve.system.test.ts', startTime: 1000, endTime: 4500 }],

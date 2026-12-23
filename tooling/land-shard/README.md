@@ -117,19 +117,22 @@ whole project sharded. m1 keeps its 4 workers for the lander's own shard. Since 
 lander's gate folder is `~/fleet/land-git-gates` (was `/tmp`, which a reboot wipes), it restores main-check's
 `reads.json` beside the map, and the VERDICT names every `fallback:` path the selector answered by owning package.
 
-## Rerunning a new red alone, elsewhere (2026-12-07)
+## Rerunning a new red alone, here then elsewhere
 
-A unit failure that is not red on main used to rerun alone on the lander, which had just run every gate at once: on
-2026-12-07 lines bounced on files that pass alone (flows, media, file-changed, composer-popover-slot). `land-git.sh`'s
-`triage` now hands the tests gate's new reds to `rerun-alone.ts <tree> <out-log> <file>…` (the lander keeps a copy in
-`~/fleet/bin`; previous `land-git.sh` beside it as `land-git.sh.bak-rerunhost`). It ranks the hosts of
-`shard-hosts.tsv` by load1 / cores, skips unreachable ones and those under 2 GB free, and runs the files with one worker
-on the least-loaded host (rsync into `<SHARD_REMOTE_ROOT>/rerun-alone`, install from the lockfile), up to two completed runs: the
-second, on the next host, runs only what the first left red. A test is new red only when it failed on every try; a
-host that gives no vitest summary does not count as a try, and when none completes every failure stands (exit 75). The
-VERDICT says where: `tests: FLAKY n passed alone on cachyos (…)` or `… first new: <id>; reran alone on cachyos,emi`.
+A failure this loaded lander alone sees refuses nothing: on 2026-12-07 lines bounced on files that pass alone (flows, media,
+file-changed, composer-popover-slot). `land-git.sh`'s `triage` hands the tests gate's new reds to
+`rerun-alone.ts <tree> <out-log> <file>…`, which runs them with one worker, up to two completed runs on two hosts. The
+second runs only what the first left red, and a test is new red only when it failed on both.
+
+The lander tries first, with the tree it already has. Meanwhile the script probes the other hosts of `shard-hosts.tsv`
+(ranked by load1 / cores, skipping unreachable ones and those under 2 GB free), sends the tree to the least-loaded one
+(rsync and install in `<SHARD_REMOTE_ROOT>/shard-lander`, the folder this gate's shard just used), and runs there what is
+still red. A pass here
+ends it without them. Until 2026-12-23 the other host tried first: in 38 gates its tree took 21 s at the median and 60 s at
+p90 to arrive, before a run of 4 s. A host that gives no vitest summary does not count as a try, and when none completes
+every failure stands (exit 75). The VERDICT says where: `tests: FLAKY n passed alone on m1 (…)` or
+`… first new: <id>; reran alone on m1,cachyos`.
 The system gate still reruns on the lander (its bundle tests need the lander's build).
 
 `test/rerun-alone-stub.sh [<land-git.sh>]` drives the script and the lander's own `triage` with stub `ssh`, `rsync` and
-`pnpm` (17/17 on the new `land-git.sh`, 12/17 on the previous one, which reruns on the loaded lander). One real run
-from the lead's Mac: a unit file reran on cachyos in 26 s (cold install) and on emi, both green.
+`pnpm`.

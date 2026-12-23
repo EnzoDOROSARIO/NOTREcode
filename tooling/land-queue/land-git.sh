@@ -660,8 +660,23 @@ record_answer() { lander record-answer "$LANDER_TEST_MAP" "$main" "$R" "$G" "$@"
 # LAND_MAP_STALE commits (20) behind origin/main, or one whose sha is missing or unknown to the clone.
 map_age_note() { lander map-age-note "$W" "$LANDER_TEST_MAP" "${LAND_MAP_STALE:-20}"; } # → `; test map …` or nothing
 
-known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); what main-check's record answers never runs there
+known_reds() { known_reds_start "$1"; known_reds_wait; known_reds_read; } # known_reds <ids> → $G/reds.main (ids red on origin/main)
+known_reds_running() { [ -n "${MAIN_RERUN:-}" ] && kill -0 "$MAIN_RERUN" 2>/dev/null; }
+known_reds_wait() { while known_reds_running && [ ! -f "$G/landq.deadline" ]; do sleep 1; done; }
+known_reds_read() { lander kr-main-reds "$KR" "$G/main-record.txt" >"$G/reds.main"; }
+# known_reds_drop: nobody needs this rerun's answer, and a busy worktree would leave the next gate's reds unchecked. Its
+# tests stop now; a checkout or install finishes first (a cut one leaves the worktree broken) and starts no test after it.
+known_reds_drop() {
+  known_reds_running || return 0
+  echo "$MAIN_RERUN" >"$MW.rerun.drop"
+  [ -f "$MW.rerun.testing" ] || return 0
+  stop_rerun "$MAIN_RERUN"
+  rm -f "$MW.rerun.pid" "$MW.rerun.testing" "$G/main-rerun.pid"
+}
+known_reds_start() { # known_reds_start <ids>: main-check's record answers what it can; the rest starts on main in the background, MAIN_RERUN its pid
   local ids=$1 main unchecked answered
+  known_reds_wait  # this gate's other triaged step may still have one in the worktree
+  MAIN_RERUN=""
   main=$(git rev-parse origin/main)
   # A new main keeps the reds already known (never an empty list, 2026-12-06): only what is checked on it is trusted.
   lander kr-for-main "$KR" "$main" "$(date '+%F %T')"
@@ -689,22 +704,23 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
   fi
   if [ -n "${unchecked// /}" ]; then
     ensure_worktree "$MW" origin/main 'main rerun worktree' || { echo "; the main rerun worktree $MW is not a usable git checkout: its reds stay unchecked, the next refusal retries" ; return 0; }
+    rm -f "$MW.rerun.drop" "$MW.rerun.testing"
     set -m
     # Its own pid without $BASHPID, which macOS's /bin/bash 3.2 lacks (an empty pid file would read as no rerun).
-    ( self=$(exec sh -c 'echo "$PPID"'); echo "$self" >"$MW.rerun.pid"; echo "$self" >"$G/main-rerun.pid"; trap 'rm -f "$MW.rerun.pid"' EXIT
+    ( self=$(exec sh -c 'echo "$PPID"'); echo "$self" >"$MW.rerun.pid"; echo "$self" >"$G/main-rerun.pid"; trap 'rm -f "$MW.rerun.pid" "$MW.rerun.testing"' EXIT
       ( cd "$MW" && git checkout -q -f --detach "$main" && clean_checkout >/dev/null \
         && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
+        && : >"$MW.rerun.testing" && [ ! -f "$MW.rerun.drop" ] \
         && timeout 1800 nice -n "${LAND_STATIC_NICE:-10}" pnpm exec vitest run --maxWorkers=2 $unchecked >"$MW.rerun.log" 2>&1 )
       # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
       # Another gate may have landed meanwhile: rows go only to the known reds of the main this run checked out.
-      [ "$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$KR" 2>/dev/null)" = "$main" ] && lander kr-rerun "$KR" "$MW.rerun.log" $unchecked
+      [ ! -f "$MW.rerun.drop" ] && [ "$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$KR" 2>/dev/null)" = "$main" ] && lander kr-rerun "$KR" "$MW.rerun.log" $unchecked
       # The gate directory is still this gate's only while it holds this run's pid (the next gate empties it).
       [ "$(cat "$G/main-rerun.pid" 2>/dev/null)" = "$self" ] && cp "$MW.rerun.log" "$G/main-rerun.log" && rm -f "$G/main-rerun.pid"
     ) </dev/null >/dev/null 2>&1 &
-    local rerun=$!; set +m
-    wait "$rerun"
+    MAIN_RERUN=$!; set +m
+    disown "$MAIN_RERUN"  # a bare `wait` later in the gate must not wait for one nobody needs
   fi
-  lander kr-main-reds "$KR" "$answered" >"$G/reds.main"
 }
 
 RERUN_ALONE=${LAND_RERUN_ALONE:-}
@@ -744,6 +760,16 @@ triage_skip_step() { # → the first red step no repair clears (typecheck, lint)
   lander triage-skip "$G"
 }
 
+drop_main_reds() { # drop_main_reds <gate>: main's rerun answered, so its reds leave the new ones
+  known_reds_read
+  [ -s "$G/reds.main" ] || return 0
+  grep -vxF -f "$G/reds.main" "$G/$1.new" >"$G/$1.new.left"; mv "$G/$1.new.left" "$G/$1.new"
+}
+stop_rerun() { # stop_rerun <pid>: the rerun alone and everything it started
+  local t p=$1
+  for t in $(proc_tree "$p"); do kill -TERM "$t" 2>/dev/null; done
+  kill_group "$p"; wait "$p" 2>/dev/null
+}
 triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
@@ -751,7 +777,9 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   local triage_start; triage_start=$(date +%s); echo "$triage_start" >"$G/$n.triage.start"
-  known_reds "$G/$n.failing"
+  known_reds_start "$G/$n.failing"; known_reds_read
+  # Strict reds refuse a red main already has, so there its answer is always needed.
+  [ "${LAND_STRICT_REDS:-0}" = 1 ] && { known_reds_wait; known_reds_read; }
   # `grep -c` prints 0 and exits 1 on no match: `|| echo 0` made that "0\n0", which named 0 files in #2044's note.
   local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
   [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
@@ -768,9 +796,11 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     # gates whose every step had ended and requeued their lines. The deadline skips the rerun, never the red: what main's
     # record and flakes.txt did not excuse above stays red, and the refusal says it was not triaged.
     : >"$G/$n.untriaged"
-    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, not rerun alone"
+    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, not rerun alone: $(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')"
   elif [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
+    # Shortest first, so the deadline leaves the fewest files without an answer (3154, 2026-12-23).
+    [ "$n" = system ] && files=$({ timeout 60 node tooling/land-queue/system-plan-main.ts order --book "${SYSTEM_BOOK:-}" -- $files 2>/dev/null || echo "$files"; } | tr '\n' ' ')
     echo "RERUN_ALONE $n $files"
     # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
     # two tries, and a test is new red only when it failed on every try (rerun-alone.ts, versioned in
@@ -779,24 +809,40 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
       node "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1 &
     else
       echo "RERAN lander" >"$G/$n.rerunwhere"
-      timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1 &
+      LAND_RED_FIRST=$files timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1 &
     fi
     # The queue's deadline can come while the rerun runs (a lander cut leaves a red to triage before the queue's budget
-    # ends): the rerun stops then, and its reds stay red, untriaged (orchestrator, 2026-12-22), as when the deadline came
-    # first. It stays in the gate's process group, so the queue's kill takes it too.
-    local rerun=$!
-    while kill -0 "$rerun" 2>/dev/null && [ ! -f "$G/landq.deadline" ]; do sleep 1; done
-    if kill -0 "$rerun" 2>/dev/null; then
-      local t; for t in $(proc_tree "$rerun"); do kill -TERM "$t" 2>/dev/null; done
-      local p=$rerun; kill_group "$p"; wait "$rerun" 2>/dev/null  # kill_group reads the caller's p
-      : >"$G/$n.untriaged"
-      TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, the queue's deadline stopped the rerun alone"
+    # ends): the rerun stops then. A file it finished is answered; the others stay red, untriaged and named (orchestrator,
+    # 2026-12-22), as when the deadline came first. It stays in the gate's process group, so the queue's kill takes it too.
+    # The rerun on main goes beside it (2026-12-23: one waited for the other in 25 of 196 gates, 55 s after the slowest step
+    # at the median). Whichever answers first ends the triage when it excuses every red; a refusal needs both answers.
+    local rerun=$! main_asked=${MAIN_RERUN:-} excused=0
+    while kill -0 "$rerun" 2>/dev/null && [ ! -f "$G/landq.deadline" ]; do
+      if [ -n "$main_asked" ] && ! known_reds_running; then
+        main_asked=""; drop_main_reds "$n"
+        [ -s "$G/$n.new" ] || { excused=1; break; }
+      fi
+      sleep 1
+    done
+    if [ "$excused" = 1 ]; then
+      stop_rerun "$rerun"
+      rm -f "$G/$n.rerunwhere"
+    elif kill -0 "$rerun" 2>/dev/null; then
+      stop_rerun "$rerun"
+      drop_main_reds "$n"
+      local unanswered; unanswered=$(lander triage-rerun "$G" "$n" cut | tr '\n' ' ')
+      if [ -n "$unanswered" ]; then
+        : >"$G/$n.untriaged"
+        TESTNOTE="$TESTNOTE; $n: not triaged: out of time, the queue's deadline stopped the rerun alone before: $unanswered"
+      fi
     else
       wait "$rerun"; rr=$?
       # Only what was rerun counts (a new id there is noise); a rerun that failed naming no test proves nothing passed.
       lander triage-rerun "$G" "$n" "$rr"
+      [ -s "$G/$n.new" ] && { known_reds_wait; drop_main_reds "$n"; }
     fi
   fi
+  [ -f "$G/landq.deadline" ] || known_reds_drop
   # Every flake is rewritten with today's line, whether the rerun proved it or flakes.txt already knew it: the entry keeps
   # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
   # entry older than 14 days).
@@ -1090,17 +1136,6 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     echo "swept the leftovers this gate started:$pids" >"$G/sweep.log"
     echo "swept the leftovers this gate started:$pids"
   }
-  kill_group() { # kill_group <pid>: every group in the job's tree (GNU timeout puts its command in its own, at any depth)
-    local p=$1 t g own groups=" -$p"
-    own=$(ps -o pgid= -p $$ | tr -d ' ')
-    for t in $(proc_tree "$p"); do
-      g=$(ps -o pgid= -p "$t" 2>/dev/null | tr -d ' ')
-      [ -n "$g" ] && [ "$g" != "$own" ] && case "$groups " in *" -$g "*) ;; *) groups="$groups -$g" ;; esac
-    done
-    for g in $groups; do kill -TERM -- "$g" 2>/dev/null; done
-    sleep 1
-    for g in $groups; do kill -KILL -- "$g" 2>/dev/null; done
-  }
   # Fail fast (2026-12-07): the unit and system runs are the slow steps (300-500 s), and every check runs at once, so a
   # line already red on a cheap step used to hold the whole lander for its test run too. As soon as typecheck, lint,
   # features (or a step a generator owns) is red for good, the slow steps are ended and the verdict names the cheap
@@ -1289,6 +1324,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # (1 166 s in all). Neither step is repaired (derived_fix owns fmt, regen, map), so their red skips the reruns; main-check's
   # record and flakes.txt still sort the test reds the refusal names. LAND_TRIAGE_SKIP=off reruns every time.
   TRIAGE_SKIP=$(triage_skip_step)
+  phase steps-end
   [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests
   # The deadline stopped the system plan's rest after a green floor. As for the unit rest, a file that finished red before
   # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish go to the deferred run. The floor
@@ -1300,9 +1336,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push"
   fi
   [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
+  phase triaged
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
+  phase gates-end
   # M3 (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the gate's own,
   # after the derived repair so it reads the logs the verdict reads. A pass means every finding was already on main's
   # record, so the step is excused below; unknown and refuse keep the refusal. LAND_STATIC_DIFF=shadow only logs.
@@ -1427,6 +1465,17 @@ proc_start() { ps -o lstart= -p "$1" 2>/dev/null; }
 proc_tree() { # proc_tree <pid>: the pid and every descendant
   ps -A -o pid=,ppid= | awk -v root="$1" '{ kids[$2] = kids[$2] " " $1 }
     END { q[1] = root; n = 1; i = 1; while (i <= n) { p = q[i++]; print p; m = split(kids[p], k, " "); for (j = 1; j <= m; j++) q[++n] = k[j] } }'
+}
+kill_group() { # kill_group <pid>: every group in the job's tree (GNU timeout puts its command in its own, at any depth)
+  local p=$1 t g own groups=" -$p"
+  own=$(ps -o pgid= -p $$ | tr -d ' ')
+  for t in $(proc_tree "$p"); do
+    g=$(ps -o pgid= -p "$t" 2>/dev/null | tr -d ' ')
+    [ -n "$g" ] && [ "$g" != "$own" ] && case "$groups " in *" -$g "*) ;; *) groups="$groups -$g" ;; esac
+  done
+  for g in $groups; do kill -TERM -- "$g" 2>/dev/null; done
+  sleep 1
+  for g in $groups; do kill -KILL -- "$g" 2>/dev/null; done
 }
 stop_steps() { # stop_steps: ends every step this gate started, writes $G/stop.log
   local f p start t g own list="$G/stop.list" waited=0
