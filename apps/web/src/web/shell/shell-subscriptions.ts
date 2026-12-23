@@ -74,6 +74,7 @@ const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effe
  * it would put that place over the entry the browser is on. Not followed yet means the address bar is not the URL the
  * page last followed (two quick Backs, or Back and a quick Forward, which returns the address bar to the place last
  * written), or the page still shows the place it last wrote (the thread it lands on is still loading into the panel).
+ * The writer answers whether the address bar now names the place it was given.
  */
 const movedFrom = (place: Place, from: Place) =>
   place.thread !== from.thread || place.panel !== from.panel || place.view !== from.view || place.settings !== from.settings
@@ -99,11 +100,11 @@ export const makePlaceWriter = () => {
   let wrote = false
   let writtenStep = 0
   let stash: UrlStash = {}
-  return (state: Place, followed: ShellModel['followed'], scope: PlaceScope = { owners: [], showing: [] }): void => {
+  return (state: Place, followed: ShellModel['followed'], scope: PlaceScope = { owners: [], showing: [] }): boolean => {
     const browserMoved = movedFrom(PageUrl.read(), written)
-    if (wrote && browserMoved && (!movedFrom(state, written) || followed.search !== PageUrl.search())) return
+    if (wrote && browserMoved && (!movedFrom(state, written) || followed.search !== PageUrl.search())) return false
     // Back and a quick Forward: the page follows the first step while the address bar already names the second.
-    if (wrote && followed.step !== writtenStep && movedFrom(PageUrl.decode(followed.search), PageUrl.read())) return
+    if (wrote && followed.step !== writtenStep && movedFrom(PageUrl.decode(followed.search), PageUrl.read())) return false
     const threadMoved = state.thread !== written.thread
     const placeMoved = threadMoved || state.panel !== written.panel
     const settingsDropped = state.settings === '' && written.settings !== ''
@@ -126,6 +127,7 @@ export const makePlaceWriter = () => {
     // A view drawn again read the address bar before its parameters came back: it reads them now.
     const before = new URLSearchParams(placed)
     if ([...new URLSearchParams(scoped.search).keys()].some(name => !before.has(name))) PageUrl.restored()
+    return true
   }
 }
 
@@ -717,20 +719,19 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ],
         ([restored, thread, panel, view, settings, search, step, showing]) =>
           restored
-            ? Stream.fromEffect(
-                Effect.sync(() => {
-                  write(
-                    { thread, panel, view, settings },
-                    { search, step },
-                    {
-                      owners: ShellRead.scopedOwners(options.registry),
-                      showing: showing === '' ? [] : showing.split(','),
-                    },
-                  )
-                  // The entry the address bar took (or the URL a browser step landed on): the history list's next row.
-                  return ShellMessage.VisitedPlace({ thread, panel, view, settings, search: PageUrl.search() })
-                }),
-              )
+            ? Stream.suspend(() => {
+                const written = write(
+                  { thread, panel, view, settings },
+                  { search, step },
+                  {
+                    owners: ShellRead.scopedOwners(options.registry),
+                    showing: showing === '' ? [] : showing.split(','),
+                  },
+                )
+                // The entry the address bar took (or the URL a browser step landed on): the history list's next row. A
+                // step not followed yet has none: the address bar names the next place, the page still shows the last one.
+                return written ? Stream.make(ShellMessage.VisitedPlace({ thread, panel, view, settings, search: PageUrl.search() })) : Stream.empty
+              })
             : Stream.empty,
       ),
       // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.

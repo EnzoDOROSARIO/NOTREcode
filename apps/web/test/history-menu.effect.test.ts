@@ -22,6 +22,12 @@ const rowSaying = (root: Element, label: string) => [...root.querySelectorAll<HT
 /** Resolves once `holds` does, on the Model itself: a visit lands on a subscription, not on a change the page draws. */
 const settled = (holds: () => boolean) => Effect.yieldNow.pipe(Effect.repeat({ until: holds }))
 
+/** The browser lands on `search`, as following a link or an arrow does: the address bar moves, then the page hears it. */
+const browserLandsOn = (search: string) => {
+  globalThis.history.pushState(null, '', `?${search}`)
+  globalThis.dispatchEvent(new PopStateEvent('popstate'))
+}
+
 /** The titles the thread list keeps current (`threads.watch`), so a place is listed by the thread's name. */
 const titles = [
   { threadId: 't1', title: 'First thread' },
@@ -49,10 +55,10 @@ describe('the history list beside Back and Forward', () => {
       assert.strictEqual(page.element.querySelector('[data-history-menu-item]')?.getAttribute('aria-current'), 'true')
 
       // Two places walked in that order: the list is the visit order, newest first, and it reads as the walk goes on.
-      page.root.send(ShellMessage.ChangedUrl({ search: 'thread=t1' }))
+      browserLandsOn('thread=t1')
       yield* until(page.element, () => listed(page.element).length === 2)
       assert.deepStrictEqual(listed(page.element), ['First thread', 'New thread'])
-      page.root.send(ShellMessage.ChangedUrl({ search: 'thread=t2' }))
+      browserLandsOn('thread=t2')
       yield* until(page.element, () => listed(page.element)[0] === 'Second thread')
       assert.deepStrictEqual(listed(page.element), ['Second thread', 'First thread', 'New thread'])
       assert.include(page.model().history[1]?.search ?? '', 'thread=t1', "each row keeps the entry's own address")
