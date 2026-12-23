@@ -17,7 +17,7 @@ const durationsText = JSON.stringify({
   },
 })
 const plan = (hostsText: string, hostDurationsText = '') =>
-  Option.getOrThrow(ShardPlan.planStatic({ listText, durationsText, hostDurationsText, hostsText, tree, only: '', picked: undefined }))
+  Option.getOrThrow(ShardPlan.planStatic({ listText, durationsText, hostDurationsText, hostsText, tree, only: '', picked: undefined, bound: new Set() }))
 /** `count` files both hosts ran, slow `ratio` times slower than fast, and `extra` only fast ran. */
 const seen = (input: { readonly count: number; readonly ratio: number; readonly extra: Record<string, number> }) => {
   const both = Array.from({ length: input.count }, (_, at) => [`both-${String(at)}.test.ts`, 1000] as const)
@@ -196,6 +196,37 @@ describe('the queue of a gate', () => {
     const bound = [priced('bound', 1, 30, 'slow')]
     assert.deepStrictEqual(ShardPlan.claim({ files: bound, hosts: [host('fast'), host('slow')], host: 'fast', rounds: 2 }).files, [])
     assert.deepStrictEqual(ShardPlan.claim({ files: bound, hosts: [host('fast')], host: 'fast', rounds: 2 }).files, ['bound'])
+  })
+})
+
+describe('the split of a record run and host-bound tests', () => {
+  it('sends a file whose cases skip on a host to the one that runs them, and to the host there is when that one is away', () => {
+    // 2026-12-23, main's run of 17effd52: shard-unit.test.ts ran on macOS only and disk.test.ts on Linux only, each where its cases skip.
+    const files = (a: number, b: number) => ({ 'a.test.ts': { duration: a }, 'b.test.ts': { duration: b } })
+    const split = (hostsText: string, bound: ReadonlyArray<string>) =>
+      Option.getOrThrow(
+        ShardPlan.planStatic({
+          listText,
+          durationsText,
+          hostDurationsText: JSON.stringify({ projects: { fast: { files: files(2000, 5000) }, slow: { files: files(30_000, 100) } } }),
+          hostsText,
+          tree,
+          only: '',
+          picked: ['a.test.ts', 'b.test.ts'],
+          bound: new Set(bound),
+        }),
+      ).hosts.map(({ name, files }) => [name, files])
+    const both = 'fast 1 1.0\nslow 1 1.0\n'
+    const all = ['a.test.ts', 'b.test.ts']
+    assert.deepStrictEqual(split(both, []), [
+      ['fast', ['a.test.ts']],
+      ['slow', ['b.test.ts']],
+    ])
+    assert.deepStrictEqual(split(both, all), [
+      ['fast', ['b.test.ts']],
+      ['slow', ['a.test.ts']],
+    ])
+    assert.deepStrictEqual(split('fast 1 1.0\n', all), [['fast', ['b.test.ts', 'a.test.ts']]])
   })
 })
 

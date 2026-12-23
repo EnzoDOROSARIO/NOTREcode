@@ -96,7 +96,7 @@ const matches = (pattern: RegExp | undefined, value: string) => pattern !== unde
 const localRoundMs = 1500
 const remoteRoundMs = 12_000
 
-/** Tests that skip without their platform or tool: such a file belongs on the host that runs them (`ShardPlan.planQueue`). */
+/** Tests that skip without their platform or tool: such a file belongs on the host that runs them (`ShardPlan`). */
 const hostBound = /\.(?:skipIf|runIf)\(/u
 
 type QueueFile = Parameters<typeof ShardPlan.claim>[0]['files'][number]
@@ -758,10 +758,13 @@ const program = Effect.gen(function* () {
   const joinFibers = (fibers: ReadonlyArray<Fiber.Fiber<void, never>>) =>
     Effect.forEach(fibers, fiber => Fiber.join(fiber), { concurrency: 'unbounded', discard: true })
 
+  const listed = picked ?? ShardPlan.listedFiles({ listText, tree })
+  const bound = new Set(yield* Effect.filter(listed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)), { concurrency: 32 }))
+
   if (record) {
     const hostDurationsText = yield* readText(hostDurations)
     const planFor = (names: ReadonlyArray<string>) =>
-      ShardPlan.planStatic({ listText, durationsText, hostDurationsText, hostsText: hostLines(names), tree, only, picked })
+      ShardPlan.planStatic({ listText, durationsText, hostDurationsText, hostsText: hostLines(names), tree, only, picked, bound })
     yield* writeText(path.join(out, 'plan.txt'), '')
     const base = planFor(active)
     if (Option.isNone(base)) {
@@ -899,8 +902,6 @@ const program = Effect.gen(function* () {
     return
   }
 
-  const listed = picked ?? ShardPlan.listedFiles({ listText, tree })
-  const bound = yield* Effect.filter(listed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)), { concurrency: 32 })
   const plan = ShardPlan.planQueue({
     listText,
     durationsText,
@@ -909,7 +910,7 @@ const program = Effect.gen(function* () {
     tree,
     only,
     picked,
-    bound: new Set(bound),
+    bound,
   })
   if (Option.isNone(plan)) {
     yield* writeText(path.join(out, 'plan.txt'), '')

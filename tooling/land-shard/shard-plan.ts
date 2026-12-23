@@ -177,16 +177,32 @@ const parseHosts = (text: string) =>
       return { name, workers: Number(workers), speed: Number(speed) }
     })
 
+/**
+ * Every selected file once, priced per host. A file in `bound` has tests that skip where their platform or tool is
+ * missing, and a skipped test is cheap: priced like the others it would go where it proves nothing. Its home is the host
+ * where it took longest for that host's pace.
+ */
+const price = (input: {
+  readonly selected: { readonly files: ReadonlyArray<string>; readonly ms: (file: string) => number }
+  readonly hostDurationsText: string
+  readonly hosts: ReturnType<typeof parseHosts>
+  readonly bound: ReadonlySet<string>
+}): ReadonlyArray<PricedFile> => {
+  const cost = hostCost({ text: input.hostDurationsText, ms: input.selected.ms })
+
+  return [...new Set(input.selected.files)].map(file => ({
+    file,
+    on: new Map(input.hosts.map(host => [host.name, cost.of(file, host)])),
+    home: input.bound.has(file) ? cost.longestOn(file, input.hosts) : undefined,
+  }))
+}
+
 interface QueuePlan {
   readonly files: ReadonlyArray<PricedFile>
   readonly planLine: string
 }
 
-/**
- * The gate's queue: every selected file once, priced per host. A file in `bound` has tests that skip where their platform
- * or tool is missing, and a skipped test is cheap: priced like the others it would go where it proves nothing. Its home
- * is the host where it took longest for that host's pace.
- */
+/** The gate's queue: what is left to run, for `claim`. */
 const planQueue = (input: {
   readonly listText: string
   readonly durationsText: string
@@ -199,13 +215,7 @@ const planQueue = (input: {
 }): Option.Option<QueuePlan> => {
   const selected = selection(input)
   if (!selected.ok) return Option.none()
-  const hosts = parseHosts(input.hostsText)
-  const cost = hostCost({ text: input.hostDurationsText, ms: selected.ms })
-  const files = [...new Set(selected.files)].map(file => ({
-    file,
-    on: new Map(hosts.map(host => [host.name, cost.of(file, host)])),
-    home: input.bound.has(file) ? cost.longestOn(file, hosts) : undefined,
-  }))
+  const files = price({ selected, hostDurationsText: input.hostDurationsText, hosts: parseHosts(input.hostsText), bound: input.bound })
   const longest = Math.max(0, ...files.map(({ on }) => Math.min(...on.values())))
 
   return Option.some({ files, planLine: `queue ${String(files.length)} files, longest ${String(Math.round(longest / 1000))}s` })
@@ -271,13 +281,13 @@ const planStatic = (input: {
   readonly tree: string
   readonly only: string
   readonly picked: ReadonlyArray<string> | undefined
+  readonly bound: ReadonlySet<string>
 }): Option.Option<StaticPlan> => {
   const selected = selection(input)
   if (!selected.ok) return Option.none()
   const hosts = parseHosts(input.hostsText)
-  const cost = hostCost({ text: input.hostDurationsText, ms: selected.ms })
   const lanes = hosts.map(({ name, workers }) => ({ name, lanes: Array<number>(workers).fill(0) }))
-  const files = [...new Set(selected.files)].map(file => ({ file, on: new Map(hosts.map(host => [host.name, cost.of(file, host)])) }))
+  const files = price({ selected, hostDurationsText: input.hostDurationsText, hosts, bound: input.bound })
   const share = assign({ files, hosts: lanes })
 
   return Option.some({
