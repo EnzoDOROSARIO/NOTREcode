@@ -107,6 +107,8 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     params: ['section'],
     needs: ['section'],
     instanceKey: 'section',
+    // The section's own heading, as in Settings, is the top.
+    header: 'own',
   })
   registry.registerKind({
     id: shellKinds.railOrganize,
