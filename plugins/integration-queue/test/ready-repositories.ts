@@ -1,7 +1,6 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { afterAll } from 'vitest'
+import { readyFolder, withoutMaintenance } from './ready-folder.ts'
 
 /** Runs git in a folder as the test author and answers what it printed. */
 export const gitRunner = Effect.gen(function* () {
@@ -24,45 +23,30 @@ export const gitRunner = Effect.gen(function* () {
  * is removed when the file ends. The clone names its origin by a relative path, so a copy pushes to the origin beside it.
  */
 export const readyRepositories = () => {
-  const made = Effect.runSync(
-    Effect.cached(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const git = yield* gitRunner
-        const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-ready-repositories-' })
-        const lander = path.join(root, 'lander')
-        yield* git(root, ['init', '-q', '--bare', '--template=', 'origin.git'])
-        yield* git(root, ['init', '-q', '--template=', '-b', 'main', lander])
-        yield* fs.writeFileString(path.join(lander, 'a.txt'), 'a\n')
-        yield* git(lander, ['add', '-A'])
-        yield* git(lander, ['commit', '-qm', 'base'])
-        yield* git(lander, ['remote', 'add', 'origin', '../origin.git'])
-        yield* git(lander, ['push', '-q', 'origin', 'main'])
-
-        return root
-      }),
-    ),
-  )
-  afterAll(() =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        yield* fs.remove(yield* made, { recursive: true })
-      }).pipe(Effect.provide(NodeServices.layer)),
-    ),
+  const copy = readyFolder(root =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const git = yield* gitRunner
+      const lander = path.join(root, 'lander')
+      yield* git(root, ['init', '-q', '--bare', '--template=', 'origin.git'])
+      yield* git(root, ['init', '-q', '--template=', '-b', 'main', lander])
+      yield* withoutMaintenance(path.join(root, 'origin.git', 'config'))
+      yield* withoutMaintenance(path.join(lander, '.git', 'config'))
+      yield* fs.writeFileString(path.join(lander, 'a.txt'), 'a\n')
+      yield* git(lander, ['add', '-A'])
+      yield* git(lander, ['commit', '-qm', 'base'])
+      yield* git(lander, ['remote', 'add', 'origin', '../origin.git'])
+      yield* git(lander, ['push', '-q', 'origin', 'main'])
+    }),
   )
 
   /** Copies `origin.git` and `lander` into a case's own folder. */
   return (root: string) =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const ready = yield* made
-      const origin = path.join(root, 'origin.git')
-      const lander = path.join(root, 'lander')
-      yield* Effect.all([fs.copy(path.join(ready, 'origin.git'), origin), fs.copy(path.join(ready, 'lander'), lander)], { concurrency: 2 })
+      yield* copy(root)
 
-      return { origin, lander }
+      return { origin: path.join(root, 'origin.git'), lander: path.join(root, 'lander') }
     })
 }
