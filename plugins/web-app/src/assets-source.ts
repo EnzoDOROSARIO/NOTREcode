@@ -21,7 +21,11 @@ export interface WebAsset {
   readonly etag: string
 }
 
-export type WebAssets = ReadonlyMap<string, WebAsset>
+/**
+ * Every file by its path, each read when it is asked for: a binary's file is decoded on its first request, so opening the
+ * page costs the files it loads and not the whole build. A file read from disk is there already.
+ */
+export type WebAssets = ReadonlyMap<string, Effect.Effect<WebAsset, WebAssetsFailure>>
 
 /** A static file that cannot be served as itself: the build produced it wrong, so rebuilding is the recovery. */
 export class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssetsFailure', {
@@ -54,16 +58,31 @@ const asset = Effect.fn('asset hash')(function* (gz: Uint8Array) {
 }, Effect.provide(Digest.layerWebCrypto))
 
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
-const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<string, string>): Effect.fn.Return<WebAssets, WebAssetsFailure> {
-  const map = new Map<string, WebAsset>()
-  for (const [path, encoded] of Object.entries(assets)) {
-    const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
-    if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
-    map.set(normalizePath(path), yield* asset(decoded.success))
-  }
+const decodeAsset = Effect.fn('embedded decode')(function* (path: string, encoded: string): Effect.fn.Return<WebAsset, WebAssetsFailure> {
+  const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
+  if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
 
-  return map
+  return yield* asset(decoded.success)
 })
+
+/** The map a binary carries. A file is decoded on its first request and kept; a request that is cut off keeps nothing. */
+export const embeddedWebAssets = (assets: Readonly<Record<string, string>>): WebAssets =>
+  new Map(
+    Object.entries(assets).map(([path, encoded]) => {
+      let kept: WebAsset | undefined
+      const read = Effect.suspend(() =>
+        kept === undefined
+          ? Effect.tap(decodeAsset(path, encoded), decoded =>
+              Effect.sync(() => {
+                kept = decoded
+              }),
+            )
+          : Effect.succeed(kept),
+      )
+
+      return [normalizePath(path), read]
+    }),
+  )
 
 const digestOf = Effect.fn('asset digest')(function* (bytes: Uint8Array) {
   const digest = yield* Digest.Digest
@@ -88,7 +107,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   if (!(yield* fs.exists(directory))) return Option.none()
-  const map = new Map<string, WebAsset>()
+  const map = new Map<string, Effect.Effect<WebAsset>>()
   const previous = lastReads.get(directory)
   const read = new Map<string, { readonly digest: string; readonly asset: WebAsset }>()
   /**
@@ -111,7 +130,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
             const hashed = child.startsWith('assets/') ? previous?.get(child) : undefined
             if (hashed !== undefined) {
               read.set(child, hashed)
-              map.set(`/${child}`, hashed.asset)
+              map.set(`/${child}`, Effect.succeed(hashed.asset))
               return
             }
             const absolute = path.join(directory, child)
@@ -122,7 +141,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
             const kept = previous?.get(child)
             const served = kept?.digest === digest ? kept.asset : yield* asset(yield* gzip(`/${child}`, bytes))
             read.set(child, { digest, asset: served })
-            map.set(`/${child}`, served)
+            map.set(`/${child}`, Effect.succeed(served))
           }).pipe(Effect.catchIf(goneAsset(relative === '' ? entry : `${relative}/${entry}`), () => Effect.void)),
         { concurrency: 8, discard: true },
       )
@@ -150,7 +169,7 @@ const read = Effect.gen(function* () {
     try: () => import('./embedded-assets.ts'),
     catch: cause => corruptAsset(`the embedded web UI could not be loaded: ${String(cause)}`),
   })
-  if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
+  if (embeddedAssets !== null) return Option.some(embeddedWebAssets(embeddedAssets))
   return yield* loadAssetsFrom(yield* diskDirectory)
 })
 

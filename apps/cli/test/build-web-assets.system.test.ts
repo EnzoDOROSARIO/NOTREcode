@@ -45,8 +45,9 @@ const program = Effect.gen(function* () {
   const load = yield* loadWebAssets.pipe(Effect.provide(FileSystem.layerNoop({})), Effect.provide(Path.layer))
   const assets = yield* load
   if (assets._tag === 'None') return { kind: 'none' }
-  const entries = [...assets.value.entries()].toSorted(([left], [right]) => (left < right ? -1 : 1))
-  const index = assets.value.get('/index.html')
+  const files = yield* Effect.forEach([...assets.value], ([path, file]) => Effect.map(file, asset => [path, asset]))
+  const entries = files.toSorted(([left], [right]) => (left < right ? -1 : 1))
+  const index = new Map(files).get('/index.html')
   const html =
     index === undefined
       ? ''

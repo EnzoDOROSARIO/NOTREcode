@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { Base64 } from 'effect/encoding'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { loadAssetsFrom, loadWebAssets, type WebAssets } from '../src/assets-source.ts'
+import { embeddedWebAssets, loadAssetsFrom, loadWebAssets, type WebAsset, type WebAssets } from '../src/assets-source.ts'
 import { webAppRoute } from '../src/route.ts'
 
 /** A FileSystem that answers as the real one does and counts how often the build is looked for, so "read once" shows. */
@@ -30,6 +31,9 @@ const answer = (route: Effect.Effect<HttpServerResponse.HttpServerResponse, unkn
 
     return { status: response.status, body }
   })
+
+/** One file of a read build, as the route asks for it. */
+const fileOf = (assets: WebAssets, path: string) => Effect.suspend(() => assets.get(path) ?? Effect.die(new Error(`the build has no ${path}`)))
 
 describe('web app assets', () => {
   /**
@@ -84,10 +88,13 @@ describe('web app assets', () => {
       yield* fs.writeFileString(path.join(outDir, 'assets', 'chunk-Ab12.js'), 'export const chunk = 2')
       yield* fs.writeFileString(path.join(outDir, 'manifest.json'), '{"build":"two"}')
       const after = Option.getOrThrow(yield* loadAssetsFrom(outDir))
-      assert.strictEqual(after.get('/kept.js')?.gz, before.get('/kept.js')?.gz, 'an unchanged file is not compressed again')
-      assert.strictEqual(after.get('/assets/chunk-Ab12.js')?.gz, before.get('/assets/chunk-Ab12.js')?.gz, 'a hashed asset already read is not read again')
-      assert.notStrictEqual(after.get('/manifest.json')?.etag, before.get('/manifest.json')?.etag, 'a changed file gets a new validator')
-      const manifest = after.get('/manifest.json')?.gz ?? new Uint8Array()
+      const [kept, chunk, changed] = yield* Effect.forEach(['/kept.js', '/assets/chunk-Ab12.js', '/manifest.json'] as const, file =>
+        Effect.all({ before: fileOf(before, file), after: fileOf(after, file) }),
+      )
+      assert.strictEqual(kept?.after.gz, kept?.before.gz, 'an unchanged file is not compressed again')
+      assert.strictEqual(chunk?.after.gz, chunk?.before.gz, 'a hashed asset already read is not read again')
+      assert.notStrictEqual(changed?.after.etag, changed?.before.etag, 'a changed file gets a new validator')
+      const manifest = changed?.after.gz ?? new Uint8Array()
       const text = yield* Effect.promise(() => new Response(new Blob([new Uint8Array(manifest)]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
       assert.strictEqual(text, '{"build":"two"}', 'a changed file serves its new bytes')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -121,12 +128,31 @@ describe('web app assets', () => {
   )
 
   /**
+   * A binary carries the whole build as base64: a request decodes the file it asks for and no other. The second file is
+   * not base64, so a map decoded whole answers 500 for both. Planted fault: decode every entry in `embeddedWebAssets`.
+   */
+  it.effect('a request decodes the embedded file it asks for and no other, once', () =>
+    Effect.gen(function* () {
+      const stream = new Blob(['export {}']).stream().pipeThrough(new CompressionStream('gzip'))
+      const gz = new Uint8Array(yield* Effect.promise(() => new Response(stream).arrayBuffer()))
+      const assets = embeddedWebAssets({ '/assets/app.js': Base64.encode(gz), '/assets/other.js': '*' })
+      const route = webAppRoute({ assets: Effect.succeed(Option.some(assets)) })
+      assert.deepStrictEqual(yield* answer(route, 'http://127.0.0.1/assets/app.js'), { status: 200, body: 'export {}' })
+      const other = yield* answer(route, 'http://127.0.0.1/assets/other.js')
+      assert.strictEqual(other.status, 500)
+      assert.include(other.body, '/assets/other.js is not base64')
+      assert.strictEqual(yield* fileOf(assets, '/assets/app.js'), yield* fileOf(assets, '/assets/app.js'), 'a decoded file is kept')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
    * An asset that is not gzip means the build produced it wrong, which the person fixes by rebuilding. That is the answer
    * — a 500 naming the rebuild — and never a crash of the request.
    */
   it.effect('an asset the build wrote wrong is a 500 naming the rebuild, not a defect', () =>
     Effect.gen(function* () {
-      const assets: WebAssets = new Map([['/assets/app-broken.js', { gz: new TextEncoder().encode('not gzip at all'), etag: 'W/"0"' }]])
+      const broken: WebAsset = { gz: new TextEncoder().encode('not gzip at all'), etag: 'W/"0"' }
+      const assets: WebAssets = new Map([['/assets/app-broken.js', Effect.succeed(broken)]])
       // No `accept-encoding`: the route decompresses the file itself, which is what a corrupt build breaks.
       const served = yield* answer(webAppRoute({ assets: Effect.succeed(Option.some(assets)) }), 'http://127.0.0.1/assets/app-broken.js')
       assert.strictEqual(served.status, 500)

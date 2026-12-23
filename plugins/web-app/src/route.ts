@@ -238,8 +238,11 @@ const serve = Effect.fn('web-app serve')(function* (
   if (Option.isNone(assets)) return missingBuild()
   // `/join` is the page too: an outsider types the in-person code a sharer shows there (web-auth's join screen).
   const page = path === '/' || path === '/join'
-  const found = assets.value.get(page ? '/index.html' : path)
-  if (found !== undefined) return yield* page || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+  const file = assets.value.get(page ? '/index.html' : path)
+  if (file !== undefined) {
+    const found = yield* file
+    return yield* page || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+  }
 
   // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
   // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
