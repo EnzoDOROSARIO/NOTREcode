@@ -51,6 +51,28 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 | `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.                                                                                                                  |
 | `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. Off (the default) is a local-only landing: nothing is fetched and nothing is published.              |
 | `hostLockPath`  | off     | An absolute path on this host's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per host, never inside a workspace or `TMPDIR`. |
+| `queues`        | none    | The landing queues of other repositories, by name: `{ ledger, repo }` ([below](#the-landing-queues-of-other-repositories)).                                                                                           |
+
+## The landing queues of other repositories
+
+`fleet` names one queue. `queues` names the queues of other repositories, each with its own `landq.conf`, ledger, landers
+and consumer ([tooling/land-queue/README.md](../../tooling/land-queue/README.md#land-another-repository) sets one up):
+
+```sh
+notre config set integration-queue.queues '{"my-app":{"ledger":"/path/to/landq/ledger.tsv","repo":"/path/to/my-app"}}'
+```
+
+- A thread whose workspace has the same origin as a queue's `repo` lands through that queue, as a thread of NOTREcode
+  lands through `fleet`. A project with neither keeps the local pump and its declared checks.
+- Every `landing.*` operation that reads or changes lines takes `queue: "my-app"` (`notre landing queue --queue my-app`);
+  left out, it means `fleet`. `landing.enqueue` takes it for a revision only: a thread's origin already names its queue.
+- The Landing queue panel offers the names beside its title. Two panels can show two queues.
+- `landq.conf` is read only from the ledger's folder or the one above it. The `LANDQ_*` variables are ignored here: on a
+  fleet host they name the fleet's queue.
+- The queue keeps its ledger in files. Its lines are drained by its own `landq.sh run`, not by the consumer inside
+  `notre serve`, and leases (`landing.claim`) stay the fleet's.
+- A queue taken out of the setting leaves its waiting entries as they are; `integrations.cancel` closes one and says its
+  ledger was not asked.
 
 ## Landing leases (the shared landing store)
 

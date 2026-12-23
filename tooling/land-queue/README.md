@@ -304,6 +304,9 @@ NOTREcode in the repository.
    `node tooling/land-queue/setup-lander.ts --queue --config <folder>/landq.conf --fleet <folder> --state <folder>/state --repo <folder>/git --checkout <NOTREcode checkout> --origin <url> --post-merge off --host <name>,config=<lander.conf>,cmd='bash <path>/land-project.sh'`.
    Add `--base <branch>` when it does not land on `main`, and `--gate-seconds <n>` when its checks take over 10 minutes.
 3. `LANDQ_CONFIG=<folder>/landq.conf bash tooling/land-queue/landq.sh enqueue <branch>`, then `… landq.sh status`.
+4. To see and land it from NOTREcode, name it:
+   `notre config set integration-queue.queues '{"my-app":{"ledger":"<folder>/landq/ledger.tsv","repo":"<a jj checkout>"}}'`.
+   A thread of that repository then lands through it, and the Landing queue panel and `notre landing … --queue my-app` show it.
 
 The checks' exit code decides: 0 lands, 75 says the host is at fault (the lines are queued again), anything else refuses
 with the first failing line, the staged commit and the command that reruns it. Two repositories on one lander take turns:
