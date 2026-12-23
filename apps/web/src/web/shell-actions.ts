@@ -63,6 +63,8 @@ export interface PaletteEntry<Input> {
   readonly input: Input
   /** Listed only while every word of the query starts one of the row's, so the resting list stays short. */
   readonly onQuery?: boolean
+  /** The label starts with the place the row opens in (`Settings: You`): the place's own command ranks above it. */
+  readonly inPlace?: boolean
   /** About what the focused thread can do now (approve, send, retry): listed first, under This thread, as Linear does. */
   readonly contextual?: boolean
   /**
@@ -2232,6 +2234,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         keywords: `${section.keywords} settings`,
         input: { section: section.value },
         onQuery: true,
+        inPlace: true,
       })),
       ...registry.settingsSections().flatMap(section =>
         pluginOff(section, query)
@@ -2243,6 +2246,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
                 keywords: `${section.id} ${section.plugin ?? ''} ${section.keywords ?? ''} settings preferences`,
                 input: { section: `plugin:${section.id}` },
                 onQuery: true,
+                inPlace: true,
                 // A section may declare its glyph (`SettingsSection.icon`): a plugin's own page keeps its mark.
                 ...(section.icon === undefined ? {} : { icon: section.icon }),
               },

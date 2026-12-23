@@ -172,6 +172,8 @@ export interface PaletteRow {
   readonly opens?: string
   /** Moving the highlight over this row previews what running it would do (`ShellAction.preview`), as VS Code's theme picker does. */
   readonly previews?: boolean
+  /** The label starts with the place the row opens in (`PaletteEntry.inPlace`). */
+  readonly inPlace?: boolean
   /** What a pick types into the field instead of running: a prefix row's `t:`, as VS Code's `?` list fills its prefix. */
   readonly fills?: string
   /** The keys that run this row from anywhere in the list (a row's primary and secondary action), in the shell's grammar. */

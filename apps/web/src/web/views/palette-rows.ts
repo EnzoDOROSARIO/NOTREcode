@@ -41,6 +41,9 @@ interface RowWord {
 
 const wordsIn = (text: string): ReadonlyArray<RowWord> => [...text.toLowerCase().matchAll(/[a-z0-9]+/gu)].map(match => ({ word: match[0], at: match.index }))
 
+/** Where the place a row's label starts with ends (`PaletteEntry.inPlace`): 9 in `Settings: You`, 0 in `Open settings`. */
+const placeEnd = (row: PaletteRow) => (row.inPlace === true ? row.label.indexOf(': ') + 1 : 0)
+
 /** How well one query word names one word of a row: the word itself, then one it starts, then one that holds it. */
 const wordMatch = (part: string, words: ReadonlyArray<RowWord>): { readonly tier: number; readonly at: number } | null => {
   const exact = words.find(entry => entry.word === part)
@@ -54,8 +57,10 @@ const wordMatch = (part: string, words: ReadonlyArray<RowWord>): { readonly tier
 /**
  * One row's quality for a query (owner 2026-12-08: "work" led with commands whose keywords said "workspace", above
  * "Open Work"). Raycast and Linear rank by match quality across groups: a word the label names exactly beats one it
- * starts, which beats a keyword's or a description's, and the earliest match in the shortest label wins a tie. A query
- * word no label, keyword or description names leaves the row out.
+ * starts, which beats a keyword's or a description's, and the earliest match in the shortest label wins a tie. A
+ * row that names the place it opens in (`inPlace`) counts a whole word of that place as a started one: "settings" leads
+ * with Open settings, not with `Settings: You`. A query word no label, keyword or description names leaves the row
+ * out.
  */
 const qualityOf = (row: PaletteRow, query: string): { readonly tier: number; readonly at: number } | null => {
   const parts = query
@@ -64,6 +69,7 @@ const qualityOf = (row: PaletteRow, query: string): { readonly tier: number; rea
     .filter(part => part !== '')
   if (parts.length === 0) return null
   const label = wordsIn(row.label)
+  const place = placeEnd(row)
   const keywords = wordsIn(row.keywords ?? '')
   const description = wordsIn(row.description)
   let tier = Number.POSITIVE_INFINITY
@@ -71,7 +77,7 @@ const qualityOf = (row: PaletteRow, query: string): { readonly tier: number; rea
   for (const part of parts) {
     const own = wordMatch(part, label)
     // A label match outranks every keyword one (4× the tiers), and a description is the last fallback.
-    let best = own === null ? null : { tier: own.tier * 4, at: own.at }
+    let best = own === null ? null : { tier: Math.min(own.tier, own.at < place ? 2 : 3) * 4, at: own.at }
     if (best === null) {
       const keyword = wordMatch(part, keywords)
       if (keyword !== null) best = { tier: keyword.tier, at: keyword.at }
@@ -168,7 +174,7 @@ const actionRows = (input: {
         // A command that runs with nothing asked is a phone quick action: its row's actions page offers to bind it.
         ...(bindable && entry.pageParent !== true ? { actions: [QuickActionBinding.addToQuickActions(action.name, input.query.boundQuickActions)] } : {}),
       }
-      return entry.previews === true ? { ...built, previews: true } : built
+      return { ...built, ...(entry.previews === true ? { previews: true } : {}), ...(entry.inPlace === true ? { inPlace: true } : {}) }
     }
     // The page's own rows: its choices, never the ways in that lead to it.
     if (input.page !== undefined)

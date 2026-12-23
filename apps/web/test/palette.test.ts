@@ -389,6 +389,8 @@ describe('command palette rows', () => {
             keywords: 'cli update version',
           }),
           pageRegistry.registerSettingsSection({ plugin: 'usage', id: 'usage', title: 'Usage', group: 'harness', keywords: 'tokens cost' }),
+          // As short as "Open settings", with the typed word first: the participants plugin's section led "settings".
+          pageRegistry.registerSettingsSection({ plugin: 'usage', id: 'you', title: 'You', group: 'harness', keywords: 'name picture' }),
         ]
         try {
           assert.strictEqual(first(query), label)
