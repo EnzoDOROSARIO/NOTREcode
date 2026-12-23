@@ -9,13 +9,17 @@ export const TracingSettings = Schema.Struct({
   store: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
-      /** Spans kept, newest first. Default 5000. */
+      /** Spans kept at most, newest first. Default 100000. */
       maxSpans: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 10_000_000 }))).annotate({
-        description: 'Spans kept, newest first. Default 5000.',
+        description: 'Spans kept at most, newest first. A trace search reads them all, so more makes it slower. Default 100000.',
       }),
-      /** Spans older than this are deleted. Default 168 (7 days). */
+      /** The newest spans, kept whatever their age. Default 5000. */
+      minSpans: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000_000 }))).annotate({
+        description: 'The newest spans, kept whatever their age, so a quiet server still shows its last day. Default 5000.',
+      }),
+      /** Spans older than this are deleted, but for the newest `minSpans`. Default 1. */
       maxAgeHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 365 }))).annotate({
-        description: 'Spans older than this are deleted. Default 168 (7 days).',
+        description: 'Hours a span is kept; older ones are deleted, but for the newest `minSpans`. Default 1.',
       }),
       /** Spans waiting for their write before new ones are dropped (and reported in health.list). Default 4096. */
       maxQueue: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 16, maximum: 1_000_000 }))).annotate({

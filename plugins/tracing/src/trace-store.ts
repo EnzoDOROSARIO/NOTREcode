@@ -122,8 +122,8 @@ const migrations: ReadonlyArray<Migration> = [
     run: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       // Span and trace ids are random, so each span dirtied its own page in every index over them, once arriving and once
-      // leaving: six bytes in seven the spans wrote were index pages. The table holds a few thousand rows in the order
-      // they ended; a read scans them in milliseconds, and a batch now writes only the pages it appends and frees.
+      // leaving: six bytes in seven the spans wrote were index pages. The table holds its rows in the order
+      // they ended; a read scans them, and a batch now writes only the pages it appends and frees.
       yield* sql`CREATE TABLE trace_spans_appended (
         id INTEGER PRIMARY KEY,
         span_id TEXT NOT NULL,
@@ -149,10 +149,12 @@ const migrations: ReadonlyArray<Migration> = [
 ]
 
 export interface TraceStoreOptions {
-  /** Spans kept; the oldest beyond it are deleted after each write. Default 20 000. */
+  /** Spans kept at most; the oldest beyond it are deleted after each write. Default 100 000: a search reads them all. */
   readonly maxSpans?: number
-  /** Spans older than this are deleted after each write, once every span stored before them is that old. Default 7 days. */
+  /** Spans older than this are deleted after each write, once every span stored before them is that old. Default 1 hour. */
   readonly maxAgeMillis?: number
+  /** The newest spans age never deletes, so a quiet server still shows its last day. Default 5000, at most `maxSpans`. */
+  readonly minSpans?: number
   /**
    * Hourly call totals per operation, caller kind and subject outlive the spans: `analytics.operations` and
    * `analytics.skills` read them for a month or a year the span window cannot hold. Default 400 days.
@@ -178,6 +180,9 @@ export type TraceStoreOutcome =
 
 /** Spans that end the wait early: a batch this large already shares its pages, and a burst must not fill the queue. */
 const fullBatch = 512
+
+/** Rows one write deletes at most, more than a write adds: a store far over its limits shrinks over a few writes. */
+const deleteBatch = 2_000
 
 const maxAttributes = 32
 const maxValue = 256
@@ -328,6 +333,10 @@ export interface TraceListQuery {
   readonly limit?: number | undefined
 }
 
+/** Without one of these every trace matches, and listing them first would only be a second pass over the table. */
+const isFiltered = (query: typeof ListQuery.Type) =>
+  [query.runId, query.thread, query.operation, query.correlationId, query.sinceUs].some(value => value !== null)
+
 const ms = (micros: number) => Math.round(micros / 1_000)
 const durationMs = (startUs: number, endUs: number) => Math.max(0, endUs - startUs) / 1_000
 
@@ -387,8 +396,9 @@ const toStoreError = (error: { readonly message: string }) => new TraceStoreErro
 export const makeTraceStore = Effect.fn('trace store make')(function* (options: TraceStoreOptions = {}) {
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'observability-traces', migrations })
-  const maxSpans = Math.max(1, options.maxSpans ?? 5_000)
-  const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 7 * 24 * 3_600_000)
+  const maxSpans = Math.max(1, options.maxSpans ?? 100_000)
+  const minSpans = Math.min(maxSpans, Math.max(0, options.minSpans ?? 5_000))
+  const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 3_600_000)
   const maxTotalsAgeMillis = Math.max(1, options.maxTotalsAgeMillis ?? 400 * 24 * 3_600_000)
   const maxDurationsAgeMillis = Math.max(1, options.maxDurationsAgeMillis ?? 30 * 24 * 3_600_000)
   const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
@@ -423,10 +433,19 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
 
   const retain = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
+    // Two subqueries: SQLite answers each from an end of the table, and MIN with MAX in one SELECT by reading it all.
+    const [kept] = yield* sql<{
+      readonly first: number | null
+      readonly last: number | null
+    }>`SELECT (SELECT MIN(id) FROM trace_spans) AS first, (SELECT MAX(id) FROM trace_spans) AS last`
+    const first = kept?.first ?? 0
+    const last = kept?.last ?? 0
     // Rows are in the order their spans ended, so the walk from the oldest stops at the first one young enough.
     const oldest = (now - maxAgeMillis) * 1_000
-    yield* sql`DELETE FROM trace_spans WHERE id < COALESCE((SELECT id FROM trace_spans WHERE start_us >= ${oldest} ORDER BY id LIMIT 1), (SELECT MAX(id) + 1 FROM trace_spans))`
-    yield* sql`DELETE FROM trace_spans WHERE id <= (SELECT MAX(id) FROM trace_spans) - ${maxSpans}`
+    const agedTo = Math.min(first + deleteBatch - 1, last - minSpans)
+    if (agedTo >= first)
+      yield* sql`DELETE FROM trace_spans WHERE id < COALESCE((SELECT id FROM trace_spans WHERE id <= ${agedTo} AND start_us >= ${oldest} ORDER BY id LIMIT 1), ${agedTo + 1})`
+    yield* sql`DELETE FROM trace_spans WHERE id <= ${Math.min(first + deleteBatch - 1, last - maxSpans)}`
     yield* sql`DELETE FROM trace_hourly WHERE hour < ${Math.floor((now - maxTotalsAgeMillis) / hourMillis)}`
     yield* sql`DELETE FROM trace_durations WHERE hour < ${Math.floor((now - maxDurationsAgeMillis) / hourMillis)}`
   })
@@ -494,32 +513,36 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     Result: SpanRow,
     execute: traceId => sql`SELECT ${columns} FROM trace_spans WHERE trace_id = ${traceId} ORDER BY start_us`,
   })
-  const summaries = SqlSchema.findAll({
-    Request: ListQuery,
-    Result: SummaryRow,
-    execute: query => sql`WITH matched AS (
+  const matched = (query: typeof ListQuery.Type) => sql`matched AS (
           SELECT DISTINCT trace_id FROM trace_spans
           WHERE (${query.runId} IS NULL OR run_id = ${query.runId})
             AND (${query.thread} IS NULL OR thread = ${query.thread})
             AND (${query.operation} IS NULL OR operation_id = ${query.operation})
             AND (${query.correlationId} IS NULL OR correlation_id = ${query.correlationId})
             AND (${query.sinceUs} IS NULL OR start_us >= ${query.sinceUs})
-        ),
-        totals AS (
+        ),`
+  const summaries = SqlSchema.findAll({
+    Request: ListQuery,
+    Result: SummaryRow,
+    // The traces are ranked and cut to the limit first; only then is each one's first span looked up. Ranking the spans
+    // of every trace took 710 ms over 100,000 spans, this 219 ms (2026-12-24, m1 under load), and it holds the thread.
+    execute: query => sql`WITH ${isFiltered(query) ? matched(query) : sql``}
+        totals AS MATERIALIZED (
           SELECT trace_id, MIN(start_us) AS start_us, MAX(end_us) AS end_us, COUNT(*) AS spans,
             SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors, MAX(run_id) AS run_id, MAX(thread) AS thread
-          FROM trace_spans WHERE trace_id IN (SELECT trace_id FROM matched) GROUP BY trace_id
+          FROM trace_spans ${isFiltered(query) ? sql`WHERE trace_id IN (SELECT trace_id FROM matched)` : sql``} GROUP BY trace_id
+          HAVING (${query.errors ? 1 : 0} = 0 OR SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) > 0)
+          ORDER BY start_us DESC LIMIT ${query.limit}
         ),
         heads AS (
           SELECT trace_id, name, operation_id, correlation_id, plan_identity,
             ROW_NUMBER() OVER (PARTITION BY trace_id ORDER BY parent_span_id IS NOT NULL, start_us) AS position
-          FROM trace_spans WHERE trace_id IN (SELECT trace_id FROM matched)
+          FROM trace_spans WHERE trace_id IN (SELECT trace_id FROM totals)
         )
         SELECT totals.trace_id AS "traceId", heads.name, heads.operation_id AS "operationId", totals.start_us AS "startUs", totals.end_us AS "endUs",
           totals.spans, totals.errors, heads.correlation_id AS "correlationId", totals.thread, totals.run_id AS "runId", heads.plan_identity AS "planIdentity"
         FROM totals JOIN heads ON heads.trace_id = totals.trace_id AND heads.position = 1
-        WHERE (${query.errors ? 1 : 0} = 0 OR totals.errors > 0)
-        ORDER BY totals.start_us DESC LIMIT ${query.limit}`,
+        ORDER BY totals.start_us DESC`,
   })
 
   const summaryOne = SqlSchema.findAll({

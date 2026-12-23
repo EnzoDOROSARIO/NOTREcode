@@ -44,6 +44,7 @@ export const tracingBuiltin = {
         : {
             store: {
               ...(config.store?.maxSpans === undefined ? {} : { maxSpans: config.store.maxSpans }),
+              ...(config.store?.minSpans === undefined ? {} : { minSpans: config.store.minSpans }),
               ...(config.store?.maxAgeHours === undefined ? {} : { maxAgeMillis: config.store.maxAgeHours * 3_600_000 }),
               ...(config.store?.maxQueue === undefined ? {} : { maxQueue: config.store.maxQueue }),
               ...(config.store?.writeIntervalMillis === undefined ? {} : { writeIntervalMillis: config.store.writeIntervalMillis }),

@@ -238,18 +238,27 @@ describe('local trace store', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('keeps the newest 5000 spans by default', () =>
+  const askTimes = (kernel: KernelShape, times: number) => Effect.forEach(Array.from({ length: times }), () => ask(kernel), { discard: true })
+
+  it.effect('by default keeps every span of the last hour, and the newest 5000 of a quiet server whatever their age', () =>
     Effect.gen(function* () {
-      yield* traced({}, kernel =>
-        Effect.forEach(
-          Array.from({ length: 2_501 }, (_, index) => index),
-          index => kernel.invoke(chatInvoke, { prompt: `p${index}`, costMicros: 1 }),
-          { discard: true },
-        ),
-      )
-      const sql = yield* SqlClient.SqlClient
-      const [row] = yield* sql<{ readonly spans: number }>`SELECT COUNT(*) AS spans FROM trace_spans`
-      assert.strictEqual(row?.spans, 5_000)
+      yield* traced({}, kernel => askTimes(kernel, 2_600))
+      assert.strictEqual(yield* storedSpans, 5_200)
+      yield* TestClock.adjust('2 hours')
+      yield* traced({}, ask)
+      assert.strictEqual(yield* storedSpans, 5_000)
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('a store far over its limit shrinks by at most 2000 spans a write, never in one long delete', () =>
+    Effect.gen(function* () {
+      yield* traced({}, kernel => askTimes(kernel, 2_600))
+      const counts: Array<number> = []
+      for (const _ of [1, 2, 3]) {
+        yield* traced({ maxSpans: 100 }, ask)
+        counts.push(yield* storedSpans)
+      }
+      assert.deepStrictEqual(counts, [3_202, 1_204, 100])
     }).pipe(Effect.provide(services())),
   )
 
@@ -258,7 +267,7 @@ describe('local trace store', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-traces-' }), 'traces.sqlite')
-      const calls = (count: number) => traced({}, kernel => Effect.forEach(Array.from({ length: count }), () => ask(kernel), { discard: true }))
+      const calls = (count: number) => traced({ maxSpans: 5_000 }, kernel => askTimes(kernel, count))
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         yield* calls(2_500)
@@ -273,7 +282,7 @@ describe('local trace store', () => {
 
   it.effect('retention drops spans older than maxAgeMillis', () =>
     Effect.gen(function* () {
-      const store = { maxAgeMillis: 3_600_000 }
+      const store = { maxAgeMillis: 3_600_000, minSpans: 0 }
       yield* traced(store, kernel =>
         Effect.gen(function* () {
           yield* kernel.invoke(chatInvoke, { prompt: 'old', costMicros: 1 })
