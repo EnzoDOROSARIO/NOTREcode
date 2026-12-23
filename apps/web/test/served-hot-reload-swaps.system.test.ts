@@ -9,8 +9,11 @@ describe('notre serve --hot: repeated web view swaps stay bounded', () => {
     // Breaker finding P3 (plans/work/true-hmr.md): every web view swap left one more `<link rel=modulepreload>` in the
     // head (30 swaps: 204 → 235 links, +1 per swap; ten swaps show it as +9): Vite's preload helper links each new chunk and nothing ever removes
     // an older build's hint. The old view's listeners are not leaked (the registry unmounts it); the chunk heap a swap keeps
-    // is what a browser never unloads for an ES module: measured 0.55 MB per swap on this view (its own 61 KB chunk and
-    // the 43 KB table chunk, imported afresh per build), so the stated bound is 0.6 MB per swap. A reload reclaims it.
+    // is what a browser never unloads for an ES module, and a reload reclaims it. Measured on cachyos (2026-12-23), 40 swaps:
+    // 24.6 MB after the first, 28.7 after 5, 32.8 after 10, 41.6 after 20, 58.6 after 40, so 0.87 MB per swap, for two
+    // chunks imported afresh per build (this view's 277 KB, the 49 KB table) and no fiber, element or listener more.
+    // Importing the view's chunk again without drawing it costs 0.33 MB; compiled code is 0.58 MB of a swap. The stated
+    // bound is 1 MB per swap; it was 0.6 when the view's source was half its size (0.55 measured).
     it.effect(
       'ten web view swaps keep the preload links and listeners flat, and the chunk heap within its stated bound',
       () =>
@@ -65,8 +68,8 @@ describe('notre serve --hot: repeated web view swaps stay bounded', () => {
           assert.isAtMost(last.elements - first.elements, 5, 'the drawn elements stay flat apart from a lazy view')
           assert.isAtMost(
             last.heapMb - first.heapMb,
-            (swaps - 1) * 0.6 + 2,
-            `the chunk heap stays within 0.6 MB per swap + 2 MB (measured ${first.heapMb.toFixed(1)} → ${last.heapMb.toFixed(1)} MB)`,
+            (swaps - 1) * 1 + 2,
+            `the chunk heap stays within 1 MB per swap + 2 MB (measured ${first.heapMb.toFixed(1)} → ${last.heapMb.toFixed(1)} MB)`,
           )
           assert.strictEqual(loads, 0, 'the page never reloaded')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#connection-notice[data-status="update"]').count()), 0, 'no Reload to update prompt')
