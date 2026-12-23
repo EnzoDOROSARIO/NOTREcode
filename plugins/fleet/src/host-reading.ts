@@ -1,7 +1,6 @@
-import { Host } from '@notrecode/host'
+import { Host, ParsedCommand } from '@notrecode/host'
 import { Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { ChildProcess } from 'effect/process'
 import { DarwinProbes } from './host-pressure-darwin.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -55,7 +54,7 @@ export const runProbe = (
       )
     const handle = yield* spawner
       .spawn(
-        ChildProcess.make(command, [...args], {
+        ParsedCommand.make(command, args, {
           stdin: 'ignore',
           stdout: 'pipe',
           stderr: 'ignore',

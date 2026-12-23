@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { HeavyRuns } from '@notrecode/host'
+import { HeavyRuns, ParsedCommand } from '@notrecode/host'
 import type { HeavyMachine } from '../src/heavy-runs.ts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { FileSystem as FileSystemShape } from 'effect/FileSystem'
@@ -92,7 +92,7 @@ const waitInLine = (input: {
 const holderOf = (pid: number) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const child = yield* spawner.spawn(ChildProcess.make('ps', ['-o', 'lstart=', '-p', String(pid)], { stdout: 'pipe', stdin: 'ignore' }))
+    const child = yield* spawner.spawn(ParsedCommand.make('ps', ['-o', 'lstart=', '-p', String(pid)], { stdout: 'pipe', stdin: 'ignore' }))
     const [text] = yield* Effect.all([child.stdout.pipe(Stream.decodeText, Stream.mkString), child.exitCode], { concurrency: 'unbounded' })
 
     return text.trim()

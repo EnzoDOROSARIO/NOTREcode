@@ -102,16 +102,20 @@ const pickerProps = (node: Locator.Node): (typeof PickerNode.Type)['props'] | un
   return undefined
 }
 
-const opened = Effect.gen(function* () {
-  const s = yield* HtmlScene.make(HostNoDeps, {})
+/** The panel open on this machine, with `first` as its first reading. */
+const openedOn = (first: typeof loaded) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(HostNoDeps, {})
 
-  return s
-    .expectMount(panelDrawn)
-    .resolve(hostUrl.reading, hostUrl.defaults)
-    .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
-    .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
-    .resolve(LoadHost, loaded)
-})
+    return s
+      .expectMount(panelDrawn)
+      .resolve(hostUrl.reading, hostUrl.defaults)
+      .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
+      .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
+      .resolve(LoadHost, first)
+  })
+
+const opened = openedOn(loaded)
 
 const withTargets = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
@@ -240,6 +244,38 @@ describe('Host panel', () => {
         // No title known: the thread id stands in.
         .expect(Locator.attr('data-owner-row', 'dev'))
         .toHaveText(/dev · th_web/)
+    }),
+  )
+
+  it.effect('scene: processes nobody could read are shown as not read, never as 0', () =>
+    Effect.gen(function* () {
+      const reason = { reason: 'ps answered in a form this version cannot read', hint: 'Update NOTREcode on this machine.' }
+      const s = yield* openedOn(
+        HostMessage.Loaded({
+          metrics: {
+            ...metrics,
+            cpuPercent: null,
+            notrecode: [],
+            threads: [],
+            history: metrics.history.map(sample => ({ ...sample, cpuPercent: null, notrecodeCpuPercent: null, notrecodeMemoryBytes: null })),
+            unavailable: [{ probe: 'processes', ...reason }],
+          },
+          processes: [],
+          matched: 0,
+          scope: 'notrecode',
+          limits: [],
+        }),
+      )
+      s.expect(Locator.attr('data-host-tiles', ''))
+        .toHaveText(/notrecode not read · 10 cores.*notrecode not read/u)
+        .expect(Locator.attr('data-host-matched', '0'))
+        .toHaveText('—')
+        .expect(Locator.attr('data-host-empty', ''))
+        .toHaveText(/The processes could not be read/u)
+        .expect(Locator.attr('data-host-notrecode', ''))
+        .toHaveText(/^notrecode on mac-1not read.*could not be read, so what NOTREcode uses here is unknown\.$/u)
+        .expect(Locator.attr('data-host-unavailable', ''))
+        .toHaveText(/cannot read/u)
     }),
   )
 

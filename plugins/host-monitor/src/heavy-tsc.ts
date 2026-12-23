@@ -1,4 +1,5 @@
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { ParsedCommand } from '@notrecode/host'
+import type { ChildProcessSpawner } from 'effect/process'
 import { Duration, Effect, Stream } from 'effect'
 
 /**
@@ -60,7 +61,7 @@ export const HeavyTsc = { parseCommRows, heavyTscChains }
 const readComms = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make('ps', psArgs, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
+      const handle = yield* spawner.spawn(ParsedCommand.make('ps', psArgs, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
       return yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
     }),
   )

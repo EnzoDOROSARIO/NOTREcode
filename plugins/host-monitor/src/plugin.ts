@@ -368,6 +368,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   'End it on that machine, from its own Host panel or `notre host kill`.',
                 )
               const reading = yield* sampler.fresh
+              if (reading.unread !== undefined)
+                return yield* refuse(input.pid, 'failed', `the processes here could not be read: ${reading.unread.reason}`, reading.unread.hint)
               const row = processRows(reading).find(candidate => candidate.pid === input.pid)
               if (row === undefined)
                 return yield* refuse(
@@ -403,6 +405,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               // The process table is the whole read: a limit counts processes, so the machine's disk, memory, load and
               // network probes would be four processes and their output spent on an answer they never reach.
               const reading = yield* sampler.processes
+              if (reading.unread !== undefined)
+                return yield* new HostMonitorFailure({ message: `the processes here could not be read: ${reading.unread.reason}`, hint: reading.unread.hint })
               const limits = yield* configuredLimits
 
               return { limits: surplusOf({ rows: processRows(reading), limits }) }
@@ -453,6 +457,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                 )
               // Ownership is re-read from the process table alone: ending a process needs no disk, memory or network probe.
               const reading = yield* sampler.processes
+              if (reading.unread !== undefined)
+                return yield* surplusRefuse('failed', `the processes here could not be read: ${reading.unread.reason}`, reading.unread.hint)
               const limits = yield* configuredLimits
               const statuses = surplusOf({ rows: processRows(reading), limits }).filter(
                 status => input.command === undefined || status.command === input.command,

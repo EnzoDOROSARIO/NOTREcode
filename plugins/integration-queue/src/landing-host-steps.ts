@@ -1,3 +1,4 @@
+import { ParsedCommand } from '@notrecode/host'
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
@@ -845,7 +846,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     if (host !== input.hostname) return
     // Only a `landq.sh run` owner is signalled, and only while that pid is still the consumer the lease names: a server
     // owner is `notre serve` with every agent it runs, and a pid read after a reboot may be anyone's.
-    const seen = yield* local(capture('ps', ['-o', 'etime=,command=', '-p', pid]))
+    const seen = yield* local(capture('ps', ['-o', 'etime=,command=', '-p', pid], ParsedCommand.env))
     const refusal = OwnerSignal.refusal({ owner, ps: seen.ok ? seen.output : '', now: yield* seconds })
     if (Option.isSome(refusal)) return yield* log(`=== take-over: left pid ${pid} on ${host} alone: ${refusal.value}`)
     yield* local(capture('pkill', ['-TERM', '-P', pid])).pipe(Effect.ignore)

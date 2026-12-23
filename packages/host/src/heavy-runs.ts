@@ -1,8 +1,9 @@
 import type { FileSystem as FileSystemShape } from 'effect/FileSystem'
 import type { Path as PathShape } from 'effect/Path'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 import { Clock, Duration, Effect, FileSystem, Hash, Option, Path, Schema, Stream } from 'effect'
 import { Host } from './host.ts'
+import { ParsedCommand } from './parsed-command.ts'
 
 /**
  * One queue for the heavy work this machine runs, shared by every checkout (orchestrator's decision, 2026-12-22; the
@@ -127,7 +128,7 @@ const slotFile = (index: number) => `slot-${index}.json`
 const textOf = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service'], file: string, args: ReadonlyArray<string>) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* spawner.spawn(ChildProcess.make(file, [...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
+      const child = yield* spawner.spawn(ParsedCommand.make(file, args, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
       const [text] = yield* Effect.all([child.stdout.pipe(Stream.decodeText, Stream.mkString), child.exitCode], { concurrency: 'unbounded' })
 
       return text.trim()
@@ -269,17 +270,19 @@ const pressureOn = Effect.fn('heavy machine pressure')(function* (input: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly platform: string
 }) {
-  const share = (used: number, total: number) => (Number.isFinite(used) && Number.isFinite(total) && total > 0 ? used / total : 0)
+  // A machine with no swap uses none of it; a line this build cannot read is unknown, never 0 %.
+  const share = (used: number, total: number) => (!Number.isFinite(used) || !Number.isFinite(total) ? undefined : total > 0 ? used / total : 0)
+  const percent = (used: number | undefined) => (used === undefined ? 'unknown' : `${Math.round(used * 100)}%`)
   if (input.platform === 'darwin') {
     // `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
-    const level = Number(yield* textOf(input.spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']))
+    const level = Number.parseInt(yield* textOf(input.spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']), 10)
     // `total = 4096.00M  used = 3072.00M  free = 1024.00M  (encrypted)`.
     const swap = yield* textOf(input.spawner, 'sysctl', ['-n', 'vm.swapusage'])
     const used = share(Number(/used = ([\d.]+)M/u.exec(swap)?.[1]), Number(/total = ([\d.]+)M/u.exec(swap)?.[1]))
 
     return {
-      pressure: level > 1 || used > 0.75,
-      outcome: `memory pressure level ${Number.isFinite(level) ? level : 'unknown'}, swap used ${Math.round(used * 100)}%`,
+      pressure: level > 1 || (used ?? 0) > 0.75,
+      outcome: `memory pressure level ${Number.isFinite(level) ? level : 'unknown'}, swap used ${percent(used)}`,
     }
   }
   if (input.platform === 'linux') {
@@ -292,8 +295,8 @@ const pressureOn = Effect.fn('heavy machine pressure')(function* (input: {
     const used = share(total - free, total)
 
     return {
-      pressure: (Number.isFinite(some) && some > 10) || used > 0.75,
-      outcome: `memory pressure avg10 ${Number.isFinite(some) ? some : 'unknown'}, swap used ${Math.round(used * 100)}%`,
+      pressure: (Number.isFinite(some) && some > 10) || (used ?? 0) > 0.75,
+      outcome: `memory pressure avg10 ${Number.isFinite(some) ? some : 'unknown'}, swap used ${percent(used)}`,
     }
   }
 

@@ -1,3 +1,4 @@
+import { ParsedCommand } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { CallerSession, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -10,7 +11,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type Cause, Clock, Config, Duration, Effect, FileSystem, Option, Queue, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 import {
   type Terminal,
   type TerminalError,
@@ -96,7 +97,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
       const running = (shell: number | null) =>
         shell === null
           ? Effect.succeed([])
-          : spawner.string(ChildProcess.make('ps', ['-A', '-o', 'pid=,pgid=,tpgid=,comm='])).pipe(
+          : spawner.string(ParsedCommand.make('ps', ['-A', '-o', 'pid=,pgid=,tpgid=,comm='])).pipe(
               Effect.map(table => foregroundCommands({ table, shell })),
               Effect.orElseSucceed(() => []),
             )

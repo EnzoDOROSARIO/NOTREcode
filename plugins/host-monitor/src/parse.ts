@@ -104,6 +104,17 @@ const procStat = (text: string): { readonly busy: number; readonly total: number
 
 const isLoopback = (name: string): boolean => name === 'lo' || name.startsWith('lo0')
 
+/** Every interface but loopback, summed: a machine with loopback alone moved nothing, a text with no interface at all is not an answer. */
+const beyondLoopback = (rows: ReadonlyArray<Traffic & { readonly name: string }>): Traffic | undefined =>
+  rows.length === 0
+    ? undefined
+    : rows
+        .filter(row => !isLoopback(row.name))
+        .reduce((sum, row) => ({ receivedBytes: sum.receivedBytes + row.receivedBytes, sentBytes: sum.sentBytes + row.sentBytes }), {
+          receivedBytes: 0,
+          sentBytes: 0,
+        })
+
 /** `/proc/net/dev`: received and sent bytes summed over every interface but loopback. */
 const netDev = (text: string): Traffic | undefined => {
   const rows = text.split('\n').flatMap(line => {
@@ -115,11 +126,10 @@ const netDev = (text: string): Traffic | undefined => {
       .trim()
       .split(/\s+/u)
       .map(Number)
-    if (name === '' || name.includes('|') || isLoopback(name) || fields.length < 9) return []
-    return [{ receivedBytes: fields[0] ?? 0, sentBytes: fields[8] ?? 0 }]
+    if (name === '' || name.includes('|') || fields.length < 9) return []
+    return [{ name, receivedBytes: fields[0] ?? 0, sentBytes: fields[8] ?? 0 }]
   })
-  if (rows.length === 0) return undefined
-  return rows.reduce((sum, rowTraffic) => ({ receivedBytes: sum.receivedBytes + rowTraffic.receivedBytes, sentBytes: sum.sentBytes + rowTraffic.sentBytes }))
+  return beyondLoopback(rows)
 }
 
 /**
@@ -131,15 +141,14 @@ const netstat = (text: string): Traffic | undefined => {
   const rows = text.split('\n').flatMap(line => {
     const fields = line.trim().split(/\s+/u)
     const name = fields[0] ?? ''
-    if (!(fields[2] ?? '').startsWith('<Link#') || isLoopback(name)) return []
+    if (!(fields[2] ?? '').startsWith('<Link#')) return []
     const coll = fields.length - 1
     const receivedBytes = Number(fields[coll - 4])
     const sentBytes = Number(fields[coll - 1])
     if (!Number.isFinite(receivedBytes) || !Number.isFinite(sentBytes)) return []
-    return [{ receivedBytes, sentBytes }]
+    return [{ name, receivedBytes, sentBytes }]
   })
-  if (rows.length === 0) return undefined
-  return rows.reduce((sum, rowTraffic) => ({ receivedBytes: sum.receivedBytes + rowTraffic.receivedBytes, sentBytes: sum.sentBytes + rowTraffic.sentBytes }))
+  return beyondLoopback(rows)
 }
 
 /** `df -P -k <path>`: the second line's size and available 1024-byte blocks. */

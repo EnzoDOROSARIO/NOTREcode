@@ -1,6 +1,6 @@
-import { Host } from '@notrecode/host'
+import { Host, ParsedCommand } from '@notrecode/host'
 import { type Duration, Effect, Option, Queue, Schedule, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 
 /**
  * The process groups of the tools a warm session's CLI runs. Claude Code starts each command in a group of its own, so
@@ -76,9 +76,7 @@ export const makeToolGroups = Effect.gen(function* () {
   const processes = Effect.scoped(
     Effect.gen(function* () {
       const child = yield* spawner.spawn(
-        ChildProcess.make('ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart='], {
-          env: { LC_ALL: 'C' },
-          extendEnv: true,
+        ParsedCommand.make('ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart='], {
           stdin: 'ignore',
           stdout: 'pipe',
           stderr: 'ignore',

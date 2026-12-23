@@ -1,3 +1,4 @@
+import { ParsedCommand } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -5,7 +6,7 @@ import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftov
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { type DoctorFinding, type DoctorReport, installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { Clock, Effect, type FileSystem, Option, type Path, Result } from 'effect'
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { ChildProcessSpawner } from 'effect/process'
 import { workspacesList } from './contracts.ts'
 import type { Jj } from './jj.ts'
 
@@ -33,7 +34,7 @@ interface LockEntry {
 
 /** The pids `lsof` names as holding the file; none means nothing holds it. A missing `lsof` fails, and fails closed. */
 const holdersOf = (deps: Deps, file: string) =>
-  deps.spawner.string(ChildProcess.make('lsof', ['-t', file], { stdin: 'ignore' })).pipe(
+  deps.spawner.string(ParsedCommand.make('lsof', ['-t', file], { stdin: 'ignore' })).pipe(
     Effect.map(output =>
       output
         .split('\n')

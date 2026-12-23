@@ -1,3 +1,4 @@
+import { ParsedCommand } from '@notrecode/host'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -117,6 +118,7 @@ const ownedBy = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) =>
   captureProcess({
     command: 'ps',
     args: ['-p', String(pid), '-o', 'command='],
+    env: ParsedCommand.env,
     timeout: '30 seconds',
     maxBytes: 4_096,
   }).pipe(

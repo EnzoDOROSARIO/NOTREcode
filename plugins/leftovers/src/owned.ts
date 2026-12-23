@@ -1,8 +1,8 @@
-import type { HostShape } from '@notrecode/host'
+import { type HostShape, ParsedCommand } from '@notrecode/host'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
 import { isReleasedThroughOwner, leftoversOwnerGone, leftoversRelease, leftoversReleaseCheck, releasedByOwnerKinds } from './contracts.ts'
@@ -178,7 +178,7 @@ const liveCommand = Effect.fn('leftovers owned live command')(function* (spawner
       // `-ww` keeps the whole argv on one line: a narrow `ps` truncates it, and a truncated line is exactly the partial
       // evidence this match refuses. The line is compared as reported, never rebuilt from arguments.
       const handle = yield* spawner.spawn(
-        ChildProcess.make('ps', ['-p', String(pid), '-ww', '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
+        ParsedCommand.make('ps', ['-p', String(pid), '-ww', '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
       )
       const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
 

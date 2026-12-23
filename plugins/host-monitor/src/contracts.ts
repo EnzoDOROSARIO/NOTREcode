@@ -30,9 +30,9 @@ export const HostSample = Schema.Struct({
   load1: Schema.NullOr(measured),
   receivedPerSecond: Schema.NullOr(measured),
   sentPerSecond: Schema.NullOr(measured),
-  /** CPU and memory of every process notrecode owns, summed. */
-  notrecodeCpuPercent: measured,
-  notrecodeMemoryBytes: measured,
+  /** CPU and memory of every process notrecode owns, summed; null when the process table could not be read. */
+  notrecodeCpuPercent: Schema.NullOr(measured),
+  notrecodeMemoryBytes: Schema.NullOr(measured),
 })
 export type HostSample = typeof HostSample.Type
 
@@ -78,7 +78,7 @@ export const HostMetrics = Schema.Struct({
   notrecode: Schema.Array(OwnerUsage),
   /** The same, per thread that started it, heaviest CPU first; processes no starter tied to a thread are left out. */
   threads: Schema.Array(ThreadUsage),
-  /** The probes that did not answer, each with what would make it answer. */
+  /** The probes that did not answer or answered something unreadable, each with what would make it answer. */
   unavailable: Schema.Array(Schema.Struct({ probe: Schema.String, reason: Schema.String, hint: Schema.String })),
 })
 export type HostMetrics = typeof HostMetrics.Type
@@ -142,6 +142,8 @@ export const HostProcesses = Schema.Struct({
   /** How many processes matched before `limit`. */
   matched: Schema.Int,
   processes: Schema.Array(HostProcess),
+  /** Present only when the process table could not be read: the empty list then means unknown, not "none runs". */
+  unavailable: Schema.optionalKey(Schema.Struct({ reason: Schema.String, hint: Schema.String })),
 })
 export type HostProcesses = typeof HostProcesses.Type
 

@@ -5,6 +5,7 @@
  * never a raw delete of a folder another plugin tracks.
  */
 
+import { ParsedCommand } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -16,7 +17,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { asDiskProducer, lowSpaceKind } from './notification.ts'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { migrate } from '@notrecode/storage'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -138,7 +139,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         Effect.scoped(
           Effect.gen(function* () {
             const handle = yield* spawner
-              .spawn(ChildProcess.make(command, [...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
+              .spawn(ParsedCommand.make(command, args, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
               .pipe(Effect.option)
             if (Option.isNone(handle)) return undefined
             const collected = yield* Effect.all(

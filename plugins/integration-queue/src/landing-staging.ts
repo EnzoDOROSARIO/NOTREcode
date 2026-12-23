@@ -1,3 +1,4 @@
+import { ParsedCommand } from '@notrecode/host'
 import { Clock, Duration, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -38,9 +39,9 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const tools = input.tools ?? path.join(input.repo, 'tooling/land-line')
 
-  const run = (program: string, argv: ReadonlyArray<string>) =>
+  const answer = (command: ChildProcess.Command) =>
     Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make(program, [...argv], { cwd: input.repo, stdin: 'ignore' }))
+      const handle = yield* spawner.spawn(command)
       const [out, err, code] = yield* Effect.all(
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 'unbounded' },
@@ -51,6 +52,7 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
       Effect.scoped,
       Effect.orElseSucceed(() => ({ ok: false, out: '', err: '' })),
     )
+  const run = (program: string, argv: ReadonlyArray<string>) => answer(ChildProcess.make(program, [...argv], { cwd: input.repo, stdin: 'ignore' }))
   // Every jj call is scripted: never a pager, never color. A read an unrecorded edit cannot change skips the snapshot.
   const jj = (...argv: ReadonlyArray<string>) => run('jj', ['--no-pager', '--color=never', ...argv])
   const jjr = (...argv: ReadonlyArray<string>) => jj('--ignore-working-copy', ...argv)
@@ -73,7 +75,7 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
   const forget = Effect.fnUntraced(function* (name: string) {
     const dir = path.join(path.dirname(input.repo), name)
     if (!(yield* fs.exists(dir).pipe(Effect.orElseSucceed(() => false)))) return `no workspace folder ${dir}`
-    const cwds = yield* run('lsof', ['-a', '-d', 'cwd', '-Fn'])
+    const cwds = yield* answer(ParsedCommand.make('lsof', ['-a', '-d', 'cwd', '-Fn'], { cwd: input.repo, stdin: 'ignore' }))
     if (cwds.out.split('\n').some(line => line === `n${dir}` || line.startsWith(`n${dir}/`))) return `workspace ${name} kept: a process runs in it`
     if ((yield* jj('log', '-r', `${name}@`, '--no-graph', '-T', 'empty')).out !== 'true') return `workspace ${name} kept: its @ is not empty`
     const empty = (yield* jj('log', '-r', `${name}@`, '--no-graph', '-T', 'commit_id.short(12)')).out

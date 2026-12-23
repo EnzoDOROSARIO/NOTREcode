@@ -114,7 +114,9 @@ const read = (client: KernelClient['Service'], input: ViewInput & { readonly lim
     [
       client.invoke(hostMetrics, machineOf(input.host)),
       client.invoke(hostProcesses, processesAsk(input)),
-      input.host === null && input.limits ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
+      // The limits count processes, so they fail when the process table is unread; the metrics already say why, and the
+      // rest of the page still shows.
+      input.host === null && input.limits ? client.invoke(hostLimits, {}).pipe(Effect.orElseSucceed(() => ({ limits: [] }))) : Effect.succeed({ limits: [] }),
     ],
     { concurrency: 'unbounded' },
   ).pipe(
@@ -520,12 +522,16 @@ const tile = (
       h.p.class(styles.tileDetail).children(options.detail),
     )
 
+/** Whether this reading has no process table: its rows and totals are then unknown, never none. */
+const processesUnread = (metrics: HostMetrics | null): boolean => metrics?.unavailable.some(entry => entry.probe === 'processes') ?? false
+
 const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
   const history = metrics.history
   const cores = metrics.host.cores
   const loadMax = Math.max(cores, ...history.map(sample => sample.load1 ?? 0))
   const netMax = Math.max(1, ...history.flatMap(sample => [sample.receivedPerSecond ?? 0, sample.sentPerSecond ?? 0]))
-  const notrecodeCpu = history.at(-1)?.notrecodeCpuPercent ?? 0
+  const notrecodeCpu = history.at(-1)?.notrecodeCpuPercent ?? null
+  const notrecodeMemory = history.at(-1)?.notrecodeMemoryBytes ?? null
   return h.ul
     .attr('data-host-tiles', '')
     .class(styles.tiles)
@@ -534,7 +540,7 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
         id: 'cpu',
         label: 'CPU',
         value: metrics.cpuPercent === null ? '—' : HostFormat.percent(metrics.cpuPercent),
-        detail: `notrecode ${HostFormat.percent(notrecodeCpu)} · ${cores} cores`,
+        detail: `notrecode ${notrecodeCpu === null ? 'not read' : HostFormat.percent(notrecodeCpu)} · ${cores} cores`,
         chart: h.div.class(styles.chart).children(...bars(h, { values: series(history, sample => sample.cpuPercent), max: 100 })),
       }),
       tile(h, {
@@ -544,7 +550,7 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
         detail:
           metrics.memory === null
             ? 'not readable here'
-            : `of ${HostFormat.bytes(metrics.memory.totalBytes)} · notrecode ${HostFormat.bytes(history.at(-1)?.notrecodeMemoryBytes ?? 0)}`,
+            : `of ${HostFormat.bytes(metrics.memory.totalBytes)} · notrecode ${notrecodeMemory === null ? 'not read' : HostFormat.bytes(notrecodeMemory)}`,
         chart: h.div
           .class(styles.chart)
           .children(...bars(h, { values: series(history, sample => sample.memoryUsedBytes), max: metrics.memory?.totalBytes ?? 0 })),
@@ -646,7 +652,9 @@ const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
           h.span
             .class(panelClasses.mono)
             .children(
-              `${HostFormat.percent(machineShare(totalCpu, metrics.host.cores))} CPU · ${HostFormat.bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`,
+              processesUnread(metrics)
+                ? 'not read'
+                : `${HostFormat.percent(machineShare(totalCpu, metrics.host.cores))} CPU · ${HostFormat.bytes(totalMemory)} · ${processes} ${processes === 1 ? 'process' : 'processes'}`,
             ),
         ),
       h.div
@@ -662,7 +670,13 @@ const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
             ),
         ),
       metrics.notrecode.length === 0
-        ? h.p.class(panelClasses.note).children('NOTREcode runs nothing besides this page’s server here.')
+        ? h.p
+            .class(panelClasses.note)
+            .children(
+              processesUnread(metrics)
+                ? 'The processes of this machine could not be read, so what NOTREcode uses here is unknown.'
+                : 'NOTREcode runs nothing besides this page’s server here.',
+            )
         : h.div.class(styles.table).children(
             ...metrics.notrecode.slice(0, ownerRows).map(usage =>
               h.div
@@ -893,7 +907,13 @@ const processesView = HostDef.fragment((h, model: HostModel) =>
         h.span
           .attr('data-host-matched', String(model.matched))
           .class(panelClasses.count)
-          .children(model.matched > model.processes.length ? `${model.processes.length} of ${model.matched}` : `${model.matched}`),
+          .children(
+            processesUnread(model.metrics)
+              ? '—'
+              : model.matched > model.processes.length
+                ? `${model.processes.length} of ${model.matched}`
+                : `${model.matched}`,
+          ),
       ),
       h.ul
         .attr('id', 'host-process-list')
@@ -928,7 +948,11 @@ const processesView = HostDef.fragment((h, model: HostModel) =>
       model.processes.length === 0
         ? PanelParts.empty(h, {
             icon: panelIcons.search,
-            title: model.query === '' ? 'No process to show' : `No process matches “${model.query}”`,
+            title: processesUnread(model.metrics)
+              ? 'The processes could not be read'
+              : model.query === ''
+                ? 'No process to show'
+                : `No process matches “${model.query}”`,
             marker: 'data-host-empty',
           })
         : [],

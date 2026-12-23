@@ -1,5 +1,5 @@
 import type { HostProcess, HostProcesses, HostProcessesInput, ProcessScope } from './contracts.ts'
-import { processRows, type Reading } from './sampler.ts'
+import { processRows, type ProcessReading } from './sampler.ts'
 
 const sorters = {
   cpu: (left, right) => right.cpuPercent - left.cpuPercent || right.memoryBytes - left.memoryBytes,
@@ -17,9 +17,10 @@ const matches = (row: HostProcess, query: string): boolean => {
 }
 
 /** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`; no scope asked takes the setting's. */
-export const listProcesses = (reading: Reading, input: HostProcessesInput, defaultScope: ProcessScope): HostProcesses => {
+export const listProcesses = (reading: ProcessReading, input: HostProcessesInput, defaultScope: ProcessScope): HostProcesses => {
   const scope = input.scope ?? defaultScope
   const rows = processRows(reading).filter(row => (scope !== 'notrecode' || row.owner !== null) && matches(row, input.query ?? ''))
   const sorted = rows.toSorted(sorters[input.sort ?? 'cpu'])
-  return { at: reading.at, scope, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
+  const listed = { at: reading.at, scope, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
+  return reading.unread === undefined ? listed : { ...listed, unavailable: { reason: reading.unread.reason, hint: reading.unread.hint } }
 }
