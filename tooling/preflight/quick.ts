@@ -21,14 +21,17 @@ import { Preflight } from './main.ts'
  * red, or git could not answer): never a pass.
  */
 
-/** Builds, process tests and tests that boot the CLI among the tree guards: seconds each, and not source rules. They stay at the gate. */
+/** Builds, dev servers, process tests and tests that boot the CLI or the built-in plugins among the tree guards: seconds each, and not source rules. They stay at the gate. */
 const slowGuards: ReadonlySet<string> = new Set([
   'apps/cli/test/contract.test.ts',
   'apps/cli/test/entry-chunk.test.ts',
+  'apps/cli/test/render-parity.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/boot-preload.test.ts',
   'apps/web/test/styles.test.ts',
+  'apps/web/test/vite-optimize-deps.test.ts',
   'plugins/docklayout/test/bundle-budget.test.ts',
+  'packages/runtime/test/builtins.test.ts',
   'packages/sdk/test/browser-bundle-size.test.ts',
 ])
 
@@ -155,10 +158,13 @@ const exitCode = (verdict: typeof Verdict.Type) => (verdict.reds.length > 0 ? 1 
 const late = (verdict: typeof Verdict.Type) =>
   verdict.timedOut.length === 0 ? '' : `; not checked, ${verdict.timedOut.length} rule tests out of time: ${verdict.timedOut.join('; ')}`
 
-/** The line that keeps a green verdict from reading as proof of the generated files; empty when both generators ran. */
+/** What this check leaves to the gate, so a green verdict never reads as proof of it: the generators that did not run, and the slow tests. */
 const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
   const missing = ['regen', 'map'].filter(name => !steps.some(step => step.name === name))
-  return missing.length === 0 ? [] : [`not checked: ${missing.join(', ')} (generated files); the landing gate checks and repairs them`]
+  return [
+    ...(missing.length === 0 ? [] : [`not checked: ${missing.join(', ')} (generated files); the landing gate checks and repairs them`]),
+    `not checked: ${slowGuards.size} slow tests (${[...slowGuards].map(file => file.split('/').at(-1)?.replace('.test.ts', '')).join(', ')}); the landing gate runs them`,
+  ]
 }
 
 /** The step a red line names: `rules: <test>` is the rules step. */

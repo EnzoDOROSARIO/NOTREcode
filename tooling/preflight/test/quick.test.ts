@@ -69,10 +69,14 @@ describe('the quick preflight', () => {
     assert.sameMembers([...verdict.repaired], ['regen', 'fmt'])
   })
 
-  it('says that the generated files were not checked, unless both generators ran', () => {
-    const [line = ''] = QuickPreflight.uncovered([outcome('rules'), outcome('typecheck')])
-    assert.match(line, /^not checked: regen, map /u)
-    assert.deepStrictEqual(QuickPreflight.uncovered([outcome('regen'), outcome('map')]), [])
+  it('says what it leaves to the gate: the slow tests, and the generated files unless both generators ran', () => {
+    const [generated = '', slow = ''] = QuickPreflight.uncovered([outcome('rules'), outcome('typecheck')])
+    assert.match(generated, /^not checked: regen, map /u)
+    assert.match(slow, /^not checked: .*render-parity/u)
+    assert.deepStrictEqual(QuickPreflight.uncovered([outcome('regen'), outcome('map')]), [slow])
+    const rules = QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [] }).find(step => step.name === 'rules')?.command ?? []
+    assert.notInclude(rules, 'apps/cli/test/render-parity.test.ts')
+    assert.include(rules, 'apps/web/test/vocabulary.test.ts')
   })
 
   it('holds a line only for the reds main does not have', () => {
