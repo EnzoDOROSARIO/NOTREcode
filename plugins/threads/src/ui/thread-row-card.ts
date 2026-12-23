@@ -43,8 +43,11 @@ interface RowCardLine {
 const liveLine = (live: HoveredRow, now: number): RowCardLine => ({
   part: 'state',
   glyph: 'activity',
-  tone: 'running',
-  value: ['Running', ...(live.doing === '' ? [] : [live.doing]), TextKit.elapsed({ since: live.startedAt, now })].join(' · '),
+  tone: live.waitsFor === '' ? 'running' : 'waiting',
+  value: [
+    ...(live.waitsFor === '' ? ['Running', ...(live.doing === '' ? [] : [live.doing])] : ['Waiting', live.waitsFor]),
+    TextKit.elapsed({ since: live.startedAt, now }),
+  ].join(' · '),
   tip: `Started ${TextKit.timestamp({ at: live.startedAt })}`,
 })
 

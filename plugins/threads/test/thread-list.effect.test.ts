@@ -1587,6 +1587,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
     title: 'Audit the sidebar',
     task: 'Read every row and list what it hides',
     doing: 'Run rg data-tip',
+    waitsFor: '',
     model: 'opencode-go/deepseek-v4.1-flash',
     account: 'opencode-go-mathias',
     startedAt: 4_000,
@@ -2850,10 +2851,85 @@ describe("a thread's sub-threads in the list", () => {
         }),
       )
       s.expect(Locator.attr('data-thread', 'late')).toHaveAttribute('data-child-of', 'lead')
+      // The one parked on a wake goes on by itself: it is counted on its line, and drawn once that line is opened.
+      s.expect(Locator.attr('data-thread', 'parked')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('Show 1 waiting')
+      s.click(Locator.attr('data-row-children-waiting', 'lead'))
       s.expect(Locator.attr('data-thread', 'parked')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.inside(Locator.attr('data-thread', 'parked'), Locator.text('Waiting · 2 runs to finish'))).toExist()
       s.expect(Locator.attr('data-thread', 'done-000')).toBeAbsent()
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 400 finished')
+    }),
+  )
+
+  // Owner 2026-12-23: "we went from not enough to too many", 11 at work among far more rows. One that waits on its own is
+  // one counted line; one that works, asks for the person or failed is always drawn.
+  it.effect('scene: folds the subagents that wait on their own into one counted line, and no other', () =>
+    Effect.gen(function* () {
+      const ids = ['works', 'asks', 'unsaid', 'failed', 'on-wake', 'on-jobs', 'on-quota', 'done']
+      const s = yield* loadedScene([thread('lead', 20), ...ids.map((id, index) => thread(id, index + 1))], { facts: 'pending' })
+      const child = (id: string) => ({ ...fact(id, false), parent: 'lead' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...child('works'), state: 'working', activity: 'Using Bash' },
+            { ...child('asks'), state: 'waiting', waitingOn: 'Bash', wake: { on: '2 runs to finish', at: null } },
+            { ...child('unsaid'), state: 'waiting' },
+            { ...child('failed'), state: 'failed' },
+            { ...child('on-wake'), state: 'waiting', wake: { on: '2 runs to finish', at: null } },
+            { ...child('on-jobs'), state: 'waiting', backgroundJobs: 2 },
+            { ...child('on-quota'), state: 'waiting', waitingOn: 'quota' },
+            child('done'),
+          ],
+        }),
+      )
+      const nested = () => s.all(Locator.attr('data-child-of', 'lead')).map(node => node.attrs?.['data-thread'])
+      const line = Locator.attr('data-row-children-waiting', 'lead')
+      assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed'])
+      s.expect(line).toHaveText('Show 3 waiting')
+      s.expect(line).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      s.click(line)
+      assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed', 'on-quota', 'on-jobs', 'on-wake'])
+      s.expect(line).toHaveText('Hide waiting')
+      s.expect(line).toHaveAttribute('aria-expanded', 'true')
+      // Folding the row folds the line with it, as its finished ones.
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(line).toHaveText('Show 3 waiting')
+      // What it waited for came: it works again, and leaves the line at once.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'on-wake', state: 'running' } }))
+      s.expect(Locator.attr('data-thread', 'on-wake')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(line).toHaveText('Show 2 waiting')
+    }),
+  )
+
+  it.effect('scene: a waiting subagent stays drawn while one below it works or failed, and folds once that one finished', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('middle', 8), thread('below', 7)], { facts: 'pending' })
+      const wake = { on: '1 run to finish', at: null }
+      const read = (below: 'working' | 'failed' | 'idle') =>
+        s.subscription(
+          s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+          ThreadListMessage.LoadedFacts({
+            facts: [
+              { ...fact('lead', false), state: 'waiting', wake },
+              { ...fact('middle', false), state: 'waiting', wake, parent: 'lead' },
+              { ...fact('below', false), state: below, parent: 'middle' },
+            ],
+          }),
+        )
+      for (const below of ['working', 'failed'] as const) {
+        read(below)
+        s.expect(Locator.attr('data-thread', 'middle')).toHaveAttribute('data-child-of', 'lead')
+        s.expect(Locator.attr('data-thread', 'below')).toHaveAttribute('data-child-of', 'middle')
+        s.expect(Locator.attr('data-row-children-waiting', 'lead')).toBeAbsent()
+      }
+      read('idle')
+      s.expect(Locator.attr('data-thread', 'middle')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('Show 1 waiting')
     }),
   )
 

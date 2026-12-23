@@ -96,6 +96,7 @@ describe('the running subagents under a thread row', () => {
         title: 'Map the plugin',
         task: 'Map every route',
         doing: 'Run rg route',
+        waitsFor: '',
         model: 'haiku',
         account: 'Claude Alex',
         startedAt: 1_000,

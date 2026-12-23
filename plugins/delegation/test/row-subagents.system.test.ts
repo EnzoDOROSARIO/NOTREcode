@@ -215,9 +215,9 @@ describe('web: a working thread lists its subagents under its row', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openThreads(page, viewport)
-            const once = (where: string) =>
+            const once = (where: string, titles: ReadonlyArray<string>) =>
               Effect.gen(function* () {
-                for (const title of ['Woken again', 'Parked on a wake']) {
+                for (const title of titles) {
                   yield* seeText(page, '#threads', title)
                   // Read now: a delegation follows its child's newest run, and its row's id is that run's.
                   const child = (yield* read).rows.find(row => row.name === title)
@@ -225,16 +225,20 @@ describe('web: a working thread lists its subagents under its row', () => {
                   const drawn = yield* Effect.promise(() => rows.count())
                   assert.strictEqual(drawn, 1, `${title} is drawn once ${where} on ${viewport.name}`)
                 }
-                yield* seeText(page, '#threads', 'Wakes in')
                 const finished = yield* Effect.promise(() => page.locator('#threads').getByText('Counted apples', { exact: true }).count())
                 assert.strictEqual(finished, 0, 'a finished subagent stays folded away')
               })
-            // The idle parent's row is folded: its two live subagents are listed under Running, by their parent's name.
-            yield* once('under Running')
+            // The idle parent's row is folded: its subagent at work is listed under Running, by its parent's name. The one
+            // that waits on its own is not: it is on its parent's "Show 1 waiting" line.
+            yield* once('under Running', ['Woken again'])
+            assert.strictEqual(yield* Effect.promise(() => page.locator(`#threads [data-thread="${parked}"]`).count()), 0, 'a parked one is not under Running')
             yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
-            yield* seeVisible(page, `[data-row-subagent][data-state="waiting"]`, 30_000)
+            yield* seeText(page, `[data-row-children-waiting="${lead}"]`, 'Show 1 waiting')
             yield* seeText(page, '#threads', 'Show 2 finished')
-            yield* once('under its parent')
+            yield* paths.shoot(page, `row-subagents/${viewport.name}-03-waiting-folded.png`)
+            yield* Effect.promise(() => page.locator(`[data-row-children-waiting="${lead}"]`).click())
+            yield* once('under its parent', ['Woken again', 'Parked on a wake'])
+            yield* seeText(page, '#threads', 'Wakes in')
             yield* paths.shoot(page, `row-subagents/${viewport.name}-04-woken-and-parked.png`)
             yield* Effect.promise(() => page.close())
           }

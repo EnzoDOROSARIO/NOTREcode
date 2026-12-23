@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Thread } from '../src/contracts.ts'
+import type { HoveredRow } from '@notrecode/web-plugin'
 import type { ThreadFacts } from '../src/facts-contracts.ts'
 import { rowCardLines, type RowUsage } from '../src/ui/thread-row-card.ts'
 
@@ -166,6 +167,35 @@ describe('the thread row hover card lines', () => {
     const parked = state(fact({ state: 'waiting', wake: { on: '2 runs to finish', at: null }, startedAt: now - 2_000, endedAt: now - 1_000 }))
     assert.deepStrictEqual([parked?.value.startsWith('Waiting · 2 runs to finish'), parked?.tone], [true, 'waiting'])
     assert.strictEqual(state(fact())?.tone, 'idle')
+  })
+
+  it("writes what another plugin's line said of itself: its task, its step now, and nothing it cannot know", () => {
+    const live: HoveredRow = {
+      id: 'call-1',
+      thread: null,
+      title: 'Map the routes',
+      task: 'List every route and its owner',
+      doing: 'Read routes.ts',
+      waitsFor: '',
+      model: 'anthropic/haiku',
+      account: 'claude-a',
+      startedAt: now - 5_000,
+    }
+    const base = { thread: undefined, facts: undefined, machine: '', offline: false, usage: undefined, remote: false, now }
+    // Work with no thread of its own has no project and no usage: neither line is drawn, not even as a read under way.
+    const lines = rowCardLines({ ...base, live })
+    assert.deepStrictEqual(parts(lines), {
+      task: 'List every route and its owner',
+      state: 'Running · Read routes.ts · 5s',
+      model: 'haiku · claude-a',
+    })
+    // One that waits says so once, in its tone, never "Running · Waiting".
+    const waiting = rowCardLines({ ...base, live: { ...live, task: '', waitsFor: '2 runs to finish' } })[0]
+    assert.deepStrictEqual([waiting?.value, waiting?.tone], ['Waiting · 2 runs to finish · 5s', 'waiting'])
+    // With a thread, the line's newer step wins over the facts, and the thread still says where it lives.
+    const own = parts(rowCardLines({ ...base, thread: thread(), facts: fact({ state: 'working', activity: 'Older step' }), usage: usage(), live }))
+    assert.strictEqual(own['state'], 'Running · Read routes.ts · 5s')
+    assert.strictEqual(own['where'], 'notrecode')
   })
 
   it('writes a turn that stopped moving as stalled, in the failed tone', () => {

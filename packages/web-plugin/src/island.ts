@@ -39,6 +39,8 @@ export const HoveredRow = Schema.Struct({
   task: Schema.String,
   /** What it does now, `''` when unknown. */
   doing: Schema.String,
+  /** What it waits for (`2 runs to finish`), `''` while it works. */
+  waitsFor: Schema.String,
   model: Schema.String,
   account: Schema.String,
   startedAt: Schema.Number,
