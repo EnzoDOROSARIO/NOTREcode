@@ -41,22 +41,18 @@ type PaletteToolsBody = PaletteToolsChunk['PaletteTools']
 
 let loaded: PaletteToolsBody | undefined
 
-/** The body from `load`, kept once it arrived. */
-export const loadPaletteToolsFrom = (load: () => Promise<PaletteToolsChunk>) =>
-  Effect.suspend(() =>
-    loaded === undefined
-      ? loadChunk(load).pipe(
-          Effect.map(chunk => chunk.PaletteTools),
-          Effect.tap(body => Effect.sync(() => (loaded = body))),
-        )
-      : Effect.succeed(loaded),
-  )
+/** The body `load` brings; a chunk that is gone fails as a reload the palette shows. */
+export const loadPaletteToolsFrom = (load: () => Promise<PaletteToolsChunk>) => loadChunk(load).pipe(Effect.map(chunk => chunk.PaletteTools))
 
 /**
  * Fetches the form and render code once; the palette asks for it with every open, next to `tools.list`, so a row can
  * only be chosen once it is here.
  */
-export const loadPaletteTools = loadPaletteToolsFrom(() => import('./palette-tools-body.ts'))
+export const loadPaletteTools = Effect.suspend(() =>
+  loaded === undefined
+    ? loadPaletteToolsFrom(() => import('./palette-tools-body.ts')).pipe(Effect.tap(body => Effect.sync(() => (loaded = body))))
+    : Effect.succeed(loaded),
+)
 
 /** The form and render code if a palette open fetched it already. */
 export const loadedPaletteTools = (): PaletteToolsBody | undefined => loaded
