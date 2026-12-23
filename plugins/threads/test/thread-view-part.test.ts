@@ -164,6 +164,63 @@ describe('thread view messages', () => {
     assert.deepStrictEqual(ThreadViewPart.update(applied, event('queued')).model.steers, applied.steers)
   })
 
+  describe('Send now on a queued message', () => {
+    const queued: ThreadViewModel = {
+      ...threadViewInitial('t1', 'Fix login'),
+      messages: [message(1)],
+      busy: true,
+      runId: 'run-1',
+      draft: 'Something else',
+      steers: { m1: { state: 'queued', mode: 'next-step' } },
+    }
+    const pressNow = ThreadViewMessage.DeliverSteer({ messageId: 'm1' })
+    const delivery = (state: 'delivered' | 'applied') =>
+      Schema.decodeUnknownSync(ThreadViewMessage)({
+        _tag: 'ReceivedAgentEvent',
+        event: { _tag: 'SteerDelivery', runId: 'run-1', threadId: 't1', step: 2, messageId: 'm1', messageSeq: 1, mode: 'next-step', state },
+      })
+
+    it('says so in the same update as the press, and a second press sends nothing', () => {
+      const pressed = send(queued, pressNow)
+      assert.deepStrictEqual(pressed.model.steers, { m1: { state: 'queued', mode: 'next-step', taking: 'sending' } })
+      assert.deepStrictEqual(
+        pressed.commands.map(command => command.name),
+        ['TakeSteer', 'AwaitSteer'],
+      )
+      const again = send(pressed.model, pressNow)
+      assert.deepStrictEqual(again.commands, [])
+      assert.strictEqual(again.model, pressed.model)
+    })
+
+    it('a late server: the row says so once, and the delivery clears it', () => {
+      const pressed = send(queued, pressNow).model
+      const slow = send(pressed, ThreadViewMessage.SteerSlow({ messageId: 'm1' })).model
+      assert.strictEqual(slow.steers['m1']?.taking, 'slow')
+      assert.deepStrictEqual(send(slow, pressNow).commands, [])
+      const delivered = send(slow, delivery('delivered')).model
+      assert.deepStrictEqual(delivered.steers, { m1: { state: 'delivered', mode: 'next-step' } })
+      // The timer and a refusal that arrive after the message was read change nothing.
+      assert.deepStrictEqual(send(delivered, ThreadViewMessage.SteerSlow({ messageId: 'm1' })).model.steers, delivered.steers)
+      assert.deepStrictEqual(send(delivered, ThreadViewMessage.SteerRefused({ messageId: 'm1', reason: 'late' })).model.steers, delivered.steers)
+    })
+
+    it('a refusal puts the message back with the reason, leaves the composer alone, and can be pressed again', () => {
+      const refused = send(send(queued, pressNow).model, ThreadViewMessage.SteerRefused({ messageId: 'm1', reason: 'Still queued: offline' })).model
+      assert.deepStrictEqual(refused.steers, { m1: { state: 'queued', mode: 'next-step', refused: 'Still queued: offline' } })
+      assert.strictEqual(refused.draft, 'Something else')
+      assert.strictEqual(refused.error, '')
+      // The first press's timer does not turn the refusal into a wait.
+      assert.deepStrictEqual(send(refused, ThreadViewMessage.SteerSlow({ messageId: 'm1' })).model.steers, refused.steers)
+      assert.deepStrictEqual(send(refused, pressNow).model.steers, { m1: { state: 'queued', mode: 'next-step', taking: 'sending' } })
+    })
+
+    it('without a running turn the row says what to do, and sends nothing', () => {
+      const pressed = send({ ...queued, runId: '', busy: false }, pressNow)
+      assert.deepStrictEqual(pressed.commands, [])
+      assert.match(pressed.model.steers['m1']?.refused ?? '', /^No turn is running/u)
+    })
+  })
+
   it('the next run uses the model and the effort the picker set for the thread', () => {
     const model = {
       ...threadViewInitial('t1', 'Fix login'),

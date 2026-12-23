@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
-import type { AuthorName, Item, SteerWait } from '@notrecode/threads/timeline'
+import type { AuthorName, Item, SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
@@ -1390,7 +1390,7 @@ describe('an agent wears one face wherever it speaks (M33)', () => {
 })
 
 /** A queued steering message and the call its turn is in: what its bubble says while it waits. */
-const steering = (wait: SteerWait | null, at: number): ReadonlyArray<Item> => [
+const steering = (wait: SteerWait | null, at: number, steer: SteerStatus = { state: 'queued', mode: 'next-step' }): ReadonlyArray<Item> => [
   {
     _tag: 'User',
     key: 'm1:0',
@@ -1398,7 +1398,7 @@ const steering = (wait: SteerWait | null, at: number): ReadonlyArray<Item> => [
     author: undefined,
     authorName: undefined,
     text: 'also clean the bookmarks',
-    steer: { state: 'queued', mode: 'next-step' },
+    steer,
     wait,
     files: [],
     quotes: [],
@@ -1406,15 +1406,15 @@ const steering = (wait: SteerWait | null, at: number): ReadonlyArray<Item> => [
   },
 ]
 
-/** A call that started long ago, so the line says it whatever the page's clock reads (its words are `SteerWaitWords`'). */
+/** A call that started long ago, so the line says it whatever the page's clock reads (its words are `SteerLines`'). */
 const runningCall = (state: SteerWait['state'] = 'running'): SteerWait => ({ tool: 'bash', input: { command: 'Clean up bookmarks' }, since: 1, state })
 
 describe('a queued steering message says what it waits for', () => {
   it.effect('it names the call and its clock, beside one press that takes it now', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-steer-long', { items: steering(runningCall(), 1) })
-      s.expect(Locator.attr('data-part', 'steer-wait')).toHaveText(/^Waiting for: Clean up bookmarks, /u)
-      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/Queued for the next stepWaiting for:/u)
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText(/^Waiting for: Clean up bookmarks, /u)
+      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/^Waiting for: .*Send now$/u)
       s.expect(Locator.attr('data-part', 'steer-send-now')).toHaveText('Send now')
       s.click(Locator.attr('data-part', 'steer-send-now')).emitted(TimelineEvents.DeliverSteer({ messageId: 'm1' }))
     }).pipe(Effect.scoped),
@@ -1424,18 +1424,42 @@ describe('a queued steering message says what it waits for', () => {
     Effect.gen(function* () {
       const s = yield* opened('t-steer-unknown', { items: steering({ ...runningCall(), since: 0 }, 0) })
       s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/^Queued for the next step/u)
-      s.expect(Locator.attr('data-part', 'steer-wait')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Queued for the next step')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('once pressed, the word takes the press’s place and the line names the command it stops', () =>
+    Effect.gen(function* () {
+      const wait = { ...runningCall(), input: { command: 'cd /srv/app && CI=1 pnpm run test -- --grep "a long pattern"' } }
+      const s = yield* opened('t-steer-sending', { items: steering(wait, 1, { state: 'queued', mode: 'next-step', taking: 'sending' }) })
+      s.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'steer-word')).toHaveText('Sending…')
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Stopping: pnpm run test')
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveAttribute('data-tip', `Stopping: ${wait.input.command}`)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('without an answer it says why and what happens next, and a refusal brings the press back with its reason', () =>
+    Effect.gen(function* () {
+      const slow = yield* opened('t-steer-slow', { items: steering(runningCall(), 1, { state: 'queued', mode: 'next-step', taking: 'slow' }) })
+      slow.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
+      slow.expect(Locator.attr('data-part', 'steer-status')).toHaveText('No answer yet. This message goes first.Sending…')
+      const reason = 'Still queued: the connection closed'
+      const refused = yield* opened('t-steer-refused', { items: steering(runningCall(), 1, { state: 'queued', mode: 'next-step', refused: reason }) })
+      refused.expect(Locator.attr('data-part', 'steer-detail')).toHaveText(reason)
+      refused.expect(Locator.attr('data-part', 'steer-detail')).toHaveAttribute('data-tip', reason)
+      refused.expect(Locator.attr('data-part', 'steer-send-now')).toHaveText('Send now')
     }).pipe(Effect.scoped),
   )
 
   it.effect('a turn parked on a person says that instead of a clock', () =>
     Effect.gen(function* () {
       const permission = yield* opened('t-steer-approval', { items: steering(runningCall('approval'), 1) })
-      permission.expect(Locator.attr('data-part', 'steer-wait')).toHaveAttribute('data-wait', 'approval')
-      permission.expect(Locator.attr('data-part', 'steer-wait')).toHaveText('Waiting for your approval')
+      permission.expect(Locator.attr('data-part', 'steer-detail')).toHaveAttribute('data-wait', 'approval')
+      permission.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Waiting for your approval')
       const question = yield* opened('t-steer-question', { items: steering(runningCall('question'), 1) })
-      question.expect(Locator.attr('data-part', 'steer-wait')).toHaveAttribute('data-wait', 'question')
-      question.expect(Locator.attr('data-part', 'steer-wait')).toHaveText('Waiting for your answer')
+      question.expect(Locator.attr('data-part', 'steer-detail')).toHaveAttribute('data-wait', 'question')
+      question.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Waiting for your answer')
     }).pipe(Effect.scoped),
   )
 
@@ -1446,7 +1470,7 @@ describe('a queued steering message says what it waits for', () => {
       )
       const s = yield* opened('t-steer-delivered', { items: delivered })
       s.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
-      s.expect(Locator.attr('data-part', 'steer-wait')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText('Delivered')
     }).pipe(Effect.scoped),
   )
 })

@@ -46,7 +46,7 @@ import {
   AuthorName,
   CallGroups,
   type Item,
-  type SteerStatus,
+  SteerStatus,
   type TimelineInput,
   timelineItems,
   timelinePage,
@@ -293,7 +293,6 @@ class ThreadBackground {
 }
 
 const SteerMode = Schema.Literals(['next-step', 'now'])
-const SteerEntry = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: SteerMode })
 
 /** The revision of the shared composer draft a send claims (`drafts.claim`), so two presses of it post one message. */
 const DraftClaim = Schema.Struct({ draftId: Schema.String, seq: Schema.Number, text: Schema.String })
@@ -447,7 +446,7 @@ export const ThreadViewModel = Schema.Struct({
   /** The ids `agents.list` names as profiles a person can pick (the loop's own, not a CLI runtime's). */
   profiles: Schema.Array(Schema.String),
   /** Delivery of the steering messages sent from this page, by message id. */
-  steers: Schema.Record(Schema.String, SteerEntry),
+  steers: Schema.Record(Schema.String, SteerStatus),
   /** The agents' names by id (`agents.list`): the seat says who a queued message is for. */
   agentNames: Schema.Record(Schema.String, Schema.String),
   /** The open thread's own agent (`agents.ofThread`): who a page that names no agent (a guest's) sends and queues for. */
@@ -913,6 +912,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SteerFailed: { message: Schema.String, text: Schema.optionalKey(Schema.String) },
   /** A queued steering message was taken now: its delivery flips the bubble itself, on `agent.events`. */
   SteerTaken: {},
+  /** Send now has no answer yet: the row says why and what happens next. */
+  SteerSlow: { messageId: Schema.String },
+  /** Send now did not send it: the message keeps its place in the queue and its row says the reason. */
+  SteerRefused: { messageId: Schema.String, reason: Schema.String },
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean, key: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
@@ -1964,8 +1967,8 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
 
 /**
  * A queued steering message's Send now: the runtime interrupts the command the turn is in, so the message it already
- * holds is read now. Nothing is posted again — the copy the turn waits with is the one it reads — and a runtime with no
- * live session answers that it reads one only when its command ends, which the composer's error line says.
+ * holds is read now. Nothing is posted again — the copy the turn waits with is the one it reads. A refusal is said in that
+ * message's own row, never in the composer, which holds other words.
  */
 class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
   args: { runId: Schema.String, messageId: Schema.String },
@@ -1983,9 +1986,11 @@ class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
             Effect.map(answer =>
               answer.delivered
                 ? ThreadViewMessage.SteerTaken()
-                : ThreadViewMessage.SteerFailed({ message: 'This turn reads a message only when its command ends: Stop it to send this one now.' }),
+                : answer.reason === 'not-answering'
+                  ? ThreadViewMessage.SteerSlow({ messageId })
+                  : ThreadViewMessage.SteerRefused({ messageId, reason: 'Can’t interrupt. Goes after this step.' }),
             ),
-            Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not send it now: ${describeError(error)}` }))),
+            Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerRefused({ messageId, reason: `Still queued: ${describeError(error)}` }))),
           )
     }),
   )
@@ -2052,6 +2057,13 @@ class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', {
 /** The turn Stop did not end yet gets its Force stop once it ran this long past the press. */
 const AwaitStop = Command.make('AwaitStop', { args: { runId: Schema.String, millis: Schema.Number } }, ({ runId, millis }) =>
   Effect.as(Effect.sleep(Duration.millis(millis)), ThreadViewMessage.StopOverdue({ runId })),
+)
+
+/** Send now is answered well under a second; past this its row says what it waits for. */
+const steerSlowAfterMillis = 4_000
+
+const AwaitSteer = Command.make('AwaitSteer', { args: { messageId: Schema.String } }, ({ messageId }) =>
+  Effect.as(Effect.sleep(Duration.millis(steerSlowAfterMillis)), ThreadViewMessage.SteerSlow({ messageId })),
 )
 
 /** What the thread view's Commands need: the page's connection. */
@@ -2224,6 +2236,13 @@ const advanceSteer = (steers: ThreadViewModel['steers'], messageId: string, next
   return { ...steers, [messageId]: next }
 }
 
+/** A Send now's progress on a message that still waits: one already read keeps its state, whatever answer comes late. */
+const takeSteer = (steers: ThreadViewModel['steers'], messageId: string, next: Pick<SteerStatus, 'taking' | 'refused'>): ThreadViewModel['steers'] => {
+  const current = steers[messageId]
+  if (current === undefined || current.state !== 'queued') return steers
+  return { ...steers, [messageId]: { state: current.state, mode: current.mode, ...next } }
+}
+
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
   live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', reasoning: '', calls: [] }
 
@@ -2235,6 +2254,8 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   stopping: null,
   approvalCallId: '',
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
+  // Nothing is left to stop: a Send now of the ended turn is over too.
+  steers: Record.map(model.steers, steer => (steer.taking === undefined ? steer : { state: steer.state, mode: steer.mode })),
 })
 
 /** The model with its live step kept among the unposted ones, unless it said nothing or its message is already read. */
@@ -3238,6 +3259,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SteerFailed: (message): ThreadViewStep =>
       only({ ...restoredFrom(model), queuing: unqueued(model.queuing, message.text), ownSend: model.ownSend, sending: null, error: message.message }),
     SteerTaken: (): ThreadViewStep => only(model),
+    SteerSlow: (message): ThreadViewStep =>
+      model.steers[message.messageId]?.taking === 'sending'
+        ? only({ ...model, steers: takeSteer(model.steers, message.messageId, { taking: 'slow' }) })
+        : only(model),
+    SteerRefused: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { refused: message.reason }) }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
       // A press while a send is still answered by the server queues its message, as `submitted` does, instead of
@@ -3567,10 +3593,18 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
       return { model: next, commands: wholeBodies(next) }
     },
-    DeliverSteer: (message): ThreadViewStep =>
-      model.runId === ''
-        ? only({ ...model, error: 'No turn runs on this thread: send the message as the next one.' })
-        : { model, commands: [TakeSteer.make({ runId: model.runId, messageId: message.messageId })] },
+    DeliverSteer: (message): ThreadViewStep => {
+      const { messageId } = message
+      const steer = model.steers[messageId]
+      // A second press, a key held down or a press on a message already read: the first one is under way.
+      if (steer === undefined || steer.state !== 'queued' || steer.taking !== undefined) return only(model)
+      if (model.runId === '')
+        return only({ ...model, steers: takeSteer(model.steers, messageId, { refused: 'No turn is running: send it as a new message.' }) })
+      return {
+        model: { ...model, steers: takeSteer(model.steers, messageId, { taking: 'sending' }) },
+        commands: [TakeSteer.make({ runId: model.runId, messageId }), AwaitSteer.make({ messageId })],
+      }
+    },
     ToggledCalls: (message): ThreadViewStep => {
       const group = CallGroups.of(rowsOf(model), message.callId)
       if (group === undefined) return only(model)

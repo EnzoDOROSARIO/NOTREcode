@@ -18,7 +18,8 @@ node poc/claude-live-capture/capture.mjs --sanitize <raw.ndjson> <fixture.ndjson
 ```
 
 Scenarios: `two-turns`, `priority-{next,later,now}-during-running-tool`, `priority-{next,later,now}-during-final-request`,
-`priority-now-during-sleep`, `interrupt-held-permission`, `interrupt-running-tool`, `interrupt-with-queued-later`,
+`priority-now-during-sleep`, `interrupt-held-permission`, `interrupt-running-tool`, `interrupt-running-tool-now`,
+`interrupt-with-queued-later`, `interrupt-with-two-next`, `interrupt-with-second-{first,same-uuid}`, `interrupt-after-second-now`,
 `resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `nested-agent`, `real-background-agent`,
 `real-nested-agent`.
 
@@ -63,6 +64,13 @@ is one patch line older.
     subscription, with the outer `Agent` in the foreground this time (`is_backgrounded: false` at depth 1 and 2) and no
     wake turn; the inner subagent's `Bash` call, result and answer arrive keyed by the inner call, then the outer
     answers `inner`, then the turn's own answer.
+
+12. `interrupt-with-second-first`, `interrupt-with-second-same-uuid`, `interrupt-running-tool-now` (2026-12-23, loopback,
+    `2.1.332` and `2.1.346`): after a bare interrupt the CLI starts the message it has held longest, not the one a person
+    pressed. `cancel_async_message` withdraws a held message and is acknowledged; the interrupt, then the same text as
+    `priority: "now"` under a **new** uuid, starts it first: 111 ms (2.1.332) and 77 ms (2.1.346) from the press. Written
+    again under its **own** uuid it is dropped without a word. A `now` line right behind an interrupt starts about 50 ms
+    later. Written before the interrupt, a `now` line lets the running tool finish.
 
 ## Limitations
 

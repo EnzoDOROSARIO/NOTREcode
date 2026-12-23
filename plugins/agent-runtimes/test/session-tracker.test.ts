@@ -94,4 +94,22 @@ describe('the warm session tracker', () => {
       assert.deepStrictEqual(replayed, { settledAt: first, written: [], held: [] })
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('a message taken now is answered under its second name: the turn settles on it and names it by its own', () =>
+    Effect.gen(function* () {
+      const lines = yield* printed('interrupt-with-second-first')
+      const answered = lines.flatMap((line, index) => answers(line).map(uuid => ({ uuid, index })))
+      const [turn, pressed, older] = answered
+      assert.lengthOf(answered, 3)
+      assert.isTrue(
+        answered.every(each => each.uuid.charAt(14) === '4'),
+        'every message reads under the thread’s own id',
+      )
+      const replayed = yield* replay([turn?.uuid ?? '', older?.uuid ?? '', pressed?.uuid ?? ''], lines)
+      assert.deepStrictEqual(replayed, { settledAt: older?.index ?? -1, written: [], held: [] })
+      assert.deepStrictEqual(SessionLines.withdrawn(lines), [], 'the CLI got it again')
+      const ack = lines.findIndex(line => line.includes('"cancelled":true'))
+      assert.deepStrictEqual(SessionLines.withdrawn(lines.slice(0, ack + 1)), [pressed?.uuid ?? ''], 'a server that ended here left it in no queue')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

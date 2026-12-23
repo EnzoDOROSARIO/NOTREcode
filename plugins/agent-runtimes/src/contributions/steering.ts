@@ -2,11 +2,11 @@ import { AgentLoopFailure, agentRun, agentSteer, agentSteerDeliver, NothingToRun
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
+import { ExternalThreadHistory } from '../history.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
@@ -95,14 +95,33 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
-        if (warm === undefined) return { delivered: false }
+        if (warm === undefined) return { delivered: false, reason: 'turn-end' as const }
         // A press carries what the page's last event said, and that can be a second old: a message the CLI already reads (or
         // answered) needs no interrupt, and one this turn never held asks for none either. Writing one there would cut the
         // command the turn is in now, which is never the command the press waited for.
         if (!(yield* warm.holds(input.messageId))) return { delivered: true }
-        yield* warm.write(ClaudeSessions.interruptInput(`req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`))
+        const kept = yield* warm.keptLine(input.messageId)
+        const line =
+          kept ??
+          // Posted by the server before this one: the thread still has its words.
+          (yield* ExternalThreadHistory.messages(warm.threadId).pipe(
+            Effect.map(messages => messages.find(message => message.id === input.messageId)),
+            Effect.map(message =>
+              message === undefined
+                ? undefined
+                : ClaudeSessions.takenInput({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false), images: [] }),
+            ),
+            Effect.mapError(
+              error =>
+                new AgentLoopFailure({
+                  message: `the message could not be read from its thread: ${error._tag}`,
+                  hint: 'It stays queued for the next step. Press Send now again, or Stop the turn to send it as the next one.',
+                }),
+            ),
+          ))
+        if (line === undefined) return { delivered: false, reason: 'turn-end' as const }
 
-        return { delivered: true }
+        return (yield* warm.take(input.messageId, line)) === 'taken' ? { delivered: true } : { delivered: false, reason: 'not-answering' as const }
       }),
   }),
 ]

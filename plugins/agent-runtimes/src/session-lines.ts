@@ -9,6 +9,14 @@ const decodeLine = Schema.decodeUnknownOption(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
       Schema.Struct({ type: Schema.Literal('command_lifecycle'), command_uuid: Schema.String, state: Schema.String }),
+      Schema.Struct({
+        type: Schema.Literal('control_response'),
+        response: Schema.Struct({
+          subtype: Schema.String,
+          request_id: Schema.String,
+          response: Schema.optionalKey(Schema.Struct({ cancelled: Schema.optionalKey(Schema.Boolean), message_uuid: Schema.optionalKey(Schema.String) })),
+        }),
+      }),
       Schema.Struct({ type: Schema.Literal('assistant'), parent_tool_use_id: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
       Schema.Struct({
         type: Schema.Literal('system'),
@@ -22,17 +30,48 @@ const decodeLine = Schema.decodeUnknownOption(
   ),
 )
 
+/** Where a UUID says its version: `4` for every thread message, `8` (RFC 9562, free for its maker) once it is taken now. */
+const versionAt = 14
+const versioned = (uuid: string, version: '4' | '8') => `${uuid.slice(0, versionAt)}${version}${uuid.slice(versionAt + 1)}`
+
+/**
+ * The second name a message goes to the CLI under when a person takes it now: a withdrawn message sent again under its
+ * own name is dropped (`interrupt-with-second-same-uuid`, claude 2.1.332 and 2.1.346). It is made from the message's own
+ * id, so any reader, one started after a restart included, knows the message without a table.
+ */
+const takenNow = (uuid: string) => versioned(uuid, '8')
+const ownId = (uuid: string) => (uuid.charAt(versionAt) === '8' ? versioned(uuid, '4') : uuid)
+
+/** A line with each message it names under the thread's own id. */
+const decodeOwn = (text: string) =>
+  Option.map(decodeLine(text), line => {
+    if (line.type === 'command_lifecycle') return { ...line, command_uuid: ownId(line.command_uuid) }
+    if (line.type === 'result' && line.user_message_uuids !== undefined) return { ...line, user_message_uuids: line.user_message_uuids.map(ownId) }
+    return line
+  })
+
 /** The one reader of a warm session's JSON lines: which line it is, and the messages that line names. */
 export class SessionLines {
   /** The line a text is, or `none` when the CLI wrote a shape this build does not read. */
-  static readonly decode = decodeLine
+  static readonly decode = decodeOwn
+
+  /** The name a message is sent again under when it is taken now. */
+  static readonly takenNow = takenNow
 
   /** The messages a warm-session line names: the one a `command_lifecycle` moves, or the ones a result answered. */
   static readonly uuidsNamed = (text: string): ReadonlyArray<string> => {
-    const line = decodeLine(text)
+    const line = decodeOwn(text)
     if (Option.isNone(line)) return []
     if (line.value.type === 'command_lifecycle') return [line.value.command_uuid]
     if (line.value.type === 'result') return line.value.user_message_uuids ?? []
     return []
   }
+
+  /** The messages the CLI gave back (`cancel_async_message`) and never got again: a server that ended in between left them in no queue. */
+  static readonly withdrawn = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>
+    texts.flatMap(text => {
+      const line = Option.getOrUndefined(decodeLine(text))
+      const given = line?.type === 'control_response' && line.response.response?.cancelled === true ? line.response.response.message_uuid : undefined
+      return given === undefined || texts.some(other => other.includes(takenNow(given))) ? [] : [given]
+    })
 }

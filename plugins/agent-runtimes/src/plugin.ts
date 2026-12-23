@@ -372,9 +372,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 return base64 !== undefined && Option.isSome(base64) ? [{ mediaType: picture.mediaType, base64: base64.value }] : []
               })
             : []
+          const text = ExternalThreadHistory.steerLine(read ?? message, handed && protocol.images === true)
+          yield* input.warm.keepLine(message.id, ClaudeSessions.takenInput({ text, images, uuid: message.id }))
           yield* input.warm.write(
             ClaudeSessions.steerInput({
-              text: ExternalThreadHistory.steerLine(read ?? message, handed && protocol.images === true),
+              text,
               images,
               uuid: message.id,
               mode: input.mode,

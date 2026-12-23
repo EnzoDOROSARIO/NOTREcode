@@ -6,6 +6,7 @@ import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Host, LaunchPriority } from '@notrecode/host'
 import {
   Cause,
@@ -14,6 +15,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   type FileSystem,
   Option,
   type Path,
@@ -111,6 +113,8 @@ interface WarmSession {
   readonly cut?: (CutTurn['keeper'] & { readonly wake?: { readonly armedBy?: string | undefined } | undefined }) | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
+  /** The messages the CLI gave back to the server before this one, which ended before it sent them again. */
+  readonly withdrawn?: ReadonlyArray<{ readonly uuid: string; readonly text: string }> | undefined
   /** This turn settled from the spool of a session whose keeper is gone: removes it once no other turn needs it. */
   readonly releaseSpool?: Effect.Effect<void> | undefined
   /**
@@ -138,6 +142,9 @@ interface WarmStart {
   /** The turn already resumed its session once, after its keeper died unanswered: a second loss leaves it uncertain. */
   readonly retry?: boolean | undefined
 }
+
+/** How long a person who takes a message now waits for the CLI's answer before the page says it is slow; it answers in 10 ms. */
+const takeAnswerWithin = '3 seconds'
 
 /**
  * Where each message a warm turn wrote is: started by the CLI (`delivered`) and answered by a result (`applied`). The
@@ -207,6 +214,10 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   yield* Effect.sync(() => {
     for (const uuid of uuids) expectNow(uuid)
   })
+  /** The line that sends each unread message again, should a person take it now. */
+  const lines = new Map<string, string>()
+  /** The withdrawals the CLI has not answered yet, by request: true once it gave the message back. */
+  const withdrawals = new Map<string, Deferred.Deferred<'withdrawn' | 'read' | 'unsupported'>>()
   /** Whether a wake turn read the result of the CLI's own turn. */
   let woken = false
   /** Whether the CLI is in a turn: it started one, or printed an answer of its own, and its result did not come yet. */
@@ -263,8 +274,16 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         if (task !== undefined && line.value.subtype === 'task_notification' && !subagentOwned.has(task)) ended.push(task)
         return false
       }
+      if (line.value.type === 'control_response') {
+        const { request_id, subtype, response } = line.value.response
+        const asked = withdrawals.get(request_id)
+        withdrawals.delete(request_id)
+        if (asked !== undefined) yield* Deferred.succeed(asked, subtype !== 'success' ? 'unsupported' : response?.cancelled === true ? 'withdrawn' : 'read')
+        return false
+      }
       if (line.value.type === 'command_lifecycle') {
         const entry = tracked.get(line.value.command_uuid)
+        if (line.value.state === 'started') lines.delete(line.value.command_uuid)
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
         // A resumed claude completes a message its session already holds without a turn (resume-same-uuid.ndjson, claude
         // 2.1.332): twelve retried turns waited on it for hours (2026-12-19 18:17), their sessions held answering.
@@ -308,6 +327,15 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   return {
     reserve,
     holds,
+    keepLine: (uuid: string, line: string) => Effect.sync(() => void lines.set(uuid, line)),
+    keptLine: (uuid: string) => Effect.sync(() => lines.get(uuid)),
+    /** The CLI's answer to the withdrawal `requestId`, registered before it is written. */
+    withdrawal: (requestId: string) =>
+      Effect.sync(() => {
+        const asked = Deferred.makeUnsafe<'withdrawn' | 'read' | 'unsupported'>()
+        withdrawals.set(requestId, asked)
+        return asked
+      }),
     observe,
     seed,
     running: () => [...running],
@@ -1041,13 +1069,48 @@ export const runExternalProcess = <E>(
                 }
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
                 if (session !== undefined && tracker !== undefined) {
+                  // A connection whose keeper is gone never takes the line: the turn's resumed CLI gets the message instead.
+                  const write = (text: string) => Effect.raceFirst(controls.write(text), controls.ended)
+                  const turnScope = yield* Effect.scope
+                  /** One take per message: a second press waits for the first one's end. */
+                  const takes = new Map<string, Fiber.Fiber<void>>()
+                  const takeNow = Effect.fnUntraced(function* (uuid: string, line: string) {
+                    const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
+                    const answer = yield* tracker.withdrawal(requestId)
+                    yield* write(ClaudeSessions.withdrawInput({ requestId, uuid }))
+                    const given = yield* Effect.raceFirst(Deferred.await(answer), Effect.as(controls.ended, 'read' as const))
+                    // Read in the meantime: stopping the command now would cut the answer to this very message.
+                    if (given === 'read') return
+                    const interrupt = ClaudeSessions.interruptInput(`${requestId}_stop`)
+                    // A CLI that cannot give a message back keeps it: the stop alone lets it go, in its own order.
+                    yield* write(given === 'withdrawn' ? `${interrupt}${line}` : interrupt)
+                  })
                   ClaudeSessions.follow(keeper.runId, {
                     threadId: session.threadId,
-                    // A connection whose keeper is gone never takes the line: the turn's resumed CLI gets the message instead.
-                    write: text => Effect.raceFirst(controls.write(text), controls.ended),
+                    write,
                     reserve: tracker.reserve,
                     holds: tracker.holds,
+                    keepLine: tracker.keepLine,
+                    keptLine: tracker.keptLine,
+                    // On the turn's scope: a page that leaves after the withdrawal must not leave the message in no queue.
+                    take: (uuid, line) =>
+                      Effect.gen(function* () {
+                        const running = takes.get(uuid) ?? (yield* Effect.forkIn(takeNow(uuid, line), turnScope, { startImmediately: true }))
+                        takes.set(uuid, running)
+                        const ended = yield* Effect.timeoutOption(Fiber.await(running), takeAnswerWithin)
+
+                        return Option.isSome(ended) ? ('taken' as const) : ('waiting' as const)
+                      }),
                   })
+                  // The server before this one ended between a withdrawal and the message's return: no CLI holds it. One it
+                  // did get is dropped by its name, and nothing is stopped for it here.
+                  yield* Effect.forEach(
+                    session.resume === undefined ? [] : (session.withdrawn ?? []),
+                    line => write(ClaudeSessions.takenInput({ ...line, images: [] })),
+                    {
+                      discard: true,
+                    },
+                  )
                   yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.unfollow(keeper.runId)))
                 }
                 if (prompt === undefined) return

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import type { SteerWait } from '@notrecode/threads/timeline'
-import { SteerWaitWords } from '@notrecode/threads/web/timeline-component'
+import { CommandNames, SteerWaitWords } from '@notrecode/threads/web/timeline-component'
 
 /**
  * The words beside a queued steering message (owner 2026-12-22: a steer sat "queued for the next step" for an hour beside
@@ -42,5 +42,25 @@ describe('what a queued steering message waits for', () => {
     assert.strictEqual(SteerWaitWords.of({ wait: null, at: now, now, title }), null)
     assert.strictEqual(SteerWaitWords.of({ wait: undefined, at: now, now, title }), null)
     assert.strictEqual(words(call(0), 0), null)
+  })
+})
+
+describe('a running command’s short name', () => {
+  const short = (command: string, description?: string) => CommandNames.short(description === undefined ? { command } : { command, description })
+
+  it('is what the agent called it, else its program and the plain words after it, never the raw line', () => {
+    assert.strictEqual(short('find . -name "*.ts" | xargs wc -l', 'Count the lines'), 'Count the lines')
+    assert.strictEqual(short('cd /srv/app && CI=1 FOO="a b" pnpm run test -- --grep x'), 'pnpm run test')
+    assert.strictEqual(short('# the slow one\nset -e; cd /srv\n/usr/bin/git status | head'), 'git status')
+    assert.strictEqual(short('node --run test:remote -- unit a.test.ts'), 'node --run test:remote')
+    assert.strictEqual(short('grep -rn "secret words" src'), 'grep')
+    assert.strictEqual(short('while [ ! -e /tmp/gate ]; do sleep 1; done'), 'a shell script')
+    assert.strictEqual(short('(cd a; ls)'), 'a shell script')
+  })
+
+  it('is nothing for a call that runs no command', () => {
+    assert.strictEqual(CommandNames.short({ path: 'src/a.ts' }), undefined)
+    assert.strictEqual(CommandNames.short('text'), undefined)
+    assert.strictEqual(CommandNames.short({ command: '  ' }), undefined)
   })
 })

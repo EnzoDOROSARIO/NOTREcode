@@ -20,6 +20,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { Host } from '@notrecode/host'
 import { ClaudeSessions } from '../src/claude-session.ts'
+import { SessionLines } from '../src/session-lines.ts'
 import { heldContinuation } from '../src/process.ts'
 import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
@@ -522,7 +523,7 @@ describe('steering a warm Claude Code turn', () => {
   live('a now steer interrupts the running tool, then the message is answered, and the turn does not fail', () =>
     Effect.gen(function* () {
       const outcome = yield* steered({
-        capture: 'interrupt-running-tool',
+        capture: 'interrupt-running-tool-now',
         prompt: 'TOOL-SLEEP run the slow command',
         steer: 'after the interrupt',
         mode: 'now',
@@ -589,9 +590,68 @@ describe('a queued steer taken now', () => {
         'the CLI read the steer’s message exactly once',
       )
       assert.lengthOf(
+        read.filter(id => id === SessionLines.takenNow(outcome.steer.messageId ?? '')),
+        1,
+        'and got it once more under its second name, after it gave the first one back',
+      )
+      assert.lengthOf(
         outcome.messages.filter(message => message.parts.some(part => part._tag === 'Text' && part.text === 'STEER-NOW clean the bookmarks')),
         1,
       )
+    }),
+  )
+})
+
+describe('Send now on a message behind an older one', () => {
+  // 2026-12-23: a bare interrupt started the oldest message the CLI held, an automatic reminder, as a turn of its own; the
+  // owner's, the one they pressed, was read 12.1 s later.
+  live('the pressed message is read first, the older one after it, and a CLI slow to answer says so', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = path.dirname(dirs.home)
+      const gate = path.join(home, 'gate')
+      const answers = path.join(home, 'withdraw-gate')
+      const interrupts = path.join(home, 'interrupts.log')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: gate, FAKE_WARM_WITHDRAW_GATE: answers, FAKE_WARM_INTERRUPTS: interrupts })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'send now' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'run the long command' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'OLDER reminder', mode: 'next-step' })
+          const pressed = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'PRESSED by a person', mode: 'next-step' })
+          const press = kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId: pressed.messageId ?? '' })
+          const slow = yield* press
+          yield* fs.writeFileString(answers, '')
+          const second = yield* press
+          // The command is stopped: only then may the CLI end its turns.
+          yield* fs.exists(interrupts).pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: Boolean }), Effect.timeout('15 seconds'))
+          yield* fs.writeFileString(gate, '')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+
+          return { slow, second, settled, text: textOf(yield* messagesOf(thread.id)) }
+        }),
+      )
+      assert.deepStrictEqual(outcome.slow, { delivered: false, reason: 'not-answering' }, 'the page can say why nothing moved yet')
+      assert.deepStrictEqual(outcome.second, { delivered: true }, 'a second press joins the first')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: PRESSED')
+      assert.isBelow(outcome.text.indexOf('echo: PRESSED'), outcome.text.indexOf('echo: OLDER'))
+      assert.lengthOf((yield* fs.readFileString(interrupts)).split('\n').filter(Boolean), 1, 'two presses stop one command')
     }),
   )
 })

@@ -340,6 +340,8 @@ const send = (value, options = {}) => {
   write(message)
   return uuid
 }
+/** The second name a message gets when it is taken now: its own id with version 8 (runtime: `SessionLines.takenNow`). */
+const takenNow = uuid => `${uuid.slice(0, 14)}8${uuid.slice(15)}`
 const interrupt = () => {
   const requestId = `req_${crypto.randomUUID().slice(0, 8)}`
   write({ type: 'control_request', request_id: requestId, request: { subtype: 'interrupt' } })
@@ -444,6 +446,55 @@ const scenarios = {
     me.stdin.end()
     await soft(waitFor(exited(me.pid), 15_000, 'exit'))
   },
+  // Two messages wait on a running tool and a person takes the second one: what a bare interrupt starts, and what it starts
+  // once the second is withdrawn (`cancel_async_message`) and written again as `now`, under its own uuid or a new one.
+  ...Object.fromEntries(
+    [
+      ['interrupt-with-two-next', 'next', 'none'],
+      ['interrupt-with-second-same-uuid', 'next', 'same'],
+      ['interrupt-with-second-first', 'next', 'new'],
+      ['interrupt-after-second-now', 'next', 'now-before-interrupt'],
+    ].map(([name, priority, again]) => [
+      name,
+      async () => {
+        const me = await start(['--permission-mode', 'bypassPermissions'])
+        send('TOOL-SLEEP run the slow command')
+        await waitFile(path.join(work, 'tool-started'), 60_000)
+        const older = send('OLDER the one that waited longer', priority === undefined ? {} : { priority })
+        let pressed = send('PRESSED the one a person takes', { priority: 'next' })
+        await soft(
+          waitFor(
+            event => event.kind === 'stdout' && event.line.type === 'command_lifecycle' && event.line.command_uuid === pressed,
+            5_000,
+            'queued lifecycle',
+          ),
+        )
+        if (again !== 'none') {
+          const requestId = `req_${crypto.randomUUID().slice(0, 8)}`
+          write({ type: 'control_request', request_id: requestId, request: { subtype: 'cancel_async_message', message_uuid: pressed } })
+          await soft(
+            waitFor(
+              event => event.kind === 'stdout' && event.line.type === 'control_response' && JSON.stringify(event.line).includes(requestId),
+              5_000,
+              'withdraw ack',
+            ),
+          )
+        }
+        // The interrupt goes first: with a `now` message already waiting, it lets the running tool end by itself.
+        if (again !== 'now-before-interrupt') interrupt()
+        if (again !== 'none')
+          pressed = send('PRESSED the one a person takes', {
+            priority: 'now',
+            ...(again === 'same' ? { uuid: pressed } : again === 'new' ? { uuid: takenNow(pressed) } : {}),
+          })
+        if (again === 'now-before-interrupt') interrupt()
+        for (const uuid of [pressed, older])
+          await soft(waitFor(event => isResult(event) && (event.line.user_message_uuids ?? []).includes(uuid), 8_000, `${uuid} answered`))
+        me.stdin.end()
+        await soft(waitFor(exited(me.pid), 15_000, 'exit'))
+      },
+    ]),
+  ),
   // An interrupt while a `later` message waits: what `still_queued` reports and whether the queued one still runs.
   'interrupt-with-queued-later': async () => {
     const me = await start(['--permission-mode', 'bypassPermissions'])
@@ -498,6 +549,18 @@ const scenarios = {
     )
     await soft(waitFor(resultAfter(0), 20_000, 'interrupted result'))
     send('after the interrupt')
+    await soft(waitFor(resultAfter(1), 60_000, 'follow-up result'))
+    me.stdin.end()
+    await soft(waitFor(exited(me.pid), 15_000, 'exit'))
+  },
+  // The same with the follow-up written right behind the interrupt as `now`, the way the server's `now` steer writes both.
+  'interrupt-running-tool-now': async () => {
+    const me = await start(['--permission-mode', 'bypassPermissions'])
+    send('TOOL-SLEEP run the slow command')
+    await waitFile(path.join(work, 'tool-started'), 60_000)
+    record('note', { toolStarted: true })
+    interrupt()
+    send('after the interrupt', { priority: 'now' })
     await soft(waitFor(resultAfter(1), 60_000, 'follow-up result'))
     me.stdin.end()
     await soft(waitFor(exited(me.pid), 15_000, 'exit'))

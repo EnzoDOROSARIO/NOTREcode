@@ -9,7 +9,7 @@ import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effec
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Match, Option, Record, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Predicate, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -23,7 +23,17 @@ import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import { type AuthorName, type Coauthor, type FileRef, type Item, MessageLines, type SteerWait, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
+import {
+  type AuthorName,
+  type Coauthor,
+  type FileRef,
+  type Item,
+  MessageLines,
+  type SteerStatus,
+  type SteerWait,
+  TimelineRead,
+  type ToolRow,
+} from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -284,11 +294,7 @@ const statusWords = {
   idle: 'Not run',
 } satisfies Record.ReadonlyRecord<ToolRow['status'], string>
 
-const steerWords = {
-  queued: { 'next-step': 'Queued for the next step', now: 'Interrupting' },
-  delivered: { 'next-step': 'Delivered', now: 'Delivered' },
-  applied: { 'next-step': 'Applied', now: 'Applied' },
-} as const
+const steerWords = { 'next-step': 'Queued for the next step', now: 'Interrupting' } as const
 
 /**
  * The states a person has to notice say so in words beside the dot: a row waiting on their approval, a row that failed,
@@ -710,16 +716,40 @@ const styles = {
     wordBreak: 'break-word',
   }),
   toolError: css.class({ color: 'danger-ink' }),
-  steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
+  steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs' }),
   /**
-   * A steering message's line under its bubble: its words, what it waits for, and the one press that takes it now. It
-   * wraps on a phone, where the press keeps a 44 px target of its own.
+   * A steering message's line under its bubble: what it waits for, then a slot of one width at the bubble's edge that holds
+   * the press or the word that takes its place. One line of one height in every state, so nothing moves under a pointer.
+   * A phone has no hover to read a cut reason with, so there the line takes the column's whole width, not the bubble's.
    */
-  steerLine: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, marginTop: 0.25 }),
-  /** What a queued message waits for: the call's own title and its clock. */
-  steerWait: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
-  /** The press beside it: text-sized, a finger's 44 px target where a phone presses it. */
-  steerSendNow: css.class({ flex: 'none', marginInlineStart: 'auto', phone: { minHeight: '44px', paddingInline: 1.5 } }),
+  steerLine: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 0.5,
+    height: '24px',
+    maxWidth: '100%',
+    marginTop: 0.25,
+    phone: { maxWidth: 'calc(100vw - 76px)' },
+  }),
+  /** What a queued message waits for, or why it did not go: cut with an ellipsis, whole in its tip. */
+  steerDetail: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg-muted',
+    fontSize: '2xs',
+    fontVariantNumeric: 'tabular-nums',
+    '&[data-tone="refused"]': { color: 'danger-ink' },
+  }),
+  steerSlot: css.class({ flex: 'none', display: 'flex', justifyContent: 'flex-end', minWidth: '60px' }),
+  /** The word in the press's place, on the press's own inset and size. */
+  steerWord: css.class({ paddingInline: 0.5, color: 'fg-subtle', fontSize: '2xs', '&[data-state="applied"]': { color: 'success-ink' } }),
+  /** A finger's 44 px target, reaching up over the bubble's edge and not down over the message's own actions. */
+  steerSendNow: css.class({
+    phone: { position: 'relative', '&::after': { content: '""', position: 'absolute', top: '-16px', bottom: '-4px', left: '-8px', right: 0 } },
+  }),
   /**
    * The read-ahead mark above the oldest row (owner round 52: no "Show earlier messages" button): one pixel nobody sees,
    * which `ReachEdge` watches two screens ahead, so older pages arrive while the reader still scrolls through the last.
@@ -1517,6 +1547,88 @@ export class SteerWaitWords {
 const clockRuns = (items: ReadonlyArray<Item>): boolean =>
   items.some(item => item._tag === 'Working' || (item._tag === 'User' && item.steer?.state === 'queued' && item.wait?.state === 'running'))
 
+/** Segments that only prepare a command: a folder change, a shell option, an exported variable, a comment line. */
+const shellSetup = /^(?:\s*(?:#[^\n]*\n|(?:cd|set|export|source)\s[^\n;&|]*(?:&&|;|\n)))+/u
+const shellPrefix = /^\s*(?:(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)|sudo|time|nohup|exec)\s+)+/u
+const shellKeywords = new Set(['for', 'while', 'until', 'if', 'case', 'function'])
+
+/**
+ * A running command's short name, never its raw line (owner 2026-12-23): what the agent called it when it said so, else its
+ * program and the plain words right after it (`pnpm run test`), without the folder change and variables in front.
+ */
+export class CommandNames {
+  /** The command line a call runs, `undefined` for a call that runs none. */
+  static readonly line = (input: Schema.Json): string | undefined => {
+    if (!Predicate.isObject(input)) return undefined
+    const line = Predicate.hasProperty(input, 'command') ? input.command : Predicate.hasProperty(input, 'cmd') ? input.cmd : undefined
+    return typeof line === 'string' && line.trim() !== '' ? line : undefined
+  }
+
+  static readonly short = (input: Schema.Json): string | undefined => {
+    const line = CommandNames.line(input)
+    if (line === undefined) return undefined
+    const described = Predicate.hasProperty(input, 'description') ? input.description : undefined
+    if (typeof described === 'string' && described.trim() !== '') return described.trim()
+    const words = line.replace(shellSetup, '').replace(shellPrefix, '').trim().split(/\s+/u)
+    const program = (words[0] ?? '').split('/').at(-1) ?? ''
+    if (shellKeywords.has(program) || !/^[\w.@+-]+$/u.test(program)) return 'a shell script'
+    const named: Array<string> = []
+    for (const word of words.slice(1)) {
+      if (named.length === 2 || !(word === '--run' || /^[A-Za-z][\w:-]*$/u.test(word))) break
+      named.push(word)
+    }
+
+    return [program, ...named].join(' ')
+  }
+}
+
+/**
+ * A steering message's line in words (owner 2026-12-23): `slot` is the word where the press stands, `null` while the press
+ * is there; `detail` is what it waits for, what Send now does about it, or why it did not go. `tip` is the whole text.
+ */
+interface SteerLine {
+  readonly slot: string | null
+  readonly detail: string
+  readonly tip: string
+  readonly tone: 'plain' | 'refused'
+  readonly wait: SteerWait['state'] | null
+}
+
+/** The words of a steering message's line, for each state it can be in. */
+export class SteerLines {
+  static readonly of = (input: {
+    readonly steer: SteerStatus
+    readonly wait: SteerWait | null | undefined
+    readonly at: number
+    readonly now: number
+    readonly title: (call: { readonly tool: string; readonly input: Schema.Json }) => string
+  }): SteerLine => {
+    const { steer, wait } = input
+    if (steer.state !== 'queued') return { slot: steer.state === 'applied' ? 'Applied' : 'Delivered', detail: '', tip: '', tone: 'plain', wait: null }
+    if (steer.taking === 'slow') {
+      const detail = 'No answer yet. This message goes first.'
+      return { slot: 'Sending…', detail, tip: detail, tone: 'plain', wait: null }
+    }
+    const short = (call: SteerWait) => CommandNames.short(call.input) ?? input.title(call)
+    const whole = (call: SteerWait) => CommandNames.line(call.input) ?? input.title(call)
+    if (steer.taking === 'sending') {
+      if (wait === undefined || wait === null || wait.state !== 'running')
+        return { slot: 'Sending…', detail: 'The agent reads it next.', tip: '', tone: 'plain', wait: null }
+      return { slot: 'Sending…', detail: `Stopping: ${short(wait)}`, tip: `Stopping: ${whole(wait)}`, tone: 'plain', wait: 'running' }
+    }
+    if (steer.refused !== undefined) return { slot: null, detail: steer.refused, tip: steer.refused, tone: 'refused', wait: null }
+    const waits = SteerWaitWords.of({ ...input, title: call => CommandNames.short(call.input) ?? input.title(call) })
+    if (waits === null) return { slot: null, detail: steerWords[steer.mode], tip: '', tone: 'plain', wait: null }
+    return {
+      slot: null,
+      detail: waits.words,
+      tip: waits.state === 'running' && wait !== undefined && wait !== null ? `Waiting for: ${whole(wait)}` : '',
+      tone: 'plain',
+      wait: waits.state,
+    }
+  }
+}
+
 const TimelineDef = Html.component({
   name: 'Timeline',
   props: TimelineProps,
@@ -1883,8 +1995,6 @@ export const Timeline = TimelineDef.make({
       return summary !== '' ? summary : (view?.label ?? Format.toolLabel(call.tool))
     }
 
-    const waitWords = (item: Extract<Item, { _tag: 'User' }>) => SteerWaitWords.of({ wait: item.wait, at: item.at, now: model.now, title: callTitle })
-
     /**
      * The one press beside a queued steering message that takes it now: it interrupts the command the turn runs, so the
      * runtime reads the message it already holds. It never posts the message again — the copy the turn waits with is the
@@ -1903,18 +2013,36 @@ export const Timeline = TimelineDef.make({
     const steerView = (item: Extract<Item, { _tag: 'User' }>) => {
       const steer = item.steer
       if (steer === undefined) return []
-      const queued = steer.state === 'queued'
-      const wait = queued ? waitWords(item) : null
+      const line = SteerLines.of({ steer, wait: item.wait, at: item.at, now: model.now, title: callTitle })
       return [
         h.div
           .class(styles.steerLine)
           .attr('data-part', 'steer-status')
           .attr('data-state', steer.state)
           .attr('data-mode', steer.mode)
+          .attr('data-taking', steer.taking)
           .children(
-            h.span.class(styles.steerStatus).children(steerWords[steer.state][steer.mode]),
-            ...(wait === null ? [] : [h.span.class(styles.steerWait).attr('data-part', 'steer-wait').attr('data-wait', wait.state).children(wait.words)]),
-            ...(queued && item.messageId !== '' ? [sendNow(item)] : []),
+            ...(line.detail === ''
+              ? []
+              : [
+                  h.span
+                    .class(styles.steerDetail)
+                    .attr('data-part', 'steer-detail')
+                    .attr('data-wait', line.wait ?? undefined)
+                    .attr('data-tone', line.tone)
+                    .attr('data-tip', line.tip === '' ? undefined : line.tip)
+                    .children(line.detail),
+                ]),
+            h.span
+              .class(styles.steerSlot)
+              .attr('aria-live', 'polite')
+              .children(
+                ...(line.slot !== null
+                  ? [h.span.class(styles.steerWord).attr('data-part', 'steer-word').attr('data-state', steer.state).children(line.slot)]
+                  : item.messageId === ''
+                    ? []
+                    : [sendNow(item)]),
+              ),
           ),
       ]
     }

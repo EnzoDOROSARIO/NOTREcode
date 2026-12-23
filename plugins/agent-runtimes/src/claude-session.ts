@@ -3,6 +3,7 @@ import { Deferred, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
 import { pinnedByPollsOnly } from './keeper/background-tasks.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
+import { SessionLines } from './session-lines.ts'
 
 /**
  * The warm Claude Code sessions of this process (plans/work/claude-runtime.md D1): one `claude -p --input-format
@@ -142,14 +143,42 @@ const steerInput = (input: {
       uuid: input.uuid,
       session_id: '',
       parent_tool_use_id: null,
+      priority: 'now',
     })}\n`
   return `${JSON.stringify({ type: 'user', message, uuid: input.uuid, session_id: '', parent_tool_use_id: null, priority: 'next' })}\n`
 }
 
+/** The line of a message a person takes now, for a CLI that gave it back: before every other one it holds. */
+const takenInput = (input: {
+  readonly text: string
+  readonly images: ReadonlyArray<{ readonly mediaType: string; readonly base64: string }>
+  readonly uuid: string
+}) =>
+  `${JSON.stringify({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [
+        { type: 'text', text: input.text },
+        ...input.images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })),
+      ],
+    },
+    uuid: SessionLines.takenNow(input.uuid),
+    session_id: '',
+    parent_tool_use_id: null,
+    priority: 'now',
+  })}\n`
+
+/**
+ * What a warm Claude Code reads to give back a message it holds. It answers `cancelled: false` for one it already took.
+ */
+const withdrawInput = (input: { readonly requestId: string; readonly uuid: string }) =>
+  `${JSON.stringify({ type: 'control_request', request_id: input.requestId, request: { subtype: 'cancel_async_message', message_uuid: input.uuid } })}\n`
+
 /**
  * What a warm Claude Code reads to stop the command its running turn is in, and nothing else (`interrupt-with-queued-
- * later.ndjson`, claude 2.1.332): it answers with the messages it still holds (`still_queued`) and starts the first one,
- * so a message already written with `priority: next` is delivered without being written a second time.
+ * later.ndjson`, claude 2.1.332): it answers with the messages it still holds (`still_queued`) and starts its oldest, which
+ * is why the message a person takes is withdrawn first and written again as `now` (`WarmTurn.take`).
  */
 const interruptInput = (requestId: string) => `${JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'interrupt' } })}\n`
 
@@ -177,6 +206,17 @@ export interface WarmTurn {
    * take, and cutting the command in flight would lose work nobody asked to lose.
    */
   readonly holds: (uuid: string) => Effect.Effect<boolean>
+  /** Keeps the line that sends `uuid` again (`takenInput`), until the CLI starts it. */
+  readonly keepLine: (uuid: string, line: string) => Effect.Effect<void>
+  /** The line kept for `uuid`; undefined when another server posted it. */
+  readonly keptLine: (uuid: string) => Effect.Effect<string | undefined>
+  /**
+   * Takes the message `uuid` now: the CLI gives it back, its command is stopped, and `line` goes in before every other
+   * message it holds (`interrupt-with-second-first.ndjson`: started 61 to 125 ms later). A bare interrupt started the
+   * oldest one instead, so a person's message waited for a whole other turn (12.1 s, 2026-12-23). `waiting`: the CLI did
+   * not answer in time; the message still goes once it does.
+   */
+  readonly take: (uuid: string, line: string) => Effect.Effect<'taken' | 'waiting'>
 }
 const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turns', make: () => new Map<string, WarmTurn>() })
 
@@ -258,6 +298,8 @@ const idleCapFor = (totalBytes: number) => Math.min(16, Math.max(1, Math.floor(t
 export const ClaudeSessions = {
   steerInput,
   interruptInput,
+  takenInput,
+  withdrawInput,
   /** The warm turn a run is answering in this process, if any. */
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),

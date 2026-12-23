@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { claudeCodeProtocol } from '../src/protocols.ts'
+import { SessionLines } from '../src/session-lines.ts'
 
 /**
  * What the recorded `claude` 2.1.332 / 2.1.314 live sessions prove (fixtures/claude-live, plans/work/claude-runtime.md
@@ -216,6 +217,33 @@ describe('recorded claude live sessions', () => {
         assert.deepStrictEqual(interrupted?.value.user_message_uuids, [turn])
         assert.deepStrictEqual(next?.value.user_message_uuids, [queued])
         assert.isEmpty(notifications(entries), 'the interrupted tool never reported completion')
+      }),
+    )
+
+    it.effect('a message withdrawn and written again as now, under its second name, starts before one that waited longer', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('interrupt-with-second-first')
+        const uuids = sent(entries)
+        const [turn, older, taken] = [nth(uuids, 0), nth(uuids, 1), nth(uuids, 3)]
+        assert.strictEqual(taken, SessionLines.takenNow(nth(uuids, 2)))
+        assert.deepStrictEqual(
+          results(entries).map(each => each.value.user_message_uuids),
+          [[turn], [taken], [older]],
+        )
+        assert.strictEqual(results(entries)[0]?.value.subtype, 'error_during_execution', 'the command was stopped')
+      }),
+    )
+
+    it.effect('a withdrawn message written again under its own name is dropped without a word', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('interrupt-with-second-same-uuid')
+        const uuids = sent(entries)
+        const [turn, older] = [nth(uuids, 0), nth(uuids, 1)]
+        assert.strictEqual(nth(uuids, 3), nth(uuids, 2))
+        assert.deepStrictEqual(
+          results(entries).map(each => each.value.user_message_uuids),
+          [[turn], [older]],
+        )
       }),
     )
 

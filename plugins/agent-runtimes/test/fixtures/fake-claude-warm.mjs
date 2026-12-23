@@ -13,6 +13,7 @@
 //                         while no turn of the CLI runs, and keeps running
 // FAKE_WARM_INTERRUPTS=<file> one line per interrupt `control_request` read: the request id, so a test proves no press
 //                         cut a command it had nothing to do with
+// FAKE_WARM_WITHDRAW_GATE=<file> holds the answer to a `cancel_async_message` request until this file exists
 // FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -251,7 +252,25 @@ const interrupt = request => {
   })
   lifecycle(running.uuid, 'cancelled')
   running = null
-  void next()
+  // The recorded CLI needs tens of milliseconds to stop its command and reads its stdin meanwhile: a line written right
+  // behind the interrupt is in the queue before the next message is picked.
+  setImmediate(() => void next())
+}
+
+// Gives a message it did not start back (interrupt-with-second-first.ndjson); its name stays read, so the same uuid sent
+// again is dropped. FAKE_WARM_WITHDRAW_GATE holds the answer, as a CLI too busy to read its stdin does.
+const withdraw = async request => {
+  await gated(process.env.FAKE_WARM_WITHDRAW_GATE)
+  const uuid = request.request.message_uuid
+  const at = queue.findIndex(line => line.uuid === uuid)
+  if (at >= 0) {
+    queue.splice(at, 1)
+    lifecycle(uuid, 'cancelled')
+  }
+  write({
+    type: 'control_response',
+    response: { subtype: 'success', request_id: request.request_id, response: { cancelled: at >= 0, message_uuid: uuid } },
+  })
 }
 
 let buffer = ''
@@ -265,6 +284,10 @@ process.stdin.on('data', chunk => {
     if (line.type === 'control_request' && line.request?.subtype === 'interrupt') {
       if (interrupts !== undefined) appendFileSync(interrupts, `${line.request_id}\n`)
       interrupt(line)
+      continue
+    }
+    if (line.type === 'control_request' && line.request?.subtype === 'cancel_async_message') {
+      void withdraw(line)
       continue
     }
     if (line.type === 'control_response') {
@@ -287,7 +310,8 @@ process.stdin.on('data', chunk => {
     }
     if (read.has(line.uuid)) continue
     read.add(line.uuid)
-    queue.push(line)
+    if (line.priority === 'now') queue.unshift(line)
+    else queue.push(line)
     lifecycle(line.uuid, 'queued')
     void next()
   }

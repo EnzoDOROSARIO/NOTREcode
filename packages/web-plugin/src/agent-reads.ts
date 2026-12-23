@@ -199,7 +199,10 @@ export interface AgentReads {
    * interrupted, so the message it waits with is read next, without being posted again. `delivered: false` when the
    * turn's runtime reads a message only at the turn's end.
    */
-  deliver(client: TransportClient, input: { readonly runId: string; readonly messageId: string }): Effect.Effect<{ readonly delivered: boolean }, unknown>
+  deliver(
+    client: TransportClient,
+    input: { readonly runId: string; readonly messageId: string },
+  ): Effect.Effect<{ readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }, unknown>
   /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
   events(
     client: TransportClient,

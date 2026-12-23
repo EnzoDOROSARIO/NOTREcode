@@ -840,7 +840,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   id: claudeCodeProtocolId,
   binary: 'claude',
   // The versions of the recorded sessions in test/fixtures/claude-live (claude-live-captures.test.ts keeps them equal).
-  testedVersions: ['2.1.314', '2.1.332'],
+  testedVersions: ['2.1.314', '2.1.332', '2.1.346'],
   defaultModel: 'claude-code',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: claudeArgs,

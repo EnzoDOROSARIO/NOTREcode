@@ -55,7 +55,14 @@ const fileOf = (part: Extract<MessagePart, { readonly _tag: 'AttachmentRef' }>):
 }
 
 /** A steering message's delivery, from `agent.events` `SteerDelivery`: queued → delivered → applied. */
-export const SteerStatus = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: Schema.Literals(['next-step', 'now']) })
+export const SteerStatus = Schema.Struct({
+  state: Schema.Literals(['queued', 'delivered', 'applied']),
+  mode: Schema.Literals(['next-step', 'now']),
+  /** Send now was pressed on it: on its way, or still without an answer after a few seconds. Its delivery clears it. */
+  taking: Schema.optionalKey(Schema.Literals(['sending', 'slow'])),
+  /** Why the last Send now did not send it: the message is back in its place, and the next press clears this. */
+  refused: Schema.optionalKey(Schema.String),
+})
 export type SteerStatus = typeof SteerStatus.Type
 
 /**

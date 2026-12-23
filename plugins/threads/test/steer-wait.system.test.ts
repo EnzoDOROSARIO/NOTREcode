@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
+import type { Page, WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
 import { fill, openSession, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
@@ -11,7 +11,10 @@ import { fill, openSession, platform, press, seeGone, seeVisible, type Viewport 
  * call has run a while. The press beside each line is the one press, at least 44 px high on a phone, and the speaker's own
  * row stays where it is while the clock moves under it.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/steer-wait/{approval,command}-{desktop,phone}.png`.
+ * Then Send now against a server that answers late (owner 2026-12-23): the row says "Sending…" by the next frame, says why
+ * once the answer is late, and takes its press back with the reason when the turn refuses, on one line that never moves.
+ *
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/steer-wait/{approval,command,sending,slow,refused}-{desktop,phone}.png`.
  */
 
 const artifacts = `${import.meta.dirname}/../artifacts`
@@ -31,7 +34,7 @@ interface WaitReading {
 const readWait = (page: Page) =>
   Effect.promise(() =>
     page.evaluate((): WaitReading => {
-      const wait = document.querySelector<HTMLElement>('[data-part="steer-wait"]')
+      const wait = document.querySelector<HTMLElement>('[data-part="steer-detail"]')
       const row = wait?.closest<HTMLElement>('[data-turn="user"]') ?? null
       return {
         words: (wait?.textContent ?? '').trim(),
@@ -41,18 +44,87 @@ const readWait = (page: Page) =>
     }),
   )
 
-/** The press beside the wait line, and its box: a phone's finger needs 44 px of it. */
+/** The press beside the wait line, and how much of the page above and below it still presses it: a finger needs 44 px. */
 const readPress = (page: Page) =>
   Effect.promise(async () => {
     const button = page.locator('[data-part="steer-send-now"]').first()
-    const box = await button.boundingBox()
-    return { count: await button.count(), height: box?.height ?? 0, label: await button.getAttribute('aria-label') }
+    const height = await button.evaluate(node => {
+      const box = node.getBoundingClientRect()
+      const x = box.left + box.width / 2
+      const hits = (y: number) => node.contains(document.elementFromPoint(x, y))
+      let top = Math.round(box.top) + 1
+      let bottom = Math.round(box.bottom) - 1
+      while (hits(top - 1)) top -= 1
+      while (hits(bottom + 1)) bottom += 1
+      return bottom - top + 1
+    })
+    return { count: await button.count(), height, label: await button.getAttribute('aria-label') }
   })
+
+/** Where the line and the slot at its end sit: every state keeps both. */
+const readLine = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const line = document.querySelector<HTMLElement>('[data-part="steer-status"]')
+      const slot = line?.lastElementChild ?? null
+      const box = line?.getBoundingClientRect()
+      return {
+        words: (line?.textContent ?? '').trim(),
+        cut: Array.from(line?.querySelectorAll('[data-part="steer-detail"]') ?? []).some(node => node.scrollWidth > node.clientWidth),
+        place: [box?.top, box?.height, slot?.getBoundingClientRect().right, line?.querySelector('[data-part="steer-detail"]')?.getBoundingClientRect().top].map(
+          edge => Math.round(edge ?? Number.NaN),
+        ),
+      }
+    }),
+  )
+
+/** Presses Send now twice in one go and reads the row at the next frame, with the time that took. */
+const pressAndRead = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(
+      () =>
+        new Promise<{ readonly word: string; readonly presses: number; readonly millis: number }>(resolve => {
+          const button = document.querySelector<HTMLElement>('[data-part="steer-send-now"]')
+          const from = performance.now()
+          button?.click()
+          button?.click()
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              resolve({
+                word: document.querySelector('[data-part="steer-word"]')?.textContent ?? '',
+                presses: document.querySelectorAll('[data-part="steer-send-now"]').length,
+                millis: Math.round(performance.now() - from),
+              }),
+            ),
+          )
+        }),
+    ),
+  )
+
+/** A server that answers late: Send now's call is held on the page's socket until `release`. */
+interface LateServer {
+  readonly held: Array<() => void>
+}
+const answerLate = (page: Page, late: LateServer) =>
+  Effect.promise(() =>
+    page.routeWebSocket(
+      () => true,
+      (ws: WebSocketRoute) => {
+        const server = ws.connectToServer()
+        if (ws.protocols().includes('vite-hmr')) return
+        ws.onMessage(message => {
+          if (String(message).includes('"operation":"agent.steer.deliver"')) late.held.push(() => server.send(message))
+          else server.send(message)
+        })
+        server.onMessage(message => ws.send(message))
+      },
+    ),
+  )
 
 /** Waits for the wait line's own words to move on, as they do when its clock ticks (no fixed sleep). */
 const seeWaitMove = (page: Page, from: string) =>
   Effect.promise(() =>
-    page.waitForFunction(previous => (document.querySelector('[data-part="steer-wait"]')?.textContent ?? '').trim() !== previous, from, { timeout: 20_000 }),
+    page.waitForFunction(previous => (document.querySelector('[data-part="steer-detail"]')?.textContent ?? '').trim() !== previous, from, { timeout: 20_000 }),
   )
 
 describe('web: a queued steer says what it waits for', () => {
@@ -94,6 +166,10 @@ describe('web: a queued steer says what it waits for', () => {
             Effect.gen(function* () {
               // A turn in a command: the approval of `shell.run` first, then the command holds until the gate opens.
               const running = yield* open(viewport)
+              const late: LateServer = { held: [] }
+              yield* answerLate(running, late)
+              yield* Effect.promise(() => running.reload())
+              yield* seeVisible(running, '#message-draft', 30_000)
               yield* fill(running, '#message-draft', `Long on ${viewport.name}`)
               yield* press(running, '#message-draft', 'Enter')
               yield* seeVisible(running, '#approval', 30_000)
@@ -103,7 +179,7 @@ describe('web: a queued steer says what it waits for', () => {
               yield* fill(running, '#message-draft', 'Take it while the command runs')
               yield* press(running, '#message-draft', 'Alt+Enter')
 
-              return { viewport, running }
+              return { viewport, running, late }
             }),
           )
 
@@ -116,7 +192,7 @@ describe('web: a queued steer says what it waits for', () => {
             yield* fill(parked, '#message-draft', 'Take the note while you wait')
             // Alt+Enter steers the running turn instead of queueing a message for after it.
             yield* press(parked, '#message-draft', 'Alt+Enter')
-            yield* seeVisible(parked, '[data-part="steer-wait"][data-wait="approval"]', 20_000)
+            yield* seeVisible(parked, '[data-part="steer-detail"][data-wait="approval"]', 20_000)
             const waiting = yield* readWait(parked)
             yield* Console.log(`steer-wait parked ${viewport.name}: ${waiting.words}`)
             assert.strictEqual(waiting.words, 'Waiting for your approval', 'a turn parked on a person says which person it waits for')
@@ -132,12 +208,12 @@ describe('web: a queued steer says what it waits for', () => {
             yield* Effect.promise(() => parked.close())
           }
 
-          for (const { viewport, running } of held) {
+          for (const { viewport, running, late } of held) {
             // The line appears once the call has run a while (10 s), and its clock moves after that.
-            yield* seeVisible(running, '[data-part="steer-wait"][data-wait="running"]', 40_000)
+            yield* seeVisible(running, '[data-part="steer-detail"][data-wait="running"]', 40_000)
             const inCommand = yield* readWait(running)
             yield* Console.log(`steer-wait command ${viewport.name}: ${inCommand.words}`)
-            assert.isTrue(inCommand.words.startsWith('Waiting for: while [ ! -e '), `the line names the command the turn is in (${inCommand.words})`)
+            assert.isTrue(inCommand.words.startsWith('Waiting for: a shell script, '), `the line names the command, never its raw line (${inCommand.words})`)
             assert.match(inCommand.words, /, \d+s$/u, 'and how long it has run')
             const commandPress = yield* readPress(running)
             assert.strictEqual(commandPress.count, 1, 'one press beside the line')
@@ -154,6 +230,30 @@ describe('web: a queued steer says what it waits for', () => {
               1,
               `the bubble holds its place while its clock ticks (${String(inCommand.top)} → ${String(ticked.top)})`,
             )
+            const waitingLine = yield* readLine(running)
+            yield* Effect.promise(() => running.mouse.move(0, 0))
+            const pressed = yield* pressAndRead(running)
+            yield* Console.log(`steer-wait press ${viewport.name}: "${pressed.word}" after ${String(pressed.millis)} ms`)
+            assert.deepStrictEqual([pressed.word, pressed.presses], ['Sending…', 0], 'the press is answered by the next frame, and is gone')
+            const sendingLine = yield* readLine(running)
+            assert.strictEqual(sendingLine.words, 'Stopping: a shell scriptSending…')
+            assert.isFalse(sendingLine.cut, 'the whole reason reads without a hover')
+            assert.deepStrictEqual(sendingLine.place, waitingLine.place, 'the line and its end stay where they were')
+            yield* paths.shoot(running, `steer-wait/sending-${viewport.name}.png`)
+            yield* seeVisible(running, '[data-part="steer-status"][data-taking="slow"]', 20_000)
+            const slowLine = yield* readLine(running)
+            assert.strictEqual(slowLine.words, 'No answer yet. This message goes first.Sending…')
+            assert.isFalse(slowLine.cut, 'the whole reason reads without a hover')
+            assert.deepStrictEqual(slowLine.place, waitingLine.place)
+            yield* paths.shoot(running, `steer-wait/slow-${viewport.name}.png`)
+            assert.strictEqual(late.held.length, 1, 'two presses sent one call')
+            for (const release of late.held) release()
+            yield* seeVisible(running, '[data-part="steer-detail"][data-tone="refused"]', 20_000)
+            const refusedLine = yield* readLine(running)
+            assert.strictEqual(refusedLine.words, 'Can’t interrupt. Goes after this step.Send now')
+            assert.isFalse(refusedLine.cut, 'the whole reason reads without a hover')
+            assert.deepStrictEqual(refusedLine.place, waitingLine.place)
+            yield* paths.shoot(running, `steer-wait/refused-${viewport.name}.png`)
             // The command ends and the turn reads the message it waited with: one message, no copy.
             yield* fs.writeFileString(gate(viewport), '')
             yield* seeVisible(running, '#messages [data-turn="agent"]:has-text("The command finished.")', 40_000)

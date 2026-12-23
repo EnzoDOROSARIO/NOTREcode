@@ -1716,6 +1716,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // leaves one that will never be answered.
         const spool = yield* KeeperClient.readSpool({ home, runId: start.keeperId }).pipe(withPlatform)
         const read = new Set(Option.match(spool, { onNone: () => [], onSome: each => each.lines.flatMap(line => SessionLines.uuidsNamed(line.text)) }))
+        const withdrawn = SessionLines.withdrawn(Option.match(spool, { onNone: () => [], onSome: each => each.lines.map(line => line.text) }))
         const steered = ExternalThreadHistory.steeredFor(history, runId).filter(uuid => read.has(uuid))
         const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
         // The CLI session the spool names: a turn whose keeper died unanswered resumes it, and never starts a fresh one.
@@ -1762,6 +1763,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
                 ...limits,
                 resume,
+                withdrawn: history
+                  .filter(message => withdrawn.includes(message.id))
+                  .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
                 onStart: recordWarm,
                 // The wakes of this session post what is left of its spool: it stays until the last of them settled.
                 releaseSpool: SessionSpool.release({

@@ -349,6 +349,11 @@ export const agentSteerDeliver = defineOperation({
   output: Schema.Struct({
     /** Whether the runtime took the message now; false when it reads one only at the turn's end. */
     delivered: Schema.Boolean,
+    /**
+     * Why not: `turn-end`, its runtime reads a message only when the command ends; `not-answering`, the runtime was asked
+     * and has not answered yet, so the message goes as soon as it does.
+     */
+    reason: Schema.optionalKey(Schema.Literals(['turn-end', 'not-answering'])),
   }),
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
 })
