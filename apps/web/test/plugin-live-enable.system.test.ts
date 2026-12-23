@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { builtCli, fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
+import { builtCli, fill, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A plugin enabled while a page is open registers its UI without a server restart (daily-driver report 2026-12-08, H2:
@@ -82,7 +84,7 @@ describe('web: a plugin enabled while the page is open', () => {
       () =>
         Effect.gen(function* () {
           // Nothing has to be watched for one dev process and one browser.
-          const { open, pageErrors, home } = yield* openSession('[]')
+          const { open, pageErrors, home } = yield* openLiveSession('[]')
           // The page's plugins answered before the absence below means anything.
           const ready = (page: Page) => Effect.promise(() => page.locator('[data-plugins="loaded"]').waitFor({ timeout: 60_000 }))
           for (const viewport of viewports) {
@@ -108,8 +110,7 @@ describe('web: a plugin enabled while the page is open', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }),
-      // Two viewports, each a dev process round-trip and an island's first load.
-      240_000,
+      liveTimeout,
     )
   })
 })
