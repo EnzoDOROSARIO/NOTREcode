@@ -27,7 +27,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
-import { SqlClient } from 'effect/sql'
+import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { keepFollowing } from './follow-loop.ts'
@@ -76,7 +76,7 @@ import {
   turnSubagentsItem,
   turnSubagentsLiveItem,
 } from './ui-metadata.ts'
-import { RunStates } from '@notrecode/runs/contracts'
+import { type RunDetail, RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -241,6 +241,7 @@ const followedChild = (row: Row): FollowedChild => ({
   runId: row.run_id,
   reportedAt: row.reported_at,
   wakeOver: row.woken_at !== null,
+  lateRun: row.late_run,
 })
 
 /** How many workspaces of one isolated batch are checked out at once. */
@@ -883,6 +884,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
         )
 
+      /** The wake owed for the matched children was tried: its turn exists by now, or none will come (`delegation.settled` stops waiting). */
+      const wakeTried = (matched: Statement.Fragment) =>
+        Effect.gen(function* () {
+          yield* sql`UPDATE delegations SET woken_at = ${yield* Clock.currentTimeMillis} WHERE ${matched}`
+        }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation could not record that a wake was over', cause)))
+
       const report = (input: typeof delegationReport.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -1050,10 +1057,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             yield* sql`UPDATE delegations SET reported_at = ${yield* Clock.currentTimeMillis}, woken_at = NULL WHERE ${sql.in('run_id', reportedIds)}`.pipe(
               Effect.mapError(storage('record report')),
             )
-          const wakeOver = Effect.gen(function* () {
-            if (reportedIds.length === 0) return
-            yield* sql`UPDATE delegations SET woken_at = ${yield* Clock.currentTimeMillis} WHERE ${sql.in('run_id', reportedIds)}`
-          }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation could not record that a wake was over', cause)))
 
           return yield* Effect.gen(function* () {
             // Once every child of a trigger reported, the trigger has nothing left to watch; a resumed child still running
@@ -1081,7 +1084,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (finished.every(child => child.stoppedByCoordinator)) return { messageId: posted.messageId, runId: null, reported: reportedIds }
 
             return { messageId: posted.messageId, runId: yield* wakeReader({ thread: posted.thread, text, results }), reported: reportedIds }
-          }).pipe(Effect.ensuring(wakeOver))
+          }).pipe(Effect.ensuring(reportedIds.length === 0 ? Effect.void : wakeTried(sql.in('run_id', reportedIds))))
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
 
       const children = (input: typeof agentChildren.input.Type) =>
@@ -1968,6 +1971,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           { discard: true, concurrency: 4 },
         )
       }).pipe(Effect.withSpan('delegation limit resume'))
+      /** Tells and wakes the coordinator of a late end, unless it stopped the child itself or archived it (closed for good). */
+      const tellLate = ({ run, row }: { readonly run: RunDetail; readonly row: Row }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (run.stoppedBy?.thread === row.parent_thread) return
+          const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
+          if (child.archivedAt !== null) return
+          const answer = ((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)
+          const text = `Subagent ended again:\n\n### ${row.title} — ${run.state}${run.reason === null ? '' : ` (${run.reason})`}\nthread ${row.child_thread}\nrun ${run.runId} (${run.kind}), after its result was reported\n\n${answer}`
+          const results: DelegationResults = {
+            children: [{ threadId: row.child_thread, runId: run.runId, title: row.title, state: run.state, text: answer, reason: run.reason }],
+            resumed: [],
+            ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
+          }
+          const posted = yield* deliver({ thread: row.parent_thread, text, results })
+          yield* wakeReader({ thread: posted.thread, text, results })
+        })
       /**
        * A child's run that failed or was cancelled after its delegated run already reported: its coordinator is told and
        * woken once per run. S1b's child (919494fe) reported `completed`, kept working in later turns, and its last turn
@@ -1983,20 +2003,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const row = found.value
           // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
           if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
-          // The coordinator stopped it itself: it already knows.
-          if (run.stoppedBy?.thread === row.parent_thread) return
-          const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
-          if (child.archivedAt !== null) return
-          yield* sql`UPDATE delegations SET late_run = ${runId} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record late run')))
-          const answer = ((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)
-          const text = `Subagent ended again:\n\n### ${row.title} — ${run.state}${run.reason === null ? '' : ` (${run.reason})`}\nthread ${row.child_thread}\nrun ${runId} (${run.kind}), after its result was reported\n\n${answer}`
-          const results: DelegationResults = {
-            children: [{ threadId: row.child_thread, runId, title: row.title, state: run.state, text: answer, reason: run.reason }],
-            resumed: [],
-            ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
-          }
-          const posted = yield* deliver({ thread: row.parent_thread, text, results })
-          yield* wakeReader({ thread: posted.thread, text, results })
+          yield* sql`UPDATE delegations SET late_run = ${runId}, woken_at = NULL WHERE child_thread = ${row.child_thread}`.pipe(
+            Effect.mapError(storage('record late run')),
+          )
+          yield* Effect.ensuring(tellLate({ run, row }), wakeTried(sql`child_thread = ${row.child_thread}`))
         }).pipe(
           Effect.catchCause(cause => Effect.logWarning('delegation: a late child failure was not reported', { runId, cause: String(cause) })),
           Effect.withSpan('delegation late run', { attributes: { runId } }),

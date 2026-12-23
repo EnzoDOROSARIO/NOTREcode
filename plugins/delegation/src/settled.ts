@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsKinds, runsList, RunStates } from '@notrecode/runs/contracts'
+import { runsKinds, runsList, RunStates, type RunSummary } from '@notrecode/runs/contracts'
 import { Clock, Duration, Effect, Option, Stream } from 'effect'
 import type { SettledStep } from './contracts.ts'
 
@@ -20,6 +20,19 @@ export interface FollowedChild {
   readonly reportedAt: number | null
   /** The wake that follows the report was tried: its turn exists by now, or none will come. */
   readonly wakeOver: boolean
+  /** The later run whose bad end the coordinator was last told of (`wakeOver` says whether its wake was tried too). */
+  readonly lateRun: string | null
+}
+
+/** A child's later run that ended badly after its result was reported: the coordinator is owed a notice and a wake for it. */
+const lateWakeOwed = (child: FollowedChild, runs: ReadonlyArray<RunSummary>, now: number) => {
+  const { reportedAt } = child
+  if (reportedAt === null) return false
+  const latest = runs
+    .filter(run => run.runId !== child.runId && (run.state === 'failed' || run.state === 'cancelled') && run.updatedAt > reportedAt)
+    .toSorted((left, right) => right.updatedAt - left.updatedAt)[0]
+
+  return latest !== undefined && now - latest.updatedAt < graceMillis && !(child.lateRun === latest.runId && child.wakeOver)
 }
 
 /**
@@ -55,6 +68,7 @@ export const settledSteps =
               const own = runs.find(run => run.runId === child.runId)
               if (child.reportedAt === null && own !== undefined && RunStates.isTerminal(own.state) && now - own.updatedAt < graceMillis) return true
               if (child.reportedAt !== null && !child.wakeOver && now - child.reportedAt < graceMillis) return true
+              if (lateWakeOwed(child, runs, now)) return true
               if (yield* treeBusy(child.threadId, now)) return true
             }
 

@@ -347,14 +347,23 @@ const workersAnswerAfter = (turnEnded: Deferred.Deferred<void>) =>
   })
 
 /**
- * Holds a report between marking its children reported and waking their coordinator (it disables its spent trigger there)
- * until the coordinator's runs were listed three times more: a follower that takes the gap for quiet ends before that,
- * and `followerEnded` then lets the report go, so the case fails on what was followed instead of on its time limit.
+ * Holds what comes before a coordinator's wake, at the call `at` names, until the coordinator's runs were listed three
+ * times more: a follower that takes the gap for quiet ends before that, and `followerEnded` then lets the wake go, so the
+ * case fails on what was followed instead of on its time limit.
  */
-const wakeHeldForThreeLooks = Effect.gen(function* () {
+const wakeHeldForThreeLooks = Effect.fnUntraced(function* (at: 'the spent trigger' | 'the late notice') {
   const looks = yield* Queue.unbounded<string>()
   const coordinator = yield* Deferred.make<string>()
   const followerEnded = yield* Deferred.make<void>()
+  const threeLooks = Effect.gen(function* () {
+    const thread = yield* Deferred.await(coordinator)
+    yield* Queue.clear(looks)
+    yield* Queue.take(looks).pipe(
+      Effect.repeat({ until: looked => looked === thread }),
+      Effect.repeat({ times: 2 }),
+      Effect.raceFirst(Deferred.await(followerEnded)),
+    )
+  })
 
   return {
     coordinator,
@@ -368,20 +377,17 @@ const wakeHeldForThreeLooks = Effect.gen(function* () {
           tap: event =>
             event._tag === 'Started' && event.input.threadId !== undefined ? Effect.asVoid(Queue.offer(looks, event.input.threadId)) : Effect.void,
         }),
+        // A report disables its spent trigger between marking its children reported and waking their coordinator.
         contribute(triggersDisable).around({
           name: 'held',
+          wrap: next => input => (at === 'the spent trigger' ? Effect.andThen(threeLooks, next(input)) : next(input)),
+        }),
+        contribute(messagesSend).around({
+          name: 'held-late',
           wrap: next => input =>
-            Effect.gen(function* () {
-              const thread = yield* Deferred.await(coordinator)
-              yield* Queue.clear(looks)
-              yield* Queue.take(looks).pipe(
-                Effect.repeat({ until: looked => looked === thread }),
-                Effect.repeat({ times: 2 }),
-                Effect.raceFirst(Deferred.await(followerEnded)),
-              )
-
-              return yield* next(input)
-            }),
+            at === 'the late notice' && input.parts.some(part => part._tag === 'Text' && part.text.startsWith('Subagent ended again'))
+              ? Effect.andThen(threeLooks, next(input))
+              : next(input),
         }),
       ]),
     }),
@@ -601,7 +607,7 @@ describe('coordinator and subagents', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const turnEnded = yield* Deferred.make<void>()
-        const held = yield* wakeHeldForThreeLooks
+        const held = yield* wakeHeldForThreeLooks('the spent trigger')
         yield* session(
           home,
           Effect.gen(function* () {
@@ -2212,6 +2218,37 @@ describe('a child that ends badly wakes the thread that delegated it', () => {
             // The first noted is the watching turn, the second the completed report's wake, the third this failure's.
             yield* said(parent, 'noted', 3)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'delegation.settled keeps following while a reported child that failed later has yet to wake its coordinator',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const held = yield* wakeHeldForThreeLooks('the late notice')
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* watching('later failure followed')
+            const made = yield* delegateFrom(parent, [{ task: 'Task: count', agent: 'breaker', title: 'later' }])
+            yield* said(parent, 'noted', 2)
+            const before = (yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: parent })).map(run => run.runId)
+            const child = made.children[0]?.threadId ?? ''
+            yield* kernel.invoke(messagesSend, { thread: child, parts: [{ _tag: 'Text', text: 'Now crash, please.' }] })
+            yield* kernel.invoke(agentRun, { threadId: child, agent: 'breaker', wait: true })
+            yield* Deferred.succeed(held.coordinator, parent)
+            const steps = yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: parent, after: before[0] ?? '' }))
+            yield* Deferred.succeed(held.followerEnded, undefined)
+            const later = steps.filter(step => step._tag === 'Woken' && !before.includes(step.runId))
+            assert.strictEqual(later.length, 1, 'the turn that answers the late failure is followed')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [held.plugin],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
