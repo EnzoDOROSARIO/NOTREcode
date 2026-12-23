@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it, vi } from '@effect/vitest'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { serveLander } from './warm-lander.ts'
 
 /** A bound for a gate that hangs: a part takes a tenth of it on a loaded host. */
 const timeout = 120_000
@@ -33,12 +34,13 @@ export const stubParts = (stub: string, parts: Readonly<Record<string, Part>>) =
       () =>
         Effect.gen(function* () {
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const port = yield* serveLander
           const handle = yield* spawner.spawn(
             ChildProcess.make('bash', [new URL(stub, import.meta.url).pathname, '-', part], {
               stdin: 'ignore',
               stdout: 'pipe',
               stderr: 'pipe',
-              env: outerGate,
+              env: { ...outerGate, WARM_LANDER_SERVED: String(port) },
               extendEnv: true,
             }),
           )

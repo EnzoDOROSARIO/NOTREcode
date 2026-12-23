@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # warm-lander.sh: sourced by the stubs that run a whole fake gate, so a gate's cost is the lander's own work.
-#   warm_lander_start <dir>   one Node process answers the gate's own Node commands of this stub (warm-lander.ts)
+#   warm_lander_start <dir>   one Node process answers the gate's own Node commands of this stub (warm-lander.ts): the
+#                             test's own when it serves them, else one started here
 #   warm_lander <file> <arg>  the call, in a shell of its own: a fresh start's arguments, folder, environment, output and
 #                             exit code; a file it does not serve, another checkout's, or no process: a real Node start
 #                             WARM_LANDER_FRESH=<pattern> names commands that always start Node
@@ -11,7 +12,7 @@
 #                             one-second polls ask ten times a second, and no step lowers its priority; with
 #                             LANDER_POLLS=<path> each poll notes itself
 #                             as <path>.<function>, so a stub can wait until the gate waits
-# The process ends when this stub does, however it ends: it reads fd 9, which only the stub holds. Start a gate with `9>&-`.
+# A process started here ends when this stub does, however it ends: it reads fd 9, which only the stub holds. Start a gate with `9>&-`.
 # A landing gate runs these stubs too, and what it exports for its own run is not their fake gate's: above its load limit
 # the m1 gate's SHARD_LOCAL_MAX_WORKERS=4 answered a check that no cap was set (2026-12-23). stub-parts.ts plants such values.
 # Only the stub's own first load drops them: a gate's shell loads this file again, after its script set its own.
@@ -23,6 +24,8 @@ export WARM_LANDER_TEST; WARM_LANDER_TEST=$(cd "$(dirname "${BASH_SOURCE[0]}")" 
 warm_lander_start() {
   export WARM_LANDER_DIR=$1 WARM_LANDER_PORT
   mkdir -p "$1" && mkfifo "$1/port" || return 1
+  # The test that runs this stub answers already (stub-parts.ts).
+  [ -z "${WARM_LANDER_SERVED:-}" ] || { WARM_LANDER_PORT=$WARM_LANDER_SERVED; return 0; }
   exec 9> >(exec node "$WARM_LANDER_TEST/warm-lander.ts" >"$1/port")
   read -r WARM_LANDER_PORT <"$1/port"
 }
@@ -32,6 +35,7 @@ warm_file() {
   case ${1##*/} in
     lander-main.ts) [ "$1" -ef "$WARM_LANDER_TEST/../../../plugins/integration-queue/src/lander-main.ts" ] ;;
     orphan-sweep.ts | setup-lander.ts | static-diff-main.ts | verdict-notes.ts) [ "$1" -ef "$WARM_LANDER_TEST/../${1##*/}" ] ;;
+    rerun-alone.ts) [ "$1" -ef "$WARM_LANDER_TEST/../../land-shard/rerun-alone.ts" ] ;;
     *) return 1 ;;
   esac
 }
@@ -44,7 +48,7 @@ warm_lander() {
   if [ -z "${WARM_LANDER_PORT:-}" ] || ! warm_file "$file" || fresh_start "${1:-}" || ! { exec 8<>"/dev/tcp/127.0.0.1/$WARM_LANDER_PORT"; } 2>/dev/null; then
     exec "$REAL_NODE" "$file" "$@"
   fi
-  { printf '%s\0' "$#" "$PWD" "$file" "$@"; env -0; printf '\0'; } >&8
+  { printf '%s\0' "$#" "$WARM_LANDER_DIR" "$PWD" "$file" "$@"; env -0; printf '\0'; } >&8
   read -r id code <&8 || { echo "warm-lander: no answer for $*" >&2; exit 70; }
   [ ! -s "$WARM_LANDER_DIR/$id.err" ] || cat "$WARM_LANDER_DIR/$id.err" >&2
   [ ! -s "$WARM_LANDER_DIR/$id.out" ] || cat "$WARM_LANDER_DIR/$id.out"

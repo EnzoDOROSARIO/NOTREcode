@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# detached-stub.sh [<part>]: the real client and the real host.sh over a fake `ssh` that runs the command on this machine
+# detached-stub.sh <part>: the real client and the real host.sh over a fake `ssh` that runs the command on this machine
 # with a home per host, and a fake `pnpm` whose install writes a small vitest. That vitest reads the test files it is given:
 # RED fails, HOLD waits for a file, SILENT ends green without a word about the file. Every wait is for a signal with a
-# bound; the bound is only reached when a case fails. The parts share nothing and each is a few
-# seconds long; without one all run. `remote` asks the
-# client in detached-driver.ts, one process for a whole part; `client` is a process of its own (main.ts), for a claim about
-# that process. The parts `stop` and `held` are such claims and belong to detached.system.test.ts.
+# bound; the bound is only reached when a case fails. The parts share nothing and each is a few seconds long. `remote` asks the
+# client in the process of the test that runs this part (stub-part.ts); `client` is a process of its own (main.ts), for a
+# claim about that process. The parts `stop` and `held` are such claims and belong to detached.system.test.ts.
 set -u
 PART=${1:-}
-want() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
+: "${DETACHED_SERVED:?run it with: pnpm exec vitest run tooling/test-remote/test/detached.test.ts -t \"<part>:\"}"
+want() { [ "$PART" = "$1" ]; }
 HERE=$(cd "$(dirname "$0")/../../.." && pwd)
 T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 pass=0 fail=0
@@ -17,7 +17,7 @@ until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; do
 # The process that serves a host's queue has ended: the next submit starts one with its own switches.
 drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; }
 finish() {
-  touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"; [ -z "${driver:-}" ] || kill "$driver"
+  touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"
   drained a; drained b
   rm -rf "$T"
 }
@@ -25,7 +25,7 @@ trap finish EXIT
 # This test may itself run inside a detached run, whose switches would reach the queue under test.
 unset ${!NOTRECODE_TEST_DETACHED_@}
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none XDG_CACHE_HOME=$T/cache
-mkdir -p "$T/bin" "$T/w/t" "$T/w/tooling/test-remote"
+mkdir -p "$T/bin" "$T/answers" "$T/w/t" "$T/w/tooling/test-remote"
 cat >"$T/bin/ssh" <<'E'
 #!/usr/bin/env bash
 while [ "$1" != -- ]; do case $1 in ConnectTimeout=*) limit=$1;; esac; shift; done
@@ -74,15 +74,14 @@ export PATH=$T/bin:$PATH NOTRECODE_TEST_DETACHED_ROOT='$HOME/d' NOTRECODE_TEST_D
 export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
 hosts() { export NOTRECODE_TEST_REMOTE_WORKERS=$1; }
 client() { node "$HERE/tooling/test-remote/main.ts" "$@" 2>"$T/err"; }
-# Both pipes are held open here, so neither side waits for the other to open one.
-mkfifo "$T/asks" "$T/answer"; exec 5<>"$T/answer" 6<>"$T/asks"
-node "$HERE/tooling/test-remote/test/detached-driver.ts" <&6 >/dev/null 2>"$T/driver" 5>&- 6>&- & driver=$!
 remote() {
-  { printf '%s\0' "$#" "$@"; env -0; } >"$T/ask"; echo >&6
-  # The line only wakes this shell: a read whose second ends inside the line loses what it had, so the code is in a file.
-  until read -r -t 1 _ <&5; do kill -0 "$driver" 2>/dev/null || { cat "$T/driver" >&2; return 99; }; done
+  local id code
+  exec 8<>"/dev/tcp/127.0.0.1/$DETACHED_SERVED" || return 99
+  { printf '%s\0' "$#" "$T/answers" "$PWD" main.ts "$@"; env -0; printf '\0'; } >&8
+  read -r id code <&8 || { echo "detached-stub: no answer for $1" >&2; exec 8>&-; return 99; }
+  exec 8>&-; mv "$T/answers/$id.err" "$T/err"
   [ "$1" = submit ] && cp "$T/err" "$T/err.submit"
-  cat "$T/out"; return "$(cat "$T/code")"
+  cat "$T/answers/$id.out"; return "$code"
 }
 ran() { grep -c "$1" "$T/ran" 2>/dev/null || true; }
 
