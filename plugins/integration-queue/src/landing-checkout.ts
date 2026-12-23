@@ -1,3 +1,4 @@
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Effect, Option } from 'effect'
 import { backgroundHook } from './landing-detach.ts'
 import { capture } from './landing-host-steps.ts'
@@ -52,7 +53,9 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
    * the whole of the other's gate after each land (2026-12-21, lane 1 after 2878). Any doubt counts as a change.
    */
   const runsChanged = Effect.fnUntraced(function* (move: CheckoutMove) {
-    const fetched = yield* git(['fetch', '-q', 'origin', 'main'])
+    // A fetch writes refs through a lock file: killed mid-write it leaves `packed-refs.lock` behind, which blocks every
+    // write in this repository (`ToCompletion` keeps it running when the caller that asked for it goes away).
+    const fetched = yield* ToCompletion.run(git(['fetch', '-q', 'origin', 'main']))
     const changed = fetched.ok ? yield* git(['diff', '--name-only', move.from, move.to]) : fetched
     const listed = yield* runsAt(move.from)
     if (!changed.ok || Option.isNone(listed)) return true
@@ -78,7 +81,7 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
    */
   const moveTo = Effect.fnUntraced(function* (move: CheckoutMove) {
     const viaJj = yield* isJj
-    const fetched = viaJj ? yield* jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : yield* git(['fetch', '-q', 'origin', 'main'])
+    const fetched = yield* ToCompletion.run(viaJj ? jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : git(['fetch', '-q', 'origin', 'main']))
     if (!fetched.ok) return Option.some(`fetch failed: ${lastLine(fetched.output)}`)
     const here = yield* head
     if (!(yield* git(['merge-base', '--is-ancestor', here, move.to])).ok) return Option.some(`${here.slice(0, 12)} is not on main: left as it is`)
@@ -87,7 +90,7 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
       : (yield* git(['status', '--porcelain', '--untracked-files=no'])).output === ''
     if (!clean) return Option.some('its working copy has changes: left as it is')
     const checkoutAt = (sha: string) => (viaJj ? jj(['rebase', '-r', '@', '-d', sha]) : git(['checkout', '-q', '--detach', sha]))
-    const moved = yield* checkoutAt(move.to)
+    const moved = yield* ToCompletion.run(checkoutAt(move.to))
     if (!moved.ok) return Option.some(`move failed: ${lastLine(moved.output)}`)
     const sameLockfile = (yield* git(['diff', '--quiet', move.from, move.to, '--', 'pnpm-lock.yaml'])).ok
     const installed = sameLockfile ? Option.none() : Option.some(yield* capture('pnpm', ['-C', input.checkout, 'install', '--frozen-lockfile']))
@@ -96,7 +99,8 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
       running = move.to
       return Option.none<string>()
     }
-    yield* checkoutAt(here)
+    // Moving back writes the working copy: `ToCompletion` keeps it going when the caller that asked for it goes away.
+    yield* ToCompletion.run(checkoutAt(here))
 
     return Option.some(`pnpm install failed, moved back: ${lastLine(installed.value.output)}`)
   })
