@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { notreCli, openSession, paletteRow, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
 
@@ -15,32 +15,10 @@ const artifacts = new URL('../artifacts', import.meta.url).pathname
 
 const desktop: Viewport = { name: 'desktop', width: 1440, height: 900, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
 
 const openPanel = (page: Page) =>
   Effect.gen(function* () {
-    const selector = '#palette-list [data-value="action:panel.open:ai-accounts"]'
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', 'Open AI accounts')
-      if (yield* attachedWithin(page, selector, 20_000)) break
-    }
-    yield* Effect.promise(() => page.locator(selector).first().click())
+    yield* paletteRow({ page, query: 'Open AI accounts', value: 'action:panel.open:ai-accounts' })
     yield* seeVisible(page, '[data-ai-accounts-panel]', 30_000)
   })
 
