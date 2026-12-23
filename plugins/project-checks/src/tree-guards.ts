@@ -18,7 +18,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // Repository scanners.
   'apps/cli/test/bootstrap-imports.test.ts',
   'apps/cli/test/cli-output-inventory.test.ts',
-  'apps/cli/test/contract.test.ts',
+  // The command table alone. What the commands print (`contract.test.ts`, 35 recorded seconds) runs when a change reaches it.
+  'apps/cli/test/command-table.test.ts',
   // `apps/cli`'s command files are listed by `node --run commands:check`, a lint step the gate and the preview both run.
   'apps/cli/test/core-imports.test.ts',
   'apps/cli/test/exposed-flag-descriptions.test.ts',
