@@ -302,6 +302,31 @@ describe('the draft the thread view draws back', () => {
       s.expect(field).toHaveValue('')
     }),
   )
+
+  // A busy machine: the thread was on the page, its title too, and the words typed into its field were gone a moment later.
+  it.effect('words typed before the field heard of the thread just opened stay in it', () =>
+    Effect.gen(function* () {
+      const panel = 'p-typed-early'
+      const s = yield* opened(panel, { threadId: '' })
+      const next = facts({ threadId: 't2' })
+      drawComposerFacts({ panel, facts: next, typed: false })
+      s.fireElement(Editor, field, 'draft-input', { value: 'early' }).emitted(ComposerEvents.Typed({ value: 'early' }))
+      s.subscription('facts', ComposerMessage.Received({ facts: next }))
+      s.expect(field).toHaveValue('early')
+    }),
+  )
+
+  it.effect('a key pressed before the field heard of the next draft joins that draft, not the one it still showed', () =>
+    Effect.gen(function* () {
+      const panel = 'p-typed-over'
+      const s = yield* opened(panel, { draft: 'sent' })
+      const next = facts({ threadId: 't2', draft: 'kept ' })
+      drawComposerFacts({ panel, facts: next, typed: false })
+      s.fireElement(Editor, field, 'draft-input', { value: 'sentx' }).emitted(ComposerEvents.Typed({ value: 'kept x' }))
+      s.subscription('facts', ComposerMessage.Received({ facts: next }))
+      s.expect(field).toHaveValue('kept x')
+    }),
+  )
 })
 
 // Owner 2026-12-18: after a long draft, a switch to another tab and back drew the field without its last words, which

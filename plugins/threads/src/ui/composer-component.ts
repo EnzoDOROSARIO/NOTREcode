@@ -217,9 +217,23 @@ const ComposerDef = Html.component({
  * an echo the person cleared long before (owner 2026-12-21: the sent text stayed in the composer).
  */
 export const receive = (model: Pick<ComposerModel, 'facts' | 'draft' | 'echoes'>, facts: ComposerFacts) => {
-  if (facts.threadId !== model.facts.threadId || facts.draftReplaces !== model.facts.draftReplaces) return { facts, draft: facts.draft, echoes: [] }
+  if (replacesDraft(model.facts, facts)) return { facts, draft: facts.draft, echoes: [] }
   const field = adoptDrawn({ drawn: facts.draft, field: model.draft, echoes: model.echoes })
   return { facts, draft: field.field, echoes: field.echoes }
+}
+
+/** Another thread, or a send or command, replaced the draft between the two draws. */
+const replacesDraft = (last: ComposerFacts, next: ComposerFacts): boolean => next.threadId !== last.threadId || next.draftReplaces !== last.draftReplaces
+
+/**
+ * The field after the person typed `value`. The thread view publishes a new draft before this field hears of it, so a key
+ * can land in between: it belongs to the draft just published (`latest`), whose late arrival is then an echo, or it would
+ * wipe what was typed. The old draft the field still showed is not part of it.
+ */
+const type = (model: Pick<ComposerModel, 'facts' | 'draft' | 'echoes'>, latest: ComposerFacts, value: string) => {
+  if (!replacesDraft(model.facts, latest)) return { facts: model.facts, draft: value, echoes: [...model.echoes, value] }
+  const draft = value.startsWith(model.draft) ? `${latest.draft}${value.slice(model.draft.length)}` : value
+  return { facts: latest, draft, echoes: [latest.draft, draft] }
 }
 
 /**
@@ -283,7 +297,10 @@ export const Composer = ComposerDef.make({
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     ModifierHeld: ($, { held }) =>
       $.model.modifierHeld === held ? $.evolve({}) : $.evolve({ modifierHeld: held }).emit(ComposerEvents.ModifierHeld({ held })),
-    Typed: ($, { value }) => $.evolve({ draft: value, echoes: [...$.model.echoes, value] }).emit(ComposerEvents.Typed({ value })),
+    Typed: ($, { value }) => {
+      const typed = type($.model, composerChannels.of($.model.panel).current(), value)
+      return $.evolve(typed).emit(ComposerEvents.Typed({ value: typed.draft }))
+    },
     Recalled: ($, { step }) => $.emit(ComposerEvents.Recalled({ step })),
     OpenedImage: ($, { imageRef }) => $.emit(ComposerEvents.OpenedImage({ imageRef })),
     Submitted: $ => send($, ComposerEvents.Submitted()),
