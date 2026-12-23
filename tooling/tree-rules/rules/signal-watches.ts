@@ -14,6 +14,7 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     fleetWatch: 'state',
     goalsWatch: 'state',
     hostStatus: 'state',
+    hostWatch: 'state',
     integrationsWatch: 'state',
     keepAwakeWatch: 'state',
     messagesWatch: 'state',

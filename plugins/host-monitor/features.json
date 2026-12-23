@@ -93,6 +93,11 @@
       "proof": [
         {
           "kind": "unit",
+          "file": "plugins/host-monitor/test/host-follow.effect.test.ts",
+          "test": "three untouched minutes: one feed at 2 s, then one at 10 s that picks up the history, and no read of its own"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/host-monitor/test/ui.effect.test.ts",
           "test": "scene: five tiles over their history, what notrecode causes, and the processes with their owners"
         },
