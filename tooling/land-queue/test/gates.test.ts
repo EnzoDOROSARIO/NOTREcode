@@ -64,6 +64,13 @@ describe('parseVerdict', () => {
     assert.deepStrictEqual([parsed.shardSeconds, parsed.flaky, parsed.rerunOn], [215, 9, 'build-box'])
   })
 
+  it('reads how many checks a gate reused from the verdict line', () => {
+    const said =
+      'VERDICT agent-imp-l-a PUSHED (git batch of 1) dc5689444 gate 2m10s (install 0 typecheck 39 tests 130 s; reused 291 of 640 checks (typecheck 282 of 283, test files 9 of 355, system files 0 of 2); unit selected 355 (record))'
+    const parsed = Option.getOrThrow(Gates.parseVerdict({ line: said, at: '2026-12-23 15:25:19', source: 'lander' }))
+    assert.deepStrictEqual([parsed.cacheHits, parsed.selectedFiles, parsed.tasks['tests']], [291, 355, 130])
+  })
+
   it('reads a gate sharded from the queue: the per-host lines still parse past the ends and the queue text', () => {
     const queued =
       'VERDICT agent-imp-l-keep-kernel-bench PUSHED (git batch of 1) 228e834a2 gate 4m31s (install 1 typecheck 25 lint 31 fmt 2 regen 36 map 12 features 1 tests 270 system 26 s; cache hits 0; unit selected 606 (tree-guards+path-readers); sharded 4m03s: m1 4w 348f i0s 4m03s; cachyos 2w 258f i3s 4m04s; ends m1 4m03s cachyos 4m04s spread 0m01s; queue 60 chunks of ~20s (606 files, 900s, longest 40s)); tests: 0 red'

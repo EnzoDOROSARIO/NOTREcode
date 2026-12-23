@@ -431,6 +431,8 @@ shard-work <results.json> <speed> <file>...
                        the recorded seconds the files cost one host (3 s for a file with none), over its speed
 cache-hits <cache plan>
                        the hits of the plan's last line, 0 for one it cannot read
+reuse <gates dir>
+                       the verdict line's `reused N of M checks (…)`: typecheck packages, static steps, test files and system files
 listed-files <vitest list json> <root>
                        the listed files relative to the root; exit 1 when it lists none
 carry-change-ids <base> <original tip> [branch]

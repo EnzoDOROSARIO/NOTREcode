@@ -174,7 +174,7 @@ const parseVerdict = (input: { readonly line: string; readonly at: string; reado
     gateSeconds: minutes(gate[1]) ?? 0,
     tasks,
     ...unit,
-    cacheHits: Number(/cache hits (\d+)/u.exec(body)?.[1] ?? 0),
+    cacheHits: Number(/(?:cache hits|; reused) (\d+)/u.exec(body)?.[1] ?? 0),
     flaky,
     waived: parseWaived(input.line),
     newReds: Number(/\bnew=(\d+)/u.exec(input.line)?.[1] ?? 0),

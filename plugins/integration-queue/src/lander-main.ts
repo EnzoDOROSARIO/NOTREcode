@@ -13,6 +13,7 @@ import { LanderRebase } from './lander-rebase.ts'
 import { LanderRedFirst } from './lander-red-first.ts'
 import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
+import { LanderReuse } from './lander-reuse.ts'
 import { LanderSelection } from './lander-selection.ts'
 import { LanderStaticShadow } from './lander-static-shadow.ts'
 import { LanderTestLog } from './lander-test-log.ts'
@@ -682,6 +683,22 @@ const existing = Effect.fn('lander existing files')(function* (files: ReadonlyAr
   return yield* Effect.filter(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
 })
 
+/** `reuse <gates>`: the verdict line's count of the checks this gate reused and ran, from its own logs. */
+const reuse = Effect.fn('lander reuse count')(function* (gates: string) {
+  const fs = yield* FileSystem.FileSystem
+  const log = (name: string) => gateFile({ gates, name }).pipe(Effect.flatMap(readLog))
+  const steps = yield* Effect.forEach([...LanderReuse.staticSteps, 'tests', 'system'], name => Effect.map(log(`${name}.log`), text => [name, text] as const))
+  const shards = yield* fs.readDirectory(`${gates}/shards`).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const runs = ['tests.log', 'floor.log', 'floor.late.log', 'system.log', ...shards.filter(name => name.endsWith('.log')).map(name => `shards/${name}`)]
+  const plan = yield* log('cache-plan.json')
+
+  return LanderReuse.line({
+    logs: new Map(steps),
+    ranFiles: LanderTestLog.ranFiles((yield* Effect.forEach(runs, log)).join('\n')),
+    servedFiles: LanderSelection.cacheHits(plan === '' ? yield* log('floor.cache.json') : plan),
+  })
+})
+
 /** A selection's files with the guards and re-gate files that exist, and the note the verdict carries; a refused one fails. */
 const selectFiles = Effect.fn('lander select files')(function* (input: {
   readonly gates: string
@@ -823,6 +840,7 @@ export const program = Effect.gen(function* () {
     return yield* Console.log(LanderSelection.work({ durations: LanderBudget.durationsOf(yield* readLog(first)), files: logs.slice(2), speed: Number(second) }))
   }
   if (command === 'cache-hits') return yield* Console.log(LanderSelection.cacheHits(yield* readLog(first)))
+  if (command === 'reuse') return yield* Console.log(yield* reuse(first))
   if (command === 'listed-files') {
     const files = LanderSelection.listedFiles({ json: yield* readLog(first), root: second })
     if (files.length === 0) return yield* new LanderRefused({ gate: 'list', hint: 'vitest listed no file: the gate runs the floor only.' })
@@ -886,7 +904,7 @@ export const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return
