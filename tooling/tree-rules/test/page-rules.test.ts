@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { glyphs, maskNames, masksFile } from '../rules/glyphs.ts'
 import { drawnBy, notices } from '../rules/notices.ts'
 import { ownerNames } from '../rules/owner-names.ts'
+import { ownerVariable, serveOwner } from '../rules/serve-owner.ts'
 import { paneBaseline, StyleScan } from '../rules/styles.ts'
 
 describe('stylesheet rules', () => {
@@ -110,5 +111,17 @@ describe('owner names', () => {
     assert.isTrue(ownerNames.reads('plugins/x/ui/a.js'))
     assert.isFalse(ownerNames.reads('plugins/x/test/a.test.ts'))
     assert.isFalse(ownerNames.reads('plugins/x/src/fixtures/a.ts'))
+  })
+})
+
+describe('serve owner', () => {
+  it('names a clean spawn of notre serve that leaves the owner pid out', () => {
+    const path = 'plugins/x/test/a.system.test.ts'
+    const spawn = (env: string) => `const argv = ['bin', 'serve']\nspawn(argv, { extendEnv: false, env: { ${env} } })`
+    assert.deepStrictEqual(serveOwner.scan({ path, text: spawn('PATH: path') }), [`${path}:2 spawns notre serve without its owner's pid`])
+    assert.isUndefined(serveOwner.scan({ path, text: spawn(`${ownerVariable}: owner`) }))
+    assert.isUndefined(serveOwner.scan({ path, text: spawn('PATH: path').replace('false', 'true') }))
+    assert.isTrue(serveOwner.reads('packages/web-testing/src/a.ts'))
+    assert.isFalse(serveOwner.reads('plugins/x/src/a.ts'))
   })
 })

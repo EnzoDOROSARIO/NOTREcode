@@ -81,7 +81,6 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/obvious/test/settings.test.ts',
   'tooling/plugin-boundaries/test/cli-commands.test.ts',
   'tooling/quarantine/test/quarantine.test.ts',
-  'tooling/test-leaks/test/serve-owner.test.ts',
   // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,
   // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations and the
   // composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.

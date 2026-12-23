@@ -40,7 +40,7 @@ one lazy chunk.
 
 ## The boundary
 
-`test/boundary.test.ts` fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review, and
+`node --run tree:check` (`tooling/tree-rules/composition-verdicts.ts`) fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review, and
 when `packages/runtime/src` grows a static plugin import outside `allow.json`'s `runtimeStatic` list — the edges a boot
 pays for before any plugin loads. An
 entry names the file, the specifier (`@notrecode/runtime-contracts/render`), and the reason it stays; omitting the specifier reviews every
@@ -80,7 +80,7 @@ entry chunks (`apps/cli/build.ts`). Each entry boots after the entries it requir
 `packages/runtime/src/plugin-loaders.gen.ts` is the other half, and it is generated too (`node
 tooling/composition/loaders.ts`, registered in `tooling/regen`): one row per plugin package the core loads, so a built-in
 entry names the package it needs — `loadPlugin('@notrecode/threads')` — instead of writing the specifier itself. The
-manifest decides what may appear, `regen --check` keeps the table current, and `test/boundary.test.ts` fails on a source
+manifest decides what may appear, `regen --check` keeps the table current, and `node --run tree:check` fails on a source
 that writes a package root by hand.
 
 ## The generators read the distribution
@@ -104,11 +104,13 @@ installation over them, the selected user profile over both, then the project. A
 "shipped, default unchanged", so naming the built-in set this way adds no installation setting. `profiles.list` reports
 it as `base`, apart from the profiles a person can switch to.
 
-Run it on its own:
+Run each half on its own:
 
+    node --run tree:check
     pnpm exec vitest run --project unit --maxWorkers=2 tooling/composition/test/boundary.test.ts
 
-The scan parses 121 CLI sources plus the workspace's plugin manifests, so the real-tree test sets its own budget.
+The first judges what the sources import, over the one reading every tree rule shares. The second imports the runtime's
+registry and loader table, and checks them against the distribution and its profile documents.
 
 ## God plugins
 

@@ -10,6 +10,7 @@ import { migrations } from './rules/migrations.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { serveOwner } from './rules/serve-owner.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
@@ -37,6 +38,7 @@ const rules: ReadonlyArray<TreeRule> = [
   oldProductName,
   ownerNames,
   paneRecipes,
+  serveOwner,
   urlState,
 ]
 

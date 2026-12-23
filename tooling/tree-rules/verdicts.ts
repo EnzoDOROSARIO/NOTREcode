@@ -13,11 +13,13 @@ import { migrations } from './rules/migrations.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
 import { TreeRules } from './tree.ts'
 import { type Judged, lineVerdict, type Red, type TreeVerdict } from './verdict.ts'
+import { compositionVerdicts } from './composition-verdicts.ts'
 import { nameVerdict } from './name-verdict.ts'
 import { pageVerdicts } from './page-verdicts.ts'
 
@@ -52,6 +54,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [oldProductName, 8000],
   [ownerNames, 1000],
   [paneRecipes, 1],
+  [serveOwner, 100],
   [urlState, 200],
 ]
 
@@ -202,6 +205,12 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   heavy,
   ...pageVerdicts,
   nameVerdict,
+  lineVerdict(
+    serveOwner,
+    'every test file that spawns notre serve with a clean environment passes the test owner pid',
+    `add ${ownerVariable}: globalThis.process.env['${ownerVariable}'] ?? '' to the spawn's env`,
+  ),
+  ...compositionVerdicts,
   ...CompositionGuards.all.map(frozen),
 ]
 
