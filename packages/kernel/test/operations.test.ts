@@ -70,7 +70,7 @@ describe('universal operations', () => {
     }),
   )
 
-  // Breaker finding B2 (plans/work/true-hmr.md): a hot edit that removed an operation and kept a contribution to it was
+  // Breaker finding B2 (verification/bench/hmr/README.md): a hot edit that removed an operation and kept a contribution to it was
   // rejected with a message naming the operation only, so the person could not tell which file still referred to it.
   it.live('a contribution to an unknown operation is rejected with a message that names the contributions', () =>
     Effect.gen(function* () {

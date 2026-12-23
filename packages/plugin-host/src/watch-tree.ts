@@ -21,8 +21,8 @@ const skippedDirectory = (relative: string) => relative.split(/[\\/]/u).some(par
  * Watches a directory, recursively when asked, by watching every directory in it non-recursively.
  *
  * Node's recursive `fs.watch` keeps watching the replaced inode after an editor's atomic save (write a temporary file and
- * rename it over the source): on Linux the next saves of that file fire nothing at all (breaker finding B7, plans/work/
- * true-hmr.md; Node 24 `lib/internal/fs/recursive_watch.js`). A non-recursive watch on the parent directory sees every
+ * rename it over the source): on Linux the next saves of that file fire nothing at all (breaker finding B7, verification/
+ * bench/hmr/README.md; Node 24 `lib/internal/fs/recursive_watch.js`). A non-recursive watch on the parent directory sees every
  * rename into it, whoever replaced the inode, so a save keeps firing for as long as the server runs. New directories are
  * picked up when they appear, their files reported once, and a removed directory's watchers closed.
  *

@@ -6,7 +6,7 @@ import { webWatchArgs } from '../src/hot-web.ts'
 
 /**
  * The `--hot` web watch child keeps ~360 MB live after a GC, but under V8's default limit (~4.3 GB on a 24 GB M4) it let
- * garbage pile up to a 3.1 GB RSS over 8 saves (breaker W-B2, plans/work/true-hmr.md). The child runs with a capped old
+ * garbage pile up to a 3.1 GB RSS over 8 saves (breaker W-B2, verification/bench/hmr/README.md). The child runs with a capped old
  * space, so the probe that stands in for the build script reads the limit the real child gets.
  */
 describe('notre serve --hot web watch child', () => {

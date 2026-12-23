@@ -110,12 +110,6 @@ A plan rewritten after its first snapshot carries its date in the file name (`<n
 | --------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | [skill-history](skill-history.md) | T1–T5 done (checkout, declared repository, drawer History); update preview next | Which commits changed a skill and what they changed, read through the VCS plugin, then from a pack's declared repository. |
 
-## 2026-12-08 — true HMR (r93)
-
-| Plan                    | Status                                              | What this file decides or records                                                                                                                           |
-| ----------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [true-hmr](true-hmr.md) | Every slice and breaker finding closed (2026-12-23) | `notre serve`: a built-in or web view edit swaps in the running server and the open page; a core edit hands over through the takeover; `--no-hot` opts out. |
-
 ## 2026-12-06 — blind review: composability, themes, portability, solo and team
 
 A three-seat blind review (Opus, Sol, Flash) read notrecode as a third-party harness; each plan verifies its claims against

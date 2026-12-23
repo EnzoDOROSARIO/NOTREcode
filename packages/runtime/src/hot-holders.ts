@@ -3,7 +3,7 @@ import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { exportTarget, PackageExports } from './plugin-index.ts'
 
 /**
- * Which other packages a running server holds a source file through (plans/work/true-hmr.md). `notre serve --hot` replaces
+ * Which other packages a running server holds a source file through (docs/guide/hot-reload.md). `notre serve --hot` replaces
  * a package's own copy of its files; a package that imports one of them by name keeps the module Node loaded first, so an
  * edit to a shared contract is only half applied until a restart. Node cannot list the ES modules it loaded, so this reads
  * the imports from disk: everything reachable from the CLI's entry and every built-in entry. That includes what a server

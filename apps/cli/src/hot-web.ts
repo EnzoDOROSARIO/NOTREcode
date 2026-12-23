@@ -6,7 +6,7 @@ import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Stream } fro
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `notre serve --hot`, the web half (plans/work/true-hmr.md S3): the web UI rebuilt on every save and swapped into the
+ * `notre serve --hot`, the web half (docs/guide/hot-reload.md): the web UI rebuilt on every save and swapped into the
  * open pages without a reload.
  *
  * A child runs the production web build in watch mode (`apps/web/src/build.ts --watch`) into the directory the server
@@ -18,7 +18,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  */
 /**
  * The watch child's old space, about twice the ~360 MB it keeps live after a GC. V8's default (~4.3 GB on a 24 GB M4)
- * let each rebuild's garbage pile up to a 3.1 GB RSS before a collection (breaker W-B2, plans/work/true-hmr.md).
+ * let each rebuild's garbage pile up to a 3.1 GB RSS before a collection (breaker W-B2, verification/bench/hmr/README.md).
  */
 const watchHeapMb = 768
 

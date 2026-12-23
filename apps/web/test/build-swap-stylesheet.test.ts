@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { look } from '../src/web/build-swap.ts'
 
 /**
- * The stylesheet a `--hot` page links follows every build the server serves (plans/work/true-hmr.md B7): a design token
+ * The stylesheet a `--hot` page links follows every build the server serves (verification/bench/hmr/README.md B7): a design token
  * edit moves the shell, so only the stylesheet swaps in place, and undoing the edit serves the page's own build again,
  * whose stylesheet must come back. Red before the fix: the page kept the edit's stylesheet, because the swap keyed the
  * link to drop off the page's boot build, which never changed.

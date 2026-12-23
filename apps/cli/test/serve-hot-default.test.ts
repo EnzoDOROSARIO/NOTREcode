@@ -9,7 +9,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /**
- * Hot reload is the default from a source checkout (plans/work/true-hmr.md S7): `notre serve` watches the checkout's
+ * Hot reload is the default from a source checkout (docs/guide/hot-reload.md): `notre serve` watches the checkout's
  * built-in plugins and web sources unless `--no-hot` asks it not to, while a bundle has no sources to watch and keeps its
  * startup lean. A successor (takeover, serve.restart) gets the explicit flag either way, so a `--no-hot` server never turns
  * hot back on across a remote or fleet restart.

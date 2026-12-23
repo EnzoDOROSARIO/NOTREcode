@@ -1,5 +1,5 @@
 /**
- * What `notre serve --hot` costs (plans/work/true-hmr.md S6), from source, on a scratch home and `--port 0`:
+ * What `notre serve --hot` costs (verification/bench/hmr/README.md), from source, on a scratch home and `--port 0`:
  *
  *   node verification/bench/hmr/serve-hot.ts [boots=3] [reloads=50] [off]
  *

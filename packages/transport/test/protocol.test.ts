@@ -120,7 +120,7 @@ describe('exposure', () => {
     }),
   )
 
-  // Breaker finding B3 (plans/work/true-hmr.md): an operation a hot reload removed answered the owner with "not exposed
+  // Breaker finding B3 (verification/bench/hmr/README.md): an operation a hot reload removed answered the owner with "not exposed
   // by this server … add it to server.expose", which sends them to the wrong fix.
   it.effect('the owner hears an unknown operation as unknown; anyone else still hears it as not exposed', () =>
     Effect.gen(function* () {

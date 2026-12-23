@@ -5,7 +5,7 @@ import { build } from 'vite'
 import { describeBuildError } from '../src/build.ts'
 
 /**
- * Breaker W-B3 (plans/work/true-hmr.md, round 5): deleting a view leaves its row in the generated
+ * Breaker W-B3 (verification/bench/hmr/README.md, round 5): deleting a view leaves its row in the generated
  * `plugin-islands.gen.ts` table, so the next build fails. Rolldown names the generated table as the importer, never the
  * missing source file the package's export maps the specifier to.
  */

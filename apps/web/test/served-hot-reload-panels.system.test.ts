@@ -14,10 +14,10 @@ import {
   webBuildLayer,
 } from './served-hot-reload-harness.ts'
 
-/** A view swapped under `--hot` keeps each panel's state (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
+/** A view swapped under `--hot` keeps each panel's state (docs/guide/hot-reload.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
 describe('notre serve --hot: a view swap keeps each panel’s state', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
-    // Page-side finding P1 (plans/work/true-hmr.md): a swapped view started from init, so an open menu closed and two
+    // Page-side finding P1 (verification/bench/hmr/README.md): a swapped view started from init, so an open menu closed and two
     // Agents panels both went back to the list.
     it.effect(
       'a view swapped under --hot keeps each panel’s state: an open menu stays open, two Agents panels keep their own, scroll stays, a changed Model starts over and says so',

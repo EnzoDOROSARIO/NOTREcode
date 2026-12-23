@@ -4,7 +4,7 @@ import { Effect, Path, Queue, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `notre serve --hot` type errors (plans/work/true-hmr.md, "Type errors under `--hot`"): reported, not blocking. No scoped
+ * `notre serve --hot` type errors (verification/bench/hmr/README.md, "Type errors under `--hot`"): reported, not blocking. No scoped
  * check met the owner's 2 s bound on the M4 under load, so a save is served as before and the packages it touched are then
  * checked in the background by the repository's own `node tooling/typecheck/main.ts <package>…` (tsrs, persisted
  * incremental state). Each package's errors are a `hot:` line and its own health entry; its next clean check answers it.

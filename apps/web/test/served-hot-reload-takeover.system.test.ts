@@ -19,7 +19,7 @@ import {
   webBuildLayer,
 } from './served-hot-reload-harness.ts'
 
-/** A memory bound or a core edit under `--hot` hands the address to a server on the latest code (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
+/** A memory bound or a core edit under `--hot` hands the address to a server on the latest code (docs/guide/hot-reload.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
 describe('notre serve --hot: a takeover keeps the address on the latest code', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
     // Owner, 2026-12-08: "we really have to let go of old modules and free memory when we're done with them". Node never
@@ -54,7 +54,7 @@ describe('notre serve --hot: a takeover keeps the address on the latest code', (
       240_000,
     )
 
-    // Breaker caveat (plans/work/true-hmr.md, round 3 #3) and the real-server A/B (research/hmr-memory-2026-12-08.md
+    // Breaker caveat (verification/bench/hmr/README.md, round 3 #3) and the real-server A/B (research/hmr-memory-2026-12-08.md
     // §4): RSS swings by hundreds of MB with no trend while the heap stays flat, so an RSS bound chained fresh boots for
     // nothing. The bound counts the heap; RSS is only a ceiling. Here the launcher keeps 48 MB of Buffer (outside the JS
     // heap) per import: RSS climbs past a 40 MB bound, the heap does not.
@@ -80,7 +80,7 @@ describe('notre serve --hot: a takeover keeps the address on the latest code', (
       180_000,
     )
 
-    // Breaker finding B6 (plans/work/true-hmr.md): a memory handover whose successor died left the bound spent: the server
+    // Breaker finding B6 (verification/bench/hmr/README.md): a memory handover whose successor died left the bound spent: the server
     // served on and grew without it, since only a core save's mark was cleared when it served again.
     it.effect(
       'a --hot server whose memory-bound successor died hands over again once it grows past the bound',
@@ -115,7 +115,7 @@ describe('notre serve --hot: a takeover keeps the address on the latest code', (
       300_000,
     )
 
-    // Breaker finding B5 (plans/work/true-hmr.md): a built-in saved while a core edit's successor boots, after it imported
+    // Breaker finding B5 (verification/bench/hmr/README.md): a built-in saved while a core edit's successor boots, after it imported
     // that built-in and before its watchers were live, was never served: the successor replayed core saves only.
     it.effect(
       'a built-in saved while the successor still boots is served by that successor',

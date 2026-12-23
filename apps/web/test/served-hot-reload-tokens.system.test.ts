@@ -7,12 +7,12 @@ const baseStylesheet = `${import.meta.dirname}/../src/web/base.css`
 
 /**
  * A plain stylesheet edit and a design token edit under `--hot` repaint the open page, the first in place and the second
- * through a takeover and one reload (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`).
+ * through a takeover and one reload (docs/guide/hot-reload.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`).
  * One server and one browser carry both: each edit is its own step.
  */
 describe('notre serve --hot: a stylesheet or design token edit repaints the open page', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
-    // Breaker findings P2 (round 1) and R3 (round 2), plans/work/true-hmr.md: a design token is core code (every view's
+    // Breaker findings P2 (round 1) and R3 (round 2), verification/bench/hmr/README.md: a design token is core code (every view's
     // chunk imports its module), so an edit hands the server over through S5 and moves the shell hash: the JS cannot swap.
     // The page finds that build when its connection comes back, and reloads onto it without asking (owner 2026-12-20: "the
     // reconnect must reload the page if the web build changed while down"). It reloads once, because the build changed, and

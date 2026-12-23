@@ -17,7 +17,7 @@ import {
 
 const HotInfo = Schema.fromJsonString(Schema.Struct({ hot: Schema.NullOr(HotUpdate) }))
 
-/** A web view edited under `--hot` swaps into the open page, and a broken one is reported (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
+/** A web view edited under `--hot` swaps into the open page, and a broken one is reported (docs/guide/hot-reload.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
 describe('notre serve --hot: a web view edit swaps into the open page', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
     it.effect(
@@ -79,7 +79,7 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
       420_000,
     )
 
-    // Page-side finding P4 (plans/work/true-hmr.md): a web syntax error logged only "web build failed", with no file or
+    // Page-side finding P4 (verification/bench/hmr/README.md): a web syntax error logged only "web build failed", with no file or
     // line, and nothing reached the person outside the server's terminal. Breaker W-A (round 5): a watch child the OOM
     // killer took ended the stream with no line and no entry, and every later save built nothing.
     it.effect(

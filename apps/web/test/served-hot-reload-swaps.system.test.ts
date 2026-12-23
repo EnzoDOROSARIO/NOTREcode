@@ -3,10 +3,10 @@ import { chromium } from '@playwright/test'
 import { Effect } from 'effect'
 import { checkoutFile, composer, eventually, seen, servedHome, threadListView, hotLayerTimeout, webBuildLayer } from './served-hot-reload-harness.ts'
 
-/** Ten web view swaps keep the page's preload links, listeners and chunk heap bounded (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
+/** Ten web view swaps keep the page's preload links, listeners and chunk heap bounded (docs/guide/hot-reload.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
 describe('notre serve --hot: repeated web view swaps stay bounded', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
-    // Breaker finding P3 (plans/work/true-hmr.md): every web view swap left one more `<link rel=modulepreload>` in the
+    // Breaker finding P3 (verification/bench/hmr/README.md): every web view swap left one more `<link rel=modulepreload>` in the
     // head (30 swaps: 204 → 235 links, +1 per swap; ten swaps show it as +9): Vite's preload helper links each new chunk and nothing ever removes
     // an older build's hint. The old view's listeners are not leaked (the registry unmounts it); the chunk heap a swap keeps
     // is what a browser never unloads for an ES module, and a reload reclaims it. Measured on cachyos (2026-12-23), 40 swaps:

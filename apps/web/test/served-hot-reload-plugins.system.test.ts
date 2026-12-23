@@ -21,7 +21,7 @@ import {
   workflowsPlugin,
 } from './served-hot-reload-harness.ts'
 
-/** A plugin file or a built-in edited under a running `notre serve` is live in the same process (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
+/** A plugin file or a built-in edited under a running `notre serve` is live in the same process (docs/guide/hot-reload.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
 describe('notre serve --hot: a plugin edit is live in the running server', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
     it.effect(
@@ -60,7 +60,7 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
       300_000,
     )
 
-    // Breaker finding B7 (plans/work/true-hmr.md): an editor's atomic save (write a temporary file, rename it over the
+    // Breaker finding B7 (verification/bench/hmr/README.md): an editor's atomic save (write a temporary file, rename it over the
     // source) blinded Node's recursive watch on Linux after the first rename, so the second save was never served.
     it.effect(
       'a built-in on the default hot server saved by an atomic rename-save twice serves both edits',
@@ -153,7 +153,7 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
             served.failure('the health entry to be answered'),
           )
 
-          // Breaker finding B8 (plans/work/true-hmr.md): a file the plugin imports lazily evaluates only in the apply, where
+          // Breaker finding B8 (verification/bench/hmr/README.md): a file the plugin imports lazily evaluates only in the apply, where
           // its throw was a defect. It ended the watch of every built-in, silently, and no later save was ever served.
           yield* metadata.write(
             `${metadata.original}\nif (globalThis.process.env['NOTRECODE_TEST_HOT_NONCE'] === ${JSON.stringify(served.nonce)}) throw new Error('hot probe evaluation')\n`,
@@ -180,7 +180,7 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
       300_000,
     )
 
-    // Breaker finding B1 (plans/work/true-hmr.md): one save of a good and a broken built-in kept both out, under one
+    // Breaker finding B1 (verification/bench/hmr/README.md): one save of a good and a broken built-in kept both out, under one
     // health entry naming both, which no later save ever answered.
     it.effect(
       'a save mixing a good and a broken built-in serves the good one at once; only the broken one is reported, and its fix answers it',
@@ -311,7 +311,7 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
       300_000,
     )
 
-    // Finding B4 (plans/work/true-hmr.md): a package that carries its own built-in entry (`./builtin`, loaded outside
+    // Finding B4 (verification/bench/hmr/README.md): a package that carries its own built-in entry (`./builtin`, loaded outside
     // `loadPlugin`) was neither watched nor reloaded by --hot.
     it.effect(
       'a built-in that carries its own entry (diagrams) reloads under --hot like the others',

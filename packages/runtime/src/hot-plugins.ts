@@ -11,7 +11,7 @@ import { distributedBuiltinIds, distributionEntryFiles } from './distribution-en
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
 /**
- * `notre serve --hot` (plans/work/true-hmr.md S2): a built-in plugin's server source edited in a checkout reloads in the
+ * `notre serve --hot` (docs/guide/hot-reload.md): a built-in plugin's server source edited in a checkout reloads in the
  * running process, make-before-break like a plugin file (architecture rule 6).
  *
  * A built-in's code comes from `loadPlugin(<package>)`, a native `import()` Node caches for the life of the process. Here

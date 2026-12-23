@@ -9,7 +9,7 @@ import { platform, setupLeft, startOwnedServe } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * True HMR, server side (plans/work/true-hmr.md S1, S2): a plugin's source edited under a running `notre serve` is live
+ * True HMR, server side (docs/guide/hot-reload.md): a plugin's source edited under a running `notre serve` is live
  * within seconds in the same process. The page that is open keeps its connection and never reloads, a turn streaming
  * through the edit finishes, and the server's pid never changes. An edit whose setup fails keeps the version that serves
  * and is reported in `notre health list`; the next save that loads replaces it.

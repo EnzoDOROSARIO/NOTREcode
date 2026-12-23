@@ -9,7 +9,7 @@ const silent = FileSystem.WatchBackend.of({
 })
 
 /**
- * Breaker finding B7 (plans/work/true-hmr.md): Node's recursive `fs.watch` keeps the replaced inode after an editor's
+ * Breaker finding B7 (verification/bench/hmr/README.md): Node's recursive `fs.watch` keeps the replaced inode after an editor's
  * atomic save and stops reporting that path on Linux. The tree watcher watches each directory non-recursively instead,
  * so a rename into a watched directory is an event on that directory however often the file is replaced, and a new
  * directory is watched when it appears.

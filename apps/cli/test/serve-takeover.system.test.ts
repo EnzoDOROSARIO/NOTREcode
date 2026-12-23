@@ -426,7 +426,7 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
  * plugins/agent-runtimes/src/turn.ts): its CLI waits on the server's stdin for the answer. Parked on a Write approval, it
  * stays with the old server through a restart; the approval given to the new one is recorded in the journal the old one
  * drives the run from, so the turn runs once, the approval is applied once, and the CLI child is never killed
- * (plans/work/true-hmr.md R8).
+ * (verification/bench/hmr/README.md R8).
  */
 const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
   Effect.gen(function* () {
