@@ -432,6 +432,11 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       const turn = served || own === undefined ? request : { ...input, model: own }
       return yield* handoff({ ...turn, agent: harness, profile: named })
     }
+    if (input.isolation !== undefined)
+      return yield* new AgentLoopFailure({
+        message: 'the native loop cannot run a turn apart from the skills and instructions of this installation, so no turn was started',
+        hint: 'Name a model of Claude Code, Codex or OpenCode, which can.',
+      })
     // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
     // running it here under a login nobody checked.
     if (input.execution !== undefined)

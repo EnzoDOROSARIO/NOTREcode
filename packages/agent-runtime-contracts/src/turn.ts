@@ -3,6 +3,7 @@ import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { Schema } from 'effect'
 import { Count } from './count.ts'
+import { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 
 /** What one CLI process produced. Thread messages are the durable output; this is the process activity's journal entry. */
 export const ExternalProcessResult = Schema.Struct({
@@ -151,6 +152,8 @@ export const ExternalTurnInput = Schema.Struct({
    * the CLI appends it to its own system prompt. Absent when the turn names no profile or the profile has none.
    */
   instructions: Schema.optionalKey(Schema.String),
+  /** What this turn is kept away from (`agent.run { isolation }`), frozen when it was claimed so a replay keeps it. */
+  isolation: Schema.optionalKey(TurnIsolation),
 })
 export type ExternalTurnInput = typeof ExternalTurnInput.Type
 

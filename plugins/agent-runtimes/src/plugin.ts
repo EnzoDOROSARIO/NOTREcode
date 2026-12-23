@@ -921,7 +921,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const body = (input: ExternalTurnInput) =>
         Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input)).pipe(
           Effect.tapError(() =>
-            definition.handoverRetry === 'auto'
+            definition.handoverRetry === 'auto' && input.isolation === undefined
               ? Effect.flatMap(RunScope, scope => Effect.asVoid(Effect.forkIn(resumeAfterLoss(sources, { runId: scope.runId }), forkScope)))
               : Effect.void,
           ),
@@ -935,10 +935,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * while that turn was finishing joined it after its prompt was read, and a wake run reads no new input (owner
        * 2026-12-11: such a message waited, unanswered, until the next message). Only input past the settled turn's prompt
        * (`through`) counts, so a turn that failed on its own prompt is not started again. A refused start goes on to
-       * `resumeLatest`, which tells the thread why and keeps the input for the next try.
+       * `resumeLatest`, which tells the thread why and keeps the input for the next try. An isolated turn is one turn:
+       * nothing follows it, since what followed would run with the profile and the tools it was kept from.
        */
       const followUp = (settled: { readonly turn: ExternalTurnInput; readonly state: string; readonly at: number }) =>
         Effect.gen(function* () {
+          if (settled.turn.isolation !== undefined) return
           const kernel = yield* Kernel
           const { turn } = settled
           const messages = yield* liveGoalRounds(
@@ -982,7 +984,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // An archived thread refuses every turn, so reading it only failed again at each pass (2026-12-20).
           if ((yield* kernel.invoke(threadsGet, { thread: latest.threadId })).archivedAt !== null) return yield* settled
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
-          if (Option.isNone(turn)) return yield* settled
+          if (Option.isNone(turn) || turn.value.isolation !== undefined) return yield* settled
           if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id })))
             return yield* settled
           const messages = yield* liveGoalRounds(
@@ -1291,7 +1293,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const instructions = profile?.instructions ?? ''
           const carried: typeof ExternalTurnInput.Type = input.profile === undefined ? basedTurn : { ...basedTurn, profile: input.profile }
           const briefed: typeof ExternalTurnInput.Type = instructions === '' ? carried : { ...carried, instructions }
-          const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...briefed, strictQuota: true } : briefed
+          const held: typeof ExternalTurnInput.Type = input.isolation === undefined ? briefed : { ...briefed, isolation: input.isolation }
+          const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...held, strictQuota: true } : held
           // A fan-out child (`swarm.run`'s task, a delegated child) is journaled under the caller's run, as a native turn is:
           // without it `runs.children` misses this turn and the thread list cannot nest it under its coordinator.
           const parent = input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }

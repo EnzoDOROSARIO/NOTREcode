@@ -454,6 +454,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       scope: { thread: input.threadId },
       correlationId: runId,
     }
+    const isolation = input.isolation
+    if (isolation !== undefined && deps.protocol.isolated === undefined)
+      return yield* new ExternalAgentFailure({
+        message: `${deps.protocol.id} cannot run a turn apart from the skills and instructions of its profile, so this turn was not started`,
+        hint: 'Run it on an account whose CLI can: Claude Code, Codex or OpenCode.',
+      })
     /**
      * The model this turn runs, frozen when it was claimed: the caller's explicit choice, else the thread's own setting,
      * else the model this runtime's profile configures. A CLI takes one id of its own provider, so another provider's
@@ -496,7 +502,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * A CLI gets no agent-loop context injection, and a goal only reached the native loop's turns: the brief opens every
      * turn, so a mail, a wake, a sweep or a person's message all carry the goal the thread is meant to be working on.
      */
-    const goals = yield* goalsBrief(input.threadId, as)
+    const goals = isolation === undefined ? yield* goalsBrief(input.threadId, as) : null
     if (goals !== null) prompt = `${goals}\n\n${prompt}`
     // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's. A
     // plain chat has no folder, and its workspace refuses to name one; its CLI runs in the chat's own empty directory.
@@ -510,15 +516,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * not handed over — and the thread's own root is left out, because the CLI already starts in it. A worker run gets
      * none of them: those paths live on this machine.
      */
-    const projectDirectories = yield* kernel.invoke(projectsList, {}).pipe(
-      withInvocation(as),
-      Effect.map(listed => listed.projects.filter(project => project.path !== root.root).map(project => project.path)),
-      Effect.orElseSucceed(() => []),
-    )
+    const projectDirectories =
+      isolation === undefined
+        ? yield* kernel.invoke(projectsList, {}).pipe(
+            withInvocation(as),
+            Effect.map(listed => listed.projects.filter(project => project.path !== root.root).map(project => project.path)),
+            Effect.orElseSucceed(() => []),
+          )
+        : []
     // Only a full-access thread lets the CLI pass its own auto-approve flag. Without the approvals plugin nothing is
     // approved, so a turn that needs a tool is refused instead of running unasked.
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
-    const mode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
+    // An isolated turn takes no mode from its thread or the installation: it edits its own directory, or nothing, and asks nobody.
+    const threadMode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
+    const isolatedMode = isolation === 'workspace' ? 'auto-edit' : 'restricted'
+    const mode = isolation === undefined ? threadMode : isolatedMode
     const fullAccess = mode !== 'restricted' && isFullAccess(mode)
     /**
      * The mode this turn hands the CLI, `null` when nothing named one: the one thing that tells a permission ask nobody
@@ -537,57 +549,58 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
      * twice. A cancel while it waits answers no.
      */
-    const askMissed = !approvalsLoaded
-      ? undefined
-      : (request: PermissionRequest) =>
-          Effect.gen(function* () {
-            const asked = {
-              tool: request.tool,
-              input: request.input,
-              cwd: root.root,
-              agent: input.agent,
-              account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
-            }
-            const reason = askedReason({ agent: input.agent, request, root: root.root })
-            const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
-            // "Allow for this thread" is a stored row: a server that took this thread over still honours it (R7).
-            if ((yield* deps.remembered.find(rememberKey)) !== undefined) return true
-            // The card points at the call's row (its command or diff), as the agent loop's own approvals do.
-            const announce = Effect.flatMap(Ref.get(step), current =>
-              deps.publish({
-                _tag: 'ApprovalNeeded',
-                runId,
-                threadId: input.threadId,
-                step: current + 1,
-                callId: request.callId,
-                reason,
-              }),
-            )
-            const decision = yield* Effect.andThen(
-              announce,
-              awaitApproval(reason, {
-                key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
-                request: { ...asked, callId: request.callId },
-                live: true,
-                // The CLI that asked died (its keeper was killed): the card is withdrawn instead of waiting for an answer that
-                // can reach nobody, and the turn reports the cut.
-                settledElsewhere:
-                  request.gone === undefined
-                    ? undefined
-                    : Effect.as(request.gone, {
-                        by: 'agent-runtimes',
-                        rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
-                      }),
-              }),
-            ).pipe(
-              Effect.provideService(RunScope, scope),
-              Effect.catch(() => Effect.succeed(undefined)),
-            )
-            if (decision?._tag !== 'Approved') return false
-            if (decision.remember === 'thread') yield* deps.remembered.keep(rememberKey, decision.by)
+    const askMissed =
+      !approvalsLoaded || isolation !== undefined
+        ? undefined
+        : (request: PermissionRequest) =>
+            Effect.gen(function* () {
+              const asked = {
+                tool: request.tool,
+                input: request.input,
+                cwd: root.root,
+                agent: input.agent,
+                account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
+              }
+              const reason = askedReason({ agent: input.agent, request, root: root.root })
+              const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
+              // "Allow for this thread" is a stored row: a server that took this thread over still honours it (R7).
+              if ((yield* deps.remembered.find(rememberKey)) !== undefined) return true
+              // The card points at the call's row (its command or diff), as the agent loop's own approvals do.
+              const announce = Effect.flatMap(Ref.get(step), current =>
+                deps.publish({
+                  _tag: 'ApprovalNeeded',
+                  runId,
+                  threadId: input.threadId,
+                  step: current + 1,
+                  callId: request.callId,
+                  reason,
+                }),
+              )
+              const decision = yield* Effect.andThen(
+                announce,
+                awaitApproval(reason, {
+                  key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
+                  request: { ...asked, callId: request.callId },
+                  live: true,
+                  // The CLI that asked died (its keeper was killed): the card is withdrawn instead of waiting for an answer that
+                  // can reach nobody, and the turn reports the cut.
+                  settledElsewhere:
+                    request.gone === undefined
+                      ? undefined
+                      : Effect.as(request.gone, {
+                          by: 'agent-runtimes',
+                          rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                        }),
+                }),
+              ).pipe(
+                Effect.provideService(RunScope, scope),
+                Effect.catch(() => Effect.succeed(undefined)),
+              )
+              if (decision?._tag !== 'Approved') return false
+              if (decision.remember === 'thread') yield* deps.remembered.keep(rememberKey, decision.by)
 
-            return true
-          })
+              return true
+            })
     /** A full-access thread lets a call run unasked; only a request no turn was there to answer still asks (`askMissed`). */
     const askPermission = fullAccess ? undefined : askMissed
     /** Whether this CLI can ask that person mid-turn: a permission prompt, an app-server, or Codex's app-server under a mode that asks. */
@@ -604,113 +617,114 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionsLoaded = Option.isSome(yield* Effect.option(kernel.operation(questionsAsk.id)))
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
-    const askQuestion = questionsLoaded
-      ? (questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) =>
-          Effect.gen(function* () {
-            const single = questions.length === 1
-            const specs = questions.map(question => ({
-              // One question keeps the asker's name in the prompt the card and inbox show; a batch carries headers.
-              question: single ? `${input.agent} asks: ${question.question}` : question.question,
-              ...(question.header === undefined ? {} : { header: question.header }),
-              options: question.options,
-              ...(question.multiSelect === true ? { multiSelect: true } : {}),
-              allowCustom: question.allowCustom,
-              ...(question.preview === undefined ? {} : { preview: question.preview }),
-            }))
-            const asked = specs[0]?.question ?? `${input.agent} asks: question`
-            const blank = questions.map((): CliAnswer => unanswered)
-            const answer = yield* Deferred.make<ReadonlyArray<CliAnswer>>()
-            const stored = yield* Deferred.make<void>()
-            const storedQuestions = yield* Ref.make<ReadonlyArray<{ readonly id: string }>>([])
-            const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
-              Effect.provideService(QuestionStored, question =>
-                Ref.updateAndGet(storedQuestions, rows => [...rows, { id: question.id }]).pipe(
-                  Effect.flatMap(rows => (rows.length < specs.length ? Effect.void : Deferred.succeed(stored, undefined))),
+    const askQuestion =
+      questionsLoaded && isolation === undefined
+        ? (questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) =>
+            Effect.gen(function* () {
+              const single = questions.length === 1
+              const specs = questions.map(question => ({
+                // One question keeps the asker's name in the prompt the card and inbox show; a batch carries headers.
+                question: single ? `${input.agent} asks: ${question.question}` : question.question,
+                ...(question.header === undefined ? {} : { header: question.header }),
+                options: question.options,
+                ...(question.multiSelect === true ? { multiSelect: true } : {}),
+                allowCustom: question.allowCustom,
+                ...(question.preview === undefined ? {} : { preview: question.preview }),
+              }))
+              const asked = specs[0]?.question ?? `${input.agent} asks: question`
+              const blank = questions.map((): CliAnswer => unanswered)
+              const answer = yield* Deferred.make<ReadonlyArray<CliAnswer>>()
+              const stored = yield* Deferred.make<void>()
+              const storedQuestions = yield* Ref.make<ReadonlyArray<{ readonly id: string }>>([])
+              const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
+                Effect.provideService(QuestionStored, question =>
+                  Ref.updateAndGet(storedQuestions, rows => [...rows, { id: question.id }]).pipe(
+                    Effect.flatMap(rows => (rows.length < specs.length ? Effect.void : Deferred.succeed(stored, undefined))),
+                  ),
                 ),
-              ),
-              Effect.provideService(AskedOnRunCard, true),
-              Effect.provideService(AskedForCall, callId),
-              withInvocation(as),
-              Effect.map((outcome): ReadonlyArray<CliAnswer> => {
-                // A wholly withdrawn ask reads as no answer (the person skipped it); in a partly answered batch the rest are named.
-                const given = outcome.answers.some(entry => entry.status === 'answered')
-                return outcome.answers.map(entry =>
-                  entry.status === 'withdrawn'
-                    ? given
-                      ? { selected: [], custom: null, withdrawn: true }
-                      : unanswered
-                    : { selected: entry.selected, custom: entry.custom },
-                )
-              }),
-              Effect.catch(() => Effect.succeed(blank)),
-              Effect.flatMap(answered => Deferred.succeed(answer, answered)),
-              Effect.forkChild,
-            )
-            // Park only once every question of the ask is stored: the card reads them as soon as the run waits, and reads them
-            // once. Parked on the first, a card decided at once gave the later ones an empty answer instead of `withdrawn`.
-            yield* Effect.raceFirst(Fiber.await(asking), Deferred.await(stored))
-            const request = {
-              tool: cliQuestionTool,
-              input: { question: asked, options: (questions[0]?.options ?? []).map(option => option.label) },
-              cwd: root.root,
-              agent: input.agent,
-              account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
-            }
-            const wait = yield* Ref.updateAndGet(questionWaits, count => count + 1)
-            // Skip approves the wait: the person decided the question, so its older identical asks go with it.
-            const skipped = yield* awaitApproval(asked, {
-              key: `cli-question:${wait}:${approvalDigest(request).slice(0, 12)}`,
-              request,
-              live: true,
-              // A CLI that died takes its question with it: the wait ends unanswered, and the question is withdrawn below.
-              settledElsewhere: Effect.raceFirst(
-                Effect.as(Deferred.await(answer), { by: 'question' }),
-                gone === undefined
-                  ? Effect.never
-                  : Effect.as(gone, {
-                      by: 'agent-runtimes',
-                      rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
-                    }),
-              ),
-            }).pipe(
-              Effect.provideService(RunScope, scope),
-              Effect.map(decision => decision._tag === 'Approved'),
-              Effect.orElseSucceed(() => false),
-            )
-            const answered = yield* Deferred.poll(answer)
-            if (Option.isSome(answered)) return yield* answered.value
-            yield* Fiber.interrupt(asking)
-            const open = yield* kernel.invoke(questionsList, { threadId: input.threadId }).pipe(
-              withInvocation(as),
-              Effect.orElseSucceed(() => []),
-            )
-            // Withdrawing one question of a batch withdraws the whole ask: match every question of this ask, not only the
-            // first (a first already answered elsewhere leaves its siblings open).
-            for (const left of open.filter(row => specs.some(spec => spec.question === row.question)))
-              yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
-            // What was already answered stands: the rest read as withdrawn, never as an empty answer that hides the answer given.
-            const rows = yield* kernel.invoke(questionsList, { threadId: input.threadId, status: 'all' }).pipe(
-              withInvocation(as),
-              Effect.orElseSucceed(() => []),
-            )
-            const storedIds = yield* Ref.get(storedQuestions)
+                Effect.provideService(AskedOnRunCard, true),
+                Effect.provideService(AskedForCall, callId),
+                withInvocation(as),
+                Effect.map((outcome): ReadonlyArray<CliAnswer> => {
+                  // A wholly withdrawn ask reads as no answer (the person skipped it); in a partly answered batch the rest are named.
+                  const given = outcome.answers.some(entry => entry.status === 'answered')
+                  return outcome.answers.map(entry =>
+                    entry.status === 'withdrawn'
+                      ? given
+                        ? { selected: [], custom: null, withdrawn: true }
+                        : unanswered
+                      : { selected: entry.selected, custom: entry.custom },
+                  )
+                }),
+                Effect.catch(() => Effect.succeed(blank)),
+                Effect.flatMap(answered => Deferred.succeed(answer, answered)),
+                Effect.forkChild,
+              )
+              // Park only once every question of the ask is stored: the card reads them as soon as the run waits, and reads them
+              // once. Parked on the first, a card decided at once gave the later ones an empty answer instead of `withdrawn`.
+              yield* Effect.raceFirst(Fiber.await(asking), Deferred.await(stored))
+              const request = {
+                tool: cliQuestionTool,
+                input: { question: asked, options: (questions[0]?.options ?? []).map(option => option.label) },
+                cwd: root.root,
+                agent: input.agent,
+                account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
+              }
+              const wait = yield* Ref.updateAndGet(questionWaits, count => count + 1)
+              // Skip approves the wait: the person decided the question, so its older identical asks go with it.
+              const skipped = yield* awaitApproval(asked, {
+                key: `cli-question:${wait}:${approvalDigest(request).slice(0, 12)}`,
+                request,
+                live: true,
+                // A CLI that died takes its question with it: the wait ends unanswered, and the question is withdrawn below.
+                settledElsewhere: Effect.raceFirst(
+                  Effect.as(Deferred.await(answer), { by: 'question' }),
+                  gone === undefined
+                    ? Effect.never
+                    : Effect.as(gone, {
+                        by: 'agent-runtimes',
+                        rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                      }),
+                ),
+              }).pipe(
+                Effect.provideService(RunScope, scope),
+                Effect.map(decision => decision._tag === 'Approved'),
+                Effect.orElseSucceed(() => false),
+              )
+              const answered = yield* Deferred.poll(answer)
+              if (Option.isSome(answered)) return yield* answered.value
+              yield* Fiber.interrupt(asking)
+              const open = yield* kernel.invoke(questionsList, { threadId: input.threadId }).pipe(
+                withInvocation(as),
+                Effect.orElseSucceed(() => []),
+              )
+              // Withdrawing one question of a batch withdraws the whole ask: match every question of this ask, not only the
+              // first (a first already answered elsewhere leaves its siblings open).
+              for (const left of open.filter(row => specs.some(spec => spec.question === row.question)))
+                yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
+              // What was already answered stands: the rest read as withdrawn, never as an empty answer that hides the answer given.
+              const rows = yield* kernel.invoke(questionsList, { threadId: input.threadId, status: 'all' }).pipe(
+                withInvocation(as),
+                Effect.orElseSucceed(() => []),
+              )
+              const storedIds = yield* Ref.get(storedQuestions)
 
-            const byId = new Map(rows.map(row => [row.id, row] as const))
-            const settled = storedIds.map((storedRow): CliAnswer => {
-              const row = byId.get(storedRow.id)
-              if (row?.status === 'answered') return { selected: row.answer?.selected ?? [], custom: row.answer?.custom ?? null }
-              if (row?.status === 'skipped') return { selected: [], custom: null }
-              if (row === undefined) return { selected: [], custom: null, withdrawn: true }
-              return { selected: [], custom: null, withdrawn: row.status === 'withdrawn' }
+              const byId = new Map(rows.map(row => [row.id, row] as const))
+              const settled = storedIds.map((storedRow): CliAnswer => {
+                const row = byId.get(storedRow.id)
+                if (row?.status === 'answered') return { selected: row.answer?.selected ?? [], custom: row.answer?.custom ?? null }
+                if (row?.status === 'skipped') return { selected: [], custom: null }
+                if (row === undefined) return { selected: [], custom: null, withdrawn: true }
+                return { selected: [], custom: null, withdrawn: row.status === 'withdrawn' }
+              })
+              const given = settled.some(entry => entry.selected.length > 0 || entry.custom !== null)
+              return specs.map((_, index) => {
+                const entry = settled[index] ?? unanswered
+                // A wholly withdrawn ask reads as no answer; in a partly answered batch the rest are named `withdrawn`.
+                return given ? entry : entry.withdrawn === true ? unanswered : entry
+              })
             })
-            const given = settled.some(entry => entry.selected.length > 0 || entry.custom !== null)
-            return specs.map((_, index) => {
-              const entry = settled[index] ?? unanswered
-              // A wholly withdrawn ask reads as no answer; in a partly answered batch the rest are named `withdrawn`.
-              return given ? entry : entry.withdrawn === true ? unanswered : entry
-            })
-          })
-      : undefined
+        : undefined
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     /** The account the thread's latest marker names for the session: a session carried to another account is marked again. */
     const markedAccount = yield* Ref.make<string | null>(input.sessionAccount ?? null)
@@ -1493,7 +1507,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       )
     }
 
-    const isolate = deps.globalInstructions ? undefined : deps.protocol.withoutGlobalInstructions
+    const isolated = deps.protocol.isolated
+    const withoutGlobal = deps.globalInstructions ? undefined : deps.protocol.withoutGlobalInstructions
+    const isolate = isolation === undefined || isolated === undefined ? withoutGlobal : (scratch: string) => isolated(isolation, scratch)
+    // Its process ends with the turn: a session kept warm for the thread would be a CLI nobody uses again.
+    const warmSessions = isolation === undefined ? deps.warmSessions : null
 
     /**
      * The environment that keeps a local CLI off the person's global instructions, in a directory removed however the
@@ -1629,19 +1647,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       )
       const wake = options.cut === null ? input.wake : undefined
       const asked = options.cut?.lines ?? (wake === undefined ? ExternalThreadHistory.linesOf(history, range) : [])
-      const messages = (deps.warmSessions === null ? [] : asked).map((line, index) => ({
+      const messages = (warmSessions === null ? [] : asked).map((line, index) => ({
         uuid: line.uuid,
         text: index === 0 ? options.withContinuation(line.text) : line.text,
         images: line.pictures.flatMap(picture => written.get(picture.uri) ?? []),
       }))
-      const warm = deps.warmSessions
       const session =
-        warm === null || (messages.length === 0 && wake === undefined)
+        warmSessions === null || (messages.length === 0 && wake === undefined)
           ? undefined
           : {
               threadId: input.threadId,
               messages,
-              ...warm,
+              ...warmSessions,
               wake,
               cut: options.cut === null ? undefined : { ...options.cut.keeper, wake: input.wake },
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
@@ -1779,7 +1796,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const account = Option.isSome(record) ? record.value.account : start.account
         yield* runOn(account)
         yield* Ref.set(currentHost, 'local')
-        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, unansweredMs: 900_000, maxWarmIdle: 1 }
+        const limits = warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, unansweredMs: 900_000, maxWarmIdle: 1 }
         // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
         // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
         // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI
@@ -1946,7 +1963,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const resumes = cut?.cut === undefined ? null : { keeper: cut.cut.keeper, lines: yield* cutLines(cut.cut) }
         // Only a warm session can be asked to go on. Without one (`claudeSessions` or keepers turned off across a restart,
         // the messages deleted) a plain CLI would get the whole prompt again: the turn ends as its CLI left it.
-        const warmHere = deps.warmSessions !== null && deps.keeperHome !== null && keptLocally(local)
+        const warmHere = warmSessions !== null && deps.keeperHome !== null && keptLocally(local)
         if (cut !== null && (!warmHere || resumes === null || resumes.lines.length === 0)) return cut
         /** The pictures this attempt hands over: the resumed messages' own, a steer's too. */
         const handed = resumes === null ? pictures : deps.protocol.images === true ? resumes.lines.flatMap(line => line.pictures) : []
@@ -2027,14 +2044,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // session's CLI outlives this turn and is reused while its launch stays the same, so its gateway names the
               // thread only: a run id would change the launch every turn and be stale on the next one.
               mcpGateway:
-                deps.mcpGateway === undefined
+                deps.mcpGateway === undefined || isolation !== undefined
                   ? undefined
                   : yield* McpGatewayServers.reachFrom(
                       deps.fileSystem,
-                      McpGatewayServers.forTurn(
-                        deps.mcpGateway,
-                        deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId },
-                      ),
+                      McpGatewayServers.forTurn(deps.mcpGateway, warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId }),
                       { project: root.root, threadId: input.threadId },
                     ),
               model: runModel,
@@ -2046,6 +2060,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               askMissed,
               askQuestion,
               editsAllowed: mode === 'auto-edit',
+              isolation: isolation ?? null,
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,
               // A worker's snapshot has none of the projects this machine's person added.
@@ -2074,6 +2089,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               return yield* new ExternalAgentFailure({
                 message: `${input.agent} cannot ask you about a call from a worker, so this ${mode} turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
                 hint: 'Sign a Codex account in on the machine that serves notrecode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its approval card.',
+              })
+            if (!local && isolation !== undefined)
+              return yield* new ExternalAgentFailure({
+                message: `an isolated turn runs only on this machine, and account ${leased.account ?? 'none'} lives on ${host}, so it was not started`,
+                hint: 'Use an account signed in on the machine that serves notrecode (`notre accounts list` shows where each one lives).',
               })
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
@@ -2557,7 +2577,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const storedSession = settled.value.sessionId
     const reportedFailure = settled.value.failure
     if (outcome.refusal === 'quota' && scope.mode === 'forward')
-      yield* deps.quotaSpent({ runId, threadId: input.threadId }).pipe(Effect.provideService(Kernel, kernel))
+      if (isolation === undefined) yield* deps.quotaSpent({ runId, threadId: input.threadId }).pipe(Effect.provideService(Kernel, kernel))
 
     if (outcome.planStop !== undefined)
       return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ threadId: input.threadId, agent: input.agent }) })

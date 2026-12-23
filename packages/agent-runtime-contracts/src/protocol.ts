@@ -4,6 +4,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import type { ExternalEvent } from './events.ts'
 import type { ExternalProtocolId } from './ids.ts'
+import type { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import type { ExternalAgentFailure } from './turn.ts'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 
@@ -111,6 +112,8 @@ export interface ExternalProtocolArgs {
    * store cannot take the lock that commits its turn.
    */
   readonly writableDirs?: ReadonlyArray<string>
+  /** The turn is isolated: the CLI starts with the switches that keep its profile's skills, plugins and instructions out. */
+  readonly isolation?: TurnIsolation | null
 }
 
 /** One call a CLI asks permission for on its own stdin protocol: the request to answer, and the row's call. */
@@ -281,6 +284,11 @@ export interface ExternalProtocol {
    * another config directory. Absent when the CLI has no such switch (Codex always reads `$CODEX_HOME/AGENTS.md`).
    */
   readonly withoutGlobalInstructions?: (scratch: string) => Readonly<Record<string, string>>
+  /**
+   * The environment an isolated turn (`ExternalProtocolArgs.isolation`) starts with, `{}` when its flags say it all;
+   * `scratch` is an empty directory the attempt owns. Absent: the CLI cannot be isolated, and such a turn is refused.
+   */
+  readonly isolated?: (isolation: TurnIsolation, scratch: string) => Readonly<Record<string, string>>
   /**
    * The environment that hands the CLI notrecode's MCP gateway, for a CLI that takes an MCP server only from its
    * environment (OpenCode's inline config). Absent when `args` carries the gateway or the CLI takes no MCP config.

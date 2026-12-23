@@ -75,6 +75,7 @@
     "./ui-contribution": "./src/ui-contribution.ts",
     "./ui-host": "./src/ui-host.ts",
     "./ui-host-builtin": "./src/ui-host-builtin.ts",
+    "./turn-isolation": "./src/turn-isolation.ts",
     "./usage": "./src/usage.ts",
     "./usage-purpose": "./src/usage-purpose.ts",
     "./which": "./src/which.ts",

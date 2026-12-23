@@ -678,7 +678,25 @@ const claudeDirectories = (input: ExternalProtocolArgs) =>
     ? []
     : ['--add-dir', ...input.directories]
 
-const claudeArgs = (input: ExternalProtocolArgs) => [
+/** Isolation decides what the turn may do, whatever mode the caller asked for: no full access, nobody to ask. */
+const heldByIsolation = (input: ExternalProtocolArgs): ExternalProtocolArgs =>
+  input.isolation == null ? input : { ...input, fullAccess: false, editsAllowed: input.isolation === 'workspace', asks: null, readInput: false }
+
+/**
+ * Claude Code isolated: `--safe-mode` leaves out CLAUDE.md, skills, plugins, hooks and MCP servers and keeps the login.
+ * A judge gets no tool at all. A contestant edits its own directory, and its shell runs in the CLI's sandbox, which
+ * refuses a write anywhere else and refuses to start where the machine has no sandbox (measured 2026-12-23).
+ */
+const claudeIsolatedArgs = (isolation: ExternalProtocolArgs['isolation']) => {
+  if (isolation == null) return []
+  if (isolation === 'no-tools') return ['--safe-mode', '--tools', '']
+  const sandbox = { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true }
+  return ['--safe-mode', '--settings', JSON.stringify({ sandbox })]
+}
+
+const claudeArgs = (asked: ExternalProtocolArgs) => claudeArgsOf(heldByIsolation(asked))
+
+const claudeArgsOf = (input: ExternalProtocolArgs) => [
   '-p',
   '--output-format',
   'stream-json',
@@ -688,7 +706,8 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   // A subagent's own subagents (depth 2 and deeper) stream only with this flag, keyed by the inner `Agent` call.
   '--forward-subagent-text',
   '--permission-mode',
-  claudePermissionMode(input.fullAccess, input.asks),
+  input.isolation === 'workspace' ? 'acceptEdits' : claudePermissionMode(input.fullAccess, input.asks),
+  ...claudeIsolatedArgs(input.isolation),
   ...(input.asks != null || input.readInput === true ? ['--permission-prompt-tool', 'stdio'] : []),
   ...claudeDirectories(input),
   ...claudeGatewayArgs(input.mcpGateway),
@@ -898,6 +917,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
   // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
   withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
+  isolated: () => ({}),
 }
 
 /** Claude Code's own subagent tools (`Agent`, and `Task` on older CLIs): each runs inside Claude Code with a 5-minute prompt cache. */
@@ -1007,11 +1027,34 @@ const codexSandboxArgs = (input: ExternalProtocolArgs): ReadonlyArray<string> =>
   return ['--sandbox', 'read-only']
 }
 
-const codexArgs = (input: ExternalProtocolArgs) => [
+/** Every Codex tool a judge must not have: with these off and web search disabled, the request carries no tool (measured 2026-12-23). */
+const codexToolFeatures = ['apps', 'code_mode', 'goals', 'image_generation', 'multi_agent', 'shell_tool', 'tool_suggest', 'unified_exec', 'view_image'] as const
+
+/**
+ * Codex isolated: no `config.toml`, rules, skills, plugins, memories or project AGENTS.md, and no session file left. It
+ * has no switch for the AGENTS.md of its own profile (`keptUnderIsolation`).
+ */
+const codexIsolatedArgs = (isolation: ExternalProtocolArgs['isolation']) => {
+  if (isolation == null) return []
+  const off = ['hooks', 'memories', 'plugins', ...(isolation === 'no-tools' ? codexToolFeatures : [])]
+  const settings = [
+    'approval_policy="never"',
+    'skills.include_instructions=false',
+    'project_doc_max_bytes=0',
+    ...off.map(feature => `features.${feature}=false`),
+    ...(isolation === 'no-tools' ? ['web_search="disabled"', 'tools.update_plan.enabled=false', 'tools.experimental_request_user_input.enabled=false'] : []),
+  ]
+  return ['--ignore-user-config', '--ignore-rules', '--ephemeral', ...settings.flatMap(setting => ['-c', setting])]
+}
+
+const codexArgs = (asked: ExternalProtocolArgs) => codexArgsOf(heldByIsolation(asked))
+
+const codexArgsOf = (input: ExternalProtocolArgs) => [
   'exec',
   '--json',
   '--skip-git-repo-check',
   ...codexSandboxArgs(input),
+  ...codexIsolatedArgs(input.isolation),
   ...codexConfigArgs({ gateway: input.mcpGateway, effort: input.effort, instructions: input.instructions }),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),
@@ -1040,6 +1083,7 @@ export const codexProtocol: ExternalProtocol = {
   // An ask-mode turn of this runtime runs on the app-server, which asks its questions on the thread.
   asksQuestions: true,
   prepareLaunch: ensureCodexHookTrust,
+  isolated: () => ({}),
 }
 
 /** The protocol adapters this package ships; a distribution registers its own beside them. */

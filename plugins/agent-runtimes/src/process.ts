@@ -32,6 +32,7 @@ import {
   type ExternalPermissionAsk,
   type ExternalPermissionPrompt,
   type ExternalProtocol,
+  type ExternalProtocolArgs,
   type McpGatewayServer,
   PermissionAnswers,
 } from '@notrecode/agent-runtime-contracts/protocol'
@@ -493,6 +494,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
     | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
+  /** What the turn is kept away from (`ExternalProtocolArgs.isolation`); nothing when null or absent. */
+  readonly isolation?: ExternalProtocolArgs['isolation']
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
   readonly freshTurnHint?: string | undefined
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
@@ -639,7 +642,7 @@ export const runExternalProcess = <E>(
       const prompt = stdin === null || (ask === undefined && askQuestion === undefined) ? undefined : request.protocol.permissionPrompt
       // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
       // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
-      const writableDirs = request.editsAllowed === true && !fullAccess ? yield* vcsStoreDirs(request.cwd) : []
+      const writableDirs = request.editsAllowed === true && !fullAccess && request.isolation == null ? yield* vcsStoreDirs(request.cwd) : []
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,
@@ -655,6 +658,7 @@ export const runExternalProcess = <E>(
         editsAllowed: request.editsAllowed === true,
         readInput: prompt !== undefined,
         writableDirs,
+        isolation: request.isolation ?? null,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease

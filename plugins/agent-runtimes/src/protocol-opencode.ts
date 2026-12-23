@@ -143,6 +143,16 @@ const opencodeArgs = (input: ExternalProtocolArgs) => [
   ...(input.images ?? []).flatMap(image => ['--file', image.path]),
 ]
 
+/**
+ * What an isolated OpenCode turn may do. It has no shell sandbox, so a contestant gets the file tools alone, held to its
+ * own directory by `external_directory`; a judge gets no tool. That limit is the repository around the directory when
+ * there is one, so the caller's directory stands alone (measured 2026-12-23, opencode 2.6.6).
+ */
+const isolatedPermissions = {
+  'no-tools': { '*': 'deny' },
+  workspace: { '*': 'deny', read: 'allow', edit: 'allow', write: 'allow', glob: 'allow', grep: 'allow', external_directory: 'deny' },
+} as const
+
 /** `opencode run --format json [--model <provider/model>[#<level>]] --standalone [--session <id>] [--file <image>…]`, prompt on stdin. */
 export const opencodeProtocol: ExternalProtocol = {
   id: opencodeProtocolId,
@@ -156,6 +166,13 @@ export const opencodeProtocol: ExternalProtocol = {
   // OpenCode reads its global AGENTS.md from its config directory (and `~/.claude/CLAUDE.md` when that is missing); its
   // login lives in the data directory, so an empty config directory keeps the account and drops the instructions.
   withoutGlobalInstructions: scratch => ({ OPENCODE_CONFIG_DIR: scratch, OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1' }),
+  isolated: (isolation, scratch) => ({
+    OPENCODE_CONFIG_DIR: scratch,
+    OPENCODE_DISABLE_CLAUDE_CODE: '1',
+    OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
+    OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: isolatedPermissions[isolation] }),
+  }),
   // OpenCode's tool names and inputs (`shell` is the newer `bash`; a file is `filePath`, or `path` in newer releases).
   toolViews: [
     { tool: 'bash', label: 'Run', summary: ['{input.command}'], activity: cliActivity.ran },

@@ -5,6 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
 import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
@@ -225,6 +226,10 @@ export const agentRun = defineOperation({
     execution: Schema.optionalKey(ExecutionBinding).annotate({
       description:
         'Run the turn as one named account on the fleet worker that holds it (`{ workerId, account, model }`). A binding is served by an external CLI runtime only: the native loop, another account, another worker and the CLI’s ambient login are all refused instead of used.',
+    }),
+    isolation: Schema.optionalKey(TurnIsolation).annotate({
+      description:
+        'Run this one turn apart from the skills, instructions and settings of its account profile and of the thread: `workspace` works in its own folder alone, `no-tools` only answers. An external CLI that cannot do it refuses the turn. Ignored when the call joins an active turn.',
     }),
     wait: Schema.optionalKey(Schema.Boolean),
     /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
