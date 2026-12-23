@@ -5,6 +5,7 @@ import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
+import { ProgramReaders } from './program-readers.ts'
 import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 import { TsconfigScope } from './tsconfig-scope.ts'
@@ -968,12 +969,14 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly root: string
   readonly records: Recorded
   readonly marks: ReadonlyArray<{ readonly path: string; readonly marks: ReadonlyArray<Mark> }>
+  /** The changed programs (`ProgramReaders`): the module that names one is often not the one that starts it. */
+  readonly programs: ReadonlyArray<string>
   /** With a trace, the in-process reads are known: only a source that reads out of the trace's sight counts. */
   readonly traced: boolean
   readonly text: (file: string) => Effect.Effect<string, never, Reads>
 }) {
   const readers = new Map<string, Set<string>>()
-  if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks))) return readers
+  if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks)) && Array.isReadonlyArrayEmpty(input.programs)) return readers
   const sources = new Set<string>()
   const loadedModules = new Set<string>()
   for (const [file, loaded] of input.records) {
@@ -987,6 +990,11 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
     input.traced && !untraced.test(text)
       ? []
       : input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
+  // Per source, the changed programs it names, and the sources that can start a process.
+  const names = ProgramReaders.namesPrograms({ changed: input.programs, text: file => input.text(absolute(input.root, file)) })
+  const naming = new Map<string, ReadonlySet<string>>()
+  const spawning = new Set<string>()
+  const relative = (source: string) => source.slice(input.root.replace(/\/+$/, '').length + 1)
   // The text with its comments is asked first, and only a source it marks is parsed to ask its code: parsing every loaded
   // module took 14.8 of the selection's 26.7 s on a 12-thread Linux host (2026-12-23).
   yield* Effect.forEach(
@@ -994,16 +1002,24 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
     source =>
       Effect.gen(function* () {
         const text = yield* input.text(source)
-        if (Array.isReadonlyArrayEmpty(markedBy(text))) return
-        const paths = markedBy(yield* codeOf({ path: source, text }))
+        if (untraced.test(text)) spawning.add(source)
+        const starts =
+          Array.isReadonlyArrayNonEmpty(input.programs) && readsCheckout.test(text) && (yield* names({ path: relative(source), code: text })).size > 0
+        if (!starts && Array.isReadonlyArrayEmpty(markedBy(text))) return
+        const code = yield* codeOf({ path: source, text })
+        const paths = markedBy(code)
         if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
+        if (starts && readsCheckout.test(code)) naming.set(source, yield* names({ path: relative(source), code }))
       }),
     { concurrency: 32, discard: true },
   )
 
   for (const [file, loaded] of input.records) {
-    for (const source of [absolute(input.root, file), ...loaded]) {
-      for (const path of marked.get(source) ?? []) readers.set(file, (readers.get(file) ?? new Set<string>()).add(path))
+    const own = [absolute(input.root, file), ...loaded]
+    const starts = !input.traced || own.some(source => spawning.has(source))
+    for (const source of own) {
+      for (const path of [...(marked.get(source) ?? []), ...(starts ? (naming.get(source) ?? []) : [])])
+        readers.set(file, (readers.get(file) ?? new Set<string>()).add(path))
     }
   }
   return readers
@@ -1314,6 +1330,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     root,
     records: records.value.files,
     marks: fallbacks.map(path => ({ path, marks: namedMark(path) })),
+    programs: [],
     traced: false,
     text: input.text,
   })
@@ -1340,7 +1357,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...changes.filter(change => marked(change.path)).map(change => ({ path: change.path, marks: readerMarks(change.path, inertFieldsOf.get(change.path)) })),
     ...dataPaths.map(path => ({ path, marks: namedMark(path) })),
   ].filter(entry => entry.marks.length > 0)
-  const readers = yield* pathReaders({ root, records: records.value.files, marks, traced: Option.isSome(traced), text: input.text })
+  const programs = dataPaths.filter(ProgramReaders.isProgram)
+  const readers = yield* pathReaders({ root, records: records.value.files, marks, programs, traced: Option.isSome(traced), text: input.text })
   for (const [file, paths] of readers) because([file], `marks ${[...paths].join(', ')}`)
 
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)

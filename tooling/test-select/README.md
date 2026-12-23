@@ -110,6 +110,9 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
 any of them runs everything, so the config imports `@notrecode/host/heavy-runs`, never the whole package.
 
 A traced child process is invisible to the trace, which is why a data path's own name stays a reader mark beside it.
+A changed `.sh`, `.bash`, `.zsh` or `.py` also selects the files that run it at a distance
+(`plugins/project-checks/src/program-readers.ts`): a module they loaded names it, or names a program that names it, and
+anything they loaded can start a process.
 With a trace, a reader mark counts only in a source that reads out of the trace's sight (it spawns a process, starts a
 worker, or bundles with Vite, Rolldown or esbuild), and only in its code: comments are stripped before any mark is
 matched. Without that, on the 2026-12-13 research fold, a plugin scaffold spelling `README.md` (299 loaders) and a module
