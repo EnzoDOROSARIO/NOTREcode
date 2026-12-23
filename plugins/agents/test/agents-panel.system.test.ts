@@ -1,35 +1,23 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Agents panel (DSH's Agents › Directory) on the real dev app: a person creates an agent, gives it a brief and a
  * model, starts a thread from it and sends the first message, and that turn runs the agent (`agents.threads` lists the
- * thread, which only a turn naming the agent records). The composer's `@agent:` list offers it. On a phone the list
- * comes first and a row opens its editor. Screenshots under `plugins/agents/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
+ * thread, which only a turn naming the agent records). The composer's `@agent:` list offers it. A phone, where the editor
+ * replaces the list, is in `apps/web/test/card-boxes.system.test.ts`: a style rule hides the list. Screenshots under
+ * `plugins/agents/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 860 }
-const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const script = JSON.stringify([{ text: ['Reviewed: nothing breaks.'] }, { text: ['Noted.'] }])
 
-const Threads = Schema.fromJsonString(Schema.Struct({ total: Schema.Number, threads: Schema.Array(Schema.Struct({ threadId: Schema.String })) }))
-
-/** The app's own door, as the page's connection calls it. */
-const door = (page: Page) =>
-  Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
-
-    assert.isNotNull(server, 'the page carries its transport URL')
-    assert.isNotNull(token, 'the page carries its token')
-    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
-  })
+const Threads = Schema.Struct({ total: Schema.Number, threads: Schema.Array(Schema.Struct({ threadId: Schema.String })) })
 
 /** The panel, from the palette's generic panel opener. */
 const openAgents = (page: Page) =>
@@ -52,12 +40,11 @@ describe('web: the Agents panel', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openSession(script, {
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession(script, {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* (yield* FileSystem.FileSystem).makeDirectory(paths.artifacts, { recursive: true })
           const page = yield* open(desktop)
-          const call = yield* door(page)
           yield* openAgents(page)
           // The default agent, the seven role profiles and didi (owner round 51: the roles are agent profiles).
           yield* seeText(page, '#agents-panel [data-agents-count]', '9')
@@ -92,7 +79,7 @@ describe('web: the Agents panel', () => {
           yield* fill(page, '#message-draft', 'Review the parser change.')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Reviewed: nothing breaks.')
-          const used = Schema.decodeUnknownSync(Threads)(yield* call('agents.threads', { handle: 'code-reviewer' }))
+          const used = Schema.decodeUnknownSync(Threads)(yield* invoke('agents.threads', { handle: 'code-reviewer' }))
           assert.strictEqual(used.total, 1, 'the turn the new thread started ran @code-reviewer')
           yield* paths.shoot(page, 'started-thread-desktop.png')
 
@@ -112,21 +99,9 @@ describe('web: the Agents panel', () => {
           yield* seeVisible(page, `#agents-panel [data-agent-thread="${used.threads[0]?.threadId ?? ''}"]`, 20_000)
           yield* paths.shoot(page, 'threads-desktop.png')
 
-          // A phone: the list first, then the editor of the row it opens, and back.
-          const small = yield* open(phone)
-          yield* openAgents(small)
-          yield* paths.shoot(small, 'list-phone.png')
-          yield* clickOn(small, '#agents-panel [data-agent-row="code-reviewer"] [aria-current]')
-          yield* seeVisible(small, '#agents-panel [data-agent-title]', 20_000)
-          assert.isFalse(yield* Effect.promise(() => small.locator('#agents-panel [data-agents-list]').isVisible()), 'the editor replaces the list on a phone')
-          yield* paths.shoot(small, 'editor-phone.png')
-          yield* clickOn(small, '#agents-panel [data-agent-back]')
-          yield* seeVisible(small, '#agents-panel [data-agents-list]', 20_000)
-
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
         }).pipe(Effect.scoped),
-      // Justified: one dev process and two pages, a scripted turn and the island chunk's first compile.
-      240_000,
+      liveTimeout,
     )
   })
 })

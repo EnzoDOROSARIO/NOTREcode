@@ -20,13 +20,14 @@ import {
 
 /**
  * The sizes and places of cards and panels whose content is checked in the test process (`checks-card`, `question-card`,
- * `workflow-card`, `deliverables-panel`, `prompts-panel`, `add-machine-suggestions`, `spaces-panel`, `best-of-panel` and
- * `pinned-step`): only a real browser lays them out, runs a frame's script or presses beside a popover. One session holds
+ * `workflow-card`, `deliverables-panel`, `prompts-panel`, `add-machine-suggestions`, `spaces-panel`, `best-of-panel`,
+ * `agents-panel` and `pinned-step`): only a real browser lays them out, runs a frame's script or presses beside a popover. One session holds
  * them all. On a desk: the Add a machine… popover sits on its chip and a press outside keeps the draft, a check's output
  * and a workflow row stay inside the column, and a stored page runs its script in its frame. On a phone: every control
- * named below is a 44 px target, nothing scrolls sideways, attempts stack, and the plan's step has its chip.
+ * named below is a 44 px target, nothing scrolls sideways, attempts stack, an agent's editor replaces the list, and the
+ * plan's step has its chip.
  *
- * Screenshots of the phone's chip under `plugins/agent-plan/artifacts/pinned-step/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Phone screenshots under `plugins/agent-plan/artifacts/pinned-step/` and `plugins/agents/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const report = [
@@ -361,9 +362,21 @@ describe('web: the boxes of cards checked in process', () => {
           assert.isAtLeast(second.y, first.y + first.height - 1, 'on a phone the second attempt sits under the first')
           yield* isSquareTarget(small, '[data-best-of-keep-one="0"]')
 
+          yield* paletteRow({ page: small, query: 'Open Agents', value: 'action:panel.open:agents' })
+          const agents = '#agents-panel [data-agents-list]'
+          yield* seeVisible(small, agents)
+          const shootAgents = shootInto({ directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'agents', 'artifacts') })
+          yield* shootAgents(small, 'list-phone.png')
+          yield* clickOn(small, '#agents-panel [data-agent-row="reviewer"] [aria-current]')
+          yield* seeVisible(small, '#agents-panel [data-agent-title]')
+          assert.isFalse(yield* Effect.promise(() => small.locator(agents).isVisible()), 'the editor replaces the list on a phone')
+          yield* shootAgents(small, 'editor-phone.png')
+          yield* clickOn(small, '#agents-panel [data-agent-back]')
+          yield* seeVisible(small, agents)
+
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Nine views at two sizes in one real browser session, with two turns and a two-attempt batch.
+      // Ten views at two sizes in one real browser session, with two turns and a two-attempt batch.
       180_000,
     )
   })

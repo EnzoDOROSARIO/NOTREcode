@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schema, Schedule } from 'effect'
-import { fill, notreCli, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
+import { fill, liveTimeout, notreCli, openLiveSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A working thread's subagents under its row in the thread list, in the real app at 1280 and 390 px (owner 2026-12-11,
@@ -10,8 +10,8 @@ import { fill, notreCli, openSession, openThreads, platform, press, seeText, see
  * Screenshots under `plugins/delegation/artifacts/row-subagents/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-const decodeRuns = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String }))))
-const decodeThread = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))
+const Runs = Schema.Array(Schema.Struct({ runId: Schema.String }))
+const Created = Schema.Struct({ id: Schema.String })
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -47,7 +47,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'row-subagents'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
+          const { open, paths, pageErrors, home, invoke } = yield* openLiveSession(script, {
             devArgs: ['--project', project],
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
@@ -56,11 +56,8 @@ describe('web: a working thread lists its subagents under its row', () => {
             // A child of another agent runs on that agent's own model, never the lead's (#59): the worker names the scripted one.
             { id: 'worker', tools: ['shell.run'], model: 'scripted/default' },
           ]
-          for (const args of [
-            ['config', 'set', 'agent-loop.agents', JSON.stringify(agents)],
-            ['config', 'set', 'approvals.mode', 'full-access'],
-          ])
-            yield* notreCli(home, args)
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: agents })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', `Lead on ${viewport.name}`)
@@ -68,44 +65,31 @@ describe('web: a working thread lists its subagents under its row', () => {
             // The lead holds its own turn: its gated command runs.
             yield* seeText(page, '#messages', 'while [')
             const threadId = new URL(page.url()).searchParams.get('thread') ?? ''
-            const runs = yield* notreCli(home, ['ops', 'run', 'runs.list', JSON.stringify({ threadId, kind: 'agent.turn', limit: 1 }), '--json'])
-            const runId = Option.getOrElse(
-              Option.map(decodeRuns(runs.trim()), found => found[0]?.runId ?? ''),
-              () => '',
-            )
+            const runs = Schema.decodeUnknownSync(Runs)(yield* invoke('runs.list', { threadId, kind: 'agent.turn', limit: 1 }))
+            const runId = runs[0]?.runId ?? ''
             // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn, and the
             // thread its work is mirrored into, linked under the lead's (owner 2026-12-14: it opens as any other thread).
-            assert.notStrictEqual(runId, '', `the lead's turn is listed: ${runs}`)
+            assert.notStrictEqual(runId, '', "the lead's turn is listed")
             // A phone shows one view at a time: the list, before the lead's header turns into its family's breadcrumb.
             yield* openThreads(page, viewport)
-            const made = yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title: `Map the plugin on ${viewport.name}` }), '--json'])
-            const subThread = Option.getOrElse(
-              Option.map(decodeThread(made.trim()), found => found.id),
-              () => '',
-            )
-            assert.notStrictEqual(subThread, '', `the subagent's thread is made: ${made}`)
+            const { id: subThread } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: `Map the plugin on ${viewport.name}` }))
             yield* notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId: subThread, parentId: threadId, kind: 'subagent' })])
-            yield* notreCli(home, [
-              'ops',
-              'run',
-              'messages.send',
-              JSON.stringify({
-                thread: threadId,
-                parts: [
-                  { _tag: 'Extension', kind: 'agent.step', data: { runId, step: 99 } },
-                  { _tag: 'ToolCall', callId: `cli-${viewport.name}`, tool: 'Agent', input: { description: 'Map the plugin', model: 'haiku' } },
-                  {
-                    _tag: 'Extension',
-                    kind: 'agent.subagent',
-                    data: {
-                      parent: `cli-${viewport.name}`,
-                      activity: { _tag: 'Started', background: false, name: 'Map the plugin', task: null, model: 'haiku' },
-                    },
+            yield* invoke('messages.send', {
+              thread: threadId,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId, step: 99 } },
+                { _tag: 'ToolCall', callId: `cli-${viewport.name}`, tool: 'Agent', input: { description: 'Map the plugin', model: 'haiku' } },
+                {
+                  _tag: 'Extension',
+                  kind: 'agent.subagent',
+                  data: {
+                    parent: `cli-${viewport.name}`,
+                    activity: { _tag: 'Started', background: false, name: 'Map the plugin', task: null, model: 'haiku' },
                   },
-                  { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: `cli-${viewport.name}`, threadId: subThread } },
-                ],
-              }),
-            ])
+                },
+                { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: `cli-${viewport.name}`, threadId: subThread } },
+              ],
+            })
             // Expand subagents is on by default: a running row opens its subagents by itself, with no press on its chevron.
             yield* seeVisible(page, `[data-row-children="${threadId}"][aria-expanded="true"]`, 30_000)
             yield* seeVisible(page, `[data-row-subagent="cli-${viewport.name}"]`, 30_000)
@@ -154,8 +138,7 @@ describe('web: a working thread lists its subagents under its row', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then per viewport one lead turn and one subagent turn, both held on a gate.
-      240_000,
+      liveTimeout,
     )
   })
 })

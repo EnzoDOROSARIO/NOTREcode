@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
@@ -56,7 +56,6 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
   })
 
 const Created = Schema.Struct({ id: Schema.String })
-const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
 
 const card = (thread: string, id: string) => `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="${id}"]`
 
@@ -69,76 +68,57 @@ describe('web: the Background jobs card', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-background-jobs-' })
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([]), {
+          const { open, paths, pageErrors, invoke } = yield* openLiveSession(JSON.stringify([]), {
             devArgs: ['--project', project],
             env: { NOTRECODE_WEB_OWNER: '1' },
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           yield* fs.makeDirectory(path.join(paths.artifacts, 'background-jobs'), { recursive: true })
-          let thread = ''
+          const { id: thread } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title, project }))
+          yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: title }] })
+          // A job whose end nobody reports: started in the background, no second result ever arrives.
+          yield* invoke('messages.send', {
+            thread,
+            parts: [
+              {
+                _tag: 'ToolCall',
+                callId: 'wake',
+                tool: 'Bash',
+                input: {
+                  command: 'until s=$(notre runs list --json); do sleep 5; done',
+                  description: 'Wake when any executor run finishes',
+                  run_in_background: true,
+                },
+              },
+              { _tag: 'ToolResult', callId: 'wake', output: 'Command running in background with ID: b1', isError: false },
+            ],
+          })
+          // A finished job: its call, its start and the notification that ended it with exit code 0.
+          yield* invoke('messages.send', {
+            thread,
+            parts: [
+              {
+                _tag: 'ToolCall',
+                callId: 'check',
+                tool: 'Bash',
+                input: { command: 'node --run check', description: 'Run the checks', run_in_background: true },
+              },
+              { _tag: 'ToolResult', callId: 'check', output: 'Command running in background with ID: b2', isError: false },
+            ],
+          })
+          yield* invoke('messages.send', {
+            thread,
+            parts: [
+              {
+                _tag: 'ToolResult',
+                callId: 'check',
+                output: { status: 'completed', summary: 'Background command "Run the checks" completed (exit code 0)' },
+                isError: false,
+              },
+            ],
+          })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            if (thread === '') {
-              const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
-              const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
-              assert.isNotNull(server)
-              assert.isNotNull(token)
-              if (server === null || token === null) return
-              const call = (operation: string, input: Schema.Json) =>
-                Effect.promise(async () => {
-                  const response = await fetch(`${server}/invoke/${operation}`, {
-                    method: 'POST',
-                    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-                    body: JSON.stringify(input),
-                  })
-                  const body = await response.text()
-                  if (response.status !== 200) throw new Error(`${operation} answered ${response.status}: ${body}`)
-                  return body
-                })
-              thread = (yield* decode(Created, yield* call('threads.create', { title, project }))).id
-              yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: title }] })
-              // A job whose end nobody reports: started in the background, no second result ever arrives.
-              yield* call('messages.send', {
-                thread,
-                parts: [
-                  {
-                    _tag: 'ToolCall',
-                    callId: 'wake',
-                    tool: 'Bash',
-                    input: {
-                      command: 'until s=$(notre runs list --json); do sleep 5; done',
-                      description: 'Wake when any executor run finishes',
-                      run_in_background: true,
-                    },
-                  },
-                  { _tag: 'ToolResult', callId: 'wake', output: 'Command running in background with ID: b1', isError: false },
-                ],
-              })
-              // A finished job: its call, its start and the notification that ended it with exit code 0.
-              yield* call('messages.send', {
-                thread,
-                parts: [
-                  {
-                    _tag: 'ToolCall',
-                    callId: 'check',
-                    tool: 'Bash',
-                    input: { command: 'node --run check', description: 'Run the checks', run_in_background: true },
-                  },
-                  { _tag: 'ToolResult', callId: 'check', output: 'Command running in background with ID: b2', isError: false },
-                ],
-              })
-              yield* call('messages.send', {
-                thread,
-                parts: [
-                  {
-                    _tag: 'ToolResult',
-                    callId: 'check',
-                    output: { status: 'completed', summary: 'Background command "Run the checks" completed (exit code 0)' },
-                    isError: false,
-                  },
-                ],
-              })
-            }
             yield* openThread(page, viewport, thread)
             if (viewport.name === 'desktop') {
               yield* seeAttached(page, card(thread, 'delegation.background-jobs'))
@@ -175,8 +155,7 @@ describe('web: the Background jobs card', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of the card.
-      180_000,
+      liveTimeout,
     )
   })
 })
