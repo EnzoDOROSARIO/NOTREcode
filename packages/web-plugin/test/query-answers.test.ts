@@ -5,9 +5,9 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { connect } from '@notrecode/transport/client'
+import { connect, type ConnectionStatus } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
-import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
 import { KernelClient } from '../src/client.ts'
 import { queryAnswers } from '../src/query-answers.ts'
@@ -140,8 +140,10 @@ describe('queryAnswers at mount', () => {
       const steps = yield* Ref.make<ReadonlyArray<string>>([])
       const answer = yield* Deferred.make<void>()
       const events = yield* Queue.unbounded<Schema.Json>()
+      const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
       const client = KernelClient.of({
         ...countingClient(yield* Ref.make(0)),
+        status: SubscriptionRef.changes(status),
         invokeById: () => Ref.update(steps, done => [...done, 'read']).pipe(Effect.andThen(Deferred.await(answer)), Effect.as('ok')),
         stream: operation =>
           Stream.fromQueue(events).pipe(
@@ -157,7 +159,7 @@ describe('queryAnswers at mount', () => {
       yield* TestClock.adjust('10 millis')
       const reads = Ref.get(steps).pipe(Effect.map(done => done.filter(step => step === 'read').length))
 
-      return { steps, answer, events, answering, reads }
+      return { steps, answer, events, status, answering, reads }
     })
 
   it.effect('opens the watch before the mount read, and a snapshot arriving while that read is in flight reads nothing more', () =>
@@ -209,6 +211,26 @@ describe('queryAnswers at mount', () => {
       yield* TestClock.adjust('1 second')
       yield* Fiber.interrupt(m.answering)
       assert.strictEqual(yield* m.reads, 2)
+    }),
+  )
+
+  // A watch that had sent nothing before the drop has no cursor to resume from, so it stays silent about what changed.
+  it.effect('a connection that is back after a drop reads again, once, whether or not the watch sends its snapshot again', () =>
+    Effect.gen(function* () {
+      for (const again of [[], [{ kind: 'snapshot' }]]) {
+        const m = yield* mounted()
+        yield* Deferred.succeed(m.answer, undefined)
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(yield* m.reads, 1)
+        yield* SubscriptionRef.set(m.status, 'reconnecting')
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(yield* m.reads, 1, 'nothing is read while the connection is down')
+        yield* SubscriptionRef.set(m.status, 'connected')
+        yield* Queue.offerAll(m.events, again)
+        yield* TestClock.adjust('1 second')
+        yield* Fiber.interrupt(m.answering)
+        assert.strictEqual(yield* m.reads, 2)
+      }
     }),
   )
 })

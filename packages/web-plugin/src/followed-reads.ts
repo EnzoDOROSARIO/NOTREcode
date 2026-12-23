@@ -1,5 +1,6 @@
 import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
 import { Effect, type Schema, Stream } from 'effect'
+import { Connection } from './client.ts'
 
 /** A read the page asks once and keeps until the server says it changed. */
 export interface FollowedRead {
@@ -56,13 +57,7 @@ export const followReads = Effect.fn('follow reads')(function* (client: Transpor
     )
   pageFollows.set(invalidate, { follows, listen })
   // The first element of each is the state the page connected in; each later one may have changed what was read.
-  yield* Stream.merge(
-    Stream.drop(client.generations, 1),
-    client.status.pipe(
-      Stream.filter(status => status === 'connected'),
-      Stream.drop(1),
-    ),
-  ).pipe(
+  yield* Stream.merge(Stream.drop(client.generations, 1), Connection.returns(client)).pipe(
     Stream.runForEach(() => drop(() => true)),
     Effect.forkScoped,
   )

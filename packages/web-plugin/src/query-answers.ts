@@ -1,11 +1,12 @@
 import type { Schema } from 'effect'
 import { Duration, Effect, Latch, Ref, Stream } from 'effect'
 import { encodedOperation } from '@notrecode/transport/client'
-import { KernelClient } from './client.ts'
+import { Connection, KernelClient } from './client.ts'
 
 /**
  * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
- * every event of its `watch` subscription after that read answered (called with `watchInput`, default `{}`), and nothing else: a watched query has no timer. A query that names no watch
+ * every event of its `watch` subscription after that read answered (called with `watchInput`, default `{}`) and once the
+ * connection is back after a drop, and nothing else: a watched query has no timer. A query that names no watch
  * is read again every 5 min while the page is visible, a safety net rather than a refresh: an idle page re-reading every
  * status item every 30 s was most of its WebSocket traffic, so a value that should move sooner declares its plugin's
  * watch. A failed read (the plugin turned off, the query refused) answers `null`, so a stale value never stays; a watch
@@ -40,9 +41,12 @@ export const queryAnswers = (query: {
         const snapshots = query.watchSnapshot === false ? 0 : 1
         const opened = yield* Latch.make(false)
         const mountRead = yield* Ref.make({ answered: false, early: 0 })
-        const news = client.stream(encodedOperation(watch, 'subscription'), query.watchInput ?? {}).pipe(
+        const events = client.stream(encodedOperation(watch, 'subscription'), query.watchInput ?? {}).pipe(
           Stream.onStart(opened.open),
           Stream.filterEffect(() => Ref.modify(mountRead, state => (state.answered ? [true, state] : [false, { answered: false, early: state.early + 1 }]))),
+        )
+        // Settled together: a watch that sends its snapshot again on a reconnect costs one read, not two.
+        const news = Stream.merge(events, Connection.returns(client)).pipe(
           Stream.debounce(settle),
           Stream.catch(() => Stream.unwrap(opened.open.pipe(Effect.as(poll)))),
           Stream.mapEffect(() => read),

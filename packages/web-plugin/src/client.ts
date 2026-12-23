@@ -1,5 +1,5 @@
 import type { TransportClient } from '@notrecode/transport/client'
-import { Context, Predicate } from 'effect'
+import { Context, Predicate, Stream } from 'effect'
 
 /** The host's existing connection. All calls keep the same kernel checks as the page's other calls. */
 export class KernelClient extends Context.Service<KernelClient, TransportClient>()('notrecode/web/KernelClient') {}
@@ -18,6 +18,19 @@ export class Connection {
   }
 
   static readonly of = (client: TransportClient): TransportClient => bases.get(client) ?? client
+
+  /**
+   * Each time the connection is back after a drop. A watch resumes from the last event it received, so one that had
+   * received none yet (`runs.watch { fromNow: true }` on a quiet thread) never hears what happened meanwhile: a view
+   * that keeps an answer fresh from such a watch reads again on this too. The first `connected` is the one the view's
+   * own first read already uses.
+   */
+  static readonly returns = (client: TransportClient): Stream.Stream<void> =>
+    client.status.pipe(
+      Stream.filter(status => status === 'connected'),
+      Stream.drop(1),
+      Stream.as(undefined),
+    )
 }
 
 /**

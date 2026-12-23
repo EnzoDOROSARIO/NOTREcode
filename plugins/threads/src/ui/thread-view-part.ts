@@ -34,7 +34,7 @@ import { Format } from '@notrecode/web-plugin/format'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { toasts } from '@notrecode/web-plugin/toast'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
@@ -265,8 +265,8 @@ const defined = <A>(value: A): value is NonNullable<A> => value !== undefined &&
 
 /**
  * The background CLI jobs a thread's latest run still waits on (`threads.facts.backgroundJobs`), followed while the thread
- * is open: read on open and again after each run lifecycle change of the thread, so the header's waiting state leaves the
- * moment the last job ends.
+ * is open: read on open, again after each run lifecycle change of the thread, and once the connection is back after a
+ * drop, so the header's waiting state leaves the moment the last job ends, or as soon as the page can hear that it did.
  */
 class ThreadBackground {
   static readonly of = (facts: ThreadFacts | undefined): number => facts?.backgroundJobs ?? 0
@@ -280,8 +280,9 @@ class ThreadBackground {
             // A failed read skips only this update: the next lifecycle change reads again.
             Effect.match({ onFailure: () => undefined, onSuccess: message => message }),
           )
-          const changes = client.stream(runsWatch, { threadId, fromNow: true }).pipe(
-            Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+          const lifecycle = client.stream(runsWatch, { threadId, fromNow: true }).pipe(Stream.filter(entry => entry.event._tag === 'Lifecycle'))
+          // A thread that only waits on its jobs is quiet: its watch holds no cursor to resume from after a drop.
+          const changes = Stream.merge(lifecycle, Connection.returns(client)).pipe(
             Stream.debounce(Duration.millis(150)),
             Stream.mapEffect(() => read),
           )

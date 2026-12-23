@@ -12,11 +12,12 @@ import { openThread, ThreadViewPart } from '@notrecode/threads/web/thread-view-p
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { connect } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Deferred, Effect, Ref, Stream } from 'effect'
+import { Deferred, Effect, Exit, Queue, Ref, Schedule, Scope, Stream } from 'effect'
 
 /**
  * Owner 2026-12-21: the header follows `threads.facts.backgroundJobs` on `runs.watch`. A failed facts read must skip
- * only that update, and a run lifecycle change that lands while the first read is out must still read again.
+ * only that update, and a run lifecycle change that lands while the first read is out must still read again. A job that
+ * ends while the page is disconnected must show once it is back, also when the watch had sent nothing before the drop.
  */
 
 const owner: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: {} }
@@ -71,6 +72,55 @@ describe('a thread view following its background jobs', () => {
         const messages = yield* background.stream.pipe(Stream.take(1), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
         assert.strictEqual(yield* Ref.get(reads), 2)
         assert.deepStrictEqual(messages[0], { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 2 })
+      }),
+    )
+
+    it.effect('a job that ended while the connection was down leaves the header once it is back, on a watch that never sent an event', () =>
+      Effect.gen(function* () {
+        const jobs = yield* Ref.make(1)
+        const plugin = definePlugin({
+          id: 'background-drop-fixture',
+          version: '1.0.0',
+          operations: [threadsFacts, runsWatch],
+          setup: Effect.succeed([
+            contribute(threadsFacts).impl({
+              name: 'impl',
+              run: input => Effect.map(Ref.get(jobs), backgroundJobs => ({ facts: input.threads.map(thread => ({ ...emptyFacts(thread), backgroundJobs })) })),
+            }),
+            contribute(runsWatch).impl({ name: 'impl', run: () => Stream.never }),
+          ]),
+        })
+        const kernel = yield* makeKernel([plugin])
+        const serveOn = (port: number) =>
+          serve({ expose: [threadsFacts.id, runsWatch.id], port }).pipe(
+            Effect.provideService(Kernel, kernel),
+            Effect.provide(layerStaticTokens(new Map([['alice-token', owner]]))),
+          )
+        const firstScope = yield* Scope.make()
+        const first = yield* serveOn(0).pipe(Scope.provide(firstScope))
+        const client = yield* connect(first.wsUrl, { token: 'alice-token', reconnect: Schedule.spaced('10 millis') })
+        const model = openThread(ThreadViewPart.init().model, 't1', 'Background', undefined)
+        const background = ThreadViewPart.subscriptions(model, message => message).find(each => each.key.split(':')[0] === 'background')
+        assert.isDefined(background)
+        const shown = yield* Queue.unbounded<unknown>()
+        yield* background.stream.pipe(
+          Stream.runForEach(message => Queue.offer(shown, message)),
+          Effect.provideService(KernelClient, KernelClient.of(client)),
+          Effect.forkScoped,
+        )
+        assert.deepStrictEqual(yield* Queue.take(shown), { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 1 })
+
+        yield* Scope.close(firstScope, Exit.void)
+        yield* client.status.pipe(
+          Stream.filter(status => status === 'reconnecting'),
+          Stream.take(1),
+          Stream.runDrain,
+        )
+        yield* Ref.set(jobs, 0)
+        yield* serveOn(Number(new URL(first.url).port))
+        // Bounded so a page that never reads again fails here, by name, instead of at the test's own timeout.
+        const after = yield* Queue.take(shown).pipe(Effect.timeout('5 seconds'))
+        assert.deepStrictEqual(after, { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 0 })
       }),
     )
   })
