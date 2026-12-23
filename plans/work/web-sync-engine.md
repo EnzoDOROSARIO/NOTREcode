@@ -1,3 +1,10 @@
+---
+work: plan
+id: wbsync01
+workstream: rcjhw814
+short: Sync
+audience: internal
+---
 # Web client sync engine: one cache, diffs only, pages
 
 > Status (2026-12-18, refreshed 16:10 UTC on `main` `ac52f9c2`): **planned; S0 and S1 next.** Option C is
@@ -406,3 +413,10 @@ Lazy loading, all landed: catalogs `ff51475e`, shell remount `46b72800`, hover-c
 | WebSocket received |                        2 059 kB |                         713 kB |
 
 Next, small and paying: the next writes onto the overlay (archive, rename, mark read).
+
+## Left by the comparison with the localfirst.fm field (2026-12-24)
+
+[The note](../../research/sync-engine-compare-2026-12-23.md) says keep ours, provisionally. Both lines come from ask `n31anv3z`.
+
+- [ ] Finish the comparison: council and outside rounds, a test of its own purpose for page catalogs, stored pages and followed reads (or remove them), a repeat of the scroll-up case, and Instant, Jazz and RxDB (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
+- [ ] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp

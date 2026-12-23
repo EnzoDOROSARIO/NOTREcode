@@ -11804,6 +11804,36 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
 
+  poc/sync-engines:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../plugins/threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
+      '@syncular/client':
+        specifier: 0.112.0
+        version: 0.112.0
+      '@syncular/server':
+        specifier: 0.112.0
+        version: 0.112.0
+      '@tanstack/db':
+        specifier: 1.0.0-rc.1.10
+        version: 1.0.0-rc.1.10(typescript@7.1.2)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      rolldown:
+        specifier: 'catalog:'
+        version: 1.5.1
+
   verification:
     dependencies:
       '@effect/platform-node':
@@ -14830,8 +14860,41 @@ packages:
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
 
+  '@sqlite.org/sqlite-wasm@3.53.0-build1':
+    resolution: {integrity: sha512-PfWPWN2n+/37doa8oh2/oUXk4OOsRYZsxc1W1sDXIGb/Pu5Yrb+f2eyYpgQMGITVX7HVgxhs9P18Rc6I97ym/g==}
+    engines: {node: '>=22'}
+
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@syncular/client@0.112.0':
+    resolution: {integrity: sha512-99eFj5XXlh+YzXaVidjK1N9lCq3FaU8+35RvTTMgOoLM8M3ax2e5+wM8dYTcPiLvIvx+2KdwxeiUY0nhRBvH3w==}
+
+  '@syncular/core@0.112.0':
+    resolution: {integrity: sha512-UxqpPiBpgyKi4tRusxP0esDedOtUsneVR00KE8Zmmk7Pr+AJuFFmlZb5z/Lhp3qJ9IyUeoIdsU1Lt6zifPCXww==}
+
+  '@syncular/server@0.112.0':
+    resolution: {integrity: sha512-1EHhQg3Z7uNhoXix7AzoINL5isa14hBrdBLsgqrNiqrGd2WnpnUPnARfgfpBJjX09KETj/68gqeZq7ZuMZ5afQ==}
+
+  '@tanstack/db-ivm@1.0.0-rc.1.7':
+    resolution: {integrity: sha512-zkCAJirgTy+EU/VFtrtxEDb3u0D9iHDiGpIKq1jr3PPRafUlqESzJpTBTvbXuey6gGDUSSxlm4vhrOqfXhbosQ==}
+    peerDependencies:
+      typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  '@tanstack/db@1.0.0-rc.1.10':
+    resolution: {integrity: sha512-rUBQ0PhbZo5DeLLmxq4D3ObDpdaZLBLYXNQw2TYQtMhqZ3vENYZlhvDgRCbSuIoHKtANR06wprUN167LOcRzsQ==}
+    peerDependencies:
+      typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  '@tanstack/pacer-lite@0.3.0':
+    resolution: {integrity: sha512-+YeHKWX5Zd1Irga2smwAolGtzOcf8VVYhM2QI5XEA5TN58iKKufTjhvrbTCEgLLglR1ynHMGVT/l4m5PkwOdaw==}
+    engines: {node: '>=20'}
 
   '@tsrs/darwin-arm64@7.1.0':
     resolution: {integrity: sha512-n+Wyajwi6dKXjlyUS7Qh3LVUbJTgUEi1y6C+/s0hMt+zzq/E5F0gtqC8WhUHbxhJeYFR7XFD3TzZVO/hC6n3Qg==}
@@ -19817,7 +19880,34 @@ snapshots:
 
   '@speed-highlight/core@1.2.24': {}
 
+  '@sqlite.org/sqlite-wasm@3.53.0-build1': {}
+
   '@standard-schema/spec@1.1.0': {}
+
+  '@syncular/client@0.112.0':
+    dependencies:
+      '@sqlite.org/sqlite-wasm': 3.53.0-build1
+      '@syncular/core': 0.112.0
+
+  '@syncular/core@0.112.0': {}
+
+  '@syncular/server@0.112.0':
+    dependencies:
+      '@syncular/core': 0.112.0
+
+  '@tanstack/db-ivm@1.0.0-rc.1.7(typescript@7.1.2)':
+    optionalDependencies:
+      typescript: 7.1.2
+
+  '@tanstack/db@1.0.0-rc.1.10(typescript@7.1.2)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@tanstack/db-ivm': 1.0.0-rc.1.7(typescript@7.1.2)
+      '@tanstack/pacer-lite': 0.3.0
+    optionalDependencies:
+      typescript: 7.1.2
+
+  '@tanstack/pacer-lite@0.3.0': {}
 
   '@tsrs/darwin-arm64@7.1.0':
     optional: true

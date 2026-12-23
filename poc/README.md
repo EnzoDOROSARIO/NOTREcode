@@ -24,6 +24,7 @@ The PoCs proved each major `MUST` before the build. Most are now packages or plu
 | machine-home-handoff | PoC, one home moved between two machines          |
 | dsh-headless-route   | PoC, the DSH CLI takes the route we pin           |
 | native-cores         | PoC, hot pure functions in Blood and Rust         |
+| sync-engines         | PoC, our sync next to Syncular and TanStack DB    |
 
 The deleted PoCs stay readable in history (`jj file show -r <revision> poc/<name>/...`).
 
