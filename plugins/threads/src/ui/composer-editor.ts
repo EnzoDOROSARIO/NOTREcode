@@ -749,18 +749,21 @@ export class ComposerEditor extends HTMLElement {
   /**
    * Inserts text at the selection as typing does: the browser's own insertion, with its caret and its one
    * `input` event, so every listener reads the draft it made. A line break, which browsers insert as markup of their
-   * own, and a browser with no `insertText`, get the draft rebuilt and an `input` event of ours.
+   * own, and a browser with no `insertText`, get the draft rebuilt and an `input` event of ours. So does the deletion of
+   * a selection (no text): Chromium removes a line's list marker and leaves the caret at the end of the line above.
    */
   #insert(text: string) {
     const [start, end] = this.#readSelection()
     const before = this.value
     // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that inserts as typing does
-    const inserted = !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
+    const inserted = text !== '' && !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
     if (!inserted || this.value === before) {
       const next = `${before.slice(0, start)}${text}${before.slice(end)}`
       this.#render(next)
       this.setSelectionRange(start + text.length, start + text.length)
-      this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+      this.dispatchEvent(
+        new InputEvent('input', text === '' ? { bubbles: true, inputType: 'deleteContent' } : { bubbles: true, inputType: 'insertText', data: text }),
+      )
       this.#revealCaret(start + text.length)
     }
   }

@@ -122,6 +122,38 @@ describe("the composer's editor applies list continuation on Shift+Enter", () =>
     field.remove()
   })
 
+  // Owner 2026-12-23: Shift+Enter twice after a `-` put the caret back at the start of the draft. Chromium's own
+  // `insertText` of nothing removes the marker and leaves the caret at the end of the line above, as `execCommand` does here.
+  it('ending a list leaves the caret on the line the marker stood on, whatever the browser does with its own deletion', () => {
+    const chromium = (_command: string, _ui?: boolean, text?: string) => {
+      const selection = globalThis.getSelection()
+      const node = selection?.anchorNode
+      if (text !== '' || !(node instanceof Text) || selection === null) return false
+      const start = Math.min(selection.anchorOffset, selection.focusOffset)
+      node.textContent = `${node.data.slice(0, start)}${node.data.slice(Math.max(selection.anchorOffset, selection.focusOffset))}`
+      selection.collapse(node, start - 1)
+      node.parentElement?.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '' }))
+      return true
+    }
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: chromium })
+    try {
+      for (const [draft, line] of [
+        ['- a\n- ', 4],
+        ['\n- ', 1],
+      ] as const) {
+        const field = editorWith(draft, draft.length)
+        press(field, { key: 'Enter', shiftKey: true })
+        assert.strictEqual(field.value, draft.slice(0, line))
+        assert.strictEqual(field.selectionStart, line)
+        press(field, { key: 'z', metaKey: true })
+        assert.strictEqual(field.value, draft, 'one Undo brings the marker back')
+        field.remove()
+      }
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
   it('Shift+Enter outside a list and Mod+Enter in one reach the key bindings unchanged', () => {
     const plain = editorWith('hello', 5)
     assert.deepStrictEqual(press(plain, { key: 'Enter', shiftKey: true }), { reachedSend: true, prevented: false, drafted: undefined })
