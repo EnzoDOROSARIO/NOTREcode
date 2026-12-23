@@ -1,0 +1,116 @@
+import { Clock, Context, Effect, FileSystem, Layer } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { TestClock } from 'effect/testing'
+
+/** Turns of the event loop with nothing in flight and nothing started, before time jumps. */
+const quietTurns = 2
+
+/**
+ * Time that passes only while the program waits for it: the clock stands still while a file operation or a child process
+ * is in flight, and jumps to the soonest sleep once nothing else can happen (Tokio's paused clock and Trio's autojump
+ * clock do the same). The program keeps its real files, its real processes and its production intervals; a minute of
+ * polling costs the work it does, not a minute.
+ *
+ * Its three limits:
+ *
+ * 1. A case that says "long before the next poll" asserts the `Clock` time that passed (`currentTimeMillis` before and
+ *    after). An hour's poll takes no real time here, so the test's own time limit no longer catches a waiter that slept
+ *    through it.
+ * 2. It sees only the work that goes through the `FileSystem` and `ChildProcessSpawner` it is built over (not reads on a
+ *    handle `open` gave). Time jumps past a wait on anything else, a socket or a foreign promise: give that a signal.
+ * 3. A child process that ends only when it is killed keeps the clock still, so a timeout on it never comes: run that
+ *    program in-process instead.
+ */
+const make = Effect.gen(function* () {
+  const files = yield* FileSystem.FileSystem
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const testClock = yield* TestClock.make({ warningDelay: '1 hour' })
+  // Starts at the host's time, so a file's modification time and the clock agree.
+  yield* testClock.setTime(yield* testClock.withLive(Clock.currentTimeMillis))
+  const runFork = Effect.runForkWith(yield* Effect.context())
+  const state = { busy: 0, steps: 0, checking: false }
+
+  const check = (seen: number, quiet: number): void => {
+    setImmediate(() => {
+      const next = testClock.stateUnsafe().sleeps[0]
+      if (state.busy > 0 || next === undefined) {
+        state.checking = false
+        return
+      }
+      if (state.steps !== seen) return check(state.steps, 0)
+      if (quiet < quietTurns) return check(seen, quiet + 1)
+      state.checking = false
+      runFork(Effect.andThen(testClock.setTime(next[0]), Effect.sync(wake)))
+    })
+  }
+  const wake = () => {
+    state.steps += 1
+    if (state.checking) return
+    state.checking = true
+    check(state.steps, 0)
+  }
+  const begin = Effect.sync(() => {
+    state.busy += 1
+    state.steps += 1
+  })
+  const end = Effect.sync(() => {
+    state.busy -= 1
+    wake()
+  })
+  const counted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      begin,
+      () => effect,
+      () => end,
+    )
+  const clock: Clock.Clock = { ...testClock, sleep: duration => Effect.andThen(Effect.sync(wake), testClock.sleep(duration)) }
+  const count =
+    <Args extends ReadonlyArray<unknown>, A, E, R>(operation: (...args: Args) => Effect.Effect<A, E, R>) =>
+    (...args: Args) =>
+      counted(operation(...args))
+  // `FileSystem.make` derives the rest (`exists`, `readFileString`, `stream`...) from these.
+  const countedFiles = FileSystem.make({
+    ...files,
+    access: count(files.access),
+    copy: count(files.copy),
+    copyFile: count(files.copyFile),
+    chmod: count(files.chmod),
+    chown: count(files.chown),
+    link: count(files.link),
+    lstat: count(files.lstat),
+    makeDirectory: count(files.makeDirectory),
+    makeTempDirectory: count(files.makeTempDirectory),
+    makeTempDirectoryScoped: count(files.makeTempDirectoryScoped),
+    makeTempFile: count(files.makeTempFile),
+    makeTempFileScoped: count(files.makeTempFileScoped),
+    open: count(files.open),
+    readDirectory: count(files.readDirectory),
+    readDirectoryEntries: count(files.readDirectoryEntries),
+    readFile: count(files.readFile),
+    readLink: count(files.readLink),
+    realPath: count(files.realPath),
+    remove: count(files.remove),
+    rename: count(files.rename),
+    stat: count(files.stat),
+    symlink: count(files.symlink),
+    truncate: count(files.truncate),
+    utimes: count(files.utimes),
+    writeFile: count(files.writeFile),
+  })
+  const countedSpawner = ChildProcessSpawner.make(command =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(begin, () => end)
+      return yield* spawner.spawn(command)
+    }),
+  )
+
+  return Context.make(Clock.Clock, clock).pipe(
+    Context.add(FileSystem.FileSystem, countedFiles),
+    Context.add(ChildProcessSpawner.ChildProcessSpawner, countedSpawner),
+  )
+})
+
+/** Provide it over the platform layer, in an `it.live` case: `IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))`. */
+export class IdleTime {
+  static readonly layer = Layer.effectContext(make)
+}

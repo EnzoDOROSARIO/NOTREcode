@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref } from 'effect'
+import { IdleTime } from '@notrecode/kernel-test/idle-time'
+import { Array, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref } from 'effect'
 import type { CheckoutMove } from '../src/landing-checkout.ts'
 import { type ConsumerPorts, makeLandingConsumer, runConsumer } from '../src/landing-consumer.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
@@ -11,6 +12,9 @@ import { makeLandingLedger } from '../src/landing-ledger.ts'
  * which lane on which lander, what the ledger says, and when the consumer stops.
  */
 type Calls = Ref.Ref<ReadonlyArray<string>>
+
+/** Real files under a clock that jumps over the consumer's polls and watches. */
+const platform = IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -124,7 +128,7 @@ describe('the landing consumer', () => {
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, '.verify-fails.1')))
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'push.lane1.lock')))
       assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane1')), 'idle\n')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('takes a line enqueued while it idles, and the next one once a lane is free, long before its next poll', () =>
@@ -150,14 +154,17 @@ describe('the landing consumer', () => {
       )
       const running = yield* consumer.run().pipe(Effect.forkChild)
       yield* Deferred.await(idle)
+      const from = yield* Clock.currentTimeMillis
       yield* t.ledger.enqueue('a', 'me')
       assert.strictEqual(yield* Queue.take(landed), 'a')
       yield* t.ledger.enqueue('b', 'me')
       assert.strictEqual(yield* Queue.take(landed), 'b')
+      // One look for `a`, one for the lane that landed it or for `b`: seconds, where the next poll is an hour away.
+      assert.isAtMost((yield* Clock.currentTimeMillis) - from, 3000)
       yield* Ref.set(draining, true)
       yield* t.ledger.note({ seq: 1, branch: 'a', detail: 'wake' })
       yield* Fiber.join(running)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('asks again only at its poll while no lander can take the first lane, although it writes that down', () =>
@@ -189,14 +196,16 @@ describe('the landing consumer', () => {
       assert.strictEqual(yield* Queue.take(started), '1 a')
       yield* t.ledger.enqueue('b', 'me')
       assert.strictEqual(yield* Queue.take(started), '2 b')
+      const from = yield* Clock.currentTimeMillis
       yield* t.ledger.enqueue('c', 'me')
       yield* Deferred.succeed(release[0], undefined)
       assert.deepStrictEqual([yield* Queue.take(asked), yield* Queue.take(asked)], ['a', 'c'])
+      assert.isAtMost((yield* Clock.currentTimeMillis) - from, 3000, 'lane 1 was free, and its next batch waited for the poll')
       // Longer than one look: its own `no lander can land it` row must not start a turn that writes the next one.
       assert.isTrue(Option.isNone(yield* Queue.take(asked).pipe(Effect.timeoutOption(1500))))
       yield* Deferred.succeed(release[1], undefined)
       yield* Fiber.join(running)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('leaves a live consumer alone and takes a dead one over, stopping its gates and requeueing what it left running', () =>
@@ -217,7 +226,7 @@ describe('the landing consumer', () => {
       assert.deepStrictEqual(rows.slice(2), ['queued requeued: consumer 123 there gone', 'running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
       assert.include(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
       assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane2')), 'idle\n')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   describe('take-over of a consumer whose heartbeat stopped, its gate left on the lander', () => {
@@ -264,7 +273,7 @@ describe('the landing consumer', () => {
           )
           assert.isTrue(lockKept, 'the push lock holding the gate token was cleaned up before the lane re-attached')
           assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane1')), 'idle\n')
-        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        }).pipe(Effect.scoped, Effect.provide(platform)),
       )
     }
 
@@ -283,7 +292,7 @@ describe('the landing consumer', () => {
         const calls = yield* Ref.get(t.calls)
         assert.include(calls, 'stop 123 there 0 landq run')
         assert.isFalse(calls.some(call => call.startsWith('attach')))
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
     it.live('two servers taking over at once: one consumer re-attaches, the gate is recorded once', () =>
@@ -319,7 +328,7 @@ describe('the landing consumer', () => {
           1,
         )
         assert.isFalse(rows.some(row => row.startsWith('queued requeued')))
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
   })
 
@@ -348,7 +357,7 @@ describe('the landing consumer', () => {
       assert.deepStrictEqual((yield* t.details('a')).at(-1), 'pushed abc')
       assert.deepStrictEqual(yield* t.details('b'), ['queued by=me'])
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('stops when no lander can take the batch, naming the skipped landers', () =>
@@ -359,7 +368,7 @@ describe('the landing consumer', () => {
       const consumer = yield* t.consumer({ chooseFirst: () => Effect.succeed(Option.none()) })
       yield* consumer.run()
       assert.deepStrictEqual(yield* t.details('a'), ['queued by=me', 'queued no lander can land it (m1 cachy: m1 (down), cachy (drift))'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('sends a lone line to the lander its last refusal gated on, and logs it', () =>
@@ -380,7 +389,7 @@ describe('the landing consumer', () => {
       const logs = Array.filter(yield* Ref.get(t.calls), line => line.startsWith('log '))
       assert.strictEqual(logs.length, 1)
       assert.match(logs[0] ?? '', /^log === \d{4}-\d\d-\d\d \d\d:\d\d:\d\d affinity: a goes to cachy first \(its last refusal gated there\)$/u)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('admits a second lane on another idle lander for lines that miss the running batch files', () =>
@@ -417,7 +426,7 @@ describe('the landing consumer', () => {
         Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
         ['lane 1 m1 a', 'lane 2 cachy b'],
       )
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('admits a third lane on the lander neither running lane holds, missing both batches files', () =>
@@ -461,7 +470,7 @@ describe('the landing consumer', () => {
         Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
         ['lane 1 m1 a', 'lane 2 cachy b', 'lane 3 emi c'],
       )
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('writes once why lane 2 passed over a line: the file it shares with lane 1', () =>
@@ -507,7 +516,7 @@ describe('the landing consumer', () => {
         [],
       )
       assert.isTrue(Array.contains(yield* Ref.get(t.calls), 'lane 2 cachy c'))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('never gives the first lane the lander a second lane still gates on', () =>
@@ -557,7 +566,7 @@ describe('the landing consumer', () => {
         Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
         ['lane 1 cachy a', 'lane 2 m1 b', 'lane 1 cachy c'],
       )
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('keeps one lane when the first lander runs a stale land-git.sh or no other lander answers', () =>
@@ -585,7 +594,7 @@ describe('the landing consumer', () => {
       assert.strictEqual(yield* Ref.get(seconds), 0)
       // `b` went to lane 1 after `a`, never to a second lane.
       assert.deepStrictEqual((yield* t.details('b'))[1], 'running batch of 1 on m1 (lane 1) mode=selected')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('keeps draining after the queue empties, so a line enqueued later still lands', () =>
@@ -617,7 +626,7 @@ describe('the landing consumer', () => {
       const answered = yield* Deferred.await(landed).pipe(Effect.timeoutOption(Duration.seconds(5)))
       assert.isTrue(Option.isSome(answered))
       assert.deepStrictEqual((yield* t.details('a')).slice(1), ['running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('re-takes a lease that went missing while this consumer still runs', () =>
@@ -652,7 +661,7 @@ describe('the landing consumer', () => {
       const logs = Array.filter(yield* Ref.get(t.calls), line => line.startsWith('log ') && line.includes('re-took its lease'))
       assert.strictEqual(logs.length, 1)
       assert.isFalse(yield* t.fs.exists(lock))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('leaves a newer consumer’s lock alone when another consumer takes the lease', () =>
@@ -672,7 +681,7 @@ describe('the landing consumer', () => {
       })
       yield* consumer.run()
       assert.strictEqual(yield* t.fs.readFileString(owner), '999 other 0 landq run\n')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('moves its checkout once both lanes are idle, starting no batch meanwhile, and hands over', () =>
@@ -740,7 +749,7 @@ describe('the landing consumer', () => {
         'consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
       ])
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('keeps landing on its checkout when the move fails, and drains for that main sha only once', () =>
@@ -766,7 +775,7 @@ describe('the landing consumer', () => {
       assert.deepStrictEqual(yield* consumer.handover, Option.none())
       assert.deepStrictEqual(yield* t.details('a'), ['queued by=me', 'running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
       assert.isTrue((yield* Ref.get(t.calls)).includes('log WARNING self-update to bbbbbbbbbbbb skipped: its working copy has changes: left as it is'))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   describe('after a handover', () => {
@@ -809,7 +818,7 @@ describe('the landing consumer', () => {
           detail,
         ])
         assert.deepStrictEqual(yield* h.logs, [`log ${detail}`])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
     it.live('warns when the successor took the lease but is gone at the end of the watch, keeping the line’s state', () =>
@@ -824,7 +833,7 @@ describe('the landing consumer', () => {
           (yield* h.t.notes('a')).at(-1),
           'WARNING consumer handover: successor pid 888 took the lease after 0 s; gone at +1 s; start one with bash landq.sh run',
         )
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
     it.live('leaves a refused line with one refusal when the handover note lands after it', () =>
@@ -843,7 +852,7 @@ describe('the landing consumer', () => {
           Array.map(yield* h.t.ledger.latest, event => `${event.state} ${event.detail}`),
           ['refused NOT_PUSHED gate=tests reds=tests'],
         )
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
     it.live('counts a successor that handed the lease on to a live consumer as alive', () =>
@@ -854,7 +863,7 @@ describe('the landing consumer', () => {
         yield* Effect.forkScoped(Effect.delay(handOn, Duration.millis(200)))
         assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.some('888'), alive: true })
         assert.deepStrictEqual(yield* h.logs, ['log consumer handover: successor pid 888 took the lease after 0 s; handed it on to pid 999, alive at +1 s'])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
     it.live('warns when no successor took the lease within the watch', () =>
@@ -862,7 +871,7 @@ describe('the landing consumer', () => {
         const h = yield* handedOver(() => Effect.succeed(true))
         assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.none(), alive: false })
         assert.deepStrictEqual(yield* h.logs, ['log WARNING consumer handover: no successor took the lease within +1 s; start one with bash landq.sh run'])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
   })
 
@@ -893,7 +902,7 @@ describe('the landing consumer', () => {
           'landq: checkout moved to bbbbbbbbbbbb; starting a fresh consumer on it',
           'landq: no live consumer took over; this one keeps consuming',
         ])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
     it.live('ends once a live successor holds the lease, leaving the queue to it', () =>
@@ -908,7 +917,7 @@ describe('the landing consumer', () => {
         yield* h.run(successor)
         assert.strictEqual((yield* t.details('a')).at(-1)?.split(' ')[0], 'queued')
         assert.deepStrictEqual(yield* Ref.get(h.said), ['landq: checkout moved to bbbbbbbbbbbb; starting a fresh consumer on it'])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(platform)),
     )
   })
 })
