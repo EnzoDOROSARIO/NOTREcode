@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { mailCallCards, mailToolViews } from '../src/ui-metadata.ts'
@@ -213,6 +214,13 @@ describe('the mail tool call card (nha0zz64)', () => {
       u.expect(Locator.attr('data-mail-call-recipient', threadId)).toBeAbsent()
     }),
   )
+
+  it('a line that names the call says what the mail says, never the recipient’s bare id', () => {
+    const view = mailToolViews.find(each => each.tool === 'mcp__notrecode__agents_send')
+    assert.isDefined(view)
+    if (view === undefined) return
+    assert.strictEqual(ToolViews.summary(view, { input: { to: `thread:${threadId}`, body: 'Start now, on claude-a' } }), 'Start now, on claude-a')
+  })
 
   it('nha0zz64: the kernel and Claude spelling of the send and mail tools hides its JSON row behind the card', () => {
     const tools = ['agents.send', 'mcp__notrecode__agents_send', 'agents.mail', 'mcp__notrecode__agents_mail']

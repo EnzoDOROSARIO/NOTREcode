@@ -20,8 +20,9 @@ import { agentEvents, isAgentProgress } from '../contracts.ts'
 import { RunningWork } from './running-work.ts'
 
 /**
- * DSH's Working row above the composer, the top of its stack: while a turn runs, what it does now (the running tool call
- * or command, from `agent.events`), how long it has run, and Open in Runs; it unfolds into the steps so far. The first
+ * DSH's Working row above the composer, the top of its stack: while a turn runs, what it waits for now (the running tool call
+ * or command, from `agent.events`, or the model), how long that has lasted, and Open in Runs; it unfolds into the steps
+ * so far, the running ones first. The first
  * item of the Working line (`thread.composer.working`), which the thread panel draws only while the turn works (not
  * parked on a person), with the turn as its `runId` param; the line's other items (subagents) follow it. Drawn only
  * once the turn has made a tool call: before the first one the card holds no row, and the composer's running tool and
@@ -316,9 +317,32 @@ export const workWatch = ([threadId, runId, since]: readonly [string, string, st
   ).pipe(Stream.catchCause(() => Stream.empty))
 }
 
-/** The call the turn is in now, else the last one it made; none before its first call. */
-const currentStep = (steps: ReadonlyArray<Step>): Step | undefined =>
-  steps.findLast(step => step.status === 'running' || step.status === 'approval') ?? steps.at(-1)
+const isOpen = (step: Step) => step.status === 'running' || step.status === 'approval'
+
+interface Wait {
+  /** The running or parked call; none while the model works. */
+  readonly step: Step | undefined
+  readonly others: number
+  readonly since: number
+}
+
+/**
+ * What the turn waits for now (owner 2026-12-23: "what am i waiting for?"): the call parked on a person, else the
+ * running call that started first, with how many run beside it; the model when no call runs. `since` is that wait's own
+ * start. A call that ended is never the answer.
+ */
+const waitOf = (turn: LiveWorkModel['turn']): Wait => {
+  const open = turn.steps.filter(isOpen).toSorted((left, right) => left.startedAt - right.startedAt)
+  const step = open.find(each => each.status === 'approval') ?? open[0]
+  if (step !== undefined) return { step, others: open.length - 1, since: step.startedAt }
+  return { step: undefined, others: 0, since: Math.max(turn.startedAt, ...turn.steps.map(each => each.endedAt ?? 0)) }
+}
+
+/** What the agent called its command when it said so ("Run the queue tests"): a script's first line names nothing. */
+const Described = Schema.Struct({ description: Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()) })
+const decodeDescribed = Schema.decodeUnknownOption(Described)
+const describedOf = (step: Step | undefined): string | undefined =>
+  step?.command === undefined ? undefined : Option.getOrUndefined(decodeDescribed(step.input))?.description
 
 /** A call's steps with one of them changed: a step from another run or an unknown call changes nothing. */
 const withStep = (steps: ReadonlyArray<Step>, callId: string, change: (step: Step) => Step) => steps.map(step => (step.callId === callId ? change(step) : step))
@@ -326,6 +350,11 @@ const withStep = (steps: ReadonlyArray<Step>, callId: string, change: (step: Ste
 const styles = {
   stepTool: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
   stepSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted' }),
+  /** An icon has no baseline of its own: on the line's it would sit above the words and push the line down. */
+  copy: css.class({ display: 'inline-flex', flex: 'none', alignSelf: 'center' }),
+  finished: css.class({ paddingInline: 1.5, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
+  over: css.class({ color: 'fg-muted' }),
+  more: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   stepTime: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
 }
 
@@ -373,8 +402,9 @@ const stepDots = {
 
 const LiveWorkDef = Html.component({ name: 'LiveWork', model: LiveWorkModel, message: LiveWorkMessage, events: IslandEvents })
 
-/** How long a step ran, or has run: a running step counts to the page's last tick. */
-const stepTime = (step: Step, now: number) => TextKit.duration({ millis: (step.endedAt ?? now) - step.startedAt })
+/** How long a step took, or has run so far: that one in whole seconds, as the line above it counts the same call. */
+const stepTime = (step: Step, now: number) =>
+  step.endedAt === null ? TextKit.elapsed({ since: step.startedAt, now }) : `took ${TextKit.duration({ millis: step.endedAt - step.startedAt })}`
 
 /** The Working row without its params read: a test places it with `Placed`. */
 export const LiveWorkNoDeps = LiveWorkDef.make({
@@ -513,19 +543,46 @@ const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) =
 }
 
 /**
- * DSH's Working row: the fold, its sweeping word, what the turn does now (mono, cut to one line, whole on hover), how long the
- * turn has worked, and Open in Runs. Unfolded, the calls so far, each with its mark and time.
+ * DSH's Working row: the fold, what the turn waits for (a command in the code face, cut to one line, whole on hover), how
+ * long that wait has lasted, and Open in Runs. The turn's own time stands on the thread's Working line, so this line has
+ * one clock. Unfolded: the calls that run, oldest first, then the finished ones, newest first, each saying it is over.
  */
 const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) => {
-  const turn = model.turn.runId === model.runId ? model.turn : undefined
-  const steps = turn?.steps ?? []
-  const current = currentStep(steps)
-  const currentSummary = current === undefined ? '' : summaryOf(current)
-  const currentLine = current === undefined ? '' : lineOf(current.tool, currentSummary)
-  const currentTip = current === undefined ? '' : (current.command ?? currentLine)
-  // The turn's time, never the running call's.
-  const since = turn?.startedAt ?? 0
+  const steps = model.turn.steps
+  const { step: current, others, since } = waitOf(model.turn)
+  const described = describedOf(current)
+  const line = current === undefined ? 'the model' : (described ?? lineOf(current.tool, summaryOf(current)))
+  const tip = current?.command ?? line
   const duration = since > 0 && model.now > 0 ? TextKit.elapsed({ since, now: model.now }) : ''
+  const running = steps.filter(isOpen).toSorted((left, right) => left.startedAt - right.startedAt)
+  const finished = steps.filter(step => !isOpen(step)).toReversed()
+  const stepRow = (step: Step) => {
+    const name = describedOf(step) ?? summaryOf(step)
+    const over = !isOpen(step)
+    return h.div
+      .key(step.callId)
+      .class(stackBanner.row)
+      .attr('data-step', step.callId)
+      .attr('data-status', step.status)
+      .children(
+        h.span.class(stepDots[step.status]).attr('aria-hidden', 'true'),
+        h.span.class(srOnly).children(step.status),
+        h.span.class(over ? classes(styles.stepTool, styles.over) : styles.stepTool).children(toolLabel(step.tool)),
+        h.span
+          .class(classes(styles.stepSummary, stackText))
+          .attr('data-tip', step.command ?? name)
+          .attr('data-tip-when', describedOf(step) === undefined ? 'cut' : undefined)
+          .children(name),
+        h.span.class(styles.stepTime).children(stepTime(step, model.now)),
+        h.button
+          .attr('type', 'button')
+          .class(classes(stackBanner.action, phoneTargets))
+          .attr('data-step-action', 'runs')
+          .attr('aria-label', 'Open in Runs')
+          .on('click', LiveWorkMessage.PressedRuns())
+          .children('Open in Runs'),
+      )
+  }
   return h.div
     .key('working')
     .class(classes(stackCard, stackBanner.card))
@@ -547,14 +604,20 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .class(stackRow.word)
           .attr('role', 'status')
           .attr('data-banner-title', '')
-          .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
+          .children(
+            h.span
+              .class(textShimmer)
+              .attr('data-shimmer', '')
+              .children(current?.status === 'approval' ? 'Waiting for your approval' : 'Waiting for'),
+          ),
         h.span
           .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')
-          .attr('data-tip', currentTip === '' ? undefined : currentTip)
-          .attr('data-tip-when', 'cut')
-          .children(current?.command === undefined ? currentLine : CommandLines.inline(h, current.command)),
-        current?.command !== undefined && CommandLines.copyButton(h, current.command),
+          .attr('data-tip', tip)
+          .attr('data-tip-when', described === undefined ? 'cut' : undefined)
+          .children(current?.command === undefined || described !== undefined ? line : CommandLines.inline(h, current.command)),
+        current?.command !== undefined && h.span.class(styles.copy).children(CommandLines.copyButton(h, current.command)),
+        others > 0 && h.span.class(styles.more).attr('data-part', 'working-more').children(`+${others} running`),
         h.span.class(stackRow.duration).attr('data-part', 'working-duration').children(duration),
         h.button
           .attr('type', 'button')
@@ -569,27 +632,9 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .class(stackBanner.rows)
           .attr('data-part', 'working-steps')
           .children(
-            ...steps.map(step =>
-              h.div
-                .key(step.callId)
-                .class(stackBanner.row)
-                .attr('data-step', step.callId)
-                .attr('data-status', step.status)
-                .children(
-                  h.span.class(stepDots[step.status]).attr('aria-hidden', 'true'),
-                  h.span.class(srOnly).children(step.status),
-                  h.span.class(styles.stepTool).children(toolLabel(step.tool)),
-                  h.span.class(classes(styles.stepSummary, stackText)).attr('data-tip', summaryOf(step)).attr('data-tip-when', 'cut').children(summaryOf(step)),
-                  h.span.class(styles.stepTime).children(stepTime(step, model.now)),
-                  h.button
-                    .attr('type', 'button')
-                    .class(classes(stackBanner.action, phoneTargets))
-                    .attr('data-step-action', 'runs')
-                    .attr('aria-label', 'Open in Runs')
-                    .on('click', LiveWorkMessage.PressedRuns())
-                    .children('Open in Runs'),
-                ),
-            ),
+            ...running.map(stepRow),
+            finished.length > 0 && h.div.key('finished').class(styles.finished).attr('data-part', 'working-finished').children(`Finished · ${finished.length}`),
+            ...finished.map(stepRow),
           ),
     )
 }

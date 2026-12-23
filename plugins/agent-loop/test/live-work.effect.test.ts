@@ -87,7 +87,7 @@ describe('the Working row', () => {
     }),
   )
 
-  it.effect("names the running call with the turn's duration, unfolds into the steps, and opens Runs", () =>
+  it.effect('names the running call with its own duration, unfolds into the steps, and opens Runs', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('calls', ['t1']), Subscription.keyOf('turn', ['r1']), 'tick'])
@@ -111,11 +111,11 @@ describe('the Working row', () => {
         }),
       )
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('pnpm exec vitest run')
-      // The turn's time moves with each tick, while the call that started at 4 s has run only 2 s.
+      // The line's time is the running call's own: the turn's stands on the thread's Working line.
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 6_000 }))
-      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('5s')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('2s')
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 58_000 }))
-      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('57s')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('54s')
       s.click(Locator.attr('data-part', 'working-toggle'))
       s.expect(Locator.attr('data-step', 'c0')).toHaveAttribute('data-status', 'done')
       s.expect(Locator.attr('data-step', 'c1')).toHaveAttribute('data-status', 'done')
@@ -124,6 +124,70 @@ describe('the Working row', () => {
       s.subscription(turn, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c2', failed: true, at: 58_000 }))
       s.expect(Locator.attr('data-step', 'c2')).toHaveAttribute('data-status', 'failed')
       s.click(Locator.attr('data-live-action', 'runs')).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: {} }))
+    }),
+  )
+
+  /**
+   * Owner 2026-12-23, over a card unfolded on nine finished mails: "what am i waiting for?". A finished call looked like a
+   * running one ("2m 13s", no word), and the line's one clock was the turn's.
+   */
+  it.effect('says what the turn waits for with that call’s own time, and counts the others that run', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const calls = Subscription.keyOf('calls', ['t1'])
+      const call = (callId: string, command: string, at: number, description?: string) =>
+        LiveWorkMessage.Called({
+          runId: 'r1',
+          callId,
+          tool: 'shell.exec',
+          detail: command,
+          command,
+          input: description === undefined ? { command } : { command, description },
+          at,
+        })
+      s.subscription(Subscription.keyOf('turn', ['r1']), LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
+      s.subscription(calls, call('mail', 'notre mail', 2_000))
+      s.subscription(calls, call('test', 'cd /x; pnpm exec vitest run a.test.ts', 10_000, 'Run the queue tests'))
+      s.subscription(calls, call('log', 'git log', 60_000))
+      s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'mail', failed: false, at: 132_000 }))
+      s.subscription('tick', LiveWorkMessage.Ticked({ now: 140_000 }))
+      s.expect(Locator.attr('data-banner-title', '')).toHaveText('Waiting for')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Run the queue tests')
+      s.expect(Locator.attr('data-part', 'working-more')).toHaveText('+1 running')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('2m 10s')
+
+      s.click(Locator.attr('data-part', 'working-toggle'))
+      const steps = Locator.textOf(s.get(Locator.attr('data-part', 'working-steps'))) ?? ''
+      assert.isBelow(steps.indexOf('Run the queue tests'), steps.indexOf('git log'))
+      assert.isBelow(steps.indexOf('git log'), steps.indexOf('Finished'))
+      assert.isBelow(steps.indexOf('Finished'), steps.indexOf('notre mail'))
+      s.expect(Locator.attr('data-step', 'mail')).toHaveText(/took 2m 10s/u)
+      assert.notInclude(Locator.textOf(s.get(Locator.attr('data-step', 'test'))) ?? '', 'took')
+    }),
+  )
+
+  it.effect('between two calls the turn waits for the model, never for the call that ended', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const calls = Subscription.keyOf('calls', ['t1'])
+      s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'ls -la', at: 1_500 }))
+      s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c0', failed: false, at: 4_000 }))
+      s.subscription('tick', LiveWorkMessage.Ticked({ now: 12_000 }))
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('the model')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('8s')
+      s.expect(Locator.attr('data-part', 'working-more')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a call parked on a person is what the turn waits for, before any running one', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const calls = Subscription.keyOf('calls', ['t1'])
+      s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'demo.read', detail: 'Demo read', at: 1_500 }))
+      s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c1', tool: 'demo.write', detail: 'Demo write', at: 2_000 }))
+      s.subscription(calls, LiveWorkMessage.Parked({ runId: 'r1', callId: 'c1' }))
+      s.expect(Locator.attr('data-banner-title', '')).toHaveText('Waiting for your approval')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Demo write')
     }),
   )
 

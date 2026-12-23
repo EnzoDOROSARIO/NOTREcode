@@ -52,7 +52,8 @@ const mailTools = ['agents.send', 'mcp__notrecode__agents_send', 'agents.mail', 
 
 /**
  * A mail tool call reads as the mail it sent or looked up (to, first line, state), drawn by its card: the generic row and
- * its JSON are hidden. The summary keeps the recipient for the terminal and the tool picker.
+ * its JSON are hidden. Where a line names the call (the terminal, the Working card), the summary is what the mail says:
+ * its recipient is a bare id there (owner 2026-12-23: nine rows of `thread:4b446cbb-…`).
  */
 export const mailToolViews = mailTools.map(
   tool =>
@@ -63,7 +64,7 @@ export const mailToolViews = mailTools.map(
       tool,
       label: 'Mail',
       icon: 'mail',
-      summary: ['{input.to}'],
+      summary: ['{input.body}', '{input.to}'],
       row: 'hidden',
     }) satisfies UiContribution,
 )

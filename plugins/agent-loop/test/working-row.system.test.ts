@@ -138,6 +138,18 @@ describe('web: the Working card names the tool call it holds', () => {
           assert.deepStrictEqual(still.headWord, { text: 'Running', animation: 'shimmer' }, 'the running calls head sweeps its word')
           assert.strictEqual(still.headIcon, 'none', 'the running calls head icon holds still')
           yield* paths.shoot(page, 'working-row/desktop-01-running-tool.png')
+          // Unfolded: the command that runs stands above the finished one, whose time says it is over.
+          yield* Effect.promise(() => card.locator('[data-part="working-toggle"]').click())
+          const steps = yield* Effect.promise(() => card.locator('[data-step]').evaluateAll(rows => rows.map(row => row.getAttribute('data-status'))))
+          assert.deepStrictEqual(steps, ['running', 'done'])
+          yield* paths.shoot(page, 'working-row/desktop-03-unfolded.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          yield* paths.shoot(page, 'working-row/phone-03-unfolded.png')
+          yield* Effect.promise(() => card.locator('[data-part="working-toggle"]').click())
+          yield* paths.shoot(page, 'working-row/phone-01-running-tool.png')
+          const word = yield* Effect.promise(() => card.locator('[data-part="working-detail"]').evaluate(element => element.getBoundingClientRect().width))
+          assert.isAtLeast(word, 60, 'a phone still reads what the turn waits for')
+          yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
 
           yield* fs.writeFileString(gate, '')
           yield* seeText(page, '#messages', 'Done.')
