@@ -278,15 +278,17 @@ const factsBatch = 100
  * The facts of every loaded row, read again when the pages or a turn change (`version`), in calls of `factsBatch`: a row
  * past the first hundred without facts drew under Idle and outside its parent. A subscription rather than a Command: a
  * read the page did not ask a person for, so a scene that resolves pages never has to answer it. The short wait first
- * coalesces the restarts a burst of changes causes: a restart closes the previous wait before it sends anything.
+ * coalesces the restarts a burst of changes causes: a restart closes the previous wait before it sends anything. The
+ * list's `first` read has no burst behind it and the first paint waits on it, so it asks at once. No row wanted reads
+ * nothing: it used to hold the key for that wait, so a new tab's first rows waited twice (half a second, 2026-12-23).
  */
-const readFacts = (input: readonly [string, number]) =>
-  Stream.concat(
+export const readFacts = (input: readonly [string, number], first: boolean) => {
+  if (input[0] === '') return Stream.empty
+  return Stream.concat(
     Stream.succeed(ThreadListMessage.ReadingFacts({ wanted: input[0], version: input[1] })),
     Stream.fromEffect(
       Effect.gen(function* () {
-        yield* Effect.sleep(burstDebounce)
-        if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
+        if (!first) yield* Effect.sleep(burstDebounce)
         const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
         const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
           KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads })),
@@ -296,6 +298,7 @@ const readFacts = (input: readonly [string, number]) =>
       }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
     ),
   )
+}
 
 /** What a row can be doing right now: a turn works on it, or a turn parked on an approval waits for the person. */
 const ThreadRunState = Schema.Literals(['running', 'waiting'])
@@ -3309,7 +3312,7 @@ const makeThreadList = (compact: boolean) =>
         $.model.factsReading === null
           ? ([wantedFacts($.model), $.model.factsVersion] as const)
           : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
-        readFacts,
+        input => readFacts(input, !$.model.factsRead),
       ),
       Subscription.make(
         'thread-pin-marks',
@@ -3986,9 +3989,8 @@ const makeThreadList = (compact: boolean) =>
           factsAt: Record.filter($.model.factsAt, (at, thread) => at !== factsStale || !read.wanted.split(',').includes(thread)),
         }),
       LoadedFacts: ($, { facts }) => {
-        // A read that started before the first page landed asked about no row: it places none of them.
-        const coversRows =
-          $.model.firstPage !== undefined && ($.model.factsReading === null || $.model.factsReading.wanted !== '' || $.model.threads.length === 0)
+        // Rows known before the first page landed are not the list's: their facts place none of its rows.
+        const coversRows = $.model.firstPage !== undefined
         const read = {
           facts: {
             ...$.model.facts,
