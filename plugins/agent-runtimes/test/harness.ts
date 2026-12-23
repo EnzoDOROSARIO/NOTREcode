@@ -158,6 +158,7 @@ export interface SessionOptions {
         readonly claudeIdleMs?: number
         readonly claudeUnansweredMs?: number
         readonly claudeWakeIdleMs?: number
+        readonly unreadRetryMs?: number
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
         /** The niceness a CLI of this boot starts at: `null` is off, unset is the default (10). */
@@ -324,11 +325,21 @@ export const withSession = (
     readonly auth?: 'cli' | 'oidc'
     readonly account?: (dirs: Scratch) => ReadonlyArray<Plugin<RuntimeServices>>
     readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+    readonly runtimeOptions?: SessionOptions['runtimeOptions']
   } = {},
 ) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
-    yield* session({ ...dirs, mode, vibeAuth: options.auth ?? 'cli', plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])] }, use(dirs))
+    yield* session(
+      {
+        ...dirs,
+        mode,
+        vibeAuth: options.auth ?? 'cli',
+        runtimeOptions: options.runtimeOptions,
+        plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])],
+      },
+      use(dirs),
+    )
   })
 
 /**

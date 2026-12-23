@@ -46,6 +46,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...stallLimit,
     ...keeperLimit,
     ...priority,
+    ...(config.unreadRetryMs === undefined ? {} : { unreadRetryMs: config.unreadRetryMs }),
   }
   // Warm sessions are Claude Code's alone (one CLI that reads many turns on its stdin).
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }

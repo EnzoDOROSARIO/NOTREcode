@@ -30,7 +30,7 @@ import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { RelayPeerApp } from '@notrecode/relay/config'
 import { FederationPeerClient } from '@notrecode/federation/services'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
-import { type RecoveryReport, runsRecover } from '@notrecode/runs/contracts'
+import { type RecoveryReport, runsLease, runsRecover } from '@notrecode/runs/contracts'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
 import { freshDatabase } from '@notrecode/storage/fresh-database'
 import { sqliteDriver } from '@notrecode/storage-sqlite'
@@ -933,6 +933,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               recover: shape
                 .invoke(runsRecover, { concurrency: recoveryConcurrency })
                 .pipe(Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause))),
+              lease: runId => shape.invoke(runsLease, { runId }),
             })
           : undefined
         // The trigger supervisor, the chat listener and the relay connection belong to the server that holds the address

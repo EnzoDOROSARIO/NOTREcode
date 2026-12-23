@@ -5,7 +5,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
-import { RecoveryReport, runsRecover, runsStart } from '@notrecode/runs/contracts'
+import { RecoveryReport, runsLease, runsRecover, runsStart } from '@notrecode/runs/contracts'
 import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -230,6 +230,7 @@ const rollBack = (options: {
       recover: options.kernel
         .invokeEncoded('runs.recover', { concurrency: recoveryConcurrency })
         .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RecoveryReport))),
+      lease: runId => options.kernel.invoke(runsLease, { runId }),
     })
   }).pipe(Effect.withSpan('serve handoff rollback'))
 
@@ -369,7 +370,8 @@ const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly prev
     // the 2026-12-12 stuck warm turn: the keeper kept the CLI and nothing ever read its answer.
     // The watch has to outlive this fiber (a pass rides an adopted run to its end), so it is forked into the server's
     // own scope rather than a scope of ours.
-    yield* bootRecovery({ recover }).pipe(Effect.provideService(Scope.Scope, options.scope))
+    const lease = (runId: string) => options.kernel.invoke(runsLease, { runId }).pipe(withInvocation({ ...invocation, scope: unscoped }))
+    yield* bootRecovery({ recover, lease }).pipe(Effect.provideService(Scope.Scope, options.scope))
   }).pipe(Effect.withSpan('serve takeover recover'))
 
 /**

@@ -103,6 +103,12 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * `manual` leaves it failed until Retry resumes it; `auto` resumes it once in its session on its own. Default manual.
    */
   handoverRetry: Schema.optionalKey(Schema.Literals(['manual', 'auto'])),
+  /**
+   * How long input no turn could be started for (its thread's model, account or a guard refused it) waits before the next
+   * try, so a fixed cause is picked up without a restart. Each refusal for the same reason doubles the wait, up to 15 times
+   * this. Default 2 min.
+   */
+  unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 

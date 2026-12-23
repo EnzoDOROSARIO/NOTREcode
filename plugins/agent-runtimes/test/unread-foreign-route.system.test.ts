@@ -1,7 +1,7 @@
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsList, runsRecover, runsStart } from '@notrecode/runs'
@@ -98,6 +98,123 @@ const passLog = Effect.gen(function* () {
 
 const say = (thread: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] }))
+
+/** Posts `text` while the thread's first turn runs, past the prompt it reads, and calls `settled` before its follow-up starts. */
+const joinsFirstTurn = (text: string, settled: (threadId: string) => void) => {
+  let joined = false
+
+  return definePlugin({
+    id: 'test-joins-first-turn',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsStart).around({
+        name: 'join',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const { threadId } = input
+            if (joined || input.kind !== claudeTurnKind || threadId === undefined || input.deferDrive === true) return yield* next(input)
+            joined = true
+            yield* say(threadId, text).pipe(
+              withInvocation({ participant: localParticipant, scope: { thread: threadId }, correlationId: 'joins' }),
+              Effect.orDie,
+            )
+            const run = yield* next(input)
+            settled(threadId)
+
+            return run
+          }),
+      }),
+    ]),
+  })
+}
+
+/** Refuses every Claude Code start while `on` says so, as a guard whose cause a person can fix. */
+const refusing = (on: { refuse: boolean }) =>
+  definePlugin({
+    id: 'test-refusing',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsStart).admit({
+        name: 'gate',
+        guard: input => Effect.sync(() => (on.refuse && input.kind === claudeTurnKind ? Verdict.deny('the test gate is closed') : { _tag: 'Defer' as const })),
+      }),
+    ]),
+  })
+
+describe('a follow-up turn that is refused', () => {
+  live(
+    'says why at once, and starts without a restart or a recovery pass once the model of the thread fits again',
+    () =>
+      Effect.gen(function* () {
+        const routes = new Map<string, string>()
+        yield* withSession(
+          'claude',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              const told = yield* Effect.map(messagesOf(threadId), noticesOf).pipe(
+                Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: notices => notices.length > 0 }),
+                Effect.timeout('10 seconds'),
+              )
+              assert.lengthOf(told, 1, 'no recovery pass was needed to say it')
+
+              routes.delete(threadId)
+              yield* settledTurns(threadId, 2)
+              assert.include(textOf(yield* messagesOf(threadId)), 'prompt:sent meanwhile')
+            }),
+          {
+            plugins: [threadRoutes(routes), joinsFirstTurn('sent meanwhile', threadId => routes.set(threadId, foreignModel))],
+            runtimeOptions: { unreadRetryMs: 100 },
+          },
+        )
+      }),
+    spawns(2),
+  )
+
+  live(
+    'is tried again while a guard refuses it, is logged once, and is delivered once the guard lets it through',
+    () =>
+      Effect.gen(function* () {
+        const gate = { refuse: false }
+        const asked: Array<string> = []
+        const { warnings, layer } = yield* passLog
+        yield* withSession(
+          'claude',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              asked.length = 0
+              yield* Effect.sync(() => asked.length).pipe(
+                Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: count => count >= 4 }),
+                Effect.timeout('10 seconds'),
+              )
+              const logged = warnings.filter(line => line.includes(threadId))
+              assert.lengthOf(logged, 1, 'the same reason is logged once, however often it is tried')
+              assert.include(logged[0] ?? '', 'the test gate is closed')
+
+              gate.refuse = false
+              yield* settledTurns(threadId, 2)
+              assert.include(textOf(yield* messagesOf(threadId)), 'prompt:sent meanwhile')
+            }),
+          {
+            plugins: [
+              startsAsked(asked),
+              refusing(gate),
+              joinsFirstTurn('sent meanwhile', () => {
+                gate.refuse = true
+              }),
+            ],
+            runtimeOptions: { unreadRetryMs: 100 },
+          },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+})
 
 describe('unread input on a thread set to a model of another runtime', () => {
   live(

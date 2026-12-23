@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecover, runsStart } from '@notrecode/runs'
-import type { RecoveryReport } from '@notrecode/runs/contracts'
+import { type RecoveryReport, runsLease } from '@notrecode/runs/contracts'
 import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Ref } from 'effect'
 import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
@@ -129,70 +129,87 @@ const passObserver = (passes: Queue.Queue<RecoveryReport>) =>
     ]),
   })
 
+/** Every lease the watch of a lifetime read. */
+const leaseObserver = (reads: Queue.Queue<typeof runsLease.output.Type>) =>
+  definePlugin({
+    id: 'recovery-lease-reads',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsLease).observe({
+        name: 'reads',
+        tap: event => (event._tag === 'Succeeded' ? Queue.offer(reads, event.output) : Effect.void),
+      }),
+    ]),
+  })
+
 describe('boot recovery of runs another process leases', () => {
   /**
    * `runs.recover` reports a live lease with the deadline it lapses at, and the boot that ran it ends there. A profile
    * that stays up has to come back to that result on its own: after the deadline, the same kernel asks again, takes the
    * run the dead owner left, and finishes it without a restart and without anyone typing `notre runs resume`.
    */
-  it.live('one boot recovers a live-looking lease after its owner dies', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* dirs.writeJson(dirs.installationFile, installation({ leaseMillis: 15_000, heartbeatMillis: 3_600_000 }))
-      const executed = yield* Ref.make<ReadonlyArray<string>>([])
-      const record = (word: string) => Ref.update(executed, words => [...words, word])
-      const clock = yield* fixtureClock
-      const reached = yield* Deferred.make<void>()
-      const settle = yield* Deferred.make<void>()
-      const owner = yield* stalledOwner({ home: dirs.home, clock: clock.clock, executed: record, reached, settle })
-      const passes = yield* Queue.unbounded<RecoveryReport>()
+  it.live(
+    'one boot recovers a live-looking lease after its owner dies',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, installation({ leaseMillis: 15_000, heartbeatMillis: 3_600_000 }))
+        const executed = yield* Ref.make<ReadonlyArray<string>>([])
+        const record = (word: string) => Ref.update(executed, words => [...words, word])
+        const clock = yield* fixtureClock
+        const reached = yield* Deferred.make<void>()
+        const settle = yield* Deferred.make<void>()
+        const owner = yield* stalledOwner({ home: dirs.home, clock: clock.clock, executed: record, reached, settle })
+        const passes = yield* Queue.unbounded<RecoveryReport>()
 
-      const recovered = yield* session({
-        home: dirs.home,
-        clock: clock.clock,
-        profile: {
-          project: null,
-          pluginLoad: 'off',
-          plugins: [shoutPlugin({ hold: Effect.void, executed: record }), passObserver(passes)],
-        },
-        use: Effect.gen(function* () {
-          const runtime = yield* Runtime
-          const kernel = yield* Kernel
-          const report = Option.getOrThrow(yield* runtime.recovery)
-          // The lease is live at boot: the dead owner's run is left alone, and this boot ran nothing of it.
-          assert.deepStrictEqual(
-            [report.resumed.length, report.leased.map(lease => lease.runId)],
-            [0, ['run-1']],
-            'the boot pass left the live lease to its owner',
-          )
-          assert.deepStrictEqual(yield* Ref.get(executed), ['a'], 'the owner committed its first step and nothing ran twice')
-          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'run-1' })).state, 'running', 'the run is stranded, not settled')
-          assert.isTrue(Option.isSome(yield* Effect.timeoutOption(Queue.take(passes), '5 seconds')), 'the boot pass is the one the observer saw')
+        const recovered = yield* session({
+          home: dirs.home,
+          clock: clock.clock,
+          profile: {
+            project: null,
+            pluginLoad: 'off',
+            plugins: [shoutPlugin({ hold: Effect.void, executed: record }), passObserver(passes)],
+          },
+          use: Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const kernel = yield* Kernel
+            const report = Option.getOrThrow(yield* runtime.recovery)
+            // The lease is live at boot: the dead owner's run is left alone, and this boot ran nothing of it.
+            assert.deepStrictEqual(
+              [report.resumed.length, report.leased.map(lease => lease.runId)],
+              [0, ['run-1']],
+              'the boot pass left the live lease to its owner',
+            )
+            assert.deepStrictEqual(yield* Ref.get(executed), ['a'], 'the owner committed its first step and nothing ran twice')
+            assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'run-1' })).state, 'running', 'the run is stranded, not settled')
+            assert.isTrue(Option.isSome(yield* Effect.timeoutOption(Queue.take(passes), '5 seconds')), 'the boot pass is the one the observer saw')
 
-          // Past the reported deadline: no restart, no manual resume, one recheck under this boot's own kernel.
-          yield* clock.advance(30_000)
-          const recheck = Option.getOrThrow(yield* Effect.timeoutOption(Queue.take(passes), '5 seconds'))
-          assert.deepStrictEqual(
-            recheck.resumed.map(run => [run.runId, run.state]),
-            [['run-1', 'completed']],
-            'the boot that stayed up reclaimed the run after the lease lapsed and finished it',
-          )
-          assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'each step ran once across both lifetimes')
-          assert.strictEqual(yield* Queue.size(passes), 0, 'two passes and no more: the boot pass and one recheck')
+            // Past the reported deadline: no restart, no manual resume, one recheck under this boot's own kernel.
+            yield* clock.advance(30_000)
+            const recheck = Option.getOrThrow(yield* Effect.timeoutOption(Queue.take(passes), '5 seconds'))
+            assert.deepStrictEqual(
+              recheck.resumed.map(run => [run.runId, run.state]),
+              [['run-1', 'completed']],
+              'the boot that stayed up reclaimed the run after the lease lapsed and finished it',
+            )
+            assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'each step ran once across both lifetimes')
+            assert.strictEqual(yield* Queue.size(passes), 0, 'two passes and no more: the boot pass and one recheck')
 
-          return report
-        }),
-      }).pipe(Effect.ensuring(Effect.andThen(Deferred.succeed(settle, undefined), Effect.ignore(Fiber.join(owner)))))
+            return report
+          }),
+        }).pipe(Effect.ensuring(Effect.andThen(Deferred.succeed(settle, undefined), Effect.ignore(Fiber.join(owner)))))
 
-      // A graceful stop releases its lease at once; the run is already settled, so this changed nothing.
-      assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'the terminated owner re-ran nothing')
-      assert.deepStrictEqual(
-        recovered.leased.map(lease => lease.runId),
-        ['run-1'],
-        'the boot report names the lease it left alone',
-      )
-      assert.deepStrictEqual(recovered.drifted, [])
-    }).pipe(Effect.provide(platform)),
+        // A graceful stop releases its lease at once; the run is already settled, so this changed nothing.
+        assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'the terminated owner re-ran nothing')
+        assert.deepStrictEqual(
+          recovered.leased.map(lease => lease.runId),
+          ['run-1'],
+          'the boot report names the lease it left alone',
+        )
+        assert.deepStrictEqual(recovered.drifted, [])
+      }).pipe(Effect.provide(platform)),
+    // Two whole runtimes boot one after the other; on a busy host that alone took 4 to 10 s.
+    30_000,
   )
 
   /**
@@ -211,12 +228,17 @@ describe('boot recovery of runs another process leases', () => {
       const settle = yield* Deferred.make<void>()
       const owner = yield* stalledOwner({ home: dirs.home, clock: clock.clock, executed: record, reached, settle })
       const passes = yield* Queue.unbounded<RecoveryReport>()
+      const reads = yield* Queue.unbounded<typeof runsLease.output.Type>()
 
       const watching = yield* Effect.gen(function* () {
         return yield* session({
           home: dirs.home,
           clock: clock.clock,
-          profile: { project: null, pluginLoad: 'off', plugins: [shoutPlugin({ hold: Effect.void, executed: record }), passObserver(passes)] },
+          profile: {
+            project: null,
+            pluginLoad: 'off',
+            plugins: [shoutPlugin({ hold: Effect.void, executed: record }), passObserver(passes), leaseObserver(reads)],
+          },
           use: Effect.gen(function* () {
             const runtime = yield* Runtime
             const first = Option.getOrThrow(yield* runtime.recovery)
@@ -230,10 +252,11 @@ describe('boot recovery of runs another process leases', () => {
             // The owner renews before the deadline it wrote passes: the recheck finds the lease live again.
             yield* clock.advance(200)
             yield* clock.advance(2_900)
-            const second = Option.getOrThrow(yield* Effect.timeoutOption(Queue.take(passes), '5 seconds'))
+            const read = Option.getOrThrow(yield* Effect.timeoutOption(Queue.take(reads), '5 seconds'))
+            assert.isAbove(read.leaseUntil ?? 0, first.leased[0]?.until ?? 0, 'the watch read the renewed lease')
+            assert.strictEqual(yield* Queue.size(passes), 0, 'a renewed lease costs a read, not a pass')
 
-            assert.deepStrictEqual([second.resumed.length, second.leased.map(lease => lease.runId)], [0, ['run-1']], 'the recheck left the renewed lease alone')
-            return second
+            return first
           }),
         })
       }).pipe(Effect.ensuring(Effect.andThen(Deferred.succeed(settle, undefined), Effect.ignore(Fiber.join(owner)))))

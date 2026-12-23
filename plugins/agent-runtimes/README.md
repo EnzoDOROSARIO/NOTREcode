@@ -349,6 +349,9 @@ that turn already resumed the session, and its message must not be sent twice.
 (run id `handover-resume-<lost run>`, never resumed again). Quota, sign-in and provider failures settle with their own
 reason, so neither mode resumes them. Design: `plans/work/handover-cli-retry.md`.
 
+A message no turn could be started for (a guard refused it, or its thread is set to another runtime's model) is tried again
+after `unreadRetryMs` (default 2 min), then ever more slowly, up to 15 times that.
+
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
 after three in a row. A turn a person starts begins a new chain. A person's message sent through `agent.run` while a
 follow-up is still `waiting` cancels it and runs a turn of its own, which reads both messages. A run settled by

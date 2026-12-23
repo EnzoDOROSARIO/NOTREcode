@@ -5,7 +5,7 @@ import { EventBus } from '@notrecode/events-bus'
 import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import {
   awaitEvent,
@@ -54,8 +54,9 @@ import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
 import { accountsOfProfile, profileOf } from './profile-accounts.ts'
-import { unreadNotResumed } from './unread-not-resumed.ts'
+import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
 import { UnreadNotice } from './unread-notice.ts'
+import { UnreadRetry, unreadRetryDefaultMs } from './unread-retry.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
@@ -834,7 +835,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * Once a turn of `threadId` settled, a person's message it never read starts the next one: a message that arrived
        * while that turn was finishing joined it after its prompt was read, and a wake run reads no new input (owner
        * 2026-12-11: such a message waited, unanswered, until the next message). Only input past the settled turn's prompt
-       * (`through`) counts, so a turn that failed on its own prompt is not started again.
+       * (`through`) counts, so a turn that failed on its own prompt is not started again. A refused start goes on to
+       * `resumeLatest`, which tells the thread why and keeps the input for the next try.
        */
       const followUp = (input: Pick<ExternalTurnInput, 'threadId' | 'through' | 'profile'>) =>
         Effect.gen(function* () {
@@ -853,16 +855,32 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const unread = ExternalThreadHistory.pending(messages, { after: input.through, through: lastAnswer, agent: definition.id })
           if (pending === null || unread.length === 0) return
           yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id, ...profileOf(Option.some(input)) })
-        }).pipe(Effect.catchCause(cause => Effect.logWarning('a message posted while a turn settled did not start the next turn', { cause })))
+        }).pipe(Effect.catchCause(() => resumeLatest(input.threadId)))
+      const threadModel = (threadId: string) =>
+        Effect.map(
+          resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true }),
+          route => Option.getOrUndefined(route)?.model,
+        )
+      const forgetUnread = (threadId: string) => UnreadRetry.forget({ agent: definition.id, threadId })
+      const unreadRefused = (threadId: string, cause: Cause.Cause<unknown>) =>
+        Effect.gen(function* () {
+          const reason = unreadRefusal(cause)
+          if (reason === null) yield* forgetUnread(threadId)
+          else if (yield* UnreadRetry.keep({ agent: definition.id, threadId, reason, model: null })) yield* unreadNotResumed({ threadId, cause })
+
+          return false
+        })
       /** Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it. */
       const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          const settled = Effect.as(forgetUnread(latest.threadId), false)
           // An archived thread refuses every turn, so reading it only failed again at each pass (2026-12-20).
-          if ((yield* kernel.invoke(threadsGet, { thread: latest.threadId })).archivedAt !== null) return false
+          if ((yield* kernel.invoke(threadsGet, { thread: latest.threadId })).archivedAt !== null) return yield* settled
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
-          if (Option.isNone(turn)) return false
-          if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id }))) return false
+          if (Option.isNone(turn)) return yield* settled
+          if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id })))
+            return yield* settled
           const messages = yield* liveGoalRounds(
             yield* ExternalThreadHistory.newest({
               threadId: latest.threadId,
@@ -876,19 +894,35 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             turn.value.through,
           )
           const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
-          if (through === null) return false
-          const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: latest.threadId, schema: ThreadModelRoute, threadOnly: true })
-          const model = Option.getOrUndefined(route)?.model
+          if (through === null) return yield* settled
+          const model = yield* threadModel(latest.threadId)
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
             const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
-            if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return false
+            if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return yield* settled
             yield* lockFor(latest.threadId).withPermit(UnreadNotice.post({ turn: turn.value, agent: definition.id, model, unread }))
+            yield* UnreadRetry.keep({ agent: definition.id, threadId: latest.threadId, reason: `the thread is set to ${model}`, model })
             return false
           }
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn) })
+          yield* settled
 
           return run.started
-        }).pipe(Effect.catchCause(cause => Effect.as(unreadNotResumed({ threadId: latest.threadId, cause }), false)))
+        }).pipe(Effect.catchCause(cause => unreadRefused(latest.threadId, cause)))
+      /** `resumeThread` for the thread's latest turn of this kind; one that still runs reads the input when it settles. */
+      const resumeLatest = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [latest] = yield* kernel.invoke(runsList, { threadId, kind, limit: 1 })
+          if (latest !== undefined && RunStates.isTerminal(latest.state)) return yield* resumeThread({ runId: latest.runId, threadId })
+          yield* forgetUnread(threadId)
+
+          return false
+        }).pipe(Effect.catchCause(cause => unreadRefused(threadId, cause)))
+      const kernelHandle = yield* KernelHandle
+      const retryUnread = Effect.flatMap(kernelHandle.ready, kernel =>
+        UnreadRetry.retryAll({ agent: definition.id, modelOf: threadModel, resume: resumeLatest }).pipe(Effect.provideService(Kernel, kernel)),
+      )
+      yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(definition.unreadRetryMs ?? unreadRetryDefaultMs), retryUnread)), forkScope)
       /**
        * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the

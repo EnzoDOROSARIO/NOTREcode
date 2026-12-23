@@ -115,6 +115,10 @@ export const AgentRuntimesConfig = Schema.Struct({
       'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. A thread sets its own from the composer, so one thread waits for a reset and another fails as before. Off by default. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'How long a message no turn could be started for (the model of its thread belongs to another runtime, or something refused the start) waits before it is tried again, so it is read without a restart once the cause is fixed. Each refusal for the same reason doubles the wait, up to 15 times this value. Default 2 min.',
+  }),
   handoverRetry: Schema.Literals(['manual', 'auto'])
     .annotate({
       description:

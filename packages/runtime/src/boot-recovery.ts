@@ -1,11 +1,13 @@
-import type { RecoveryReport } from '@notrecode/runs/contracts'
-import { Clock, Deferred, Duration, Effect, Exit, Option } from 'effect'
+import { type RecoveryReport, type runsLease, RunStates } from '@notrecode/runs/contracts'
+import { Clock, Deferred, Duration, Effect, Exit } from 'effect'
 
 /**
  * Boot recovery that keeps watching. `runs.recover` reports the runs another process still leases, with the deadline
  * each lease lapses at; a boot that ran that pass once would leave a run whose owner died stranded until the next
- * restart. So one scoped fiber runs the pass, waits for the earliest reported deadline and asks again, under the same
- * kernel and the same invocation, until a pass reports no lease left to wait for.
+ * restart. So one scoped fiber runs the pass, waits for the earliest reported deadline and reads those leases again,
+ * under the same kernel and the same invocation, until none is left to wait for. A live owner renews its lease every few
+ * seconds and a pass reads every thread, so only a lease that ended without its run settling costs another pass
+ * (2026-12-23: `notre serve` beside `notre daemon` ran about 550 passes an hour).
  */
 
 /**
@@ -22,9 +24,11 @@ const leastRecheckMillis = 250
  */
 export const recoveryConcurrency = 16
 
-/** The earliest deadline among the leases that kept a pass out of a run: when the next pass can take the first one. */
-const nextDeadline = (report: RecoveryReport): Option.Option<number> =>
-  report.leased.length === 0 ? Option.none() : Option.some(Math.min(...report.leased.map(lease => lease.until)))
+/** What `runs.lease` says of one run. */
+type RunLease = typeof runsLease.output.Type
+
+/** The leases that kept a pass out of a run: each run with the last deadline read for it. */
+const leasesOf = (report: RecoveryReport): ReadonlyMap<string, number> => new Map(report.leased.map(lease => [lease.runId, lease.until]))
 
 /** Waits until `deadline` (epoch millis, as the lease wrote it) passes, never less than one scan's distance. */
 const waitForDeadline = Effect.fn('recovery lease deadline')(function* (deadline: number) {
@@ -34,14 +38,33 @@ const waitForDeadline = Effect.fn('recovery lease deadline')(function* (deadline
 
 /**
  * Holds boot recovery as one scoped fiber and hands back the report of its first pass, which is what `runtime.recovery`
- * waits for. Every later pass runs when the earliest lease deadline the previous one reported arrives; the fiber stops
- * once a pass reports no lease (nothing left to wait for) or when its scope closes. A pass that fails ends the watch
- * instead of retrying on every deadline: a journal recovery cannot read will not read better a lease later.
+ * waits for. When the earliest deadline arrives, only the runs whose deadline passed are read again: a renewed lease is
+ * waited for again, a settled run is dropped, and a run left unsettled with no live lease gets one more pass, whose
+ * report replaces what is watched. The fiber stops once no lease is left or when its scope closes. A lease that cannot
+ * be read gets the pass too; a pass that fails ends the watch, because a journal recovery cannot read will not read
+ * better a lease later.
  */
 export const bootRecovery = Effect.fn('recovery lease watch')(function* (options: {
   /** One `runs.recover` pass, at `recoveryConcurrency`. */
   readonly recover: Effect.Effect<RecoveryReport, unknown>
+  /** One `runs.lease` read, under the invocation of `recover`. */
+  readonly lease: (runId: string) => Effect.Effect<RunLease, unknown>
 }) {
+  /** The leases still to wait for once the ones that reached their deadline were read, or null when a pass is due. */
+  const reread = Effect.fn('recovery lease reread')(function* (watched: ReadonlyMap<string, number>) {
+    const now = yield* Clock.currentTimeMillis
+    const due = [...watched].flatMap(([runId, until]) => (until > now ? [] : [runId]))
+    const read = yield* Effect.exit(Effect.forEach(due, options.lease, { concurrency: 4 }))
+    if (Exit.isFailure(read)) return null
+    const left = new Map(watched)
+    for (const { runId, state, leaseUntil } of read.value) {
+      if (RunStates.isTerminal(state)) left.delete(runId)
+      else if (leaseUntil === null || leaseUntil <= now) return null
+      else left.set(runId, leaseUntil)
+    }
+
+    return left
+  })
   const first = yield* Deferred.make<RecoveryReport, unknown>()
   yield* Effect.forkScoped(
     Effect.gen(function* () {
@@ -49,10 +72,10 @@ export const bootRecovery = Effect.fn('recovery lease watch')(function* (options
       const opened = yield* Effect.exit(options.recover)
       yield* Deferred.done(first, opened)
       if (Exit.isFailure(opened)) return
-      let deadline = nextDeadline(opened.value)
-      while (Option.isSome(deadline)) {
-        yield* waitForDeadline(deadline.value)
-        deadline = nextDeadline(yield* options.recover)
+      let watched = leasesOf(opened.value)
+      while (watched.size > 0) {
+        yield* waitForDeadline(Math.min(...watched.values()))
+        watched = (yield* reread(watched)) ?? leasesOf(yield* options.recover)
       }
     }).pipe(
       Effect.catchCause(cause => Effect.logWarning('rechecking the runs another process leases stopped; call runs.recover again or inspect runs.list', cause)),
