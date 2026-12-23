@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect } from 'effect'
+import { Effect, Fiber } from 'effect'
+import { TestClock } from 'effect/testing'
 import { pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
 import { pageMaxBytes } from '@notrecode/threads/web/attachment-limit'
 import { maxBytes } from '@notrecode/threads/web/attachments'
@@ -64,6 +65,31 @@ describe('reading dropped files', () => {
       assert.strictEqual(high.limit, 300 * 1024 * 1024)
       const beyond = yield* readFiles(yield* pageWith(1024 * 1024 * 1024), [new File(['1'], 'note.txt')])
       assert.strictEqual(beyond.limit, pageMaxBytes, 'a page cannot hold more than one string can')
+    }),
+  )
+
+  /** A server too busy to answer: the call for its limit stays open. */
+  const busyPage = Effect.map(pageWith(), client => ({ ...client, invokeById: () => Effect.never }))
+
+  it.effect('a pasted file is there at once while the server is too busy to answer', () =>
+    Effect.gen(function* () {
+      const reading = yield* Effect.forkChild(readFiles(yield* busyPage, [new File(['a long paste'], 'pasted.txt', { type: 'text/plain' })]))
+      yield* TestClock.adjust('100 millis')
+      const read = yield* Fiber.join(reading)
+      assert.deepStrictEqual(
+        read.items.map(item => item.name),
+        ['pasted.txt'],
+      )
+    }),
+  )
+
+  it.effect('a file over the default waits for the limit the installation may have raised', () =>
+    Effect.gen(function* () {
+      const reading = yield* Effect.forkChild(readFiles(yield* busyPage, [new File([new Uint8Array(maxBytes + 1)], 'over.pdf')]))
+      yield* TestClock.adjust('2 seconds')
+      assert.isUndefined(reading.pollUnsafe(), 'still waiting for the answer')
+      yield* TestClock.adjust('1 second')
+      assert.deepStrictEqual((yield* Fiber.join(reading)).tooLarge, ['over.pdf'])
     }),
   )
 })

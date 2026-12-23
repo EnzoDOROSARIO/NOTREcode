@@ -1,7 +1,7 @@
 # What a frame of the built web page costs
 
 ```sh
-node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify]
+node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only]
 ```
 
 Builds the page in production mode (unminified unless `--minify`, so a profile names its functions), seeds a scratch home
@@ -20,6 +20,11 @@ measures the everyday interactions on the page people get.
 | `type-in-palette`    | 5       | type `runs ` 40 ms apart into the palette                                     |
 | `switch-thread`      | 2       | the short thread's row, then the long thread's, each until its rows are drawn |
 
+`paste-text` (64 KB) and `paste-image` (3 MB) print `chipMs` instead: from the paste event until its chip is on screen,
+once with the server answering (`"server":"idle"`) and once with its process stopped (`"frozen"`), which is a server too
+busy to answer. The page reloads before each pair: the `"first"` paste asks the server for the size limit, the next one
+finds the answer kept, if one came. `--paste-only` runs just these.
+
 | field                                          | what it is                                                                                                     |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `taskMsPerAction`, `scriptMsPerAction`, …      | `Performance.getMetrics` deltas (TaskDuration, ScriptDuration, RecalcStyleDuration, LayoutDuration) ÷ actions  |
@@ -30,6 +35,22 @@ measures the everyday interactions on the page people get.
 `TaskDuration` counts every main-thread task, Playwright's input dispatch and the bench's own polling included, so compare
 it between runs of this script, not with other numbers. The profiler roughly doubles it: take timings without `--profile`
 and attributions with it. Event Timing rounds to 8 ms, so `16` is "the next frame".
+
+## Measured 2026-12-24: a paste while the server is busy
+
+emi (12 threads, Linux, load 14-16), headless Chromium, `--paste-only --messages 200 --rounds 5`, old and new code one
+after the other in one run; median of five, slowest in brackets. Before, a paste waited up to 3 s for the server's size
+limit; after, up to 100 ms for a file the default limit allows.
+
+| paste              | server | first after a reload    | the next one            |
+| ------------------ | ------ | ----------------------- | ----------------------- |
+| `paste-text` 64 KB | idle   | 79 (160) → 93 (119) ms  | 58 (78) → 53 (89) ms    |
+| `paste-text` 64 KB | frozen | 3073 (3100) → 168 (206) | 3058 (3079) → 146 (158) |
+| `paste-image` 3 MB | idle   | 268 (305) → 147 (286)   | 123 (182) → 120 (130)   |
+| `paste-image` 3 MB | frozen | 3154 (3271) → 258 (293) | 3122 (3178) → 208 (241) |
+
+With an idle server the difference is within the spread between rounds. The next paste is slow too while the server is
+frozen, since no answer came to keep; once one came, a frozen server delays nothing before or after.
 
 ## Measured 2026-12-06: the three fixes of roadmap row 23
 

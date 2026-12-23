@@ -23,7 +23,10 @@ type AttachmentRefPart = Extract<MessagePart, { readonly _tag: 'AttachmentRef' }
  * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach.
  */
 export const readFiles = Effect.fn('files read')(function* (client: KernelClient['Service'], files: ReadonlyArray<globalThis.File>) {
-  const limit = yield* attachmentLimit(client)
+  const limit = yield* attachmentLimit(
+    client,
+    files.map(file => file.size),
+  )
   const fitting = files.filter(file => file.size <= limit)
   const tooLarge = files.filter(file => file.size > limit).map(file => file.name)
   const read = yield* Effect.forEach(fitting, file =>

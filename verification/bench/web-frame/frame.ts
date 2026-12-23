@@ -2,7 +2,7 @@
  * What a frame of the built web page costs during the everyday interactions: typing in the composer, scrolling a long
  * thread, opening the palette and switching threads.
  *
- *   node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify]
+ *   node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only]
  *
  * Builds the page (production mode, unminified unless `--minify`, so a CPU profile names its functions), seeds a scratch
  * home in `/tmp` over the SDK with one long thread and one short one, starts `notre serve` from source on that home with
@@ -35,6 +35,7 @@ interface CdpSession {
 }
 interface PageLike {
   readonly goto: (url: string) => Promise<void>
+  readonly reload: () => Promise<void>
   readonly waitForSelector: (selector: string, options: { readonly state: 'attached' | 'visible' | 'hidden'; readonly timeout: number }) => Promise<void>
   readonly evaluate: <A, I>(fn: (input: I) => A | Promise<A>, input: I) => Promise<A>
   readonly click: (selector: string) => Promise<void>
@@ -117,6 +118,9 @@ const program = Effect.gen(function* () {
   // Kept beside the profiles, so a profile's `file:line` can be read in the chunk it names.
   const dist = profileDir === undefined ? path.join(scratch, 'dist') : path.join(profileDir, 'dist')
   yield* fs.makeDirectory(home, { recursive: true })
+  // `notre serve` refuses to start in the home folder itself: it needs a project directory.
+  const project = path.join(scratch, 'project')
+  yield* fs.makeDirectory(project, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))
 
   yield* buildWeb({ write: true, outDir: dist, minify: has('minify') })
@@ -155,20 +159,27 @@ const program = Effect.gen(function* () {
     ['web.setupOpens', 'never'],
     ['web.settingsOpensIn', 'overlay'],
   ] as const) {
-    const set = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, [cli, 'config', 'set', key, value], { cwd: home, env, extendEnv: true }))
+    const set = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, [cli, 'config', 'set', key, value], { cwd: project, env, extendEnv: true }))
     yield* Effect.forkScoped(Stream.runDrain(set.stdout))
     yield* Effect.forkScoped(Stream.runDrain(set.stderr))
     yield* set.exitCode
   }
   const server = yield* spawner.spawn(
     ChildProcess.make(globalThis.process.execPath, [cli, 'serve', '--no-hot', '--port', '0'], {
-      cwd: home,
+      cwd: project,
       env: { ...env, ...(yield* testOwnerEnv) },
       extendEnv: true,
     }),
   )
   yield* Effect.addFinalizer(() => Effect.ignore(server.kill({ killSignal: 'SIGTERM' })))
-  yield* Effect.forkScoped(Stream.runDrain(server.stderr))
+  const said: Array<string> = []
+  yield* Effect.forkScoped(
+    server.stderr.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.runForEach(line => Effect.sync(() => said.push(line))),
+    ),
+  )
   const address = yield* server.stdout.pipe(
     Stream.decodeText(),
     Stream.splitLines,
@@ -177,7 +188,7 @@ const program = Effect.gen(function* () {
     Effect.timeoutOption('120 seconds'),
     Effect.map(Option.flatten),
   )
-  if (address._tag === 'None') return yield* Effect.die(new Error('notre serve never printed its address'))
+  if (address._tag === 'None') return yield* Effect.die(new Error(`notre serve never printed its address; it said:\n${said.slice(-20).join('\n')}`))
   const url = address.value.trim()
   const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
   const link = yield* Effect.promise(async () => {
@@ -355,8 +366,57 @@ const program = Effect.gen(function* () {
       ),
     )
 
+  /**
+   * From a paste event to its chip on screen, for a long text and a picture of `kilobytes`, and the tray emptied again.
+   * `frozen` stops the server's process meanwhile, which is a server too busy to answer. A paste that never shows ends
+   * after 10 s, so the server always goes on.
+   */
+  const paste = (name: string, kind: 'text' | 'image', kilobytes: number, frozen: boolean, first: boolean) =>
+    Effect.gen(function* () {
+      const signal = (value: 'SIGSTOP' | 'SIGCONT') => Effect.sync(() => globalThis.process.kill(server.pid, value))
+      if (frozen) yield* signal('SIGSTOP')
+      const chipMs = yield* Effect.promise(() =>
+        page.evaluate(
+          ({ kind, kilobytes }) =>
+            new Promise<number>(resolve => {
+              const transfer = new DataTransfer()
+              if (kind === 'text') transfer.setData('text/plain', 'a line of a pasted log, 32 bytes\n'.repeat(kilobytes * 32))
+              else transfer.items.add(new File([new Uint8Array(kilobytes * 1024)], 'shot.png', { type: 'image/png' }))
+              const draft = document.querySelector<HTMLElement>('#message-draft')
+              draft?.focus()
+              const from = performance.now()
+              const check = () =>
+                document.querySelector('[data-part="tray-remove"]') === null && performance.now() - from < 10_000
+                  ? requestAnimationFrame(check)
+                  : resolve(performance.now() - from)
+              draft?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+              check()
+            }),
+          { kind, kilobytes },
+        ),
+      ).pipe(Effect.ensuring(frozen ? signal('SIGCONT') : Effect.void))
+      yield* Console.log(JSON.stringify({ interaction: name, messages, server: frozen ? 'frozen' : 'idle', first, chipMs: Math.round(chipMs) }))
+      yield* Effect.promise(() => page.click('[data-part="tray-remove"]'))
+      yield* settle()
+    })
+
   yield* measure('open-long-thread', 1, Effect.promise(() => page.click(`#select-${seeded.long}`)).pipe(Effect.andThen(longRows())))
   for (let round = 0; round < rounds; round++) {
+    for (const frozen of [false, true]) {
+      for (const [name, kind, kilobytes] of [
+        ['paste-text', 'text', 64],
+        ['paste-image', 'image', 3 * 1024],
+      ] as const) {
+        // The page keeps the server's answers until it reloads, so only the paste after a reload asks for the limit.
+        yield* Effect.promise(() => page.reload())
+        yield* longRows()
+        yield* visible('#message-draft')
+        yield* settle()
+        yield* paste(name, kind, kilobytes, frozen, true)
+        yield* paste(name, kind, kilobytes, frozen, false)
+      }
+    }
+    if (has('paste-only')) continue
     yield* measure(
       'type-in-composer',
       82,

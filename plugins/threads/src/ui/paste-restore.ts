@@ -88,7 +88,10 @@ export const restoredFiles = Effect.fn('paste restore')(function* (
   client: KernelClient['Service'],
   input: { readonly files: ReadonlyArray<CopiedFile & { readonly imageRef?: string }> },
 ) {
-  const limit = yield* attachmentLimit(client)
+  const limit = yield* attachmentLimit(
+    client,
+    input.files.map(file => file.size),
+  )
   const read = yield* Effect.forEach(input.files, file => Effect.map(restoredFile(client, file, limit), pending => ({ file, pending })), { concurrency: 4 })
 
   return {

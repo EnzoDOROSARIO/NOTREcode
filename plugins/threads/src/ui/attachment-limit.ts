@@ -8,17 +8,23 @@ export const pageMaxBytes = 380 * 1024 * 1024
 const ConfiguredValue = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
 /**
- * The largest file the composer takes: this installation's `artifacts.maxBytes`, read when files are added so a change
- * applies to the next one, up to what a page can hold. The store's default when the read fails or takes too long: the
- * server refuses what is over its own limit anyway.
+ * How long a file waits for the installation's limit. One the default already allows is there at once however busy the
+ * server is (owner 2026-12-23: a pasted picture or long text took seconds); only a file over the default needs the answer.
  */
-export const attachmentLimit = (client: KernelClient['Service']): Effect.Effect<number> =>
+const waitFor = (sizes: ReadonlyArray<number>) => (sizes.some(size => size > maxBytes) ? '3 seconds' : '100 millis')
+
+/**
+ * The largest file the composer takes: this installation's `artifacts.maxBytes`, read when files of `sizes` are added so a
+ * change applies to the next one, up to what a page can hold. The store's default when the read fails or takes too long:
+ * the server refuses what is over its own limit anyway.
+ */
+export const attachmentLimit = (client: KernelClient['Service'], sizes: ReadonlyArray<number>): Effect.Effect<number> =>
   client.invokeById('config.get', { key: 'artifacts.maxBytes' }, { readOnly: true }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredValue)),
     Effect.map(({ settings }) => {
       const value = settings[0]?.value
       return typeof value === 'number' && value > 0 ? Math.min(value, pageMaxBytes) : maxBytes
     }),
-    Effect.timeout('3 seconds'),
+    Effect.timeout(waitFor(sizes)),
     Effect.catch(() => Effect.succeed(maxBytes)),
   )
