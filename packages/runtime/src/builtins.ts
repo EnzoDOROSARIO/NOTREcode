@@ -12,7 +12,7 @@ import { distributionProfile, invalidConfig, type NotrecodeConfig } from './conf
 import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
-import { RelayPortals } from '@notrecode/relay/config'
+import type { RelayPortals } from '@notrecode/relay/config'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
 import type { SharingHold, SharingState } from './sharing.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'

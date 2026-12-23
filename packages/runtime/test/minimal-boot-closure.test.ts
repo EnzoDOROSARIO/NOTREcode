@@ -22,13 +22,25 @@ const peoplePackages = ['members', 'invites', 'comments', 'presence', 'multiplay
  */
 const declarations = new Set(['builtin.ts', 'settings.ts', 'config.ts'])
 
-/** The people-package source files a boot evaluated that are not declarations, each with the file that imported it. */
-const peopleCode = (loaded: ReadonlyArray<{ readonly url: string; readonly from: string }>) =>
-  loaded.flatMap(({ url, from }) => {
-    const match = /\/plugins\/([^/]+)\/src\/(.+)$/u.exec(url)
-    if (match === null || !peoplePackages.includes(match[1] ?? '') || declarations.has(match[2] ?? '')) return []
-    return [`${match[1]}/src/${match[2]} (imported by ${from.replace(/^.*\/(plugins|packages)\//u, '$1/')})`]
-  })
+/** The source files of `packages` a boot evaluated that are neither declarations nor `allowed`, each with the file that imported it. */
+const codeOf =
+  (packages: ReadonlyArray<string>, allowed: ReadonlyArray<string> = []) =>
+  (loaded: ReadonlyArray<{ readonly url: string; readonly from: string }>) =>
+    loaded.flatMap(({ url, from }) => {
+      const match = /\/plugins\/([^/]+)\/src\/(.+)$/u.exec(url)
+      const file = `${match?.[1]}/src/${match?.[2]}`
+      if (match === null || !packages.includes(match[1] ?? '') || declarations.has(match[2] ?? '') || allowed.includes(file)) return []
+      return [`${file} (imported by ${from.replace(/^.*\/(plugins|packages)\//u, '$1/')})`]
+    })
+
+const peopleCode = codeOf(peoplePackages)
+
+/**
+ * The connection built-ins (composability D6). The runtime itself holds two of their files: the relay's carrier service,
+ * which a profile provides so a carrier plugin can register before the relay is on, and the contract of the client list.
+ */
+const connectionPackages = ['relay', 'server-clients', 'participants', 'presence']
+const connectionCode = codeOf(connectionPackages, ['relay/src/carrier.ts', 'server-clients/src/contracts.ts'])
 
 /** Boots the runtime on `home` in a process of its own, under the probe that lists every module it evaluates. */
 const bootClosure = (home: string) =>
@@ -89,6 +101,41 @@ describe('a solo boot evaluates no people module', () => {
         assert.isTrue(
           peopleCode(control.loaded).some(each => each.startsWith('members/src/plugin.ts')),
           'the probe sees people code once the home shares',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    boots,
+  )
+})
+
+/**
+ * Turning a built-in off costs its declaration and nothing else: its settings schema is read so a config that names it
+ * still validates, its code is not. Planted fault: a static `import { makeServerClientsPlugin } from './plugin.ts'` in
+ * `plugins/server-clients/src/builtin.ts` loads the plugin on every boot, on or off.
+ */
+describe('a boot with the connection built-ins off evaluates none of their code', () => {
+  it.live(
+    'relay, server-clients, participants and presence off leave only their declarations',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-boot-closure-' })
+        const off = path.join(root, 'off')
+        yield* fs.makeDirectory(off, { recursive: true })
+        const builtin = Object.fromEntries(connectionPackages.map(id => [id, { enabled: false }]))
+        yield* fs.writeFileString(path.join(off, 'config.json'), JSON.stringify({ plugins: { builtin } }))
+
+        const closure = yield* bootClosure(off)
+        for (const id of connectionPackages) assert.notInclude(closure.builtins, id)
+        assert.deepStrictEqual(connectionCode(closure.loaded), [], 'a boot evaluated code of a built-in that is off')
+
+        const on = path.join(root, 'on')
+        yield* fs.makeDirectory(on, { recursive: true })
+        const control = yield* bootClosure(on)
+        assert.includeMembers([...control.builtins], ['server-clients', 'participants'])
+        assert.isTrue(
+          connectionCode(control.loaded).some(each => each.startsWith('server-clients/src/plugin.ts')),
+          'the probe sees their code once they are on',
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     boots,
