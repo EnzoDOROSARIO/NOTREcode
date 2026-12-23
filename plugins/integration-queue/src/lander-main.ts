@@ -40,6 +40,12 @@ class LanderRefused extends Schema.TaggedError<LanderRefused>()('LanderRefused',
   override readonly [Runtime.errorReported] = false
 }
 
+/** The host did not kill the step: an exit code of its own, because a process that crashes ends with 1. */
+class LanderOwnRed extends Schema.TaggedError<LanderOwnRed>()('LanderOwnRed', { gate: Schema.String, hint: Schema.String }) {
+  override readonly [Runtime.errorExitCode] = 4
+  override readonly [Runtime.errorReported] = false
+}
+
 const readLog = Effect.fn('lander log read')(function* (log: string) {
   const fs = yield* FileSystem.FileSystem
 
@@ -741,7 +747,7 @@ export const program = Effect.gen(function* () {
   if (command === 'host-death') {
     if (LanderTriage.hostDeath(yield* readLog(yield* gateFile({ gates: second, name: `${first}.log` })))) return
 
-    return yield* new LanderRefused({ gate: first, hint: 'The step failed on its own: the host did not kill it.' })
+    return yield* new LanderOwnRed({ gate: first, hint: 'The step failed on its own: the host did not kill it.' })
   }
   if (command === 'host-retry-steps')
     return yield* printLines(LanderTriage.hostRetrySteps(yield* Effect.forEach(hostSteps, step => stepState({ gates: first, step }))))

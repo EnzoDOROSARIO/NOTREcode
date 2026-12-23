@@ -404,7 +404,8 @@ triage-verdict <gates dir> <gate> <strict 0|1>
 triage-skip <gates dir>
                        the first red static step (typecheck, lint) the host did not kill, or nothing: no test red reruns
 host-death <step> <gates dir>
-                       exit 0 when that step's log shows the host killed its child (a signal, memory exhausted), else 1
+                       exit 0 when that step's log shows the host killed its child (a signal, memory exhausted), 4 when the
+                       step failed on its own; any other code is no answer
 host-retry-steps <gates dir>
                        the red steps the host killed and no deadline stopped: each one is retried once
 host-verdict <step> <why> <gates dir>

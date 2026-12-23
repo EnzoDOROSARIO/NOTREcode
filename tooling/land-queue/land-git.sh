@@ -1126,9 +1126,14 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
 # and refuse a line nobody could fix (five of nine refusals between 02:30 and 08:10 tonight). host_death reads that shape,
 # host_state says what the host looked like, and the gate retries the step once before naming the host instead of the line.
 # The wait beside the tests asks every pass, each time a Node start (114 for one red lint, 2026-12-23): the answer is kept
-# in <step>.death until the step has run again (g_now).
+# in <step>.death until the step has run again (g_now). Only an answer is kept, 0 or 4 (no): on a host out of memory the
+# question's own process dies too, so any other code blames no line, and the next pass asks again.
 host_death() { # host_death <step> → 0 when that step's log shows its child was killed rather than its code failing
-  [ -s "$G/$1.death" ] || { lander host-death "$1" "$G"; echo $? >"$G/$1.death"; }
+  local rc
+  if [ ! -s "$G/$1.death" ]; then
+    lander host-death "$1" "$G"; rc=$?
+    case $rc in 0 | 4) echo "$rc" >"$G/$1.death" ;; *) return 0 ;; esac
+  fi
   [ "$(cat "$G/$1.death")" = 0 ]
 }
 host_state() {

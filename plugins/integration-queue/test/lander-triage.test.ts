@@ -183,7 +183,7 @@ describe('LanderTriage', () => {
 
       yield* fs.writeFileString(file('typecheck.log'), "PlatformError: Unknown (signal: 'SIGKILL')\n")
       assert.deepStrictEqual(yield* lander(['host-death', 'typecheck', root]), { stdout: '', code: 0 })
-      assert.deepStrictEqual(yield* lander(['host-death', 'lint', root]), { stdout: '', code: 1 })
+      assert.deepStrictEqual(yield* lander(['host-death', 'lint', root]), { stdout: '', code: 4 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

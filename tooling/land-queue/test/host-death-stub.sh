@@ -2,7 +2,7 @@
 # host-death-stub.sh [<land-git.sh>|-]: a gate asks once whether the host killed a red step, and asks again when the step
 # has run again. The wait beside the tests asked every pass: one gate started Node 114 times for the same lint log, 70 s
 # of run time beside its tests (cachyos, 2026-12-23). Runs land-git.sh's own functions on steps it runs here; the one
-# replaced is `lander`, which notes its call and then answers as ever.
+# replaced is `lander`, which notes its call and then answers as ever, or ends with $CRASH as a process that died does.
 set -u
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 LG=${1:--}; [ "$LG" = - ] && LG=$SETUPDIR/land-git.sh
@@ -25,7 +25,7 @@ PATH=$T/bin:$PATH LAND_SOURCE_ONLY=1 LAND_W=$T/work LAND_G=$T/gates . "$LG"
 set +e
 lander_quick
 eval "real_$(declare -f lander)"
-lander() { printf '%s\n' "$*" >>"$T/calls"; real_lander "$@"; }
+lander() { printf '%s\n' "$*" >>"$T/calls"; [ -z "${CRASH:-}" ] || return "$CRASH"; real_lander "$@"; }
 eval "$(grep -E '^  g\(\) \{' "$LG")" # gates() defines it
 asked() { grep -c "^host-death $1 " "$T/calls"; }
 # What a step prints: a red of its own code, a tool the kernel killed, or nothing. `cached` hands it to `now`, the next answer.
@@ -39,6 +39,12 @@ g_now lint own; g_now typecheck killed
 check "a red of the step's own code is one on every pass" 'passes floor_static_red'
 check "a killed step is one on every pass" 'passes host_death typecheck'
 check "each was asked once" '[ "$(asked lint)" = 1 ] && [ "$(asked typecheck)" = 1 ]'
+
+# On a host out of memory the question's own process dies too: 137 from the kernel, 134 from Node's heap, 1 from a throw.
+: >"$T/calls"; g_now lint own; early=0
+for c in 137 134 1; do CRASH=$c; floor_static_red && early=1; done; CRASH=""
+check "a question that crashed says nothing of the line, and is asked again until it is answered" \
+  '[ "$early" = 0 ] && passes floor_static_red && [ "$(asked lint)" = 4 ]'
 
 : >"$T/calls"; echo own >"$T/now"; g_now typecheck cached; echo killed >"$T/now"
 g_now typecheck killed; passes host_death typecheck
