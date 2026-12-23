@@ -26,6 +26,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/ops-ids.test.ts',
   'apps/cli/test/render-parity.test.ts',
   'apps/web/test/control-radius.test.ts',
+  // It walks each plugin's `src/ui` it lists: deleting the activity panel's folder turned it red on main (2026-12-18).
+  'apps/web/test/copy-guard.test.ts',
   'apps/web/test/no-native-select.test.ts',
   // Running state is a still dot or a sweep on its words; the composer send progress is the one spinner (owner, 2026-12-16).
   'apps/web/test/running-mark-guard.test.ts',
