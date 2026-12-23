@@ -36,7 +36,7 @@ cat >"$S/bin/ssh" <<'EOF'
 while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; esac; done
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
-case "$*" in *loadavg*) echo "$(cat "$home/load") 8000"; exit 0 ;; esac
+case "$*" in *loadavg*) echo "$(cat "$home/load") 8000 0 0 lacks=$(cat "$home/no-command" 2>/dev/null)"; exit 0 ;; esac
 lacks=""; [ -f "$home/lacks" ] && lacks="command() { [ \"\$2\" = $(cat "$home/lacks") ] && return 1; builtin command \"\$@\"; };"
 cmd=$lacks$(printf '%s' "$*" | sed -E 's/(^|[; ])timeout [0-9]+ /\1/g')
 cd "$home" && FAKE_HOST=$(cat "$home/name" 2>/dev/null || basename "$home") PATH=$FAKE_ROOT/bin:$PATH bash -c "pnpm() { \"\$FAKE_ROOT/bin/pnpm\" \"\$@\"; }; $cmd"
@@ -104,9 +104,12 @@ check "a file with tests that skip here runs on the host where they run" 'grep -
 check "the answer log has one section per host that ran" '[ "$(grep -c "^=== shard" "$out/tests.log")" -ge 2 ]'
 check "the note names the queue, the ends and their spread" 'grep -q "queue 7 files, longest 90s, rounds" "$out/shards.note" && grep -q "ends .*spread" "$out/shards.note"'
 
-check "nothing skipped: the note does not mention it" '! grep -q "skipped tests" "$out/shards.note"'
-printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/skips"; out=$S/run1s; run "$out"; : >"$S/skips"
+check "nothing skipped, no command missing there: the note mentions neither" '! grep -Eq "skipped tests|commands:.* on (emi|cachyos)" "$out/shards.note"'
+printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/skips"; echo jq, >"$S/hosts/emi@emi/no-command"; out=$S/run1s; run "$out"; : >"$S/skips"
 check "skipped: exit 0, and the note names the file" '[ "$(cat "$out.rc")" = 0 ] && grep -q "; skipped tests: b.test.ts 2/2 on " "$out/shards.note"'
+
+check "a host that lacks a command: named, and the run stays green" '[ "$(cat "$out.rc")" = 0 ] && grep -Eq "; missing commands: (.* on me, )?jq on emi$" "$out/shards.note"'
+rm -f "$S/hosts/emi@emi/no-command"
 
 # 2. A red file leaves the run at 1 and its FAIL line is in the merged log.
 printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run2; run "$out"
@@ -150,8 +153,8 @@ check "own file alone: it runs on one other host, not here, and the plain one no
 check "own file alone: the note names the host" 'grep -q "also ran on emi: s.test.ts" "$out/away.note"'
 out=$S/run5b; away "$out" "$S/selected.files"
 check "own file beside a selection: every file once, the own one elsewhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | tr "\n" " ")" = "a.test.ts c.test.ts s.test.ts " ] && ! grep -q "^local .*s.test.ts" "$S/calls"'
-echo "emi s.test.ts" >"$S/skips"; out=$S/run5g; away "$out" "$S/empty.files"; : >"$S/skips"
-check "own file skipped elsewhere: still green, and the note says it was skipped there" '[ "$(cat "$out.rc")" = 0 ] && grep -q "also ran on emi: s.test.ts; skipped tests: s.test.ts 2/2 on emi$" "$out/away.note"'
+echo "emi s.test.ts" >"$S/skips"; echo jq, >"$S/hosts/emi@emi/no-command"; out=$S/run5g; away "$out" "$S/empty.files"; : >"$S/skips"; rm -f "$S/hosts/emi@emi/no-command"
+check "own file skipped elsewhere: still green, and the note says it was skipped there and what that host lacks" '[ "$(cat "$out.rc")" = 0 ] && grep -q "also ran on emi: s.test.ts; skipped tests: s.test.ts 2/2 on emi; missing commands: jq on emi$" "$out/away.note"'
 echo "emi s.test.ts" >"$S/rules"; out=$S/run5c; away "$out" "$S/empty.files"; : >"$S/rules"
 check "own file red elsewhere: exit 1 and its FAIL line is in the merged log" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| s.test.ts" "$out/tests.log"'
 touch "$S/dies-emi"; out=$S/run5d; away "$out" "$S/selected.files"; rm -f "$S/dies-emi"

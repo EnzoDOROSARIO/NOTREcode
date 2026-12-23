@@ -66,7 +66,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    ends m1 2m31s emi 3m38s spread 1m07s; queue 2035 files, longest 86s, rounds m1 3 emi 2`.
    The ends count from one common start, so a host that started late shows it. It ends with the files whose tests a host
    skipped (`skipped tests: a.test.ts 5/5 on emi`): green there, but a missing tool or platform proved nothing. A line's own
-   file is named so in `away.note`; the lander runs that file itself in every gate.
+   file is named so in `away.note`; the lander runs that file itself in every gate. Both notes then name the commands a
+   host of the run lacks (`missing commands: jq on emi`), which refuses nothing. The list is `host-commands.ts`: a test
+   that skips without a command adds it there, and `setup-lander.ts` names the missing ones too.
 6. **Record.** With `--record`, the static split runs one Vitest per host with `--experimental.recordDependencies`
    (a batched run would have to merge the dependency record and the read traces after every batch); the per-host
    `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, scaled by

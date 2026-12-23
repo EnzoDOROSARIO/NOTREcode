@@ -1,13 +1,15 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
+import { HostCommands } from '../land-shard/host-commands.ts'
+import { Runner } from '../land-shard/runner.ts'
 
 /**
  * `node tooling/land-queue/setup-lander.ts` — writes the two config files nothing else guesses paths from. Run it on
  * the host that will be a lander (or over ssh) for its `lander.conf`, and once on the queue host for its `landq.conf`.
  * Every path is an explicit flag: no home, fleet folder or clone is assumed, and a file written once is what land-git,
  * shard-unit, rerun-alone and landq read. Optional keys left unset mean "feature off" (e.g. no vitestCacheDir = no
- * persistent cache).
+ * persistent cache). On a lander it also names the commands the unit tests need and this host lacks (`host-commands.ts`).
  *
  *   setup-lander.ts --config <path> --clone <dir> --wt <dir> --main-wt <dir> --gates <dir> --gate-logs <dir>
  *     --test-map <dir> --known-reds <file> --flakes <file> --gates-file <file> --shard-hosts <file>
@@ -190,6 +192,9 @@ export const program = Effect.gen(function* () {
     const gates = options.values.get('gates') ?? ''
     if (gates !== '') yield* fs.makeDirectory(path.dirname(gates), { recursive: true }).pipe(Effect.ignore)
     yield* Console.log(`setup-lander: wrote ${options.config}`)
+    const probe = yield* Runner.capture({ command: '/bin/sh', args: ['-c', HostCommands.probe(options.values.get('path'))] })
+    const lacks = HostCommands.read(probe.stdout) ?? []
+    if (lacks.length > 0) yield* Console.error(`setup-lander: install ${lacks.join(', ')} on this host: the unit tests that need them skip here`)
     return
   }
   const problem = missing({

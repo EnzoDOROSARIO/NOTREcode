@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
+import { HostCommands } from './host-commands.ts'
 import { SystemProject } from '../land-queue/system-project.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
@@ -14,7 +15,7 @@ import { ShardSkips } from './shard-skips.ts'
  * of one checkout split across the fleet hosts in parallel and merged into `<out-dir>`:
  *   tests.log      every shard's output, one `=== shard <host>` header each
  *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread, and the
- *                  files with skipped tests (shard-skips.ts)
+ *                  files with skipped tests (shard-skips.ts) and the commands a host lacks (host-commands.ts)
  *   rc             0 green, 1 a test failed (every file ran), 75 a file never completed (host failure)
  *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
  *                  77 (--record) ended at SHARD_TOTAL_TIMEOUT: tests.log holds what ran, not-run.txt names the other files
@@ -70,12 +71,13 @@ const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare |
 const promotion =
   '; command -v chrt >/dev/null && (s=$$; while kill -0 $s; do for p in $(ps -o pid= -s $s); do for t in /proc/$p/task/*; do chrt -o -p 0 ${t##*/}; renice -n 0 -p ${t##*/}; done; done; sleep 5; done) >/dev/null 2>&1 </dev/null & true'
 
-const probeCommand =
+const probeCommand = (remotePath: string) =>
   'echo $(cut -d" " -f1 /proc/loadavg) ' +
   '$(awk "/MemAvailable/{print int(\\$2/1048576)}" /proc/meminfo) ' +
   '$(ps -eLo cls=,stat= | awk "\\$1 == \\"IDL\\" && \\$2 ~ /^R/ {n++} END {print n+0}") ' +
   // 1 while the host runs its own landing gate (land-git.sh holds /tmp/land-git.lock with a live pid).
-  '$(kill -0 $(cat /tmp/land-git.lock/pid 2>/dev/null) 2>/dev/null && echo 1 || echo 0)'
+  '$(kill -0 $(cat /tmp/land-git.lock/pid 2>/dev/null) 2>/dev/null && echo 1 || echo 0) ' +
+  `$(${HostCommands.probe(remotePath)})`
 
 const readsDirectory = 'node_modules/.vitest/reads'
 const coverageDirectory = 'node_modules/.vitest/coverage'
@@ -305,9 +307,12 @@ const program = Effect.gen(function* () {
     return yield* Effect.try(() => process.kill(pid, 0)).pipe(Effect.orElseSucceed(() => false))
   })
 
+  // What each host that answered lacks of `HostCommands.names`: a test that needs one skips there, and ends green.
+  const missing: Record<string, ReadonlyArray<string>> = {}
   const probeHost = (entry: HostEntry, cores: string, maxw: string) =>
     Effect.gen(function* () {
       if (entry.target === 'local') {
+        missing[entry.name] = HostCommands.read((yield* Runner.capture({ command: 'sh', args: ['-c', HostCommands.probe()] })).stdout) ?? []
         // Only a record run asks: the gate's own shard on its lander would see its own gate here.
         if (record && (yield* landingHere)) return { workers: 0, why: 'landing' }
         const sysctl = yield* Runner.capture({ command: 'sysctl', args: ['-n', 'vm.loadavg'] })
@@ -325,7 +330,8 @@ const program = Effect.gen(function* () {
 
         return { workers: w, why: '' }
       }
-      const result = yield* Runner.capture({ command: 'ssh', args: rsshArgs(entry.target, entry.port, probeCommand) })
+      const result = yield* Runner.capture({ command: 'ssh', args: rsshArgs(entry.target, entry.port, probeCommand(remotePath)) })
+      missing[entry.name] = HostCommands.read(result.stdout) ?? []
       const fields = result.stdout.trim().split(/\s+/u).filter(Boolean)
       const loadRaw = fields[0]
       if (loadRaw === undefined || loadRaw === '') return { workers: 0, why: 'unreachable' }
@@ -995,10 +1001,11 @@ const program = Effect.gen(function* () {
       cut = ` TOTAL LIMIT ${secs(totalTimeout)} reached: ${String(planned.length - notRun.length)} of ${String(planned.length)} files ran;`
       rc = 77
     }
-    const noteLine = `sharded ${secs((yield* nowSeconds) - start)}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}${skips}`.replace(
-      /;$/u,
-      '',
-    )
+    const noteLine =
+      `sharded ${secs((yield* nowSeconds) - start)}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}${skips}${HostCommands.note({ missing, hosts: running })}`.replace(
+        /;$/u,
+        '',
+      )
     yield* writeText(path.join(out, 'shards.note'), `${noteLine}\n`)
     if (rc !== 75 && rc !== 77) {
       yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations })
@@ -1036,7 +1043,7 @@ const program = Effect.gen(function* () {
     yield* writeText(
       path.join(out, 'away.note'),
       awayWhy === ''
-        ? `host-bound, also ran on ${awayHost ?? ''}: ${names}${ShardSkips.note({ logs, files: new Set(awayFiles) })}\n`
+        ? `host-bound, also ran on ${awayHost ?? ''}: ${names}${ShardSkips.note({ logs, files: new Set(awayFiles) })}${HostCommands.note({ missing, hosts: [awayHost ?? ''] })}\n`
         : `host-bound, not run on another host (${awayWhy}): ${names}, left to main-check\n`,
     )
   })
@@ -1117,7 +1124,7 @@ const program = Effect.gen(function* () {
   const skips = ShardSkips.note({ logs, files: new Set(plan.value.files.map(({ file }) => file)) })
   const rc = left.size > 0 ? 75 : red ? 1 : 0
   const spread = ends.length === 0 ? 0 : Math.max(...ends) - Math.min(...ends)
-  const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${endsNote} spread ${secs(spread)}; ${plan.value.planLine}, rounds${roundsNote}${retried}${skips}`
+  const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${endsNote} spread ${secs(spread)}; ${plan.value.planLine}, rounds${roundsNote}${retried}${skips}${HostCommands.note({ missing, hosts })}`
   yield* writeText(path.join(out, 'shards.note'), `${collapseNote(raw)}\n`)
   yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)
   if (rc !== 0) return yield* new ToolExit({ code: rc })

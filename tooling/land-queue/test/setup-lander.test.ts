@@ -66,6 +66,25 @@ describe('setup-lander', () => {
     ),
   )
 
+  it.effect('names the commands the unit tests need and the new lander lacks', () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-lander-' })
+        const bin = path.join(dir, 'bin')
+        yield* fs.makeDirectory(bin)
+        yield* fs.writeFileString(path.join(bin, 'git'), '#!/bin/sh\n')
+        yield* fs.chmod(path.join(bin, 'git'), 0o755)
+        const required = ['clone', 'wt', 'main-wt', 'gates', 'gate-logs', 'test-map', 'known-reds', 'flakes', 'gates-file', 'shard-hosts']
+        const argv = ['--config', path.join(dir, 'l.conf'), '--path', bin, ...required.flatMap(flag => [`--${flag}`, path.join(dir, flag)])]
+        const result = yield* run([], 'env', [`PATH=${path.join(dir, 'nowhere')}`, process.execPath, script, ...argv])
+        assert.strictEqual(result.code, 0, result.stderr)
+        assert.include(result.stderr, 'setup-lander: install bun, jq on this host')
+      }),
+    ),
+  )
+
   it.effect('writes every lander key the consumers read, keeps $ and spaces literal, and leaves optional keys out', () =>
     live(
       Effect.gen(function* () {
