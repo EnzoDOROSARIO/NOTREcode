@@ -38,7 +38,8 @@ const CallInput = Schema.Struct({
 const MailLine = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
   to: Schema.String,
-  body: Schema.String,
+  /** A send answers without it: the call's own input holds the text. */
+  body: Schema.optionalKey(Schema.String),
   replyTo: Schema.optionalKey(Schema.NullOr(Schema.String)),
   state: MailState,
 })

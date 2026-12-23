@@ -16,7 +16,17 @@ import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
-import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
+import {
+  agentMailPlugin,
+  type AgentMailOptions,
+  agentsMail,
+  agentsMailWatch,
+  agentsRead,
+  agentsSend,
+  type Mail,
+  type MailState,
+  type SentMail,
+} from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -393,7 +403,10 @@ describe('agent mail', () => {
           const kernel = yield* Kernel
           const quiet = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: the build is green.', wake: false })
           assert.strictEqual(quiet.state, 'delivered')
-          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: quiet.id })).state, 'delivered', 'no turn has read it yet')
+          assert.notProperty(quiet, 'body', 'the sender is not handed back the text it just wrote')
+          const kept = yield* kernel.invoke(agentsMail, { id: quiet.id })
+          assert.strictEqual(kept.state, 'delivered', 'no turn has read it yet')
+          assert.strictEqual(kept.body, 'FYI: the build is green.', 'a lookup still has the text')
           yield* kernel.invoke(agentRun, { threadId: quiet.thread ?? '', agent: 'beta', wait: true })
           const read = yield* kernel.invoke(agentsMail, { id: quiet.id })
           assert.strictEqual(read.state, 'read', "the step's promptThrough reached the message")
@@ -445,7 +458,7 @@ describe('agent mail', () => {
           const shown = yield* fromBeta('FYI: the build is green.')
           const sleeping = yield* fromBeta('FYI: the deploy is done.')
           const items = (yield* kernel.invoke(inboxList, {})).items
-          const itemOf = (mail: Mail) => items.find(entry => entry.notification?.subject.id === mail.id)
+          const itemOf = (mail: SentMail) => items.find(entry => entry.notification?.subject.id === mail.id)
           const shownItem = itemOf(shown)
           const sleepingItem = itemOf(sleeping)
           if (shownItem === undefined || sleepingItem === undefined) return assert.fail('both messages are in alice’s inbox')

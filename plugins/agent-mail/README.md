@@ -7,12 +7,12 @@ Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendat
 
 ## Operations
 
-| Id                  | Kind         | What                                                                                                                                                                      |
-| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents.send`       | mutation     | `{ to?, body, replyTo?, wake? }` → the message (`Mail`). `to`: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a peer's `notre://…/agent/<name>`, a bare agent id. |
-| `agents.read`       | query        | `{ box?: in \| out \| all, thread?, state?, limit? }`: the caller's messages, newest first, with their states.                                                            |
-| `agents.mail`       | query        | `{ id }` (whole, or its first 8 characters or more): one message with the time it reached each state.                                                                     |
-| `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                         |
+| Id                  | Kind         | What                                                                                                                                                                                             |
+| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `agents.send`       | mutation     | `{ to?, body, replyTo?, wake? }` → the message without its `body` (`SentMail`). `to`: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a peer's `notre://…/agent/<name>`, a bare agent id. |
+| `agents.read`       | query        | `{ box?: in \| out \| all, thread?, state?, limit? }`: the caller's messages, newest first, with their states.                                                                                   |
+| `agents.mail`       | query        | `{ id }` (whole, or its first 8 characters or more): one message with the time it reached each state.                                                                                            |
+| `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                                                |
 
 With the delegation plugin on, each row of `agent.children` also carries `unreadMail`: the messages queued or delivered to that
 child's thread and not read yet. Without it, or when the count cannot be read, the field is left out, never 0.

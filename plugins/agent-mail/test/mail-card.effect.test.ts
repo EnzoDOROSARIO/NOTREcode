@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { Effect } from 'effect'
+import { Effect, Struct } from 'effect'
 import { mailCallCards, mailToolViews } from '../src/ui-metadata.ts'
 import mailCardIsland, { MailCard, MailCardMessage, MailCardNoDeps, ReadMailCall } from '../src/ui/mail-card.ts'
 
@@ -55,6 +55,11 @@ const threadLabel = {
 describe('the mail tool call card (nha0zz64)', () => {
   it.effect('nha0zz64: a call reads as to, first line and state, from a native or an MCP text result', () =>
     Effect.sync(() => {
+      assert.deepStrictEqual(
+        ReadMailCall.callOf({ input, output: JSON.stringify(Struct.omit(sent, ['body'])), isError: false }),
+        ReadMailCall.callOf({ input, output: JSON.stringify(sent), isError: false }),
+        'a send answers without the body: the card takes it from the call',
+      )
       assert.deepStrictEqual(ReadMailCall.callOf({ input, output: JSON.stringify(sent), isError: false }), {
         to: 'agent:coder',
         line: 'Add a minimap.',

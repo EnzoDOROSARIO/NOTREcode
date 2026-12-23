@@ -24,7 +24,7 @@ import { inboxReadCommitted, type InboxReadReceipt } from '@notrecode/inbox/cont
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream, Struct } from 'effect'
 import {
   agentsMail,
   agentsMailWatch,
@@ -1037,6 +1037,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               // A peer reaches this only through an agent shared with it (the federation allowlist checks the grant on `to`):
               // delivery is then this installation's own work, still as the peer, so members' guards decide for it.
               return yield* send(input, invocation.participant, invocation).pipe(
+                Effect.map(Struct.omit(['body'])),
                 Effect.updateContext((context: Context.Context<Kernel>) => Context.omit(FederatedRequest)(context)),
               )
             }),

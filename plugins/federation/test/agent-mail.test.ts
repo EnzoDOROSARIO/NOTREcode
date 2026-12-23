@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, Mail } from '@notrecode/agent-mail'
+import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, SentMail } from '@notrecode/agent-mail'
 import { membersPlugin, orgsCreate } from '@notrecode/members'
 import { builtin } from '@notrecode/runtime'
 import { withInvocation } from '@notrecode/kernel/invocation'
@@ -209,7 +209,7 @@ describe('agent mail across installations', () => {
           ),
           { startImmediately: true },
         )
-        const sent = Schema.decodeUnknownSync(Mail)(yield* send('Please look at the flaky test.'))
+        const sent = Schema.decodeUnknownSync(SentMail)(yield* send('Please look at the flaky test.'))
         assert.deepInclude(sent, { toKind: 'agent', to: 'agent:default', agent: 'default', state: 'delivered' })
         assert.strictEqual(sent.from.id, alice.id)
         const read = yield* Fiber.join(reading)
