@@ -61,7 +61,7 @@ Reads the sweep needs, and whether one exists:
 | Active turns machine-wide                | `runs.list { states: [running, waiting], kind: agent.turn, limit: 1000 }` (`plugins/runs/src/contracts.ts:489`) | exists; needs an R2 completeness declaration (below a limit). Cheaper counts: `runs.statusLines` working count (`:1267`), `server.clients` `activeTurns` (`plugins/server-clients/src/contracts.ts:114`), `delegation.running` |
 | 1-min load                               | `host.metrics` `.load.one` (`plugins/host-monitor/src/contracts.ts:69,167`)                                 | exists                                                                                        |
 | Child silent N min                       | `RunSummary.lastActivityAt` (`plugins/runs/src/contracts.ts:155`), `pendingWait` (`:151`)                    | exists; "waiting on a named background job" and "workspace writes" have **no read** (S3)      |
-| Latest run failed on a limit             | `runs.list { states: [failed], latestPerThread: true }` + `reason` (`:148`)                                 | exists; reason text is free (W4 open field: regex only)                                       |
+| Latest run failed on a limit             | `runs.list { states: [failed], perThread: 1 }` + `reason` (`:148`)                                 | exists; reason text is free (W4 open field: regex only)                                       |
 | Queue length / megaland running          | `landing.queue` (`plugins/integration-queue/src/contracts.ts:545`); megaland has no marker                  | length exists; "megaland running" needs a label read (S5)                                     |
 | Account window                           | `accounts.quota` (`plugins/ai-accounts/src/contracts.ts:349`), source `accounts.quota`                     | exists                                                                                        |
 | Ready work                               | `backlog.list { ready: true }`                                                                             | exists; asks and plan rows are not in it (S6 mirrors them)                                    |
@@ -202,7 +202,7 @@ already finds the same children every 30 min and only mails the lead: S3 reuses 
 
 ```json
 { "id": "no-limit-failed", "reads": [
-    { "as": "failed", "op": "runs.list", "input": { "states": ["failed"], "kind": "agent.turn", "latestPerThread": true, "limit": 200 } } ],
+    { "as": "failed", "op": "runs.list", "input": { "states": ["failed"], "kind": "agent.turn", "perThread": 1, "limit": 200 } } ],
   "scope": "failed.items", "label": "threadId", "satisfies": "none",
   "clauses": [ { "path": "item.updatedAt", "olderThan": "6h", "not": true },
                { "path": "item.reason", "matches": "(?i)limit|claude exited|keeper ended|sign.?in" } ] }

@@ -3038,7 +3038,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 threadIds: input.threadIds,
                 project: input.project,
                 runIds: input.runIds,
-                latestPerThread: input.latestPerThread,
+                perThread: input.perThread,
               })
 
               return rows.map(row => engine.withSlotReason(summaryOf(row, viewOf(row.snapshot))))

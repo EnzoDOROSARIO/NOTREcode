@@ -687,13 +687,13 @@ describe.concurrent('runs operations', () => {
             // Each thread's newest run only, among the runs the other filters keep; a run with no thread is in none.
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['D'] }, runId: 'run-3', threadId: 'thread-1' })
             yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: 1 }, runId: 'bad-2', threadId: 'thread-2' })
-            assert.deepStrictEqual((yield* session.kernel.invoke(runsList, { latestPerThread: true })).map(run => run.runId).sort(), ['bad-2', 'run-3'])
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsList, { perThread: 1 })).map(run => run.runId).sort(), ['bad-2', 'run-3'])
             assert.deepStrictEqual(
-              (yield* session.kernel.invoke(runsList, { latestPerThread: true, states: ['completed'] })).map(run => run.runId),
+              (yield* session.kernel.invoke(runsList, { perThread: 1, states: ['completed'] })).map(run => run.runId),
               ['run-3'],
             )
             assert.deepStrictEqual(
-              (yield* session.kernel.invoke(runsList, { latestPerThread: true, threadId: 'thread-1', states: ['failed'] })).map(run => run.runId),
+              (yield* session.kernel.invoke(runsList, { perThread: 1, threadId: 'thread-1', states: ['failed'] })).map(run => run.runId),
               [],
             )
             assert.deepStrictEqual(

@@ -1127,17 +1127,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       const children = (input: typeof agentChildren.input.Type) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const parentId = input.threadId ?? invocation.scope.thread
           if (parentId === undefined) return yield* new DelegationRefused({ message: 'agent.children needs a thread', hint: 'Pass threadId.' })
           // A coordinator delegates hundreds of children over its life: their full tasks and results ran to 374K characters
           // in one answer (ae2be877, 87 children), past what an agent's tool result may hold.
           const rows = (yield* byParent(parentId)).slice(-(input.limit ?? defaultChildrenLimit))
+          const watched = yield* summariesOf(rows.map(row => row.run_id))
+          const recentRuns = yield* TurnRuns.recentOf({ threads: rows.map(row => row.child_thread), perThread: childRecentRuns }).pipe(
+            Effect.orElseSucceed((): ReadonlyMap<string, ReadonlyArray<RunSummary>> => new Map()),
+          )
           return yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
-              const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
-              const recent = yield* kernel.invoke(runsList, { threadId: row.child_thread, limit: childRecentRuns }).pipe(Effect.orElseSucceed(() => []))
+              const recent = recentRuns.get(row.child_thread) ?? []
               const routed = recent.find(summary => summary.agent !== undefined)?.agent
               const answer = yield* lastAnswer(row.child_thread)
               const status: ChildStatus = {
@@ -1148,7 +1150,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 depth: row.depth,
                 parentThreadId: row.parent_thread,
                 task: TextKit.clip({ text: row.task, max: childTaskChars }),
-                state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
+                state: watched.get(row.run_id)?.state ?? 'unknown',
                 reported: row.reported_at !== null,
                 result: answer === null ? null : answer.text.slice(0, 2_000),
                 triggerId: row.trigger_id,
@@ -1986,12 +1988,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
           Effect.orElseSucceed((): ReadonlyArray<AccountLimit> => []),
         )
+        const turns = yield* TurnRuns.latestOfFailed({
+          threads: rows.map(row => row.child_thread),
+          turnKinds,
+          always: rows.flatMap(row => (row.limit_resumed_run === null ? [] : [row.child_thread])),
+        })
         yield* Effect.forEach(
           rows,
           row =>
             Effect.gen(function* () {
-              const runs = yield* kernel.invoke(runsList, { threadId: row.child_thread, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
-              const latest = TurnRuns.latest(runs, turnKinds)
+              const latest = turns.get(row.child_thread)
               if (latest === undefined) return
               // Its own work succeeded since the resume, so a later limit failure may be started again.
               if (latest.state === 'completed') {

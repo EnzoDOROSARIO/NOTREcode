@@ -5178,6 +5178,9 @@ importers:
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:..
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -5193,9 +5196,18 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core

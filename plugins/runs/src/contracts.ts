@@ -505,9 +505,12 @@ export const runsList = defineOperation({
     project: Schema.optionalKey(Schema.String),
     runIds: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1000))),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
-    latestPerThread: Schema.optionalKey(Schema.Boolean).annotate({
-      description: "Only each thread's most recently updated run among the ones the other filters keep; runs with no thread are left out.",
-    }),
+    perThread: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })).annotate({
+        description:
+          "At most this many runs of each thread, its most recently updated ones among those the other filters keep (1: each thread's latest); runs with no thread are left out.",
+      }),
+    ),
   }),
   output: Schema.Array(RunSummary),
   error: RunError,

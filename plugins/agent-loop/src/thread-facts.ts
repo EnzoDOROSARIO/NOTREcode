@@ -99,9 +99,9 @@ const bulkRuns = Effect.fn('thread facts runs')(function* (threads?: ReadonlyArr
   const [waits, lastTurns, going, anyRuns] = yield* Effect.all(
     [
       personWaits,
-      kernel.invoke(runsList, { ...only, kind: turnRunKind, latestPerThread: true, limit: 1000 }),
+      kernel.invoke(runsList, { ...only, kind: turnRunKind, perThread: 1, limit: 1000 }),
       kernel.invoke(runsList, { ...only, states: goingOn, limit: 1000 }),
-      kernel.invoke(runsList, { ...only, latestPerThread: true, limit: 1000 }),
+      kernel.invoke(runsList, { ...only, perThread: 1, limit: 1000 }),
     ],
     { concurrency: 4 },
   )

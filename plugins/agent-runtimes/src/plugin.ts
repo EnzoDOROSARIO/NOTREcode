@@ -934,7 +934,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        */
       const resumeUnread = Effect.gen(function* () {
         const kernel = yield* Kernel
-        const latest = yield* kernel.invoke(runsList, { kind, latestPerThread: true, limit: 200 })
+        const latest = yield* kernel.invoke(runsList, { kind, perThread: 1, limit: 200 })
         const settled = latest.flatMap(run => (run.threadId !== null && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId }] : []))
         if (settled.length === 0) return
         const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })

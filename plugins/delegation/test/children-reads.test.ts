@@ -1,0 +1,186 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { agentChildren, delegationUnresolved } from '../src/contracts.ts'
+import { TurnRuns } from '../src/open-failures.ts'
+import { delegationPlugin } from '../src/plugin.ts'
+
+/**
+ * A coordinator keeps every child it ever had, so whatever reads its children pays for its whole history: the "Still open"
+ * footer of one report asked `runs.list` once per child, 922,000 calls in one day (2026-12-23). These reads answer the
+ * same as one read per child does, and their number does not follow the children's.
+ */
+
+const parent = 'coordinator'
+const turnKinds: ReadonlySet<string> = new Set(['fixture.turn'])
+
+/** Counts what each operation was asked, and registers the one run kind that is a turn. */
+const fixture = (calls: Array<string>) =>
+  definePlugin({
+    id: 'fixture-runs',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind: 'fixture.turn',
+        description: 'A turn.',
+        input: Schema.Json,
+        output: Schema.Json,
+        startOperation: 'agent.run',
+        run: input => Effect.succeed(input),
+      }),
+      contribute(runsList).finalize({ name: 'count-lists', band: 'outermost', map: output => Effect.sync(() => (calls.push('runs.list'), output)) }),
+      contribute(runsGet).finalize({ name: 'count-gets', band: 'outermost', map: output => Effect.sync(() => (calls.push('runs.get'), output)) }),
+    ]),
+  })
+
+/** The same sequence on every run: a red names a case that stays red. */
+const sequence = (seed: number) => {
+  let state = seed
+  const next = (below: number) => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+    return Math.floor((state / 2_147_483_648) * below)
+  }
+  return { next, pick: <A>(values: readonly [A, ...ReadonlyArray<A>]): A => values[next(values.length)] ?? values[0] }
+}
+
+const stoppers = [undefined, undefined, { id: 'someone', as: 'person' }, { id: 'agent', as: 'agent', thread: parent }] as const
+
+/** Children with up to 70 runs each: turns and background work, every end state, equal update times, creation out of order. */
+const seed = (input: { readonly children: number; readonly states: readonly [string, ...ReadonlyArray<string>]; readonly runs: number }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const random = sequence(input.children)
+    const threads = Array.from({ length: input.children }, (_, index) => `child-${String(index).padStart(4, '0')}`)
+    const runs = threads.flatMap(thread =>
+      Array.from({ length: random.next(input.runs + 1) }, (_, index) => {
+        const value = random.pick(input.states)
+        const stoppedBy = value === 'cancelled' ? random.pick(stoppers) : undefined
+        const run_id = `${thread}-run-${random.next(1_000_000)}-${index}`
+        const context = {
+          runId: run_id,
+          pendingApproval: null,
+          approvalRequests: 0,
+          reason: value === 'failed' ? `reason ${index}` : null,
+          ...(stoppedBy === undefined ? {} : { stoppedBy }),
+        }
+        return {
+          run_id,
+          kind: random.pick(['fixture.turn', 'fixture.turn', 'fixture.background']),
+          thread_id: thread,
+          input: JSON.stringify(random.next(2) === 0 ? {} : { agent: 'worker', model: `model-${index}` }),
+          snapshot: JSON.stringify({ value, context }),
+          state: value,
+          pin_identity: 'pin',
+          pin_plugins: '[]',
+          created_at: random.next(5_000),
+          updated_at: random.next(300),
+          last_activity_at: 0,
+        }
+      }),
+    )
+    yield* sql.withTransaction(Effect.forEach(runs, run => sql`INSERT INTO runs ${sql.insert(run)}`))
+    const own = new Map(runs.map(run => [run.thread_id, run.run_id]))
+    yield* sql.withTransaction(
+      Effect.forEach(
+        threads.map((thread, index) => ({
+          child_thread: thread,
+          parent_thread: parent,
+          run_id: own.get(thread) ?? 'no-such-run',
+          agent: 'worker',
+          title: `title ${index}`,
+          task: 'a task',
+          depth: 1,
+          created_at: random.next(20),
+          reported_at: 1,
+        })),
+        row => sql`INSERT INTO delegations ${sql.insert(row)}`,
+      ),
+    )
+
+    return threads
+  })
+
+/** The sweeps read the same operations on their own clock, so they are off: only what a test asks for is counted. */
+const withKernel = <A, E>(use: (kernel: KernelShape, calls: Array<string>) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
+  Effect.gen(function* () {
+    const calls: Array<string> = []
+    const kernel = yield* makeKernelWithBus([
+      threadsPlugin,
+      runsPlugin(),
+      fixture(calls),
+      delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+    ])
+
+    return yield* use(kernel, calls)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+
+const anyEnd = ['completed', 'completed', 'failed', 'cancelled', 'running'] as const
+
+describe("reading a coordinator's children in batches", () => {
+  it.live('finds the same open failures as reading the newest turn of each child on its own', () =>
+    withKernel(kernel =>
+      Effect.gen(function* () {
+        const threads = yield* seed({ children: 60, states: anyEnd, runs: 70 })
+        const latest = yield* Effect.forEach(threads, thread =>
+          Effect.map(kernel.invoke(runsList, { threadId: thread, limit: 50 }), runs => ({ thread, turn: TurnRuns.latest(runs, turnKinds) })),
+        )
+        const expected = latest.flatMap(({ thread, turn }) =>
+          turn !== undefined && (turn.state === 'failed' || turn.state === 'cancelled') && turn.stoppedBy?.thread !== parent ? [`${thread} ${turn.runId}`] : [],
+        )
+        const open = yield* kernel.invoke(delegationUnresolved, { threadId: parent })
+        assert.deepStrictEqual(open.map(child => `${child.threadId} ${child.runId}`).toSorted(), expected.toSorted())
+        assert.isAbove(expected.length, 5, 'the case holds open failures')
+        assert.isBelow(expected.length, threads.length, 'and children without one')
+      }),
+    ),
+  )
+
+  it.live('describes each child as reading its run and its newest runs on their own does', () =>
+    withKernel(kernel =>
+      Effect.gen(function* () {
+        const threads = yield* seed({ children: 60, states: anyEnd, runs: 12 })
+        const children = yield* kernel.invoke(agentChildren, { threadId: parent, limit: 60 })
+        assert.strictEqual(children.length, threads.length)
+        yield* Effect.forEach(children, child =>
+          Effect.gen(function* () {
+            const run = yield* Effect.option(kernel.invoke(runsGet, { runId: child.runId }))
+            const recent = yield* kernel.invoke(runsList, { threadId: child.threadId, limit: 5 })
+            assert.deepInclude(child, {
+              state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
+              runState: recent[0]?.state ?? null,
+              model: recent.find(summary => summary.agent !== undefined)?.agent?.model ?? null,
+            })
+          }),
+        )
+      }),
+    ),
+  )
+
+  it.live('asks as often for 400 children that completed as for 4', () =>
+    Effect.gen(function* () {
+      const asked = (children: number) =>
+        withKernel((kernel, calls) =>
+          Effect.gen(function* () {
+            yield* seed({ children, states: ['completed'], runs: 3 })
+            calls.length = 0
+            yield* kernel.invoke(delegationUnresolved, { threadId: parent })
+            const unresolved = calls.length
+            yield* kernel.invoke(agentChildren, { threadId: parent, limit: 200 })
+
+            return { unresolved, children: calls.length - unresolved }
+          }),
+        )
+      const few = yield* asked(4)
+      assert.deepStrictEqual(few, { unresolved: 1, children: 2 })
+      assert.deepStrictEqual(yield* asked(400), few)
+    }),
+  )
+})

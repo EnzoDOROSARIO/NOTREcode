@@ -15,6 +15,12 @@ import type { OpenFailure } from './contracts.ts'
 /** The most open children one report lists; `delegation.unresolved` returns them all. */
 const listedInReport = 20
 
+/** The most runs, and threads, one `runs.list` takes. */
+const listedRuns = 1000
+
+/** How many of a thread's newest runs are searched for its latest turn. */
+const turnWindow = 50
+
 const Row = Schema.Struct({ child_thread: Schema.String, title: Schema.String })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
@@ -29,6 +35,39 @@ export class TurnRuns {
   static latest(runs: ReadonlyArray<RunSummary>, turnKinds: ReadonlySet<string>) {
     return runs.filter(run => turnKinds.has(run.kind)).toSorted((left, right) => right.createdAt - left.createdAt)[0]
   }
+
+  /**
+   * Each thread's `perThread` most recently updated runs, newest first, read for many threads at once: one `runs.list` per
+   * thread made every report and every sweep cost a read for each child its coordinator ever had (922,000 calls in one day,
+   * 2026-12-23). A thread none of whose runs match has no entry.
+   */
+  static recentOf(input: { readonly threads: ReadonlyArray<string>; readonly perThread: number; readonly states?: ReadonlyArray<'failed' | 'cancelled'> }) {
+    const threads = [...new Set(input.threads)]
+    const size = Math.floor(listedRuns / input.perThread)
+    const batches = Array.from({ length: Math.ceil(threads.length / size) }, (_, index) => threads.slice(index * size, (index + 1) * size))
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const found = yield* Effect.forEach(batches, threadIds =>
+        kernel.invoke(runsList, { threadIds, perThread: input.perThread, limit: listedRuns, ...(input.states === undefined ? {} : { states: input.states }) }),
+      )
+
+      return Map.groupBy(found.flat(), run => run.threadId ?? '')
+    })
+  }
+
+  /**
+   * The newest turn of each thread that ever had a failed or cancelled run, by thread. A thread left out has no such run, so
+   * its newest turn is neither: most children only ever completed, and asking for the few that did not is one read.
+   * `always` names threads to answer about whatever their runs say.
+   */
+  static latestOfFailed(input: { readonly threads: ReadonlyArray<string>; readonly turnKinds: ReadonlySet<string>; readonly always?: ReadonlyArray<string> }) {
+    return Effect.gen(function* () {
+      const suspects = yield* TurnRuns.recentOf({ threads: input.threads, perThread: 1, states: ['failed', 'cancelled'] })
+      const recent = yield* TurnRuns.recentOf({ threads: [...suspects.keys(), ...(input.always ?? [])], perThread: turnWindow })
+
+      return new Map([...recent].map(([thread, runs]) => [thread, TurnRuns.latest(runs, input.turnKinds)]))
+    })
+  }
 }
 
 /** Every open failure among a coordinator's children, oldest delegation first. A child the coordinator itself stopped is a decision, not a failure. */
@@ -40,19 +79,14 @@ export const openFailures = Effect.fn('open failures')(function* (input: { reado
   )
   if (rows.length === 0) return []
   const turnKinds = yield* TurnRuns.kindsOf(kernel)
-  const open = yield* Effect.forEach(
-    rows,
-    row =>
-      Effect.map(kernel.invoke(runsList, { threadId: row.child_thread, limit: 50 }), (runs): ReadonlyArray<OpenFailure> => {
-        const latest = TurnRuns.latest(runs, turnKinds)
-        if (latest === undefined || (latest.state !== 'failed' && latest.state !== 'cancelled')) return []
-        if (latest.stoppedBy?.thread === input.parentThreadId) return []
-        return [{ threadId: row.child_thread, runId: latest.runId, title: row.title, state: latest.state, reason: latest.reason, endedAt: latest.updatedAt }]
-      }),
-    { concurrency: 8 },
-  )
+  const turns = yield* TurnRuns.latestOfFailed({ threads: rows.map(row => row.child_thread), turnKinds })
 
-  return open.flat()
+  return rows.flatMap((row): ReadonlyArray<OpenFailure> => {
+    const latest = turns.get(row.child_thread)
+    if (latest === undefined || (latest.state !== 'failed' && latest.state !== 'cancelled')) return []
+    if (latest.stoppedBy?.thread === input.parentThreadId) return []
+    return [{ threadId: row.child_thread, runId: latest.runId, title: row.title, state: latest.state, reason: latest.reason, endedAt: latest.updatedAt }]
+  })
 })
 
 /** The footer a report carries while children stay open; empty when none do. */

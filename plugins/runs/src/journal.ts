@@ -307,8 +307,8 @@ interface RunFilter {
   readonly runIds?: ReadonlyArray<string> | undefined
   /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
   readonly scope?: ProjectScope | undefined
-  /** Only each thread's most recently updated run of the ones kept; runs with no thread are left out. */
-  readonly latestPerThread?: boolean | undefined
+  /** At most this many of each thread's most recently updated runs of the ones kept; runs with no thread are left out. */
+  readonly perThread?: number | undefined
   readonly limit: number
 }
 
@@ -428,20 +428,27 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
     [...Object.keys(summaryFields), ...Object.entries(inputFacts).map(([column, expression]) => `${expression} AS ${column}`)].join(', '),
   )
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
+    // Known threads each seek their own newest runs on the thread index; ranking every run of the table is for a list that names none.
+    const seeks = filter.perThread !== undefined && (filter.threadId !== undefined || filter.threadIds !== undefined)
+    const threads = filter.threadId === undefined ? (filter.threadIds ?? []) : [filter.threadId]
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
       ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
-      ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
-      ...(filter.threadIds === undefined ? [] : [sql.in('thread_id', filter.threadIds)]),
+      ...(seeks || filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+      ...(filter.threadIds === undefined || (seeks && filter.threadId === undefined) ? [] : [sql.in('thread_id', filter.threadIds)]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
       ...(filter.runIds === undefined ? [] : [sql.in('run_id', filter.runIds)]),
       ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
-      ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
+      ...(filter.perThread === undefined ? [] : [seeks ? sql`thread_id = named.value` : sql`thread_id IS NOT NULL`]),
     ])
-    return filter.latestPerThread === true
+    if (seeks)
+      return sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT picked.run_id FROM json_each(${JSON.stringify(threads)}) AS named CROSS JOIN runs AS picked
+          WHERE picked.run_id IN (SELECT run_id FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.perThread}))
+          ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+    return filter.perThread !== undefined
       ? sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
-          WHERE thread_rank = 1) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+          WHERE thread_rank <= ${filter.perThread}) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
       : sql`SELECT ${columns} FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
   }
   const query =
