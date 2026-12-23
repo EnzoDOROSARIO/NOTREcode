@@ -172,6 +172,15 @@ describe('the idle clock shows a fault in how a program waits', () => {
     }),
   )
 
+  it.live('stands still while a module loads on first use', () =>
+    Effect.gen(function* () {
+      const load = Effect.promise(() => import('./late-module.ts')).pipe(Effect.map(module => module.late))
+      const before = yield* Clock.currentTimeMillis
+      assert.isTrue(yield* Effect.raceFirst(load, Effect.as(Effect.sleep(second), false)))
+      assert.strictEqual((yield* Clock.currentTimeMillis) - before, 0)
+    }).pipe(Effect.provide(platform)),
+  )
+
   /** Whether a successor that took the lease, then died, still counts as alive at the end of the watch. */
   const aliveAtEnd = (readAgain: boolean) =>
     Effect.gen(function* () {

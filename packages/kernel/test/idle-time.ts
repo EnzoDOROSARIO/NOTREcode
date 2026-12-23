@@ -1,3 +1,4 @@
+import { vi } from '@effect/vitest'
 import { Clock, Context, Effect, FileSystem, Layer, Scheduler } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
@@ -7,24 +8,25 @@ const quietTurns = 2
 
 /**
  * Time that passes only while the program waits for it: the clock stands still while a file operation or a child process
- * is in flight or a fiber's next step is scheduled, and jumps to the soonest sleep once nothing else can happen (Tokio's
- * paused clock and Trio's autojump clock do the same). The program keeps its real files, its real processes and its
- * production intervals; a minute of polling costs the work it does, not a minute.
+ * is in flight, a module loads on first use (`import()`) or a fiber's next step is scheduled, and jumps to the soonest
+ * sleep once nothing else can happen (Tokio's paused clock and Trio's autojump clock do the same). The program keeps its
+ * real files, its real processes and its production intervals; a minute of polling costs the work it does, not a minute.
  *
  * Its five limits:
  *
  * 1. A case that says "long before the next poll" asserts the `Clock` time that passed (`currentTimeMillis` before and
  *    after). An hour's poll takes no real time here, so the test's own time limit no longer catches a waiter that slept
  *    through it.
- * 2. It sees only the work that goes through the `FileSystem` (handles, streams and sinks included) and the
- *    `ChildProcessSpawner` it is built over. Time jumps past a wait on anything else, a socket, `watch` or a foreign
- *    promise: give that a signal.
+ * 2. Module loads aside, it sees only the work that goes through the `FileSystem` (handles, streams and sinks included)
+ *    and the `ChildProcessSpawner` it is built over. Time jumps past a wait on anything else, a socket, `watch` or a
+ *    foreign promise: give that a signal.
  * 3. A child process that ends only when it is killed keeps the clock still, so a timeout on it never comes: run that
  *    program in-process instead.
  * 4. Time does not advance between two steps that wait for nothing, so two rows written one after the other carry the same
  *    millisecond. An order by that time with a random id behind it is then a coin toss: a real fault, only rarer on the
  *    live clock. Break the tie by creation order in the product, not in the test.
- * 5. A fiber that yields for ever without a sleep keeps the clock still, so a time limit on it never comes.
+ * 5. A fiber that yields for ever without a sleep, or an import that never ends, keeps the clock still, so a time limit on
+ *    it never comes.
  */
 const make = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem
@@ -43,7 +45,7 @@ const make = Effect.gen(function* () {
     return () => clearImmediate(pending)
   })
 
-  const check = (seen: number, quiet: number): void => {
+  const check = (seen: number, quiet: number, loaded = false): void => {
     setImmediate(() => {
       const next = testClock.stateUnsafe().sleeps[0]
       if (state.busy > 0 || next === undefined) {
@@ -51,7 +53,19 @@ const make = Effect.gen(function* () {
         return
       }
       if (state.steps !== seen) return check(state.steps, 0)
-      if (quiet < quietTurns) return check(seen, quiet + 1)
+      if (quiet < quietTurns) return check(seen, quiet + 1, loaded)
+      // Asked last, once per jump: it costs a turn of the timers. The quiet turns start over after it, for what a module's
+      // end wakes.
+      if (!loaded) {
+        const settled = Effect.promise(() => vi.dynamicImportSettled())
+        runFork(
+          Effect.andThen(
+            settled,
+            Effect.sync(() => check(seen, 0, true)),
+          ),
+        )
+        return
+      }
       state.checking = false
       runFork(Effect.andThen(testClock.setTime(next[0]), Effect.sync(wake)))
     })
