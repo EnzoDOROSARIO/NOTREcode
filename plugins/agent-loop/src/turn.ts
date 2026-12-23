@@ -567,7 +567,6 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
         // What this step sends, hashed per section, and which section moved since the newest stamped step: recorded on
         // the step's own message, never in `stepRequest`, or the bytes being measured would move.
-        const prefix = CacheBreak.fingerprint({ system: prompt.system, tools: prompt.tools, messages: prompt.messages })
         let previousPrefix: StepPrefix | undefined
         let previousSeq = -1
         for (const message of assembled.messages) {
@@ -577,7 +576,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           previousSeq = message.seq
         }
         const compactedSince = previousSeq >= 0 && assembled.messages.some(message => message.seq > previousSeq && Conversation.markerOf(message) !== undefined)
-        const section = CacheBreak.sectionOf({ previous: previousPrefix, request: stepRequest, compactedSince })
+        const { prefix, section } = CacheBreak.of({ previous: previousPrefix, request: stepRequest, compactedSince })
         // What the route did is evidence, not state: a run that records nothing (records off, or a replay) samples no
         // route and writes no receipt.
         const routes = (yield* StepRecords.recording) ? routeAttemptSink() : undefined

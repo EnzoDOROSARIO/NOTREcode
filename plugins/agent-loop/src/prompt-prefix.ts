@@ -196,5 +196,5 @@ export class PromptPrefix {
   /** The thread's ancestors, nearest first: empty for a root, or a profile without the threads plugin. */
   static readonly lineage = ancestorsOf
   static readonly threadsBlock = threadsBlock
-  static readonly hash = ContentHash.short
+  static readonly hash = (text: string): string => ContentHash.short(text)
 }

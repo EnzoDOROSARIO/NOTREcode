@@ -20,8 +20,11 @@ export class ContentHash {
     return hash >>> 0
   }
 
-  /** `of` in eight hex digits: the spelling most call sites store. */
-  static readonly short = (text: string): string => padded(ContentHash.of(text))
+  /**
+   * `of` in eight hex digits: the spelling most call sites store. `basis` continues a hash: `short(b, of(a))` is
+   * `short(a + b)`, so a caller hashes a long text piece by piece without building it.
+   */
+  static readonly short = (text: string, basis?: number): string => padded(ContentHash.of(text, basis))
 
   /**
    * 64 bits: two 32-bit FNV-1a hashes over different offset bases, in one pass over the text. What a run record stores

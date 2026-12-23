@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
@@ -26,28 +27,52 @@ const request = (messages: ReadonlyArray<string>, overrides: { readonly system?:
 })
 
 describe('cache break', () => {
-  describe('sectionOf', () => {
+  describe('of', () => {
+    const first = (sent: ReturnType<typeof request>) => CacheBreak.of({ previous: undefined, request: sent, compactedSince: false })
+
     it('names the section that moved first: tools, then system, then the history', () => {
-      const previous = CacheBreak.fingerprint(request(['one', 'two']))
+      const previous = first(request(['one', 'two'])).prefix
       const moved = (overrides: { readonly system?: string; readonly tools?: ReadonlyArray<unknown> }) =>
-        CacheBreak.sectionOf({ previous, request: request(['one', 'two'], overrides), compactedSince: false })
+        CacheBreak.of({ previous, request: request(['one', 'two'], overrides), compactedSince: false }).section
       assert.strictEqual(moved({ tools: [{ name: 'fs_write' }] }), 'tools', 'a tool schema below the system prompt breaks first')
       assert.strictEqual(moved({ system: 'other prompt' }), 'system')
-      assert.strictEqual(
-        CacheBreak.sectionOf({ previous: undefined, request: request(['one']), compactedSince: false }),
-        undefined,
-        'no earlier step, nothing to break',
-      )
+      assert.isUndefined(first(request(['one'])).section, 'no earlier step, nothing to break')
     })
 
     it('tells a compaction from a history that merely grew: a rewritten prefix is compaction, an appended tail is no break', () => {
-      const base = request(['one', 'two'])
-      const previous = CacheBreak.fingerprint(base)
-      const appended = { ...base, messages: [...base.messages, { role: 'user', content: 'three' }] }
-      assert.isUndefined(CacheBreak.sectionOf({ previous, request: appended, compactedSince: false }), 'the same bytes plus a tail keep the cache')
-      const rewritten = request(['summary of one', 'three'])
-      assert.strictEqual(CacheBreak.sectionOf({ previous, request: rewritten, compactedSince: true }), 'compaction')
-      assert.strictEqual(CacheBreak.sectionOf({ previous, request: rewritten, compactedSince: false }), 'history')
+      const previous = first(request(['one', 'two'])).prefix
+      const section = (messages: ReadonlyArray<string>, compactedSince: boolean) =>
+        CacheBreak.of({ previous, request: request(messages), compactedSince }).section
+      assert.isUndefined(section(['one', 'two', 'three'], false), 'the same bytes plus a tail keep the cache')
+      assert.strictEqual(section(['summary of one', 'three'], true), 'compaction')
+      assert.strictEqual(section(['summary of one', 'three'], false), 'history')
+      assert.strictEqual(section(['one'], false), 'history', 'a history cut short moved too')
+    })
+
+    it('hashes the history as the JSON of its whole array, which is what earlier steps stored', () => {
+      for (const messages of [[], ['one'], ['one', 'two € "quoted"', 'three']]) {
+        const sent = request(messages)
+        assert.deepStrictEqual(first(sent).prefix, {
+          tools: ContentHash.short(JSON.stringify(sent.tools)),
+          system: ContentHash.short(sent.system),
+          history: ContentHash.short(JSON.stringify(sent.messages)),
+          messages: messages.length,
+        })
+      }
+    })
+
+    it('writes each message out once per step, whatever the previous step sent', () => {
+      let written = 0
+      const message = {
+        toJSON: () => {
+          written++
+          return { role: 'user', content: 'one' }
+        },
+      }
+      const sent = { ...request([]), messages: [message] }
+      const previous = first(request(['one'])).prefix
+      assert.isUndefined(CacheBreak.of({ previous, request: sent, compactedSince: false }).section)
+      assert.strictEqual(written, 1)
     })
   })
 
