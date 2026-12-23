@@ -2,7 +2,10 @@
 # The host half of a detached test run: `ssh <host> bash -s -- <verb> …` with this file on stdin (detached.ts sends it).
 #   status ID BASE                    what this host has: room, queue, whether ID exists, the newest commit it can diff from
 #   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT  a run; the file list and the git pack follow on fd 0
-#   wait ID SECONDS                   the run's state, and its results once it ended
+#   started ID SECONDS                its state as soon as it no longer waits, or after SECONDS
+#   release ID ATTEMPT                gives a run that still waits back to its client, which sends it to a freer host
+#   wait ID SECONDS [live SHOWN]      the run's state, and its results once it ended; `live` prints its output as it comes,
+#                                     less the SHOWN lines an earlier wait printed
 #   log ID LINES PATTERN              the last lines the run wrote so far, only those matching PATTERN (base64url, or -)
 #   recorded ID                       what a recording run rewrote in its checkout, as a git patch
 #   stop ID | drop ID ATTEMPT | ls | drain   ATTEMPT names one submission of ID, so a drop never hits a newer one
@@ -44,8 +47,11 @@ mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
 # One process serves the runs of every checkout, whatever version each has. A run is therefore run by the script it came with
 # (`script`), and it waits under a word of its own: until 2026-12-23 the word was `queued`, and a process of that age ran each
 # run with its own script, which took a `preflight` for a vitest project. It does not see these; this one serves both.
-state_of() { local s; s=$(cat -- "$runs/$1/state" 2>/dev/null || echo unknown); [[ $s = queued ]] && s=waiting; echo "$s"; }
+# Between `take` and the next word a run has no state file: `taken` says that this host is starting it.
+state_of() { local s; s=$(cat -- "$runs/$1/state" 2>/dev/null || { [[ -e $runs/$1/taken ]] && echo running || echo unknown; }); [[ $s = queued ]] && s=waiting; echo "$s"; }
 set_state() { printf '%s\n' "$2" >"$runs/$1/state.next" && mv -- "$runs/$1/state.next" "$runs/$1/state"; }
+# A run that waits is started here or given back, never both: a rename of its state succeeds once.
+take() { mv -- "$runs/$1/state" "$runs/$1/$2" 2>/dev/null; }
 # Opened read-write, a FIFO never blocks its writer when nothing reads it.
 wake() { [[ -p $root/wake ]] && { exec 7<>"$root/wake"; echo x >&7; exec 7>&-; }; return 0; }
 valid_id() { [[ $1 =~ ^[a-z0-9-]{6,64}$ ]] || { echo "bad run id" >&2; exit 2; }; }
@@ -152,11 +158,34 @@ seconds_of() {
 is_short() { [[ $(seconds_of "$1") -le $short_seconds ]]; }
 # A short unit run may start beside the long ones of a host with no room, so nobody waits ten minutes for a one-minute
 # answer. One at a time, and only in memory that is free.
-short_seat() {
+short_seat() { [[ $(cat "$runs/$1/project") = unit ]] && is_short "$1" && seat_free; }
+seat_free() {
   local r
-  [[ $(cat "$runs/$1/project") = unit ]] && is_short "$1" || return 1
   for r in $(ids running); do is_short "$r" && return 1; done
   [[ $(free_mb) -gt $((reserve_mb + worker_mb + $(young) * worker_mb)) ]]
+}
+# Seconds before a run sent now would start here: the work that waits before it, each at the workers it asked for, and with
+# no room the running one that ends first. A short run waits for short ones only. A run that is here already (ID) counts
+# what came before it.
+ahead() { # short|any ROOM ID
+  local id now order total=0 first= left
+  now=$(date +%s); order=$(cat "$runs/${3:-none}/order" 2>/dev/null || echo 0)
+  for id in $(ids waiting); do
+    [[ $id = "${3:-}" ]] && continue
+    [[ $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
+    [[ $1 = any ]] || is_short "$id" || continue
+    total=$((total + $(seconds_of "$id") / $(cat "$runs/$id/want") + 4))
+  done
+  # Every checkout taken holds a run back like no room does, and there no short one gets a seat either.
+  if [[ $(ids running | wc -l) -ge $lanes ]] || { [[ $2 -lt 1 ]] && ! { [[ $1 = short ]] && seat_free; }; }; then
+    for id in $(ids running); do
+      left=$(( $(seconds_of "$id") / $(cat "$runs/$id/workers") - now + $(cat "$runs/$id/start") ))
+      [[ $left -lt 5 ]] && left=5
+      [[ -z $first || $left -lt $first ]] && first=$left
+    done
+    total=$((total + ${first:-20}))
+  fi
+  echo "$total"
 }
 # The next run: a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
@@ -286,12 +315,14 @@ drain() {
   trap stop_sampling EXIT
   local id lane l r used free want waited oldest disk
   prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
+  # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between.
+  for l in "$runs"/*/taken; do [[ ! -e $l || -e ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
   while :; do
     # A run whose process died with the host (a reboot) goes back to the queue once.
     for id in $(ids running); do
       if ! alive "$(cat "$runs/$id/pid" 2>/dev/null)" && [[ $(state_of "$id") = running ]]; then
         if [[ -f $runs/$id/requeued ]]; then echo 72 >"$runs/$id/rc"; set_state "$id" done
-        else : >"$runs/$id/requeued"; set_state "$id" waiting; fi
+        else : >"$runs/$id/requeued"; rm -f -- "$runs/$id/taken"; set_state "$id" waiting; fi
       fi
     done
     id=$(next_run)
@@ -313,6 +344,7 @@ drain() {
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
+        take "$id" taken || continue # its client took it back this moment
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"
         echo "idle $(paste -sd' ' "$root/idle" 2>/dev/null) free-mb $(free_mb) $(gate_runs && echo gate || echo no-gate)" >"$runs/$id/measured"
         [[ -d $root/lanes/$lane ]] && touch "$root/lanes/$lane"
@@ -381,7 +413,8 @@ summary() {
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
 case $verb in
   status)
-    echo "cores $(cores)"; echo "room $(room)"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
+    space=$(room)
+    echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}")"; echo "ahead-any $(ahead any "$space" "${1:-}")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
     command -v flock >/dev/null || echo "lacks flock"
     if [[ -f $runs/${1:-none}/state ]]; then
@@ -414,12 +447,35 @@ case $verb in
     elif joinable "$id"; then echo joined
     else echo "an earlier run of $id is still ending here: submit again in a few seconds" >&2; exit 75; fi
     start_drain;;
+  started)
+    valid_id "$1"; end=$(( $(date +%s) + ${2:-0} ))
+    [[ $(state_of "$1") = waiting ]] && start_drain
+    while [[ $(state_of "$1") = waiting && $(date +%s) -lt $end ]]; do sleep 0.1; done
+    state_of "$1";;
+  release)
+    valid_id "$1"; dir=$runs/$1
+    if [[ $(cat "$dir/attempt" 2>/dev/null) = "${2:-}" && $(state_of "$1") = waiting ]] && take "$1" released; then
+      # Stopped between the look and the rename: it has an answer, which stays.
+      case $(cat "$dir/released") in waiting | queued) rm -rf -- "${runs:?}/$1"; echo released; exit 0;; esac
+      mv -- "$dir/released" "$dir/state"
+    fi
+    echo kept;;
   wait)
     valid_id "$1"; end=$(( $(date +%s) + ${2:-0} ))
     [[ -d $runs/$1 ]] || { echo 'state unknown'; exit 0; }
     [[ $(state_of "$1") = done ]] || start_drain
     # A run still waiting may have been submitted to a process that has ended since, or that is of an older version.
-    turn=0
+    turn=0 before=$(state_of "$1")
+    if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != preflight ]]; then
+      while [[ $(state_of "$1") = waiting && $(date +%s) -lt $end ]]; do
+        sleep 0.1; turn=$((turn + 1)); [[ $((turn % 50)) = 0 ]] && start_drain
+      done
+      # Whole lines only. `rc` is looked at before the read, so the lines written up to it are never missed.
+      perl -MTime::HiRes=sleep -e '$| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";
+        while (1) { my $ended = -e "$dir/rc"; while (sysread($log, my $part, 65536)) { $rest .= $part }
+          while ($rest =~ s/^([^\n]*)\n//) { my $line = $1; next if $line =~ /^\@\@notre-file / || $shown-- > 0; print "\@\@live $line\n" }
+          last if $ended || time >= $end; sleep 0.1 }' "$runs/$1" "$end" "${4:-0}"
+    fi
     while [[ $(state_of "$1") != done && $(date +%s) -lt $end ]]; do
       sleep 0.2; turn=$((turn + 1)); [[ $((turn % 25)) = 0 && $(state_of "$1") = waiting ]] && start_drain
     done

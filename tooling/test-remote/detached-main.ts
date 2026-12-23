@@ -1,10 +1,11 @@
-import { Clock, Config, Console, Effect, FileSystem, Option, Path, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema, Semaphore, Stream, Terminal } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
-import { ChildProcess } from 'effect/process'
-import { HostRoster } from '../../plugins/fleet/src/index.ts'
+import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { HostRoster } from '../../plugins/fleet/src/host-roster.ts'
 import { configuredWorkers } from './configured.ts'
-import { type HostStatus, joins, ownRuns, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
+import { sshArgs } from './connection.ts'
+import { freerHost, type HostStatus, joins, ownRuns, type PartReport, parseReport, parseStatus, type Part, planParts, verdictOf } from './detached.ts'
 import { Nightly } from './nightly.ts'
 import { isDenied } from './snapshot.ts'
 import { type RemoteWorker, withoutPaused } from './worker.ts'
@@ -72,13 +73,16 @@ const exec = Effect.fn('detached exec')(function* (input: {
   readonly args: ReadonlyArray<string>
   readonly stdin?: Uint8Array | undefined
   readonly env?: Record<string, string> | undefined
+  /** Takes the output as it arrives, instead of only getting it whole at the end. */
+  readonly onChunk?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined
 }) {
   const child = yield* ChildProcess.make(input.binary, [...input.args], {
     stdin: input.stdin === undefined ? 'ignore' : Stream.make(input.stdin),
     env: input.env ?? {},
     extendEnv: true,
   })
-  const [stdout, stderr, code] = yield* Effect.all([bytesOf(child.stdout), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], {
+  const output = input.onChunk === undefined ? child.stdout : child.stdout.pipe(Stream.tap(input.onChunk))
+  const [stdout, stderr, code] = yield* Effect.all([bytesOf(output), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], {
     concurrency: 'unbounded',
   })
   if (Number(code) !== 0)
@@ -89,6 +93,11 @@ const exec = Effect.fn('detached exec')(function* (input: {
 
   return stdout
 }, Effect.scoped)
+
+/** host.sh's `wait <id> <seconds> live` puts this before each line of the run's own output. */
+const liveMark = '@@live '
+/** Seconds between two looks for a freer host while a run waits: soon at first, then seldom. */
+const lookAgain = [3, 5, 10, 20, 30] as const
 
 const text = new TextDecoder()
 const utf8 = new TextEncoder()
@@ -153,19 +162,6 @@ const snapshotCommit = Effect.fn('detached snapshot')(function* (merged: MergedT
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshotCommit>>
 
-const sshArgs = (worker: RemoteWorker, command: string, connectSeconds: number) => [
-  '-T',
-  '-o',
-  'BatchMode=yes',
-  '-o',
-  `ConnectTimeout=${String(connectSeconds)}`,
-  '-o',
-  'ForwardAgent=no',
-  '--',
-  worker.sshTarget,
-  command,
-]
-
 /** How long a host that took no connection is asked with a short one. */
 const offMillis = 600_000
 
@@ -176,6 +172,17 @@ export interface HeldRuns {
   readonly note?: string | undefined
   /** Run them on this tree instead of the workspace's own. */
   readonly merged?: MergedTree | undefined
+  /** Takes what the hosts said about each run once it has ended, for a caller that words the verdict itself. */
+  readonly heard?: ((reports: ReadonlyArray<PartReport>) => Effect.Effect<void>) | undefined
+}
+
+/** What it takes to send a part of a run that still waits to another host. */
+interface Moves {
+  readonly id: string
+  readonly attempt: number
+  readonly base: string
+  readonly parts: ReadonlyArray<Part>
+  readonly put: (host: HostStatus, part: Part) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner>
 }
 
 /** Every system file of the commit checked out here, in short runs that fill in the report (`nightly.ts`). */
@@ -234,7 +241,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} my $t="$ARGV[0].$$"; open(F,">",$t); print F $d; close F; rename $t,$ARGV[0]' ${String(script.length)} "$R/${scriptName}"`
   // One empty file per host that is off, for every workspace of this machine: each call to it costs the whole connect time.
   const off = path.join(env.cache === '' ? path.join(env.userHome, '.cache') : env.cache, 'notrecode', 'test-remote', 'off')
-  const callBytes = Effect.fnUntraced(function* (worker: RemoteWorker, args: ReadonlyArray<string>, input?: Uint8Array) {
+  const callBytes = Effect.fnUntraced(function* (
+    worker: RemoteWorker,
+    args: ReadonlyArray<string>,
+    input?: Uint8Array,
+    onChunk?: (chunk: Uint8Array) => Effect.Effect<void>,
+  ) {
     const marker = path.join(off, worker.workerId)
     const seen = yield* fs.stat(marker).pipe(
       Effect.map(info => Option.getOrUndefined(info.mtime)?.getTime() ?? 0),
@@ -244,8 +256,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
     return yield* exec({
       binary: 'ssh',
-      args: sshArgs(worker, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`, wasOff ? 2 : 10),
+      args: sshArgs(worker.sshTarget, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`, wasOff ? 2 : 10),
       stdin: concat(script, input ?? new Uint8Array(0)),
+      onChunk,
     }).pipe(
       Effect.tap(() => (wasOff ? Effect.ignore(fs.remove(marker)) : Effect.void)),
       // Only a connection nobody took: a loaded host accepts one and is slow to greet, and it keeps its full time.
@@ -285,12 +298,33 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return false
   })
 
+  /** How many lines of each run each host's output has shown while it ran: a red report does not repeat them. */
+  const shown = new Map<string, number>()
+  const shownAs = (id: string, workerId: string) => `${id} ${workerId}`
+  /** Prints a run's output as its host writes it, whole lines only. The lines after `@@live` ones are the report. */
+  const showLive = (id: string, worker: RemoteWorker) => {
+    const key = shownAs(id, worker.workerId)
+    const decoder = new TextDecoder()
+    let rest = ''
+
+    return (chunk: Uint8Array) =>
+      Effect.suspend(() => {
+        const lines = `${rest}${decoder.decode(chunk, { stream: true })}`.split('\n')
+        rest = lines.pop() ?? ''
+        const live = lines.flatMap(line => (line.startsWith(liveMark) ? [line.slice(liveMark.length)] : []))
+        if (live.length === 0) return Effect.void
+        shown.set(key, (shown.get(key) ?? 0) + live.length)
+
+        return Console.log(live.map(line => (parsed.workers.length > 1 && line !== '' ? `[${worker.workerId}] ${line}` : line)).join('\n'))
+      })
+  }
+
   const collect = Effect.fn('detached collect')(function* (id: string, seconds: number, known?: string) {
     const answers = yield* Effect.forEach(
       parsed.workers,
       worker =>
-        call(worker, ['wait', id, String(seconds)]).pipe(
-          Effect.map(answer => parseReport(worker.workerId, answer)),
+        callBytes(worker, ['wait', id, String(seconds), 'live', String(shown.get(shownAs(id, worker.workerId)) ?? 0)], undefined, showLive(id, worker)).pipe(
+          Effect.map(answer => parseReport(worker.workerId, text.decode(answer))),
           Effect.result,
         ),
       { concurrency: 'unbounded' },
@@ -312,7 +346,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       )
       // A green preflight still says which steps the lander will regenerate.
       if (verdict._tag === 'Red' || verdict._tag === 'Incomplete' || (verdict._tag === 'Green' && part.project === 'preflight'))
-        for (const line of part.log) yield* Console.log(line)
+        for (const line of shown.has(shownAs(id, part.workerId)) ? [] : part.log) yield* Console.log(line)
     }
     for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
     if (verdict._tag === 'Unknown' && answers.some(answer => answer._tag === 'Failure')) {
@@ -453,6 +487,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or do what the lines above name.`,
       })
     const asked = yield* Clock.currentTimeMillis
+    let moves: Moves | undefined
     if (joins({ hosts, files: files.length, fresh }))
       yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
     else {
@@ -481,60 +516,130 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (wholeTree.has(project)) return { ...part, workers: wholeTreeWorkers }
         return project === 'unit' ? part : { ...part, workers: Math.min(heavyWorkers, part.workers) }
       })
+      const put = Effect.fn('detached put')(function* (host: HostStatus, part: Part) {
+        const worker = parsed.workers.find(candidate => candidate.workerId === host.workerId)
+        if (worker === undefined) return
+        // Only what the host lacks travels: everything since the base, or since the newest main it has.
+        const have = host.hasBase ? [snapshot.base] : host.tip === '' ? [] : [host.tip]
+        const revs = [snapshot.sha, ...have.map(sha => `^${sha}`)].join('\n')
+        const pack = yield* exec({
+          binary: 'git',
+          args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
+          stdin: utf8.encode(`${revs}\n`),
+        })
+        const mine = utf8.encode(`${part.files.join('\n')}\n`)
+        const from = ownerName(owner)
+        yield* call(
+          worker,
+          [
+            'submit',
+            id,
+            snapshot.sha,
+            snapshot.base,
+            from,
+            project,
+            String(part.workers),
+            String(mine.length),
+            String(files.length),
+            String(attempt),
+            note === '' ? '-' : Base64Url.encode(note),
+            recording === '' ? '-' : recording,
+          ],
+          concat(mine, pack),
+        )
+        yield* Console.error(
+          `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
+        )
+      })
       yield* Effect.forEach(
         parts,
-        part =>
-          Effect.gen(function* () {
-            const host = hosts.find(candidate => candidate.workerId === part.workerId)
-            const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
-            if (host === undefined || worker === undefined) return
-            // Only what the host lacks travels: everything since the base, or since the newest main it has.
-            const have = host.hasBase ? [snapshot.base] : host.tip === '' ? [] : [host.tip]
-            const revs = [snapshot.sha, ...have.map(sha => `^${sha}`)].join('\n')
-            const pack = yield* exec({
-              binary: 'git',
-              args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
-              stdin: utf8.encode(`${revs}\n`),
-            })
-            const mine = utf8.encode(`${part.files.join('\n')}\n`)
-            const from = ownerName(owner)
-            yield* call(
-              worker,
-              [
-                'submit',
-                id,
-                snapshot.sha,
-                snapshot.base,
-                from,
-                project,
-                String(part.workers),
-                String(mine.length),
-                String(files.length),
-                String(attempt),
-                note === '' ? '-' : Base64Url.encode(note),
-                recording === '' ? '-' : recording,
-              ],
-              concat(mine, pack),
-            )
-            yield* Console.error(
-              `[remote] ${part.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
-            )
-          }),
+        part => {
+          const host = hosts.find(candidate => candidate.workerId === part.workerId)
+          return host === undefined ? Effect.void : put(host, part)
+        },
         { concurrency: 'unbounded' },
       ).pipe(Effect.tapError(() => drop(() => attempt)))
+      moves = { id, attempt, base: snapshot.base, parts, put }
     }
     yield* Console.error(
       `[remote] ${String(snapshot.changed)} changed paths; snapshot ${String(synced - startedAt)} ms, hosts ${String(asked - synced)} ms, submit ${String((yield* Clock.currentTimeMillis) - asked)} ms`,
     )
     yield* Console.log(id)
 
-    return id
+    return { id, moves }
   })
+  /**
+   * Follows the parts just sent until each has started, and sends one that still waits to a host where it would start
+   * sooner: a queue is only a guess when a run is sent. Taken back first, because a run started twice costs a host more
+   * than a run that moves late; both steps end once begun.
+   */
+  const settle = Effect.fn('detached settle')(function* (moves: Moves, until: number) {
+    const follow = Effect.fnUntraced(function* (first: Part) {
+      let part = first
+      for (let round = 0; ; round += 1) {
+        const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
+        const left = Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000)
+        if (worker === undefined || left <= 0) return
+        const seconds = Math.min(left, lookAgain[Math.min(round, lookAgain.length - 1)] ?? 30)
+        const state = yield* call(worker, ['started', moves.id, String(seconds)])
+        if (state.trim() !== 'waiting' || pauses.kept.length < 2) return
+        const list = utf8.encode(`${part.files.join('\n')}\n`)
+        const hosts = (yield* everyWorker(pauses.kept, candidate =>
+          call(candidate, ['status', moves.id, moves.base], list).pipe(Effect.map(answer => parseStatus(candidate.workerId, answer))),
+        )).flatMap(outcome => (outcome._tag === 'Success' ? [outcome.success] : []))
+        const freer = freerHost({ from: part.workerId, files: part.files, hosts })
+        const here = hosts.find(host => host.workerId === part.workerId)
+        if (freer === undefined || here === undefined) continue
+        const moved = yield* Effect.gen(function* () {
+          if ((yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim() !== 'released') return undefined
+          yield* Console.error(`[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`)
+
+          return yield* moves.put(freer, part).pipe(
+            Effect.as(freer.workerId),
+            // Back where it was: a place at the end of a queue is still a place.
+            Effect.catchTag(['DetachedFailure', 'PlatformError'], failure =>
+              Console.error(failure.message).pipe(Effect.andThen(moves.put(here, part)), Effect.as(here.workerId)),
+            ),
+          )
+        }).pipe(Effect.uninterruptible)
+        // It started there between the look and the asking.
+        if (moved === undefined) return
+        part = { ...part, workerId: moved }
+      }
+    })
+    // The verdict is read from the hosts afterwards, so a look that got no answer only ends the looking.
+    yield* Effect.forEach(moves.parts, part => Effect.ignore(follow(part)), { concurrency: 'unbounded', discard: true })
+  })
+  // Only a terminal has a width: a pipe, which is what an agent's command writes to, has none.
+  const person = yield* Effect.serviceOption(Terminal.Terminal).pipe(
+    Effect.flatMap(Option.match({ onNone: () => Effect.succeed(0), onSome: terminal => terminal.columns })),
+    Effect.map(columns => columns > 0),
+  )
+  /** Ctrl-C is a person who no longer wants the answer: the hosts stop too. A cut agent command leaves its run to be collected. */
+  const stopWhenAsked = (ids: ReadonlyArray<string>) =>
+    Effect.onInterrupt(() =>
+      !person
+        ? Effect.void
+        : Effect.forEach(ids, id => everyWorker(parsed.workers, worker => call(worker, ['stop', id])), { discard: true }).pipe(
+            Effect.andThen(Console.error('[remote] stopped on the hosts too')),
+          ),
+    )
   if ('runs' in asked) {
     const snapshot = yield* snapshotCommit(asked.merged)
-    const ids = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
+    const sent = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
+    const ids = sent.map(run => run.id)
     yield* Console.error(`[remote] this waits until it ends; if it is cut, nothing is lost: node --run test:remote -- wait <id> (${ids.join(', ')})`)
-    const codes = yield* Effect.forEach(ids, id => hold(id, asked.note ?? '').pipe(Effect.map(held => held.code)))
+    const codes = yield* Effect.gen(function* () {
+      const until = (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000
+      yield* Effect.forEach(sent, run => (run.moves === undefined ? Effect.void : settle(run.moves, until)), { concurrency: 'unbounded', discard: true })
+
+      return yield* Effect.forEach(ids, id =>
+        hold(id, asked.note ?? '').pipe(
+          Effect.tap(held => asked.heard?.(held.reports) ?? Effect.void),
+          Effect.map(held => held.code),
+        ),
+      )
+    }).pipe(stopWhenAsked(ids))
 
     return codes.find(code => code !== 0 && code !== exitStillRunning) ?? Math.max(0, ...codes)
   }
@@ -560,7 +665,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         runs,
         run =>
           Effect.gen(function* () {
-            const id = yield* send(snapshot, ['system', ...again, ...run], '', nightlyOwner)
+            const { id } = yield* send(snapshot, ['system', ...again, ...run], '', nightlyOwner)
             const { reports } = yield* hold(id, '')
 
             return yield* oneAtATime.withPermit(
@@ -592,8 +697,15 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return 2
   }
 
-  const id = yield* send(yield* snapshotCommit(undefined), rest)
+  const { id, moves } = yield* send(yield* snapshotCommit(undefined), rest)
   if (verb === 'submit') return 0
 
-  return (yield* collect(id, env.waitSeconds, '')).code
+  return yield* Effect.gen(function* () {
+    const until = (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000
+    if (moves !== undefined) yield* settle(moves, until)
+    // One bound for both, so this answers before an agent's shell command is cut.
+    const left = Math.max(0, Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000))
+
+    return (yield* collect(id, left, '')).code
+  }).pipe(stopWhenAsked([id]))
 })

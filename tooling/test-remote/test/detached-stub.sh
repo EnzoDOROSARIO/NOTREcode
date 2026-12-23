@@ -32,6 +32,8 @@ while [ "$1" != -- ]; do case $1 in ConnectTimeout=*) limit=$1;; esac; shift; do
 [ -e "$STUB/off-$2" ] && { echo "$2 $limit" >>"$STUB/refused"; echo "ssh: connect to host $2 port 22: Operation timed out" >&2; exit 255; }
 # Every system folder of a Linux host has a flock, so the host without one is told so by the shell itself.
 if [ -e "$STUB/no-flock-$2" ]; then command() { [ "$*" = "-v flock" ] && return 1; builtin command "$@"; }; export -f command; fi
+# One host's own switches, where the two must differ.
+[ -e "$STUB/env-$2" ] && . "$STUB/env-$2"
 export HOME=$STUB/$2; unset XDG_CACHE_HOME; exec bash -c "$3"
 E
 cat >"$T/vitest.mjs" <<'E'
@@ -49,6 +51,7 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
     console.log('\u001b[32mfirst line\u001b[39m\nsecond line')
     fs.writeFileSync(`${process.env.STUB}/said`, '')
   }
+  if (text.includes('TALKS')) console.log('first words\nand more')
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
   if (text.includes('SILENT') && !fs.existsSync(`${process.env.STUB}/speak`)) continue
   if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
@@ -232,6 +235,40 @@ hosts a=a,b=b; mkdir -p "$T/none/data/fleet"
 printf '{"version":1,"hosts":[{"id":"a","name":"","firstSeenAt":1,"lastSeenAt":1,"platform":"linux","arch":"x64","cpus":1,"slots":1,"weight":1,"pause":{"at":1,"until":null},"note":""}]}' >"$T/none/data/fleet/hosts.json"
 out=$(remote run unit t/one.test.ts); rc=$?; rm "$T/none/data/fleet/hosts.json"
 check "a paused host takes no run, and the stopped one it still holds does not speak for the new" '[ $rc = 0 ] && grep -q "a skipped: .*paused" "$T/err" && [ ! -e "$T/cache/notrecode/test-remote/off/b" ] && [ "$(cat "$T/a/d/runs/$id/rc")" = 143 ] && echo "$out" | grep -q "^Green: 1 files"'
+fi
+
+if want moves; then
+# Host b is off when the run is sent, and host a has no memory to start it: it waits there until b answers again.
+hosts a=a,b=b; echo 'export NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999' >"$T/env-a"; touch "$T/off-b"
+sent() { for run in "$T"/a/d/runs/*/state; do [ -e "$run" ] && return 0; done; return 1; }
+(remote run unit t/one.test.ts >"$T/moved"; echo $? >"$T/moved.rc") & moving=$!
+for _ in $(seq 1 400); do sent && break; sleep 0.05; done; sent; waited=$?
+rm "$T/off-b"; wait $moving
+check "a run that waits goes to a host that would start it sooner, once" '[ $waited = 0 ] && [ "$(cat "$T/moved.rc")" = 0 ] && grep -q "^Green: 1 files" "$T/moved" && [ "$(ran one.test)" = 1 ] && grep -q "a is still busy: this run goes to b" "$T/err"'
+check "and the host it left keeps nothing of it" '! sent && [ "$(ls "$T/b/d/runs" | wc -l | tr -d " ")" = 1 ]'
+rm "$T/env-a"; hosts a=a; drained a
+on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
+echo '// HOLD release' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+held=$(on_a release "$id" "$(cat "$T/a/d/runs/$id/attempt")"); started=$(on_a started "$id" 0); touch "$T/go"; out=$(remote wait "$id" 20); rc=$?; rm "$T/go"
+check "a run that has started is not given back, and ends where it is" '[ "$held" = kept ] && [ "$started" = running ] && [ $rc = 0 ]'
+drained a; id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/two.test.ts); other=$(on_a release "$id" 1); kept=$(cat "$T/a/d/runs/$id/state")
+check "nor one a later submission replaced" '[ "$other" = kept ] && [ "$kept" = waiting ]'
+mv "$T/a/d/runs/$id/state" "$T/a/d/runs/$id/taken"; echo '// next' >t/three.test.ts; remote run unit t/three.test.ts >/dev/null; out=$(remote wait "$id" 20); rc=$?
+check "a run whose queue was killed while it took it is started by the next one" '[ $rc = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
+fi
+
+if want live; then
+hosts a=a; echo '// TALKS HOLD live' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
+on_a wait "$id" 20 live 0 >"$T/live" & reading=$!
+for _ in $(seq 1 200); do grep -q '^@@live and more$' "$T/live" && break; sleep 0.05; done
+check "the output arrives while the run still runs" 'grep -q "^@@live first words$" "$T/live" && [ "$(cat "$T/a/d/runs/$id/state")" = running ] && ! grep -q "^state " "$T/live"'
+rest=$(on_a wait "$id" 1 live "$(grep -n "first words" "$T/live" | cut -d: -f1)")
+check "a second wait goes on after the lines the first one printed" 'echo "$rest" | grep -q "^@@live and more$" && ! echo "$rest" | grep -q "first words"'
+touch "$T/go"; wait $reading; rm "$T/go"
+check "and the result follows the last line, without the reporter's own marks before it" 'grep -q "^state done" "$T/live" && ! grep -q "^@@live @@notre-file" "$T/live"'
+echo '// TALKS RED' >t/one.test.ts; out=$(remote run unit t/one.test.ts); rc=$?
+check "a red run prints its output once" '[ $rc = 1 ] && [ "$(echo "$out" | grep -c "first words")" = 1 ] && echo "$out" | grep -q "✗ t/one.test.ts > is red"'
 fi
 
 if want versions; then

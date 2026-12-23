@@ -1,10 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
-import { joins, ownRuns, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
+import { sshArgs } from '../connection.ts'
+import { freerHost, joins, ownRuns, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
 import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
   parseStatus(id, ['cores 10', `room ${String(room)}`, 'free-disk-mb 9000', 'min-disk-mb 3000', 'queued 0', ...lines].join('\n'))
+
+/** Seconds a short run and any run would wait there. */
+const waits = (short: number, any: number) => [`ahead-short ${String(short)}`, `ahead-any ${String(any)}`]
 
 const files = ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts']
 const times = ['ms 30000 a.test.ts', 'ms 20000 b.test.ts', 'ms 15000 c.test.ts', 'ms 5000 d.test.ts']
@@ -25,7 +29,7 @@ describe('the plan of a detached run', () => {
 
   it('keeps a short run on one worker, and gives work to a host without room only when there is no other', () => {
     assert.deepStrictEqual(
-      planParts({ files: ['new.test.ts'], hosts: [status('busy', 0), status('free', 3)] }).map(part => [part.workerId, part.workers]),
+      planParts({ files: ['new.test.ts'], hosts: [status('busy', 0, waits(20, 20)), status('free', 3)] }).map(part => [part.workerId, part.workers]),
       [['free', 1]],
     )
     assert.strictEqual(planParts({ files, hosts: [status('busy', 0, times)] }).flatMap(part => part.files).length, 4)
@@ -44,9 +48,56 @@ describe('the plan of a detached run', () => {
     )
   })
 
+  it('waits for the shorter line, not for the host with the most workers', () => {
+    const hosts = [status('big', 0, [...waits(300, 900), 'ms 10000 a.test.ts']), status('small', 0, [...waits(5, 60), 'ms 25000 a.test.ts'])]
+    assert.deepStrictEqual(
+      planParts({ files: ['a.test.ts'], hosts }).map(part => part.workerId),
+      ['small'],
+    )
+  })
+
+  it('prices a short run by the short runs before it, and a long one by all of them', () => {
+    const placed = (ms: number) => {
+      const time = `ms ${String(ms)} a.test.ts`
+      return planParts({ files: ['a.test.ts'], hosts: [status('long-line', 0, [...waits(0, 900), time]), status('even', 0, [...waits(60, 60), time])] })[0]
+        ?.workerId
+    }
+    assert.deepStrictEqual([placed(10_000), placed(600_000)], ['long-line', 'even'])
+  })
+
   it('reads a host under its free-disk floor as full', () => {
     assert.isTrue(parseStatus('one', 'free-disk-mb 900\nmin-disk-mb 3000').diskFull)
     assert.isFalse(status('one', 1).diskFull)
+  })
+})
+
+describe('a run that still waits', () => {
+  const one = ['a.test.ts']
+  const from = (hosts: ReadonlyArray<ReturnType<typeof status>>) => freerHost({ from: 'here', files: one, hosts })?.workerId
+
+  it('goes to the host that would start it first', () => {
+    assert.strictEqual(from([status('here', 0, waits(90, 90)), status('later', 0, waits(30, 30)), status('now', 2)]), 'now')
+  })
+
+  it('stays when the gain is under a few seconds, or when no other host answers', () => {
+    assert.isUndefined(from([status('here', 0, waits(4, 4)), status('now', 2)]))
+    assert.isUndefined(from([status('here', 0, waits(90, 90))]))
+    assert.isUndefined(from([status('now', 2)]))
+  })
+
+  it('stays when the other host has no disk, no flock or a part of this same run', () => {
+    const here = status('here', 0, waits(90, 90))
+    assert.isUndefined(from([here, status('full', 2, ['free-disk-mb 1'])]))
+    assert.isUndefined(from([here, status('bare', 2, ['lacks flock'])]))
+    assert.isUndefined(from([here, status('holds', 2, ['known waiting', 'joinable yes', 'known-attempt 1', 'known-files 1'])]))
+  })
+})
+
+describe('the connection to a host', () => {
+  it('is shared by every call to it, and still gives up on a host that is off', () => {
+    const args = sshArgs('box', 'true', 2)
+    assert.includeMembers([...args], ['ControlMaster=auto', 'ControlPath=~/.ssh/notrecode-test-%C', 'ConnectTimeout=2', 'BatchMode=yes'])
+    assert.deepStrictEqual(args.slice(-3), ['--', 'box', 'true'])
   })
 })
 
@@ -132,6 +183,8 @@ const parts = {
   seat: 2,
   order: 4,
   hosts: 8,
+  moves: 5,
+  live: 4,
   workers: 5,
   limits: 4,
   verbs: 7,
@@ -145,7 +198,7 @@ const parts = {
 
 // These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
 // 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
-const slow = new Set(['verdict', 'gate', 'seat', 'order', 'hosts', 'verbs', 'preflight'])
+const slow = new Set(['verdict', 'gate', 'seat', 'order', 'hosts', 'moves', 'verbs', 'preflight'])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
 const names = Object.entries(parts)

@@ -24,6 +24,7 @@ covers the packages the line can reach, as the landing gate's does.
 | `changed.ts`           | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                        |
 | `worker.ts`            | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and which of them are paused; no machine is named in the repository                               |
 | `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, log, stop, ls, recordings brought back                                                                                                                                       |
+| `connection.ts`        | the ssh options of every call to a host: one shared connection per host, kept for ten idle minutes                                                                                                                                 |
 | `detached.ts`          | the split of a run over the hosts, what a host answers, and the verdict                                                                                                                                                            |
 | `host.sh`              | what runs on a host: the queue, its lanes, the time limit and the kept results                                                                                                                                                     |
 | `detached-reporter.ts` | the line each finished file writes                                                                                                                                                                                                 |
@@ -64,6 +65,15 @@ Two reads answer what an agent otherwise opens an ssh session for:
   (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones, until one of those has waited 5 minutes
   (`NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS`): that one is next. On a host with no room, one short unit run at a time still starts,
   with one worker, beside the long ones or a gate, and only while its memory is free. The nightly run never uses the 5 minutes.
+- **A run goes where it starts first.** Each host says how many seconds a short run and any run would wait there, by the times it
+  recorded. While a run waits, `run` and the older verbs look again after 3, 5, 10, 20 and then every 30 s, and send it to a host that would start it at
+  least 5 s sooner. The first host gives it back with the same rename that starts a run, so it never runs twice. A run sent with
+  `submit` stays where it was sent: nobody is there to look.
+- **The output arrives while the run runs**, each line with its host's name when several are configured. A typecheck and a preflight still
+  print theirs at the end.
+- **Ctrl-C at a terminal stops the run on the hosts too.** A command without a terminal, such as an agent's, that is cut leaves its run
+  to be collected.
+- **One ssh connection per host**, shared by every workspace of this machine and closed after ten idle minutes (`~/.ssh/notrecode-test-*`).
 - **Only the difference travels**: a git pack from the newest commit the host has. Commits of this repository are sent, so
   name only hosts of your own. Files `snapshot.ts`'s rules deny are left out. A lane (a checkout with its packages) stays
   on the host, and installs again only when a manifest or the lockfile changed. With under 15 GB of free disk

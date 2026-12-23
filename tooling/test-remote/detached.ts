@@ -18,6 +18,8 @@ export interface HostStatus {
   readonly room: number
   readonly runningWorkers: number
   readonly queued: number
+  /** Seconds before a run sent now would start here, by the times this host recorded: a short run waits for short ones only. */
+  readonly ahead: { readonly short: number; readonly any: number }
   /** Under its free-disk floor: a run would wait there until somebody makes room. */
   readonly diskFull: boolean
   /** The tool this host is without; the queue needs it, so nothing may be sent there. */
@@ -45,6 +47,7 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
     room: count('room'),
     runningWorkers: count('running-workers'),
     queued: count('queued'),
+    ahead: { short: count('ahead-short'), any: count('ahead-any') },
     diskFull: count('free-disk-mb') < count('min-disk-mb'),
     lacks: fields.get('lacks'),
     known: fields.has('known')
@@ -84,6 +87,36 @@ export interface Part {
   readonly expectedSeconds: number
 }
 
+/** host.sh's `short_seconds`: a run of at most this many recorded seconds goes before longer ones. */
+const shortSeconds = 240
+/** A run that waits moves only when it would start at least this much sooner elsewhere. */
+const worthMoving = 5
+
+/** The seconds a run of this many recorded seconds would wait on a host before it starts. */
+const waitOn = (host: HostStatus, seconds: number) => (seconds <= shortSeconds ? host.ahead.short : host.ahead.any)
+
+const secondsOf = (host: HostStatus, files: ReadonlyArray<string>) =>
+  files.reduce((sum, file) => sum + (host.durations.get(file) ?? unknownFileSeconds * 1000) / 1000, 0)
+
+/**
+ * Where a part that still waits on `from` would start sooner, or `undefined` to leave it. A host that holds another part of
+ * the same run is no candidate: a run is one folder there.
+ */
+export const freerHost = (input: {
+  readonly from: string
+  readonly files: ReadonlyArray<string>
+  readonly hosts: ReadonlyArray<HostStatus>
+}): HostStatus | undefined => {
+  const here = input.hosts.find(host => host.workerId === input.from)
+  if (here === undefined) return undefined
+  const seconds = Math.max(...input.hosts.map(host => secondsOf(host, input.files)))
+  const [best] = input.hosts
+    .filter(host => host.workerId !== input.from && host.known === undefined && !host.diskFull && host.lacks === undefined)
+    .sort((left, right) => waitOn(left, seconds) - waitOn(right, seconds) || right.room - left.room)
+
+  return best !== undefined && waitOn(best, seconds) + worthMoving <= waitOn(here, seconds) ? best : undefined
+}
+
 /** A second worker, or a second host, must save more than the seconds its own start costs. */
 const secondsPerWorker = 12
 const maxWorkersPerHost = 6
@@ -115,8 +148,9 @@ export const planParts = (input: {
   const total = sized.reduce((sum, entry) => sum + entry.seconds, 0)
   const wanted = Math.max(1, Math.ceil(total / secondsPerWorker))
   const slow = (host: HostStatus) => input.slowness?.get(host.workerId) ?? 1
-  // A host with no room still takes work, later: its queue is priced as the runs ahead of this one.
-  const wait = (host: HostStatus) => (host.room >= 1 ? 0 : 20) + host.queued * 20
+  // A host with no room still takes work, later. One lane's own work decides between hosts that are equally free.
+  const wait = (host: HostStatus) => waitOn(host, total)
+  const own = (host: HostStatus) => sized.reduce((sum, entry) => sum + secondsOn(host, entry), 0) / wanted
   const lanes = input.hosts
     .flatMap(host =>
       Array.from({ length: Math.min(maxWorkersPerHost, Math.max(1, host.room)) }, (_, index) => ({
@@ -127,7 +161,7 @@ export const planParts = (input: {
         files: Array<string>(),
       })),
     )
-    .sort((left, right) => left.end - right.end || left.index - right.index || right.host.room - left.host.room)
+    .sort((left, right) => left.end + own(left.host) - right.end - own(right.host) || left.index - right.index || right.host.room - left.host.room)
     .slice(0, wanted)
   for (const entry of sized) {
     let best = lanes[0]
