@@ -84,7 +84,7 @@ export const exposures = whenLoaded(
             },
             {
               each: 'models',
-              lines: ['api {id}\t{provider}{available|no: · no key}\t{price.inputPerMillion}/{price.outputPerMillion} µ$ per M{price|missing:unpriced}'],
+              lines: ['api {id}\t{provider}{available|no: · no listed key}\t{price.inputPerMillion}/{price.outputPerMillion} µ$ per M{price|missing:unpriced}'],
             },
           ],
         },

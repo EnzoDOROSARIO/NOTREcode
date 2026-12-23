@@ -6,6 +6,7 @@ import type { EvalsOptions } from '@notrecode/evals/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { modelsList } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { type Message, messagesList, type Thread, threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
@@ -64,6 +65,8 @@ export const quotaAt = (account: string, usedPercent: number): Quota => ({
 export const accountInstallation = Effect.fnUntraced(function* (input: {
   readonly accounts: ReadonlyArray<AccountView>
   readonly evals: EvalsOptions
+  /** The providers `models.list` answers for, one callable model `<provider>/m` each: what a key in the environment makes available. */
+  readonly providers?: ReadonlyArray<string>
   /** What the agent does in its folder, and the reply it ends with. Default: says it is done. */
   readonly act?: (turn: TurnAsked) => Effect.Effect<string>
 }) {
@@ -78,7 +81,7 @@ export const accountInstallation = Effect.fnUntraced(function* (input: {
   const installation = definePlugin({
     id: 'test-installation',
     version: '0.0.0',
-    operations: [accountsList, threadsCreate, threadsArchive, threadsPurge, messagesList, agentRun, agentInterrupt, runsGet, usageReport],
+    operations: [accountsList, threadsCreate, threadsArchive, threadsPurge, messagesList, agentRun, agentInterrupt, runsGet, usageReport, modelsList],
     setup: Effect.succeed([
       contribute(accountsList).impl({ name: 'test', run: () => Effect.succeed(input.accounts) }),
       contribute(threadsCreate).impl({
@@ -154,6 +157,10 @@ export const accountInstallation = Effect.fnUntraced(function* (input: {
             const reply = replies.get(thread)
             return { messages: reply === undefined ? [] : [reply], next: null }
           }),
+      }),
+      contribute(modelsList).impl({
+        name: 'test',
+        run: () => Effect.succeed((input.providers ?? []).map(provider => ({ id: `${provider}/m`, provider, available: true, price: null }))),
       }),
       contribute(usageReport).impl({ name: 'test', run: () => Effect.succeed({ groups: [] }) }),
     ]),

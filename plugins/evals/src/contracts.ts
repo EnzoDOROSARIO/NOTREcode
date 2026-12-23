@@ -385,7 +385,8 @@ export const EvalRoutes = Schema.Struct({
   ),
   models: Schema.Array(
     Schema.Struct({ id: Schema.String, provider: Schema.String, available: Schema.Boolean, price: Schema.NullOr(Price) }).annotate({
-      description: 'An API model (`notre models list`): `available` when a key for its provider is configured; `price` null when unknown.',
+      description:
+        'An API model (`notre models list`): `available` when an API account of its provider is listed in `evals.accounts`; `price` null when unknown.',
     }),
   ),
 })

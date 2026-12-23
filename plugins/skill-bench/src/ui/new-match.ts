@@ -127,7 +127,7 @@ export class NewMatch {
 
   /**
    * The route a picker's pick names, or why it cannot play: an account listed for evals runs its CLI on the
-   * subscription, any other pick is an API model the installation's keys pay for. A judge needs a claude or codex
+   * subscription, any other pick is an API model a listed API account pays for. A judge needs a claude or codex
    * account, or an API model.
    */
   static readonly fromPick = (pick: PickerPick, routes: EvalRoutes, judging: boolean): MatchRoute | string => {
@@ -144,7 +144,7 @@ export class NewMatch {
     return { via: 'api', account: '', model: pick.model }
   }
 
-  /** Whether a kept route still exists here: its account is still in evals.accounts (and can judge), its API model still has a key. */
+  /** Whether a kept route still exists here: its account is still in evals.accounts (and can judge), its API model still has a listed key. */
   static readonly stillThere = (route: MatchRoute, routes: EvalRoutes, judging: boolean) =>
     route.via === 'subscription'
       ? routes.accounts.some(each => each.id === route.account && (!judging || each.judges)) && route.model !== ''

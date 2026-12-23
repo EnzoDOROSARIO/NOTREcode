@@ -13,6 +13,6 @@ Run small deterministic tasks under several agent configurations (model, agent p
 ## Key settings
 
 1. `evals.tasks`: replaces the task set.
-2. `evals.accounts`: the ids of the only accounts evals may use (default none).
+2. `evals.accounts`: the ids of the only accounts evals may use, subscriptions and API keys alike (default none).
 3. `evals.cli`: how a run starts NOTREcode in its scratch home (default `notre` on PATH).
 4. `evals.scratchRoot`: where runs make their scratch directories (default the system temporary directory).

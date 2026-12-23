@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { evalsAsk, evalsEstimate, evalsRoutes, evalsRun, type EvalTask } from '@notrecode/evals/contracts'
 import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
-import { Effect } from 'effect'
+import { Effect, type Schema } from 'effect'
 import { accountInstallation, accountView, loginMarker, meeting, profileAndRuns, quotaAt } from './account-installation.ts'
 
 const writes: EvalTask = {
@@ -50,6 +50,63 @@ describe('the accounts an eval may use', () => {
         ['mine'],
       )
       assert.deepStrictEqual(asked, [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('refuses an API key AI accounts does not hold, for a contestant, a judge and evals.ask, and says how to add and list it', () =>
+    Effect.gen(function* () {
+      const at = yield* profileAndRuns
+      const log = at.path.join(at.path.dirname(at.runs), 'started')
+      const evals = {
+        scratchRoot: at.runs,
+        tasks: [writes, judged],
+        accounts: ['mine', 'key', 'off'],
+        cli: { command: '/bin/sh', args: ['-c', `echo "$*" >> ${log}`, 'notre'] },
+      }
+      const { kernel, asked } = yield* accountInstallation({
+        accounts: [
+          accountView('mine', { kind: 'claude' }),
+          accountView('key', { kind: 'api', provider: 'mistral', secret: 'secret:KEY' }),
+          accountView('off', { kind: 'api', provider: 'deepseek', secret: 'secret:KEY', enabled: false }),
+        ],
+        evals,
+        providers: ['openai', 'deepseek', 'mistral', 'scripted'],
+      })
+      const price = { inputPerMillion: 0, outputPerMillion: 0 }
+      const how =
+        'no API account of openai is listed for evals, and a key found in the environment is not used: add one with `notre accounts add --kind api --provider openai --secret secret:<ALIAS>`, then list its id with `notre config set evals.accounts \'["mine","key","off","<account id>"]\'`'
+      const refusals = (config: { readonly model: string; readonly settings?: Record<string, Schema.Json> }) =>
+        Effect.map(kernel.invoke(evalsEstimate, { tasks: ['writes'], configs: [{ label: 'a', price, ...config }], budgetMicros: 1 }), read => read.refusals)
+      assert.deepStrictEqual(yield* refusals({ model: 'openai/m' }), [how])
+      const run = yield* kernel.invoke(evalsRun, { ...open, tasks: ['writes'], configs: [{ label: 'a', model: 'openai/m', price }] }).pipe(Effect.flip)
+      assert.include(run.message, how)
+      const judge = { model: 'openai/m', price, budgetMicros: 0 }
+      const judgedRun = yield* kernel
+        .invoke(evalsRun, { ...open, tasks: ['judged'], configs: [{ label: 'a', account: 'mine', model: 'opus' }], judge })
+        .pipe(Effect.flip)
+      assert.include(judgedRun.message, how)
+      const ask = yield* kernel.invoke(evalsAsk, { judge, system: 's', content: 'c' }).pipe(Effect.flip)
+      assert.include(String('message' in ask ? ask.message : ask), how)
+      // A key turned off in AI accounts is refused by name, never replaced by the one in the environment.
+      assert.include((yield* refusals({ model: 'deepseek/m' })).join('\n'), 'the account off is turned off')
+      // Nor does a configuration bring a key of its own into the run's home.
+      for (const settings of [{ 'models.accounts': [] }, { models: {} }])
+        assert.include((yield* refusals({ model: 'mistral/m', settings })).join('\n'), 'sets the accounts of its models')
+      assert.deepStrictEqual(yield* refusals({ model: 'mistral/m' }), [])
+      // The scripted model has no key and spends nothing.
+      assert.deepStrictEqual(yield* refusals({ model: 'scripted/default' }), [])
+      // A form offers only what a run would accept.
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(evalsRoutes, {})).models.map(model => [model.provider, model.available]),
+        [
+          ['openai', false],
+          ['deepseek', false],
+          ['mistral', true],
+          ['scripted', true],
+        ],
+      )
+      assert.deepStrictEqual(asked, [])
+      assert.isFalse(yield* at.fs.exists(log), 'nothing started')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

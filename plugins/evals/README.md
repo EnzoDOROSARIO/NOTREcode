@@ -37,7 +37,8 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
    (`agent.run`) of this installation, on a thread and in an empty folder of its own, both removed afterwards. So it holds
    the account's lease, the plan guard refuses it when the plan is used up, and it stops when the plan runs out while it
    runs. No login is read, copied or linked: the official CLI signs in from its own profile (golden rule 7). An account
-   that may bill extra usage is refused. An API-key account gives a scratch home its `secret:` reference, never the key.
+   that may bill extra usage is refused. An API model is paid by a listed API account of its provider, which gives the
+   scratch home its `secret:` reference, never the key. A key only the environment or `models.accounts` holds is refused.
 5. **No person answers**: each run's home turns `questions.ask` off (an agent's question would park the turn), and a
    turn past `timeoutSeconds` (default 900) is stopped (`stopped: timeout`) and scored 0; its usage still counts.
 6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,

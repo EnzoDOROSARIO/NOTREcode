@@ -551,6 +551,7 @@ copied, moved or linked.
 | Item | Status | Why |
 | --- | --- | --- |
 | `evals.accounts` is a list of account ids; any other account is refused with the command that lists it | DECIDED (owner) | Nobody else's plan is spent by a form that offers every account. |
+| An API key found in the environment, or only in `models.accounts`, is refused until it is an AI account listed in `evals.accounts`; the scripted model needs no key | DECIDED (orchestrator) | A key nobody listed would otherwise pay. |
 | A contestant, a judge and a draft on an account are each one `agent.run` turn, on a throwaway thread and folder | DECIDED (owner) | The lease, the plan guard and the mid-turn stop of every agent turn then apply, and the CLI signs in from its own profile: nothing is copied. |
 | An account that may bill extra usage, or whose plan is used up, is refused before the start | DECIDED (owner) | A match never spends paid extra usage. |
 | Only a person starts a match, a draft or `evals.ask`; an agent, an automation or a trigger is refused, a dry run too | DECIDED | It spends tokens. |

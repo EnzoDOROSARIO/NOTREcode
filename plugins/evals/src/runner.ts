@@ -2,7 +2,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AccountView, accountsList } from '@notrecode/ai-accounts/contracts'
 import { maintainedModelIds } from '@notrecode/ai-accounts/maintained-models'
 import { PlanGuard } from '@notrecode/ai-accounts/plan-guard'
-import { modelsList } from '@notrecode/models/contracts'
+import { fallbackProviders, modelsList } from '@notrecode/models/contracts'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { keptUnderIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream, SubscriptionRef } from 'effect'
@@ -43,7 +43,7 @@ interface ApiSeat {
   readonly secret: string
 }
 
-/** What pays for a run or a judge: a subscription, an API key, or `null` (no account: a scripted model or a key of the environment). */
+/** What pays for a run or a judge: a listed subscription, a listed API account, or nobody (a dry run, or the scripted model). */
 interface Payer {
   readonly cli: CliSeat | null
   readonly api: ApiSeat | null
@@ -500,13 +500,19 @@ export const makeRunner = (services: RunnerServices) => {
     return { cells, refusals, totalMicros, judgeMicros, judgePrice, judgePayer: typeof judgePayer === 'string' ? nobody : judgePayer }
   })
 
-  /** The API key a model's provider is paid with: the listed account, or none when AI accounts holds no key for it. */
-  const apiPayer = (model: string, provider: string, known: Known): Payer | string => {
-    const keys = known.views.filter(({ account }) => account.kind === 'api' && account.enabled && account.provider === provider)
-    if (keys.length === 0) return nobody
-    const chosen = keys.find(({ account }) => allowed.includes(account.id)) ?? keys[0]
-    const found = chosen === undefined ? undefined : usable(chosen.account.id, known)
-    if (found === undefined || typeof found === 'string') return found ?? `no account pays for ${model}`
+  /**
+   * The API key a model's provider is paid with: a listed account of that provider, else why there is none. A key only the
+   * environment or `models.accounts` holds is no account, so it is refused too. The scripted models need no key.
+   */
+  const apiPayer = (provider: string, known: Known): Payer | string => {
+    if (fallbackProviders.some(each => each === provider)) return nobody
+    const keys = known.views.filter(({ account }) => account.kind === 'api' && account.provider === provider)
+    const listed = keys.filter(({ account }) => allowed.includes(account.id))
+    const checked = (listed.length === 0 ? keys : listed).map(({ account }) => usable(account.id, known))
+    const found = checked.find(each => typeof each !== 'string') ?? checked[0]
+    if (found === undefined)
+      return `no API account of ${provider} is listed for evals, and a key found in the environment is not used: add one with \`notre accounts add --kind api --provider ${provider} --secret secret:<ALIAS>\`, then list its id with \`notre config set evals.accounts '${JSON.stringify([...allowed, '<account id>'])}'\``
+    if (typeof found === 'string') return found
     if (found.account.secret === null) return `the account ${found.account.id} has no key reference: add one with \`notre accounts add\``
 
     return { cli: null, api: { id: found.account.id, provider, secret: found.account.secret } }
@@ -530,11 +536,13 @@ export const makeRunner = (services: RunnerServices) => {
     readonly providerOf: (model: string) => string
   }): Payer | string => {
     const { config, known } = input
+    if (Object.keys(config.settings ?? {}).some(key => key === 'models' || key === 'models.accounts' || key.startsWith('models.accounts.')))
+      return `configuration ${config.label} sets the accounts of its models, and a run is paid only by an account listed in evals.accounts: drop that setting`
     const kind = Object.keys(agentOfKind)
       .filter(isCliKind)
       .find(each => agentOfKind[each] === config.agent)
     if (config.account === undefined && (input.dry || config.agent === undefined))
-      return input.dry || config.model === undefined ? nobody : apiPayer(config.model, input.providerOf(config.model), known)
+      return input.dry || config.model === undefined ? nobody : apiPayer(input.providerOf(config.model), known)
     if (config.account === undefined && kind === undefined)
       return `configuration ${config.label} runs the ${config.agent} agent, which evals cannot run on an account: use claude-code, codex or opencode, or leave \`agent\` out for an API model`
     const first = known.views.find(({ account }) => account.kind === kind && allowed.includes(account.id))
@@ -559,7 +567,7 @@ export const makeRunner = (services: RunnerServices) => {
   /** What pays for the judge, or why it cannot judge. */
   const judgePayerOf = (input: { readonly judge: JudgeRoute; readonly known: Known; readonly providerOf: (model: string) => string }): Payer | string => {
     const { judge, known } = input
-    if (judge.account === undefined) return apiPayer(judge.model, input.providerOf(judge.model), known)
+    if (judge.account === undefined) return apiPayer(input.providerOf(judge.model), known)
     const payer = cliPayer(judge.account, known)
     if (typeof payer !== 'string' && payer.cli?.kind === 'opencode')
       return `the judge account ${judge.account} is an opencode account: a judge runs on a claude or codex one`
@@ -1160,7 +1168,8 @@ export const makeRunner = (services: RunnerServices) => {
   const routes = Effect.gen(function* () {
     const kernel = yield* Kernel
     const listed = Option.isNone(yield* Effect.option(kernel.operation(modelsList.id))) ? [] : yield* kernel.invoke(modelsList, {})
-    const accounts = (yield* knownAccounts).views.flatMap(({ account }) =>
+    const known = yield* knownAccounts
+    const accounts = known.views.flatMap(({ account }) =>
       account.enabled && account.host === 'local' && allowed.includes(account.id) && isCliKind(account.kind)
         ? [
             {
@@ -1173,7 +1182,12 @@ export const makeRunner = (services: RunnerServices) => {
           ]
         : [],
     )
-    const models = listed.map(model => ({ id: model.id, provider: model.provider, available: model.available, price: model.price }))
+    const models = listed.map(model => ({
+      id: model.id,
+      provider: model.provider,
+      available: model.available && typeof apiPayer(model.provider, known) !== 'string',
+      price: model.price,
+    }))
 
     return { accounts, models }
   }).pipe(Effect.mapError(error => new EvalFailure({ message: `could not list the models: ${String(error)}`, hint: 'Check the models plugin is on.' })))

@@ -35,6 +35,11 @@
         {
           "kind": "unit",
           "file": "plugins/evals/test/accounts.test.ts",
+          "test": "refuses an API key AI accounts does not hold, for a contestant, a judge and evals.ask, and says how to add and list it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/evals/test/accounts.test.ts",
           "test": "refuses a listed account that is unknown, off, may bill extra usage, or has its plan used up"
         },
         {
