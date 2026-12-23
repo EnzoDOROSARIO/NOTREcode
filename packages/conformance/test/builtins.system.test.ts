@@ -23,7 +23,7 @@ const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effec
 const Baseline = Schema.Record(Schema.String, Schema.Array(Schema.String))
 const BaselineJson = Schema.fromJsonString(Baseline)
 
-// Same reviewed exceptions as packages/transport/test/no-node-imports.test.ts.
+// Same reviewed exceptions as tooling/tree-rules/node-adapters.ts.
 const allowedNodeImports = new Map([['codemode', ['sandbox-runner.ts: node:module', 'sandbox-runner.ts: node:vm']]])
 
 const markdownOf = (reports: ReadonlyArray<ConformanceReport>, sources: ReadonlyArray<{ readonly plugin: string; readonly findings: ReadonlyArray<string> }>) =>

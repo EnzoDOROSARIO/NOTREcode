@@ -47,7 +47,6 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/config/test/committed-profiles.test.ts',
   // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
   'plugins/project-checks/test/no-docs-research.test.ts',
-  'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   // Seven status-bar chips copied one 20 px segment before the kit had one (2026-12-18).
   'plugins/ui-kit/test/kit-reuse.test.ts',
@@ -74,7 +73,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/quarantine/test/quarantine.test.ts',
   // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,
   // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations, the
-  // scripted jj flags (owner, 2026-12-07), conflict markers in Markdown, the test free-disk floor, watch tails and the
+  // scripted jj flags (owner, 2026-12-07), conflict markers in Markdown, the test free-disk floor, watch tails, Node imports and the
   // composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.
   'tooling/tree-rules/test/tree-rules.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).

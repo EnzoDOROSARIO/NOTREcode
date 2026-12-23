@@ -11,6 +11,7 @@ import { glyphs } from './rules/glyphs.ts'
 import { imports } from './rules/imports.ts'
 import { islandParams, sharedReaders } from './rules/island-params.ts'
 import { migrations } from './rules/migrations.ts'
+import { nodeImports } from './rules/node-imports.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
@@ -23,6 +24,7 @@ import { TreeRules } from './tree.ts'
 import { type Judged, lineVerdict, type Red, type TreeVerdict } from './verdict.ts'
 import { compositionVerdicts } from './composition-verdicts.ts'
 import { nameVerdict } from './name-verdict.ts'
+import { nodeVerdicts } from './node-verdicts.ts'
 import { pageVerdicts } from './page-verdicts.ts'
 
 const readText = Effect.fn('tree verdict read')(function* (root: string, file: string) {
@@ -61,6 +63,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [conflictMarkers, 300],
   [diskFloor, 1000],
   [jjSpawns, 1000],
+  [nodeImports, 5000],
   [watchTail, 200],
 ]
 
@@ -224,6 +227,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   ),
   lineVerdict(jjSpawns, 'every jj spawn in plugins and tooling passes --no-pager and --color=never', 'put --no-pager --color=never on its argv'),
   lineVerdict(watchTail, 'every messages.watch a view opens asks for a tail', 'pass a tail, the number of messages the view shows'),
+  ...nodeVerdicts,
   ...compositionVerdicts,
   ...CompositionGuards.all.map(frozen),
 ]

@@ -8,6 +8,7 @@ import { errorHints, handEdits } from './rules/hints.ts'
 import { edges, imports } from './rules/imports.ts'
 import { islandParams } from './rules/island-params.ts'
 import { migrations } from './rules/migrations.ts'
+import { nodeImports } from './rules/node-imports.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
@@ -45,6 +46,7 @@ const rules: ReadonlyArray<TreeRule> = [
   conflictMarkers,
   diskFloor,
   jjSpawns,
+  nodeImports,
   watchTail,
 ]
 

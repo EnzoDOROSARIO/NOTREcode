@@ -1,12 +1,8 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
-
 /**
  * Every `node:*` import in the repository, each at an adapter with no Effect equivalent. Adding a line here is a review
  * decision: prefer an Effect platform service.
  */
-const adapters = [
+export const adapters: ReadonlyArray<string> = [
   // The probe the heap-cap test writes stands in for the web watch child and prints the heap limit V8 gave it: a plain
   // child script with no Effect runtime, and no Effect service reads V8's heap statistics.
   "apps/cli/test/hot-web-heap.test.ts: from 'node:v8",
@@ -160,7 +156,7 @@ const adapters = [
  * Every source file that reads the Node `process` global. `@notrecode/host` (`Host`) covers what Effect has no service
  * for; everything else is `Stdio`, `Config` or `effect/process`. Tests and the child scripts they spawn may use it.
  */
-const processReaders = [
+export const processReaders: ReadonlyArray<string> = [
   // The Host adapter itself.
   'packages/host/src/node.ts',
   // The name every process notrecode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
@@ -321,10 +317,10 @@ const processReaders = [
 ]
 
 /**
- * The host adapters: `@notrecode/host` carries what Effect has no service for, and [AGENTS.md](../../../AGENTS.md) names
+ * The host adapters: `@notrecode/host` carries what Effect has no service for, and [AGENTS.md](../../AGENTS.md) names
  * each one so the allowlist above cannot grow undocumented.
  */
-const hostAdapters = [
+export const hostAdapters: ReadonlyArray<string> = [
   // `enableCompileCache`: the runtime's own V8 compile cache, and the build directories it prunes.
   'packages/host/src/compile-cache.ts',
   // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
@@ -340,7 +336,7 @@ const hostAdapters = [
  * and this list only stops new ones. A plugin's `src/` runs on every host (golden rule 6), so platform-node belongs in
  * the `*-main.ts`, `platform.ts` or `node.ts` module that owns the layers, never in the plugin's core.
  */
-const platformNodeReaders = [
+export const platformNodeReaders: ReadonlyArray<string> = [
   // The LAN carrier's `NodeSocketServer`/`NodeSocket` transport; it should be supplied by the plugin's entry module.
   "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocketServer",
   "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocket",
@@ -362,172 +358,4 @@ const platformNodeReaders = [
  * terminal), so the processes supervisor reaches the prebuilt `@lydell/node-pty` (darwin and linux binaries, no build
  * step) through one adapter, loaded only when a terminal starts; nothing else in the repository may load it.
  */
-const ptyAdapters = ["plugins/processes/src/supervisor/pty.ts: import('@lydell/node-pty"]
-
-const ptySpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`](?:@lydell\/)?node-pty(?=["'`])/gu
-
-const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
-// Static imports and re-exports, dynamic `import()` and `require()`, also inside template strings that become child scripts.
-const nodeSpecifier =
-  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`](?:node:[\w/]+|(?:assert|async_hooks|buffer|child_process|cluster|crypto|dgram|dns|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib)(?:\/[\w]+)?(?=["'`]))/gu
-// `globalThis.process`, or a bare `process.` member only the Node global has (a child-process handle also has `pid`, `kill`, `stdout`, `exitCode`…).
-const processGlobal =
-  /\bglobalThis\s*\.\s*process\b|(?<![\w$.])process\s*\.\s*(?:env|argv|execPath|execArgv|platform|arch|versions?|cwd|chdir|exit\b|ppid|on|once|off|addListener|removeListener|listeners|emitWarning|nextTick|hrtime|memoryUsage|uptime|umask|title)\b/u
-// The same shapes, for `@effect/platform-node`: static imports and re-exports, dynamic `import()` and `require()`.
-const platformNodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]@effect\/platform-node(?:\/[\w]+)?(?=["'`])/gu
-// `worker-main.ts`, `platform.ts`, `node.ts`: the module a plugin composes its Node layers in.
-const entryModule = /(?:^|\/)(?:[^/]+-main|platform|node)\.tsx?$/u
-// A plugin's library code: `plugins/<plugin>/src/**`, minus those entry modules and the tests beside them.
-const pluginLibrarySource = (file: string) => /^plugins\/[^/]+\/src\//u.test(file) && sourceFile.test(file) && !testFile.test(file) && !entryModule.test(file)
-// Test files, test helpers (the test kits `packages/web-testing` and `packages/cli-testing` among them) and the fixture
-// scripts tests spawn.
-const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|^packages\/(?:web|cli)-testing\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
-
-const workspaceSources = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-  const files = (yield* fs.glob(['**/*', '!**/node_modules', '!**/dist', '!tooling/antislop', '!poc/*/.venv'], { root })).filter(file => sourceFile.test(file))
-
-  assert.isAbove(files.length, 100, 'the scan reached the workspace sources')
-  const read = (file: string) => fs.readFileString(path.join(root, file))
-  return { files, read }
-})
-
-describe('node:* imports', () => {
-  it.layer(NodeServices.layer)(it => {
-    it.effect('appear only at the listed adapters', () =>
-      Effect.gen(function* () {
-        const sources = yield* workspaceSources
-        const found = yield* Effect.forEach(
-          // This file names the allowed imports itself.
-          sources.files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts'),
-          file => Effect.map(sources.read(file), text => Array.from(text.matchAll(nodeSpecifier), match => `${file}: ${match[0]}`)),
-          { concurrency: 32 },
-        )
-        assert.deepStrictEqual(found.flat(), adapters)
-      }),
-    )
-
-    it.effect('a native pty binding loads only at the supervisor pty adapter', () =>
-      Effect.gen(function* () {
-        const sources = yield* workspaceSources
-        const found = yield* Effect.forEach(
-          // This file names the allowed imports itself.
-          sources.files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts'),
-          file => Effect.map(sources.read(file), text => Array.from(text.matchAll(ptySpecifier), match => `${file}: ${match[0]}`)),
-          { concurrency: 32 },
-        )
-        assert.deepStrictEqual(found.flat(), ptyAdapters)
-      }),
-    )
-
-    it.effect('plugin library code reaches @effect/platform-node only at the frozen list', () =>
-      Effect.gen(function* () {
-        const sources = yield* workspaceSources
-        const found = yield* Effect.forEach(
-          // This file names the allowed imports itself.
-          sources.files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts' && pluginLibrarySource(file)),
-          file => Effect.map(sources.read(file), text => Array.from(text.matchAll(platformNodeSpecifier), match => `${file}: ${match[0]}`)),
-          { concurrency: 32 },
-        )
-        assert.deepStrictEqual(found.flat(), platformNodeReaders)
-      }),
-    )
-
-    it.effect('the host adapters the allowlist carries are named in AGENTS.md', () =>
-      Effect.gen(function* () {
-        const sources = yield* workspaceSources
-        const agents = yield* sources.read('AGENTS.md')
-        const start = agents.indexOf('## Effect')
-        const end = agents.indexOf('## Toolchain')
-        assert.isAbove(start, 0, 'AGENTS.md has an Effect section')
-        assert.isAbove(end, start, 'the Effect section ends at the Toolchain section')
-        const effect = agents.slice(start, end)
-        const listed = [
-          ...new Set([...adapters, ...processReaders].map(entry => entry.split(':')[0] ?? entry).filter(file => file.startsWith('packages/host/src/'))),
-        ]
-        assert.deepStrictEqual(listed, hostAdapters, 'every host adapter in the allowlist is in `hostAdapters`')
-        assert.deepStrictEqual(
-          hostAdapters.filter(adapter => !effect.includes(adapter)),
-          [],
-          'AGENTS.md Effect rule 5 names every host adapter, so the allowlist cannot grow undocumented',
-        )
-      }),
-    )
-
-    it('the platform-node pattern sees an import, a dynamic import and a require', () => {
-      const flagged = [
-        "import * as NodeSocket from '@effect/platform-node/NodeSocket'",
-        "import type { HttpAgentOptions } from '@effect/platform-node/NodeHttpClient'",
-        "const socket = await import('@effect/platform-node/NodeSocketServer')",
-        'const runtime = require("@effect/platform-node/NodeRuntime")',
-      ]
-      const allowed = [
-        "// Defaults to `@effect/platform-node`'s WebSocket server.",
-        "import * as Host from '@notrecode/host'",
-        "import { NodeSocket } from './node.ts'",
-      ]
-      assert.deepStrictEqual(
-        flagged.filter(text => text.match(platformNodeSpecifier) === null),
-        [],
-      )
-      assert.deepStrictEqual(
-        allowed.filter(text => text.match(platformNodeSpecifier) !== null),
-        [],
-      )
-    })
-
-    it.effect('the process global is read only at the listed files', () =>
-      Effect.gen(function* () {
-        const sources = yield* workspaceSources
-        const found = yield* Effect.forEach(
-          sources.files.filter(file => !testFile.test(file)),
-          file => Effect.map(sources.read(file), text => (processGlobal.test(text) ? [file] : [])),
-          { concurrency: 32 },
-        )
-        assert.deepStrictEqual(found.flat().sort(), [...processReaders].sort())
-      }),
-    )
-
-    it('the process pattern tells the global from a child-process handle', () => {
-      const flagged = [
-        'globalThis.process.env',
-        'process.argv.slice(2)',
-        'process.exit(1)',
-        'globalThis.process.exitCode = 1',
-        "process.on('SIGINT', f)",
-        'process.cwd()',
-      ]
-      const allowed = [
-        'handle.process.kill()',
-        'process.kill({ killSignal })',
-        'process.stdin',
-        'process.pid ?? null',
-        'record.process.status',
-        'process.exitCode.pipe(f)',
-      ]
-      assert.deepStrictEqual(
-        flagged.filter(text => !processGlobal.test(text)),
-        [],
-      )
-      assert.deepStrictEqual(
-        allowed.filter(text => processGlobal.test(text)),
-        [],
-      )
-    })
-
-    it('the import pattern sees a bare built-in, not only a `node:` name', () => {
-      const flagged = [`node -p 'require("os").arch()'`, "import { readFileSync } from 'fs'", "const vm = require('vm')", "await import('node:path')"]
-      const allowed = ["import { readFile } from './fs.ts'", 'process.arch', "from '@notrecode/host'"]
-      assert.deepStrictEqual(
-        flagged.filter(text => text.match(nodeSpecifier) === null),
-        [],
-      )
-      assert.deepStrictEqual(
-        allowed.filter(text => text.match(nodeSpecifier) !== null),
-        [],
-      )
-    })
-  })
-})
+export const ptyAdapters: ReadonlyArray<string> = ["plugins/processes/src/supervisor/pty.ts: import('@lydell/node-pty"]

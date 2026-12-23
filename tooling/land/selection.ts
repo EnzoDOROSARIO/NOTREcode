@@ -19,7 +19,7 @@ export interface LandSelection {
 }
 
 /** Tests that must pass for any change: `docs-current` needs the system suite, so it rides with the heavy half. */
-const unitAlwaysRun = ['packages/transport/test/no-node-imports.test.ts'] as const
+const unitAlwaysRun = ['tooling/tree-rules/test/tree-rules.test.ts'] as const
 const systemAlwaysRun = ['docs/test/docs-current.system.test.ts'] as const
 
 export const heavyTargetOf = (input: { readonly localHeavy: boolean; readonly workersConfigured: boolean }): HeavyTarget => {
