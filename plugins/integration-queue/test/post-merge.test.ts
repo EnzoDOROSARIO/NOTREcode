@@ -70,7 +70,6 @@ const fixture = Effect.fnUntraced(function* (plant: Plant) {
   yield* fs.makeDirectory(map, { recursive: true })
   yield* fs.writeFileString(path.join(map, 'dependencies.json'), dependencies)
   yield* fs.writeFileString(path.join(map, 'reads.json'), reads)
-  yield* fs.writeFileString(path.join(map, 'tree-guards.txt'), 'apps/web/test/styles.test.ts\n')
   yield* fs.writeFileString(path.join(fleet, 'main-check', 'last-green'), `${plant.lastGreen}\n`)
   yield* fs.writeFileString(path.join(fleet, 'main-system', 'reds.txt'), '')
   const tip = plant.tip ?? plant.commits.at(-1) ?? plant.lastGreen
@@ -140,24 +139,18 @@ describe('post-merge rules', () => {
     assert.deepStrictEqual(postMergeFamilies, [{ name: 'generated-map', checks: [check] }])
     const families = [
       { name: 'generated-map', checks: [check] },
-      { name: 'global-guard', checks: ['apps/web/test/styles.test.ts'] },
       { name: 'unknown-inputs', checks: ['plugins/x/test/unknown.test.ts'] },
     ]
     const selection = PostMergeRules.selectScoped({
-      reds: [redId, 'apps/web/test/styles.test.ts > guard', 'plugins/x/test/unknown.test.ts > unknown', 'apps/not-moved.test.ts > elsewhere'],
+      reds: [redId, 'plugins/x/test/unknown.test.ts > unknown', 'apps/not-moved.test.ts > elsewhere'],
       systemReds: [],
       families,
-      inputs: new Map([
-        [check, [check, 'verification/src/scratch/feature-map.ts']],
-        ['apps/web/test/styles.test.ts', ['apps/web/test/styles.test.ts']],
-      ]),
-      treeGuards: ['apps/web/test/styles.test.ts'],
+      inputs: new Map([[check, [check, 'verification/src/scratch/feature-map.ts']]]),
     })
     assert.deepStrictEqual(selection.selected, [{ file: check, family: 'generated-map', reds: [redId] }])
     assert.deepStrictEqual(
       selection.skipped.map(entry => [entry.file, entry.reason]),
       [
-        ['apps/web/test/styles.test.ts', 'global guard: stays pre-merge (M1 cannot scope it)'],
         ['plugins/x/test/unknown.test.ts', 'M1 cannot scope it: no recorded inputs'],
         ['apps/not-moved.test.ts', 'not in the moved-check plan'],
       ],

@@ -80,12 +80,10 @@ export class PostMergeRules {
     readonly systemReds: ReadonlyArray<string>
     readonly families: ReadonlyArray<PostMergeFamily>
     readonly inputs: ReadonlyMap<string, ReadonlyArray<string> | null>
-    readonly treeGuards: ReadonlyArray<string>
   }): ScopedSelection {
     const system = new Set(input.systemReds)
     const familyOf = new Map<string, string>()
     for (const family of input.families) for (const check of family.checks) familyOf.set(check, family.name)
-    const guards = new Set(input.treeGuards)
     const grouped = new Map<string, Array<string>>()
     for (const id of input.reds) {
       if (system.has(id)) continue
@@ -100,10 +98,6 @@ export class PostMergeRules {
       const family = familyOf.get(file)
       if (family === undefined) {
         skipped.push({ file, reason: 'not in the moved-check plan' })
-        continue
-      }
-      if (guards.has(file)) {
-        skipped.push({ file, reason: 'global guard: stays pre-merge (M1 cannot scope it)' })
         continue
       }
       const inputs = input.inputs.get(file)
@@ -235,13 +229,11 @@ export const makePostMergeJob = Effect.fnUntraced(function* (input: {
     if ((yield* read(lastFile)).trim() === record.sha) return
     const status = yield* store.read(record.sha)
     if (Option.isNone(status)) return
-    const guards = lines(yield* read(path.join(input.config.state, 'test-map', 'tree-guards.txt')))
     const selection = PostMergeRules.selectScoped({
       reds: record.reds,
       systemReds: [],
       families: postMergeFamilies,
       inputs: new Map(Object.entries(status.value.inputs)),
-      treeGuards: guards,
     })
     if (Array.isReadonlyArrayEmpty(selection.selected)) {
       yield* writeLast(record.sha)

@@ -463,11 +463,11 @@ triage-early <gates dir>
 ## The post-merge backstop (X1)
 
 X1 moves only checks whose red M1 can scope by dependency: the single moved-check plan is
-`src/post-merge-plan.ts` (one family at a time; global tree guards never appear there and stay pre-merge). The job
+`src/post-merge-plan.ts` (one family at a time). Its only check today, the feature-map test, is also a tree guard, so every
+landing still runs it before the push and this job is a second net. The job
 reuses main-check's complete unit reds (`<fleet>/known-reds.txt`), subtracts the system baseline
-(`<fleet>/main-system/reds.txt`), and reads M1's base-status inputs (`<state>/base-status/<sha>.json`) and
-`<state>/test-map/tree-guards.txt`. A red file whose inputs are unknown, or that is a tree guard, is skipped with its
-reason rather than moved.
+(`<fleet>/main-system/reds.txt`), and reads M1's base-status inputs (`<state>/base-status/<sha>.json`). A red file whose
+inputs are unknown is skipped with its reason rather than moved.
 
 The consumer tick starts `landq.sh post-merge` (`src/post-merge.ts`, `src/post-merge-plan.ts`); the job is
 `post_merge=shadow` by default: it confirms the culprit on its parent (green) and itself (red) from main-check's
