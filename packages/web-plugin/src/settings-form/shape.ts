@@ -544,8 +544,13 @@ const getIn = (value: Schema.Json, path: ReadonlyArray<string>): Schema.Json => 
   return getIn(asObject(value)?.[head] ?? null, rest)
 }
 
-/** A text field's text as the value its shape takes; `none` when it cannot be one (a word in a number field). */
-const parseText = (shape: Shape, text: string): Option.Option<Schema.Json> => {
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+/**
+ * A text field's text as the value its shape takes; `none` when it cannot be one (a word in a number field). A union
+ * reads it as the kind `current`, the value the field holds, is: the field on show is that kind's.
+ */
+const parseText = (shape: Shape, text: string, current?: Schema.Json): Option.Option<Schema.Json> => {
   switch (shape.kind) {
     case 'number': {
       const parsed = Number(text)
@@ -558,9 +563,13 @@ const parseText = (shape: Shape, text: string): Option.Option<Schema.Json> => {
     case 'enum':
       return Option.fromNullishOr(shape.options.find(option => display(option) === text))
     case 'nullable':
-      return text.trim() === '' ? Option.some(null) : parseText(shape.inner, text)
+      return text.trim() === '' ? Option.some(null) : parseText(shape.inner, text, current)
+    case 'union': {
+      const held = current === undefined ? undefined : shape.variants[variantIndex(shape, current)]
+      return held === undefined ? parseJson(text) : parseText(held.shape, text, current)
+    }
     default:
-      return Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
+      return parseJson(text)
   }
 }
 

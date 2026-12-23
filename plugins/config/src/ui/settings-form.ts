@@ -561,9 +561,10 @@ const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, 
   const info = infoOf(model, key)
   const setting = model.settings.find(entry => entry.key === key)
   if (info === undefined || setting === undefined) return { model }
-  const shape = shapeAt(shapeFor(info), path, model.pending[key] ?? setting.value)
+  const root = model.pending[key] ?? setting.value
+  const shape = shapeAt(shapeFor(info), path, root)
   if (shape === undefined) return { model }
-  return Option.match(parseText(shape, text), {
+  return Option.match(parseText(shape, text, SettingShape.getIn(root, path)), {
     onNone: () => ({
       model: {
         ...model,

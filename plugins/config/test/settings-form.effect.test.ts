@@ -174,7 +174,39 @@ const openGreeter = (set: { readonly greeting?: string; readonly name?: string }
     }
   })
 
+/** A model chain as the models plugin declares it: an entry is an id, or a route that names who pays. */
+const chainInfo: SettingInfo = {
+  ...flagsInfo,
+  key: 'demo.chain',
+  path: ['chain'],
+  default: [],
+  jsonSchema: Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+    Schema.toJsonSchemaDocument(Schema.Array(Schema.Union([Schema.String.check(Schema.isPattern(/^[a-z]+\/.+$/u)), Schema.Struct({ model: Schema.String })])))
+      .schema,
+  ),
+}
+const chainLoaded = ConfigMessage.Loaded({
+  plugins: [{ id: 'demo', title: 'Demo', description: '', settings: [chainInfo] }],
+  slotItems: {},
+  pluginNames: {},
+  settings: [{ ...effective, key: 'demo.chain', plugin: 'demo', source: 'installation', value: ['demo/one', 'demo/two'], default: [], modified: true }],
+  themes: [],
+})
+
 describe('settings form', () => {
+  it.effect('text typed into an entry that takes an id or a route is saved as the id', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'demo', query: '', modifiedOnly: false })
+      s.resolve(LoadConfig, chainLoaded).change(Locator.attr('id', 'setting-demo-chain--1'), 'demo/three')
+
+      const saves = s.pending.filter(entry => entry.command.name === 'config-island/SetConfigValue').map(entry => entry.command.args)
+      assert.strictEqual(saves.length, 1, 'the typed id is sent, not refused')
+      assert.deepInclude(saves[0], { key: 'demo.chain', value: ['demo/one', 'demo/three'] })
+
+      s.resolve(SetConfigValue, ConfigMessage.Saved({ key: 'demo.chain', notice: 'Saved' })).resolve(LoadConfig, chainLoaded)
+    }),
+  )
+
   it.effect('an unset nested switch shows the default its Schema declares as On, not Off', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'demo', query: '', modifiedOnly: false })

@@ -161,6 +161,16 @@ describe('editing a setting value', () => {
     expect(Option.isNone(parseText({ kind: 'json' }, '{oops'))).toBe(true)
   })
 
+  it('reads text typed into a union as the kind the field holds', () => {
+    const entry = shapeOf(jsonOf(Schema.Union([Schema.String, Schema.Struct({ model: Schema.String }), Schema.Number])))
+    expect(parseText(entry, 'openai/gpt', '')).toEqual(Option.some('openai/gpt'))
+    expect(parseText(entry, '42', '')).toEqual(Option.some('42'))
+    expect(parseText(entry, '42', 7)).toEqual(Option.some(42))
+    expect(Option.isNone(parseText(entry, 'forty', 7))).toBe(true)
+    expect(parseText(entry, '{"model":"a"}', { model: '' })).toEqual(Option.some({ model: 'a' }))
+    expect(parseText(entry, '{"model":"a"}')).toEqual(Option.some({ model: 'a' }))
+  })
+
   it('names the field and what to enter when a value is out of bounds or not a reference', () => {
     expect(problemOf(shape, { windowSeconds: 120, maxDefects: 3 })).toBeUndefined()
     expect(problemOf(shape, { windowSeconds: 0, maxDefects: 3 })).toBe(
