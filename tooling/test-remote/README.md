@@ -49,7 +49,7 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
   `$XDG_CACHE_HOME/notrecode/test-remote/detached/runs`; one `drain` process per host starts runs while there are any, and
   ends with the last. A run whose process died with the host goes back to the queue once.
 - **Never "no free slot".** A busy host queues. Each start takes as many workers as its files can use and the
-  host has room for at that moment: the idle CPU of the last five seconds and the free memory (both kept in the run's `measured`; a second not measured yet counts as 30 %);
+  host has room for at that moment: the idle CPU of the last five seconds and the free memory (both kept in the run's `measured`, with whether a landing gate was running; a second not measured yet counts as 30 %);
   next comes the owner (the workspace) with the fewest running workers, then the one served longest ago. A run that waited
   20 s on a host that never gets idle starts with one worker at low priority.
 - **A short run does not wait behind long ones.** A run of at most 240 seconds, by the times the host recorded

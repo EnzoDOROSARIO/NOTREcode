@@ -127,7 +127,7 @@ describe('the verdict of a detached run', () => {
 const parts = {
   verdict: 8,
   files: 5,
-  gate: 3,
+  gate: 4,
   seat: 2,
   order: 4,
   hosts: 7,

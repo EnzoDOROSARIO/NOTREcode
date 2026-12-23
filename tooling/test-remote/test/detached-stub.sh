@@ -148,6 +148,7 @@ id=$(remote submit unit t/hold.test.ts); other=$(remote submit unit t/three.test
 touch "$T/go"; remote wait "$id" 20 >/dev/null; remote wait "$other" 20 >/dev/null; rc=$?; rm "$T/go"
 at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
 check "beside a landing gate one worker runs and the next waits for it" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ "$(at "$other" picked)" -ge "$(at "$id" ended)" ]'
+check "and the run says that a gate was there" 'grep -q "free-mb [0-9]* gate$" "$T/a/d/runs/$id/measured"'
 drained a; echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
 check "and none while the memory is short" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
 remote stop "$id" >/dev/null; drained a; mv "$T/gate" "$T/was-gate"
@@ -231,7 +232,7 @@ long_files() { printf 't/one.test.ts\t20000\nt/two.test.ts\t20000\n' >>"$T/a/d/d
 long_files; printf '100\n100\n100\n100\n0\n' >"$T/a/d/idle"
 id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
 check "one busy second among idle ones does not leave a run with one worker" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
-check "and the run keeps what was measured when it started" 'grep -q "^idle 100 100 100 100 0 free-mb [0-9]" "$T/a/d/runs/$id/measured"'
+check "and the run keeps what was measured when it started" 'grep -q "^idle 100 100 100 100 0 free-mb [0-9]* no-gate$" "$T/a/d/runs/$id/measured"'
 drained a; long_files; echo 0 >"$T/a/d/idle"; touch -t 202001010000 "$T/a/d/idle"; echo '// old reading' >t/one.test.ts
 id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
 check "a reading from the queue's last time awake decides nothing" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'

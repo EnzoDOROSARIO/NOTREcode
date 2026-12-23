@@ -311,7 +311,7 @@ drain() {
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"
-        echo "idle $(paste -sd' ' "$root/idle" 2>/dev/null) free-mb $(free_mb)" >"$runs/$id/measured"
+        echo "idle $(paste -sd' ' "$root/idle" 2>/dev/null) free-mb $(free_mb) $(gate_runs && echo gate || echo no-gate)" >"$runs/$id/measured"
         [[ -d $root/lanes/$lane ]] && touch "$root/lanes/$lane"
         now_ms >"$root/served/$(cat "$runs/$id/owner")"
         mark "$id" picked
