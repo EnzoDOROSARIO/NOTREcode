@@ -19,6 +19,19 @@ const activeElement = (page: Page) =>
     }),
   )
 
+/** Waits until the focus is on the row's ⋯ (`id`) again, and names where it is when it never comes back. */
+const focusIsBack = Effect.fn('row menu focus wait')(function* (page: Page, id: string) {
+  const back = yield* Effect.promise(() =>
+    page
+      .waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  )
+  assert.isTrue(back, `the focus is back on the row's ⋯ (#${id}), not ${yield* activeElement(page)}`)
+})
+
 describe('a thread row menu and Escape', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -45,27 +58,30 @@ describe('a thread row menu and Escape', () => {
           yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
           yield* waitStep({ page, step: 'ArrowDown highlights a row', locator: page.locator('#thread-row-menu [data-highlighted]') })
           yield* Effect.promise(() => page.keyboard.press('Escape'))
-          yield* waitStep({ page, step: 'the row menu closes', locator: page.locator('#thread-row-menu [data-row-menu-item]'), state: 'detached' })
+          yield* waitStep({ page, step: 'the row menu closes', locator: page.locator('#thread-row-menu [data-row-menu-item]').first(), state: 'detached' })
           yield* waitStep({ page, step: 'the row menu stops listening', locator: page.locator('[data-menu-keys]'), state: 'detached' })
-          const focused = yield* Effect.promise(() =>
-            page
-              .waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 })
-              .then(
-                () => true,
-                () => false,
-              ),
-          )
-          assert.isTrue(focused, `the focus is back on the row's ⋯ (#${id}), not ${yield* activeElement(page)}`)
+          yield* focusIsBack(page, id)
 
           // Enter picks the highlighted row: the first row (Pin thread) pins the thread and closes the menu.
           yield* Effect.promise(() => page.keyboard.press('Enter'))
           yield* waitStep({ page, step: 'the row menu opens again', locator: page.locator('#thread-row-menu [data-row-menu-item]').first() })
           yield* waitStep({ page, step: 'the row menu listens for its shortcuts', locator: page.locator('[data-menu-keys]'), state: 'attached' })
           yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.closest('#thread-row-menu') !== null, undefined, { timeout: 5_000 }))
-          yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
-          yield* waitStep({ page, step: 'ArrowDown highlights Pin thread', locator: page.locator('#thread-row-menu [data-highlighted]') })
+          // Home, not ArrowDown: a menu opened again before its closing ended still has its last row highlighted, and ArrowDown
+          // would go on from there.
+          yield* Effect.promise(() => page.keyboard.press('Home'))
+          yield* waitStep({
+            page,
+            step: 'Home highlights Pin thread',
+            locator: page.locator('#thread-row-menu [data-highlighted]', { hasText: 'Pin thread' }),
+          })
           yield* Effect.promise(() => page.keyboard.press('Enter'))
-          yield* waitStep({ page, step: 'the row menu closes on the pick', locator: page.locator('#thread-row-menu [data-row-menu-item]'), state: 'detached' })
+          yield* waitStep({
+            page,
+            step: 'the row menu closes on the pick',
+            locator: page.locator('#thread-row-menu [data-row-menu-item]').first(),
+            state: 'detached',
+          })
           yield* waitStep({ page, step: 'the row menu stops listening', locator: page.locator('[data-menu-keys]'), state: 'detached' })
           yield* Effect.promise(() =>
             page.waitForFunction(
@@ -74,7 +90,7 @@ describe('a thread row menu and Escape', () => {
               { timeout: 5_000 },
             ),
           )
-          yield* Effect.promise(() => page.waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 }))
+          yield* focusIsBack(page, id)
 
           // The shortcut key the menu shows (P Unpin thread) runs its row while the menu is open and returns the focus.
           yield* Effect.promise(() => page.keyboard.press('Enter'))
@@ -85,7 +101,7 @@ describe('a thread row menu and Escape', () => {
           yield* waitStep({
             page,
             step: 'the row menu closes on the shortcut',
-            locator: page.locator('#thread-row-menu [data-row-menu-item]'),
+            locator: page.locator('#thread-row-menu [data-row-menu-item]').first(),
             state: 'detached',
           })
           yield* Effect.promise(() =>
@@ -95,7 +111,7 @@ describe('a thread row menu and Escape', () => {
               { timeout: 5_000 },
             ),
           )
-          yield* Effect.promise(() => page.waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 }))
+          yield* focusIsBack(page, id)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // One dev process, one Chromium page and one scripted turn.
