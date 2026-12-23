@@ -82,13 +82,13 @@ describe('the watch over the leases of other processes', () => {
       }),
     )
 
-  it.effect('a run that settled is dropped without a pass, and the watch ends with the last one', () =>
+  it.effect('a run that settled and was released is dropped without a pass, and the watch ends with the last one', () =>
     Effect.gen(function* () {
       const { live, recover, lease, set, counts } = yield* journal
       set({ runId: 'one', leaseUntil: leaseMillis })
       yield* bootRecovery({ recover, lease })
       yield* live(5_000)
-      set({ runId: 'one', state: 'completed', leaseUntil: null })
+      set({ runId: 'one', state: 'completed', owner: null, leaseUntil: null })
       yield* live(600_000)
       assert.deepStrictEqual(counts(), { passes: 1, reads: 1 })
     }),

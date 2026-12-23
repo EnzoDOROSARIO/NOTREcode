@@ -39,8 +39,8 @@ const waitForDeadline = Effect.fn('recovery lease deadline')(function* (deadline
 /**
  * Holds boot recovery as one scoped fiber and hands back the report of its first pass, which is what `runtime.recovery`
  * waits for. When the earliest deadline arrives, only the runs whose deadline passed are read again: a renewed lease is
- * waited for again, a settled run is dropped, and a run left unsettled with no live lease gets one more pass, whose
- * report replaces what is watched. The fiber stops once no lease is left or when its scope closes. A lease that cannot
+ * waited for again, a run that settled and was released is dropped, and any other run with no live lease gets one more
+ * pass, whose report replaces what is watched. The fiber stops once no lease is left or when its scope closes. A lease that cannot
  * be read gets the pass too; a pass that fails ends the watch, because a journal recovery cannot read will not read
  * better a lease later.
  */
@@ -57,8 +57,9 @@ export const bootRecovery = Effect.fn('recovery lease watch')(function* (options
     const read = yield* Effect.exit(Effect.forEach(due, options.lease, { concurrency: 4 }))
     if (Exit.isFailure(read)) return null
     const left = new Map(watched)
-    for (const { runId, state, leaseUntil } of read.value) {
-      if (RunStates.isTerminal(state)) left.delete(runId)
+    for (const { runId, state, owner, leaseUntil } of read.value) {
+      // A settled run that still names an owner lost it before the work after the settle (its saga, its parent's wake).
+      if (RunStates.isTerminal(state) && owner === null) left.delete(runId)
       else if (leaseUntil === null || leaseUntil <= now) return null
       else left.set(runId, leaseUntil)
     }
