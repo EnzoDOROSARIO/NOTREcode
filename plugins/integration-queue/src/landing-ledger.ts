@@ -29,12 +29,12 @@ export type CancelResult =
   | { readonly _tag: 'NotQueued'; readonly key: string }
   | { readonly _tag: 'Running'; readonly row: LedgerRow }
 
-export type WaitResult =
+type WaitResult =
   | { readonly _tag: 'Ended'; readonly row: LedgerRow }
   | { readonly _tag: 'Unknown'; readonly seq: number }
   | { readonly _tag: 'TimedOut'; readonly row: LedgerRow; readonly seconds: number }
 
-export const terminal = new Set<LandingStatus>(['pushed', 'refused', 'cancelled'])
+const terminal = new Set<LandingStatus>(['pushed', 'refused', 'cancelled'])
 export const open = new Set<LandingStatus>(['queued', 'held', 'running'])
 
 /**
