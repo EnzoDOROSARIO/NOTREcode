@@ -28,7 +28,7 @@ describe('unused workspace dependencies', () => {
     assert.deepStrictEqual(WorkspaceUsage.unused(packages), [])
   })
 
-  it.effect('the scan reads a package’s sources but not a nested workspace package’s or node_modules', () =>
+  it.effect('the scan reads a package’s sources but not a nested workspace package’s, node_modules or a dot directory', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -39,6 +39,7 @@ describe('unused workspace dependencies', () => {
       yield* write('plugins/a/package.json', JSON.stringify({ name: '@x/a', dependencies: { '@x/b': 'workspace:*', '@x/c': 'workspace:*' } }))
       yield* write('plugins/a/src/index.ts', `export * from '@x/b'`)
       yield* write('plugins/a/node_modules/dep/index.js', `require('@x/c')`)
+      yield* write('plugins/a/.tmp/bundle/chunk.js', `require('@x/c')`)
       yield* write('plugins/a/test/package.json', JSON.stringify({ name: '@x/a-test', devDependencies: { '@x/a': 'workspace:*' } }))
       yield* write('plugins/a/test/a.test.ts', `import '@x/c'`)
       yield* write('plugins/b/package.json', JSON.stringify({ name: '@x/b' }))

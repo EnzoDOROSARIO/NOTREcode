@@ -10,7 +10,12 @@ import { WorkspaceGraph, type WorkspacePackage } from './cycles.ts'
  */
 
 const sourceFile = /\.(?:ts|tsx|mts|mjs|js|astro)$/
-const skippedDirectories = new Set(['node_modules', 'dist', '.astro'])
+const skippedDirectories = new Set(['node_modules', 'dist'])
+/**
+ * Dot directories hold run-time state, never a package's sources. Bundles that killed tests left in `apps/cli/.tmp` were read
+ * as sources: a lander held 41,345 such files, 852 MB, and each bundle names packages, which hides unused ones (2026-12-23).
+ */
+const skippedDirectory = (name: string): boolean => name.startsWith('.') || skippedDirectories.has(name)
 
 interface UnusedEdge {
   readonly from: string
@@ -41,7 +46,7 @@ const unusedOf = (packages: ReadonlyArray<ScannedPackage>): ReadonlyArray<Unused
   )
 }
 
-/** Every source text under `directory`, skipping build output, `node_modules` and nested workspace packages. */
+/** Every source text under `directory`, skipping build output, `node_modules`, dot directories and nested workspace packages. */
 const sourcesUnder = Effect.fn('workspace sources read')(function* (directory: string, packageDirectories: ReadonlySet<string>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -50,7 +55,7 @@ const sourcesUnder = Effect.fn('workspace sources read')(function* (directory: s
     Effect.gen(function* () {
       const entries = yield* fs.readDirectory(current).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
       for (const entry of entries) {
-        if (skippedDirectories.has(entry)) continue
+        if (skippedDirectory(entry)) continue
         const full = path.join(current, entry)
         const info = yield* fs.stat(full).pipe(Effect.option)
         if (Option.isNone(info)) continue
