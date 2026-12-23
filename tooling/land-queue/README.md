@@ -191,6 +191,10 @@ flags, or from an explicit variable. A missing file or key is an error that name
    with the commits left unchecked, once per new commit; the consumer's first tick after that time checks the newest main.
    The key is read before each run, so it needs no restart, and one already going ends. A value that is no time holds
    nothing and warns. `MAIN_CHECK_IGNORE_PAUSE=1` runs now.
+   `main_check_coverage_seconds=<n>` (`--main-check-coverage-seconds`, off unless set) runs up to that many recorded test
+   seconds once more after each check, isolated, to note which functions each file executes. The selector then skips a file
+   that loads a changed module and runs none of the change (`tooling/test-select/coverage-upkeep.ts`). It never changes the
+   verdict, starts nothing while a gate runs, and delays the next check by its own length (15 minutes at most).
    A red of a complete run ends that file's stored passes on every `host` line (`pass-voids.ts`, `tooling/cache/README.md`
    Keys 4): the void goes over ssh into the store that host's `lander.conf` names and is read back. A host that does not
    return it is named in a `WARNING` and kept in `main-check/voids.pending`, which the next main-check writes first; after

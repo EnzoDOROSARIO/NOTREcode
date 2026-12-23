@@ -238,13 +238,20 @@ const unfoldCoverage = (merged: typeof CoverageFile.Type): Option.Option<Readonl
   return Option.some(files)
 }
 
+/** The merged coverage a directory holds; `none` when it holds none a decoder accepts. */
+const coverageIn = Effect.fn('test-select merged coverage')(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const merged = yield* Effect.option(fs.readFileString(path.join(directory, coverageFile)))
+  return Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
+})
+
 /** Per unit test file, its recorded coverage; `none` when no recording run left any. */
 const coverageOf = Effect.fn('test-select coverage')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const merged = yield* Effect.option(fs.readFileString(path.join(yield* recordDirectory(cwd), coverageFile)))
-  const decodedMerged = Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
-  if (Option.isSome(decodedMerged)) return decodedMerged
+  const merged = yield* coverageIn(yield* recordDirectory(cwd))
+  if (Option.isSome(merged)) return merged
   const folder = path.join(yield* recordDirectory(cwd), coverageFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(CoveredFile))
@@ -1583,6 +1590,10 @@ export class TestSelectCore {
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces
   static readonly coverageOf = coverageOf
+  static readonly coverageIn = coverageIn
+  /** What moved in a checkout since `base`. */
+  static readonly changed = changed
+  static readonly trackedLinks = trackedLinks
   static readonly tracedReads = tracedReads
   static readonly parseJj = parseJj
 }

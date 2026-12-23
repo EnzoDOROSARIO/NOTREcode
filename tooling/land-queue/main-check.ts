@@ -37,6 +37,10 @@ import { type DeferredList, SystemDeferred } from './system-deferred.ts'
  *   main_check_total_minutes   optional limit of one check, the time it waits for gates included (90). A run that reaches it
  *                              is no record: the log and `not-run-<sha>.txt` name the files that did not run, and the reds
  *                              of the ones that did are rerun and told
+ *   main_check_coverage_seconds  optional, 0 (off) unless set: after a check, how many recorded test seconds of files main
+ *                              runs once more to note which functions each executes (coverage-upkeep.ts). The selector
+ *                              skips a file that loads a changed module and runs none of the change. It never changes
+ *                              the verdict, starts no file while a gate runs, and delays the next check by its length
  *   main_check_leads           optional, told about a new red: `thread:<id>` or `agent:<id>` (NOTREcode), else a DSH session
  *   main_check_notify          optional log that gets one line per new red
  *   main_check_hold_until      optional ISO time (`2026-12-24T07:00`, this machine's clock without a zone): no unit run
@@ -107,6 +111,9 @@ class RunFailed extends Schema.TaggedError<RunFailed>()('RunFailed', { message: 
   override readonly [Runtime.errorReported] = false
 }
 
+/** The longest one coverage recording holds main-check: the next commit waits for it. */
+const coverageTimeoutSeconds = 900
+
 const two = (value: number) => String(value).padStart(2, '0')
 
 const stamp = (millis: number) => {
@@ -158,6 +165,7 @@ const program = Effect.gen(function* () {
   const mout = parsed.get('main_check_out') ?? ''
   const reserve = parsed.get('main_check_reserve') ?? ''
   const totalSeconds = Math.round((Number(parsed.get('main_check_total_minutes') ?? '') || 90) * 60)
+  const coverageSeconds = Math.max(0, Number(parsed.get('main_check_coverage_seconds') ?? '') || 0)
   const leads = parsed.get('main_check_leads') ?? ''
   const notify = parsed.get('main_check_notify') ?? ''
   const firstHost = parsed.hosts[0]
@@ -338,6 +346,23 @@ const program = Effect.gen(function* () {
         `case $urc in`,
         `  69) echo "reason=$(cat "$O/shards.note")" >>"$O/remote.rc" ;;`,
         `esac`,
+      ].join('\n')
+
+    /**
+     * Records some files' coverage in the tree the check just ran, into a folder of its own. A red or an unfinished run here
+     * says nothing about main: a file that did not pass gets a row no selection reads, and a cut run adds none.
+     */
+    const coverageScript = (sha: string) =>
+      [
+        ...lockLines,
+        `W=${QueueConfRules.quote(mwt)}; C=${QueueConfRules.quote(`${mout}-coverage`)}; L=${QueueConfRules.quote(`${mout}-coverage.files`)}; T=$LANDER_TEST_MAP`,
+        `cd "$W" && [ "$(git rev-parse HEAD)" = ${sha} ] || { echo 'coverage: nothing recorded, the main-check worktree left the commit'; exit 0; }`,
+        `node tooling/test-select/coverage-upkeep.ts pick --map "$T" --seconds ${String(coverageSeconds)} --out "$L" || exit 0`,
+        `[ -s "$L" ] || exit 0`,
+        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 SHARD_COVERAGE=1 SHARD_FILES="$L" SHARD_TOTAL_TIMEOUT=${String(coverageTimeoutSeconds)} node tooling/land-shard/shard-unit.ts "$W" "$C" --tag main-check --record >"$C.out" 2>&1`,
+        `crc=$?`,
+        `case $crc in 0|1) node tooling/test-select/coverage-upkeep.ts fold --map "$T" --from "$C" --sha ${sha} ;; *) echo "coverage: nothing recorded, the run ended with rc=$crc ($C.out)" ;; esac`,
+        `rm -rf "$C" "$L"`,
       ].join('\n')
 
     const runUnit = (sha: string, mayMove: boolean, seconds: number) =>
@@ -1162,7 +1187,8 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
         `  && for f in dependencies.json results.json; do cp "$O/$f" "$T/$f.new" && mv "$T/$f.new" "$T/$f"; done`,
         `  && { [ ! -s "$O/host-durations.json" ] || { cp "$O/host-durations.json" "$T/host-durations.json.new" && mv "$T/host-durations.json.new" "$T/host-durations.json"; }; }`,
         `  && { if [ -s "$O/reads.json" ]; then cp "$O/reads.json" "$T/reads.json.new" && mv "$T/reads.json.new" "$T/reads.json"; else rm -f "$T/reads.json"; fi; }`,
-        `  && { if [ -s "$O/coverage.json" ]; then cp "$O/coverage.json" "$T/coverage.json.new" && mv "$T/coverage.json.new" "$T/coverage.json"; else rm -f "$T/coverage.json"; fi; }`,
+        // The check records no coverage: the rows earlier runs left stay where no commit since made them untrue.
+        `  && { (cd "$W" && node tooling/test-select/coverage-upkeep.ts prune --map "$T" --record "$O" --sha ${sha}) || rm -f "$T/coverage.json"; }`,
         `  && echo ${sha} >"$T/sha"`,
       ].join(' ')
       const installed = yield* onLander(mapScript)
@@ -1170,7 +1196,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
         yield* Console.log(`main-check ${sha.slice(0, 12)}: test map NOT installed on ${lander}`)
         continue
       }
-      for (const line of installed.stdout.split('\n').filter(text => text.startsWith('durations ')))
+      for (const line of installed.stdout.split('\n').filter(text => /^(?:durations|coverage)[ :]/u.test(text)))
         yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
 
       if (firstRun.reds.length === 0 && total.includes('failed')) {
@@ -1204,6 +1230,12 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
       yield* Console.log(
         `main-check ${sha.slice(0, 12)}: ${String(reds.length)} red, ${String(fresh.length)} new,${firstRun.reds.length === 0 ? '' : ` ${String(flaky.length)} of ${String(firstRun.reds.length)} red first and green alone,`} ${String(Math.floor((done - start) / 1000))}s, ${total} ${note}`,
       )
+      if (coverageSeconds > 0) {
+        const recorded = yield* runOnLander(coverageScript(sha))
+        const lines = recorded.stdout.split('\n').filter(line => /^(?:coverage:|BUSY )/u.test(line))
+        for (const line of lines.length === 0 ? ['coverage: nothing recorded, the lander gave no answer'] : lines)
+          yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
+      }
       yield* cleanup
     }
 

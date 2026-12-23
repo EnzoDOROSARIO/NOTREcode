@@ -20,7 +20,7 @@ import { Runner } from '../land-shard/runner.ts'
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
  *     [--delete-landed <file> [--delete-landed-jj <jj checkout>]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
  *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]
- *     [--main-check-hold-until <ISO time>] [--main-check-total-minutes <n>]]
+ *     [--main-check-hold-until <ISO time>] [--main-check-total-minutes <n>] [--main-check-coverage-seconds <n>]]
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
  *     [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
  *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
@@ -128,6 +128,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'main_check_notify', flag: 'main-check-notify' },
   { key: 'main_check_hold_until', flag: 'main-check-hold-until' },
   { key: 'main_check_total_minutes', flag: 'main-check-total-minutes' },
+  { key: 'main_check_coverage_seconds', flag: 'main-check-coverage-seconds' },
   { key: 'main_system_workers', flag: 'main-system-workers' },
   { key: 'retake_main', flag: 'retake-main' },
   { key: 'stats_cmd', flag: 'stats-cmd' },
