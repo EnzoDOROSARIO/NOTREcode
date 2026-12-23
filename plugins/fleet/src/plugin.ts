@@ -4,6 +4,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type SharingFailure, secretsShareLease, secretsShareResolve } from '@notrecode/secret-sharing/contracts'
 import { principalOf } from '@notrecode/kernel/delegation'
 import { invoke, Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -68,10 +69,12 @@ import {
   type WorkerUnavailable,
 } from './coordinator.ts'
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
+import { hostAbsence } from './host-absence.ts'
 import type { HostRecord } from './host-roster.ts'
 import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { PlacementPlanner } from './planner.ts'
+import { reachableUrl } from './reachable-url.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
 import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
@@ -201,12 +204,7 @@ const summaryOf = (worker: WorkerInfo) => {
 }
 
 /** One roster record joined with the live session holding its id, if any. */
-const hostOf = (
-  record: HostRecord,
-  worker: WorkerInfo | undefined,
-  denied: { readonly reason: string; readonly at: number } | undefined,
-  now: number,
-): FleetHost => {
+const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, join: { readonly mayRejoin: boolean; readonly url: string }, now: number): FleetHost => {
   const pausedUntil = record.pause?.until ?? null
   const paused = record.pause !== null && (pausedUntil === null || now < pausedUntil)
   const status = (): FleetHost['status'] => {
@@ -234,7 +232,7 @@ const hostOf = (
     paused,
     pausedUntil: paused ? pausedUntil : null,
     note: record.note,
-    denied: worker === undefined && denied !== undefined ? { reason: denied.reason, at: denied.at } : null,
+    absence: worker === undefined ? hostAbsence({ id: record.id, lastSeenAt: record.lastSeenAt, refused: record.refused, ...join }) : null,
     landing: [],
   }
 }
@@ -1054,18 +1052,26 @@ export const fleetPlugin = (options: FleetOptions) =>
           }),
         )
 
+      const machine = yield* Effect.serviceOption(Host)
+      /** The coordinator's address for a command another machine runs; read each time, because a laptop changes networks. */
+      const joinUrl = Option.match(machine, {
+        onNone: () => Effect.succeed(coordinator.url),
+        onSome: found => Effect.map(found.networkAddresses, addresses => reachableUrl(coordinator.url, addresses)),
+      })
+
       /** Every known host, connected first, then most recently seen: what `fleet.hosts` answers. */
       const hostList = Effect.gen(function* () {
         const now = WallClock.currentTimeMillis()
         const live = yield* coordinator.liveWorkers
         const records = yield* coordinator.hosts.list
+        const url = yield* joinUrl
 
         return records
           .map(record =>
             hostOf(
               record,
               live.find(worker => worker.id === record.id),
-              coordinator.denialOf(record.id),
+              { mayRejoin: coordinator.boundTokens(record.id) > 0, url },
               now,
             ),
           )
@@ -1086,7 +1092,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       ).pipe(
         Stream.mapEffect(() => hostList),
         Stream.map(hosts =>
-          hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.denied?.reason].join(' ')).join('\n'),
+          hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.absence?.cause].join(' ')).join('\n'),
         ),
         Stream.changes,
         Stream.drop(1),
@@ -1102,8 +1108,8 @@ export const fleetPlugin = (options: FleetOptions) =>
           name: 'coordinator',
           strength: 'default',
           run: input =>
-            Effect.map(coordinator.issueEnrollmentToken(input.ttlMs ?? tokenTtlMs, { workerId: input.workerId }), token => ({
-              url: coordinator.url,
+            Effect.zipWith(joinUrl, coordinator.issueEnrollmentToken(input.ttlMs ?? tokenTtlMs, { workerId: input.workerId }), (url, token) => ({
+              url,
               token,
               expiresInMs: input.ttlMs ?? tokenTtlMs,
             })),
@@ -1188,7 +1194,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               return hostOf(
                 record,
                 live.find(worker => worker.id === input.host),
-                coordinator.denialOf(input.host),
+                { mayRejoin: coordinator.boundTokens(input.host) > 0, url: yield* joinUrl },
                 now,
               )
             }),

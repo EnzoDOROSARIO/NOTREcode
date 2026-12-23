@@ -3,6 +3,7 @@ import { presentation } from '@notrecode/cli-plugin/presentation'
 import { TableLayout } from '@notrecode/runtime-contracts/render'
 import { Clock, Effect, Schema, Terminal } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHosts, fleetHostSet, fleetWorkers, type WorkerSummary } from '../contracts.ts'
+import type { HostAbsence } from '../host-absence.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -145,9 +146,27 @@ export const fleetWorkersCommand = defineCliCommand({
   run: workers,
 })
 
+/** The states a plain `offline` would hide: a host that needs a person before its worker can come back. */
+const absentStates = {
+  'worker-outdated': 'needs an update',
+  'server-outdated': 'server needs an update',
+  'signed-out': 'needs enrolling',
+  'never-joined': 'never connected',
+} as const satisfies { readonly [Cause in Exclude<HostAbsence['cause'], 'not-running'>]: string }
+
+const absentState = (host: FleetHost) =>
+  host.paused || host.absence === null || host.absence.cause === 'not-running' ? undefined : absentStates[host.absence.cause]
+
+/** Each host without a worker that nobody paused: why, and the command that brings it back. */
+const absenceLines = (hosts: ReadonlyArray<FleetHost>) =>
+  hosts.flatMap(host =>
+    host.paused || host.absence === null ? [] : ['', `${host.id}: ${host.absence.sentence}`, `  ${host.absence.next} ${host.absence.command}`],
+  )
+
 /** A host's state as one cell: `paused · 59 min left`, `paused until resumed`, or its status, as the panel words it. */
 const hostState = (host: FleetHost, now: number) => {
-  if (!host.paused && host.denied !== null) return 'needs enrolling (credential refused)'
+  const absent = absentState(host)
+  if (absent !== undefined) return absent
   if (!host.paused && host.status === 'offline' && host.landing.length > 0) return `offline · landing lane ${host.landing.map(gate => gate.lane).join(', ')}`
   if (!host.paused) return host.status
   if (host.pausedUntil === null) return 'paused until resumed'
@@ -186,7 +205,7 @@ const hosts = Effect.fn('fleet hosts')(function* () {
           const width = yield* terminalWidth
           const now = yield* Clock.currentTimeMillis
           const table = TableLayout.lines({ table: hostTable(known.hosts, now), after: [], width })
-          yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
+          yield* Effect.forEach([...table.map(row => row.text), ...absenceLines(known.hosts)], line => out.line(line), { discard: true })
           const paused = known.hosts.filter(host => host.paused).length
           yield* out.status(
             `${TextKit.plural({ count: known.hosts.length, one: 'host' })} · ${known.hosts.filter(host => host.connected).length} connected · ${paused} paused`,

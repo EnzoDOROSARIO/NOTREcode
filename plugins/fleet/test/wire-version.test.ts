@@ -4,6 +4,7 @@ import { Deferred, Effect, Fiber, FileSystem, Option, Ref, Schema } from 'effect
 import { Socket } from 'effect/socket'
 import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
 
@@ -106,7 +107,15 @@ describe('the fleet wire version handshake', () => {
             return wireVersions === undefined ? enroll : { ...enroll, wireVersions: [...wireVersions] }
           }
 
+          yield* coordinator.hosts.set(
+            wiredWorkerId,
+            { name: undefined, weight: undefined, note: 'known', pauseMinutes: undefined, resume: undefined },
+            WallClock.currentTimeMillis(),
+          )
+          const refusal = Effect.map(coordinator.hosts.list, hosts => hosts.find(host => host.id === wiredWorkerId)?.refused)
+
           const refused = yield* handshake({ url: coordinator.url, hello: hello([99]) })
+          assert.deepStrictEqual(yield* refusal, { cause: 'server-outdated' })
           if (refused._tag !== 'Denied') {
             assert.fail(`a worker speaking only [99] was answered with ${refused._tag}: it must be denied before any session exists`)
             return
@@ -118,6 +127,7 @@ describe('the fleet wire version handshake', () => {
 
           // A version 1 worker (before credits and binary content frames) is refused the same way, and keeps its token too.
           const older = yield* handshake({ url: coordinator.url, hello: hello([1]) })
+          assert.deepStrictEqual(yield* refusal, { cause: 'worker-outdated' })
           if (older._tag !== 'Denied') {
             assert.fail(`a worker speaking only [1] was answered with ${older._tag}: it would join and then misread content frames`)
             return

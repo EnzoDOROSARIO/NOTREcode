@@ -215,11 +215,11 @@ describe('fleet host roster', () => {
 
           const refused = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac')
           assert.deepInclude(refused, { connected: false, status: 'offline' })
-          assert.include(refused.denied?.reason, 'unknown')
+          assert.deepInclude(refused.absence, { cause: 'signed-out', command: 'notre fleet enroll --worker-id old-mac' })
 
           yield* Effect.forkScoped(Effect.scoped(runWorker({ ...cluster.join('old-mac'), slots: 1 })))
           yield* cluster.coordinator.awaitWorkers(2)
-          assert.deepInclude(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac'), { connected: true, denied: null })
+          assert.deepInclude(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac'), { connected: true, absence: null })
         }),
       ),
     20_000,
@@ -305,6 +305,36 @@ describe('fleet host roster', () => {
           const second = yield* HostRoster.make({ file })
           const spare = (yield* second.list).find(host => host.id === 'wsl-box')
           assert.deepInclude(spare, { id: 'wsl-box', note: 'at most one suite; never lands', weight: 1 })
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'a refusal survives a restart of the server, a refused stranger is not listed, and a join ends the refusal',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hosts-' }), 'fleet', 'hosts.json')
+          const sighting = { id: 'linux-tower', platform: 'linux', arch: 'x64', cpus: 8, slots: 2 }
+          const first = yield* HostRoster.make({ file })
+          yield* first.seen(sighting, 10)
+          yield* first.refused('linux-tower', 'worker-outdated')
+          yield* first.refused('stranger', 'signed-out')
+
+          const second = yield* HostRoster.make({ file })
+          assert.deepStrictEqual(
+            (yield* second.list).map(host => [host.id, host.refused]),
+            [['linux-tower', { cause: 'worker-outdated' }]],
+          )
+          yield* second.seen(sighting, 20)
+          const third = yield* HostRoster.make({ file })
+          assert.deepStrictEqual(
+            (yield* third.list).map(host => host.refused),
+            [null],
+          )
         }),
       ),
     10_000,

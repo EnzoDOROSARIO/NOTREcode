@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Schema } from 'effect'
+import { RefusalCause } from './host-absence.ts'
 import { makeStagedFile } from './staged-file.ts'
 
 /**
@@ -36,6 +37,8 @@ const HostRecord = Schema.Struct({
   weight: HostWeight,
   pause: Schema.NullOr(HostPause),
   note: Schema.String,
+  /** Why its worker was last refused, until it joins: kept in the file, so a server restart does not turn it into a plain "offline". */
+  refused: Schema.NullOr(Schema.Struct({ cause: RefusalCause })).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type HostRecord = typeof HostRecord.Type
 
@@ -80,6 +83,7 @@ const unseen = (id: string, now: number): HostRecord => ({
   weight: 1,
   pause: null,
   note: '',
+  refused: null,
 })
 
 const policyAt = (record: { readonly weight: HostWeight; readonly pause: HostPause | null }, now: number): HostPolicy => ({
@@ -121,11 +125,22 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
       const record = records.get(id)
       return record === undefined ? { weight: 1, paused: false } : policyAt(record, now)
     },
-    /** A join or a loss: refreshes what the host said about itself and when it was last connected. */
+    /** A join or a loss: refreshes what the host said about itself and when it was last connected, and ends an earlier refusal. */
     seen: (sighting: HostSighting, now: number) =>
       Effect.suspend(() => {
         const current = records.get(sighting.id) ?? unseen(sighting.id, now)
-        records.set(sighting.id, { ...current, ...sighting, firstSeenAt: current.lastSeenAt === 0 ? now : current.firstSeenAt, lastSeenAt: now })
+        records.set(sighting.id, { ...current, ...sighting, firstSeenAt: current.lastSeenAt === 0 ? now : current.firstSeenAt, lastSeenAt: now, refused: null })
+        return keep
+      }),
+    /**
+     * A refused join. Only a host the roster knows is marked, because anyone who reaches the port can name any id, and
+     * only a new cause is written, because a refused worker knocks every few seconds.
+     */
+    refused: (id: string, cause: RefusalCause) =>
+      Effect.suspend(() => {
+        const current = records.get(id)
+        if (current === undefined || current.refused?.cause === cause) return Effect.void
+        records.set(id, { ...current, refused: { cause } })
         return keep
       }),
     set: (id: string, change: HostChange, now: number) =>

@@ -4,9 +4,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { FleetHost } from '../src/contracts.ts'
+import { type HostAbsence, hostAbsence, type RefusalCause } from '../src/host-absence.ts'
 import { FleetChipMessage, FleetChipNoDeps, PollHosts } from '../src/ui/fleet-chip.ts'
 import {
-  CopyJoin,
+  CopyCommand,
   Enroll,
   ForgetHost,
   HostsMessage,
@@ -57,6 +58,15 @@ const readAt = (input: { readonly answered: ReadonlyArray<string>; readonly miss
     local: sceneReadings.find(entry => entry.worker === null)?.output ?? null,
   })
 const read = readAt({ answered: ['linux-tower', 'mac-mini'], missed: [], at })
+/** What the coordinator answers for a host that joined once and is away now. */
+const away = (id: string, state: { readonly refused?: RefusalCause; readonly mayRejoin?: boolean }) =>
+  hostAbsence({
+    id,
+    lastSeenAt: at - 3_600_000,
+    refused: state.refused === undefined ? null : { cause: state.refused },
+    mayRejoin: state.mayRejoin ?? false,
+    url: 'ws://100.64.0.1:7350',
+  })
 const meter = (id: string, kind: string) => inHost(id, Locator.inside(Locator.attr('data-fleet-meter', kind), Locator.attr('data-fleet-meter-value')))
 
 describe('fleet: declared as islands', () => {
@@ -124,7 +134,9 @@ describe('fleet: the Fleet panel', () => {
   it.effect('says what a host with no worker runs for the landing queue, not just offline', () =>
     Effect.gen(function* () {
       const landing = roster.map(entry =>
-        entry.id === 'wsl-box' ? { ...entry, lastSeenAt: at - 3_600_000, landing: [{ lane: 2, bookmark: 'l-port-claim' }] } : entry,
+        entry.id === 'wsl-box'
+          ? { ...entry, lastSeenAt: at - 3_600_000, absence: away('wsl-box', { mayRejoin: true }), landing: [{ lane: 2, bookmark: 'l-port-claim' }] }
+          : entry,
       )
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: landing, now: at }))
@@ -136,17 +148,50 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
-  it.effect('says a host whose credential the coordinator refused needs enrolling, not just offline', () =>
+  it.effect('says why each absent host is offline, with its age once and a command to copy', () =>
     Effect.gen(function* () {
-      const refused = roster.map(entry =>
-        entry.id === 'wsl-box' ? { ...entry, lastSeenAt: at - 3_600_000, denied: { reason: 'enrollment token unknown or expired', at: at - 300_000 } } : entry,
-      )
+      const cases: ReadonlyArray<{ readonly absence: HostAbsence; readonly badge: string; readonly command: string }> = [
+        { absence: away('wsl-box', { mayRejoin: true }), badge: 'Offline', command: 'notre worker join ws://100.64.0.1:7350 --id wsl-box' },
+        { absence: away('wsl-box', {}), badge: 'Needs enrolling', command: 'notre fleet enroll --worker-id wsl-box' },
+        { absence: away('wsl-box', { refused: 'signed-out', mayRejoin: true }), badge: 'Needs enrolling', command: 'notre fleet enroll --worker-id wsl-box' },
+        { absence: away('wsl-box', { refused: 'worker-outdated', mayRejoin: true }), badge: 'Needs an update', command: 'notre upgrade' },
+        { absence: away('wsl-box', { refused: 'server-outdated', mayRejoin: true }), badge: 'Server needs an update', command: 'notre upgrade' },
+      ]
+      for (const { absence, badge, command } of cases) {
+        const absent = roster.map(entry => (entry.id === 'wsl-box' ? { ...entry, lastSeenAt: at - 86_400_000, absence } : entry))
+        const note = inHost('wsl-box', Locator.attr('data-fleet-absence', absence.cause))
+        const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+        s.resolve(LoadHosts, HostsMessage.Seen({ hosts: absent, now: at }))
+          .resolve(LoadTitles, untitled)
+          .resolve(LoadReadings, unread)
+          .expect(inHost('wsl-box', Locator.attr('data-fleet-status')))
+          .toHaveText(badge)
+          .expect(inHost('wsl-box', Locator.attr('data-fleet-seen')))
+          .toHaveText('seen 1d ago')
+          .expect(note)
+          .toHaveText(new RegExp(absence.sentence, 'u'))
+          .expect(Locator.inside(note, Locator.tag('pre')))
+          .toHaveText(command)
+          .click(Locator.inside(note, Locator.attr('data-fleet-absence-copy')))
+          .resolve(CopyCommand.make({ text: command, host: 'wsl-box' }), HostsMessage.Copied({ copied: true, host: 'wsl-box' }))
+          .expect(Locator.inside(note, Locator.attr('data-fleet-absence-copy')))
+          .toHaveAttribute('aria-label', 'Copied')
+          .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+      }
+    }),
+  )
+
+  it.effect('gives no advice for a paused host that is away, and none for a connected one', () =>
+    Effect.gen(function* () {
+      const held = roster.map(entry => (entry.id === 'wsl-box' ? { ...entry, paused: true } : entry))
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
-      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: refused, now: at }))
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: held, now: at }))
         .resolve(LoadTitles, untitled)
         .resolve(LoadReadings, unread)
         .expect(inHost('wsl-box', Locator.attr('data-fleet-status')))
-        .toHaveText('Needs enrolling · refused 5m ago')
+        .toHaveText('Paused until resumed')
+        .expect(Locator.attr('data-fleet-absence'))
+        .toBeAbsent()
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
     }),
   )
@@ -363,7 +408,7 @@ describe('fleet: the Fleet panel', () => {
         .expect(Locator.attr('data-fleet-join-loopback'))
         .toBeAbsent()
         .click(Locator.attr('data-fleet-join-copy'))
-        .resolve(CopyJoin.make({ text: join }), HostsMessage.JoinCopied({ copied: true }))
+        .resolve(CopyCommand.make({ text: join, host: null }), HostsMessage.Copied({ copied: true, host: null }))
         .expect(Locator.attr('data-fleet-join-copy'))
         .toHaveAttribute('aria-label', 'Copied')
         .click(Locator.attr('data-fleet-setup', 'studio'))

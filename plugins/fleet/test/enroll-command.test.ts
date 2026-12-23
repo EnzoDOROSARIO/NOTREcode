@@ -15,7 +15,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Deferred, Effect, Exit, Path, Stream } from 'effect'
 import { fleetEnrollCommand, fleetHostsCommand, fleetPauseCommand, fleetResumeCommand } from '../src/cli/fleet.ts'
-import { fleetHosts, fleetWorkers } from '../src/contracts.ts'
+import { fleetHostSet, fleetHosts, fleetWorkers } from '../src/contracts.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, startCluster } from './cluster.ts'
 
@@ -189,6 +189,23 @@ describe('notre fleet pause and resume', () => {
           assert.deepStrictEqual(calls.at(-1)?.input, { host: 'worker-1', resume: true })
           assert.isFalse((yield* pausedOf)?.paused)
           assert.notInclude(resumed.stdout.join('\n'), 'paused')
+
+          // A machine named before it ever joined is listed; paused it gives no advice, resumed it says what to run.
+          const hostsText = Effect.gen(function* () {
+            const lines: Recorded = { stdout: [], stderr: [] }
+            yield* provide(lines, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet hosts' }))
+
+            return lines.stdout.join('\n')
+          })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'spare-mac', pauseMinutes: 0 })
+          const waiting = yield* hostsText
+          assert.match(waiting, /spare-mac\s+paused until resumed/u)
+          assert.notInclude(waiting, 'spare-mac: ')
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'spare-mac', resume: true })
+          const absent = yield* hostsText
+          assert.match(absent, /spare-mac\s+never connected/u)
+          assert.include(absent, 'spare-mac: No worker has joined from this machine yet.')
+          assert.include(absent, 'notre fleet enroll --worker-id spare-mac')
         }),
       ),
     15_000,

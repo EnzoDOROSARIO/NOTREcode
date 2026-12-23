@@ -11,6 +11,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Duration, Effect, Option, Record, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
+import type { HostAbsence } from '../host-absence.ts'
 
 /**
  * The Fleet panel (`fleet.hosts`): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
@@ -79,6 +80,8 @@ const HostsModel = Schema.Struct({
   /** The suggested machine picked from the empty state before any join command exists: the command names it once shown. */
   chosen: Schema.NullOr(Schema.String),
   titles: Schema.Record(Schema.String, Schema.String),
+  /** The host whose command was copied last: its button shows the check mark. */
+  copiedHost: Schema.NullOr(Schema.String),
   /** The clock the countdown and "seen" times read: each read and each tick carries it. */
   now: Schema.Number,
   /** A fresh token was asked for because the shown one ran out; the answer replaces the command. */
@@ -113,7 +116,9 @@ export const HostsMessage = UiSchema.TaggedEnum({
   JoinClosed: {},
   Ticked: { now: Schema.Number },
   JoinCopyAsked: {},
-  JoinCopied: { copied: Schema.Boolean },
+  HostCopyAsked: { host: Schema.String },
+  /** `host` is the row whose command was copied, null for the join command. */
+  Copied: { copied: Schema.Boolean, host: Schema.NullOr(Schema.String) },
   CandidatesSeen: { candidates: Candidates },
   SetUpAsked: { machine: Schema.NullOr(Schema.String) },
   /** Listen on this machine's network address (the tailnet's), then issue a command the other machine can dial. */
@@ -316,8 +321,11 @@ export class Tick extends Command.Service<Tick>()('fleet-hosts/Tick', { args: {}
 }
 
 /** Best effort: a page without a clipboard (plain HTTP on a LAN) leaves the command selectable. */
-export class CopyJoin extends Command.Service<CopyJoin>()('fleet-hosts/Copy', { args: { text: Schema.String }, success: HostsMessage }) {
-  static readonly layer = this.toLayer(Effect.succeed(({ text }) => Effect.map(copyText(text), copied => HostsMessage.JoinCopied({ copied }))))
+export class CopyCommand extends Command.Service<CopyCommand>()('fleet-hosts/Copy', {
+  args: { text: Schema.String, host: Schema.NullOr(Schema.String) },
+  success: HostsMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ text, host }) => Effect.map(copyText(text), copied => HostsMessage.Copied({ copied, host }))))
 }
 
 /** The command for the machine being set up: the enrollment's, naming that machine so it joins under its own name. */
@@ -351,15 +359,25 @@ interface HostStatus {
   readonly label: string
 }
 
+/** The badge of a host with no worker, by cause. When it was last seen stands beside the badge, so it is not repeated here. */
+const absentLabels = {
+  'worker-outdated': { tone: 'warning', label: 'Needs an update' },
+  'server-outdated': { tone: 'warning', label: 'Server needs an update' },
+  'signed-out': { tone: 'warning', label: 'Needs enrolling' },
+  'never-joined': { tone: 'muted', label: 'Never connected' },
+  'not-running': { tone: 'muted', label: 'Offline' },
+} as const satisfies { readonly [Cause in HostAbsence['cause']]: HostStatus }
+
 /** The words a row's status dot and badge say. */
 const statusOf = (host: FleetHost, now: number): HostStatus => {
   // A pause is a person's decision, so it shows even on a host that is not connected right now.
   if (host.paused) return { tone: 'warning', label: host.pausedUntil === null ? 'Paused until resumed' : `Paused · ${left(host.pausedUntil, now)}` }
   if (host.status === 'draining') return { tone: 'warning', label: 'Draining' }
-  if (host.status === 'offline' && host.denied !== null) return { tone: 'warning', label: `Needs enrolling · refused ${ago(host.denied.at, now)}` }
+  const absent = host.absence === null ? null : absentLabels[host.absence.cause]
+  if (absent?.tone === 'warning') return absent
   if (host.status === 'offline' && host.landing.length > 0)
     return { tone: 'accent', label: `Landing · lane ${host.landing.map(gate => gate.lane).join(', ')} · no worker` }
-  if (host.status === 'offline') return { tone: 'muted', label: host.lastSeenAt === 0 ? 'Never connected' : `Offline · seen ${ago(host.lastSeenAt, now)}` }
+  if (absent !== null) return absent
   if (host.status === 'busy') return { tone: 'accent', label: `Busy · ${host.outstanding}/${host.slots}` }
   return { tone: 'success', label: 'Online' }
 }
@@ -568,6 +586,18 @@ const styles = {
   meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
   note: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  absence: css.class({
+    gridColumn: '1 / -1',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    paddingBottom: 1.5,
+    paddingRight: 2,
+    $raw: { paddingLeft: '36px' },
+    minWidth: 0,
+    fontSize: 'xs',
+    color: 'fg',
+  }),
   controls: css.class({
     gridColumn: '1 / -1',
     display: 'flex',
@@ -717,6 +747,7 @@ const started: HostsModel = {
   candidates: null,
   candidatesAsked: false,
   chosen: null,
+  copiedHost: null,
   titles: {},
   now: 0,
   renewing: false,
@@ -792,8 +823,15 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       return $.model.join === null ? next.run(Tick.make()) : next
     },
     JoinClosed: $ => $.evolve({ join: null, renewing: false }),
-    JoinCopyAsked: $ => ($.model.join === null ? $ : $.run(CopyJoin.make({ text: joinCommand($.model.join) }))),
-    JoinCopied: ($, copied) => ($.model.join === null ? $ : $.evolve({ join: { ...$.model.join, copied: copied.copied } })),
+    JoinCopyAsked: $ => ($.model.join === null ? $ : $.run(CopyCommand.make({ text: joinCommand($.model.join), host: null }))),
+    HostCopyAsked: ($, asked) => {
+      const command = $.model.hosts?.find(host => host.id === asked.host)?.absence?.command
+      return command === undefined ? $ : $.run(CopyCommand.make({ text: command, host: asked.host }))
+    },
+    Copied: ($, copied) => {
+      if (copied.host !== null) return $.evolve({ copiedHost: copied.copied ? copied.host : null })
+      return $.model.join === null ? $ : $.evolve({ join: { ...$.model.join, copied: copied.copied } })
+    },
     Ticked: ($, ticked) => {
       if ($.model.join === null) return $.evolve({ now: ticked.now })
       const expired = ticked.now >= $.model.join.expiresAt
@@ -971,6 +1009,36 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             ),
         )
 
+    /** A command to run in a terminal, with its copy button. */
+    const commandBox = (box: { readonly command: string; readonly copied: boolean; readonly mark: string; readonly asked: typeof HostsMessage.Type }) =>
+      h.div.class(styles.codeBox).children(
+        h.pre.class(styles.code).children(box.command),
+        h.button
+          .attr('type', 'button')
+          .attr(box.mark, '')
+          .attr('aria-label', box.copied ? 'Copied' : 'Copy the command')
+          .attr('data-tip', box.copied ? 'Copied' : 'Copy')
+          .on('click', box.asked)
+          .class(styles.copy)
+          .children(h.span.attr('aria-hidden', 'true').class(box.copied ? styles.checkGlyph : styles.copyGlyph)),
+      )
+
+    /** Why a host has no worker and what to do: under the row, because its command is copied and the row itself is a button. */
+    const absenceNote = (host: FleetHost, absence: HostAbsence) =>
+      h.div
+        .attr('data-fleet-absence', absence.cause)
+        .class(styles.absence)
+        .children(
+          h.span.children(absence.sentence),
+          h.span.class(styles.meta).children(absence.next),
+          commandBox({
+            command: absence.command,
+            copied: model.copiedHost === host.id,
+            mark: 'data-fleet-absence-copy',
+            asked: HostsMessage.HostCopyAsked({ host: host.id }),
+          }),
+        )
+
     const hostRow = (host: FleetHost) => {
       const status = statusOf(host, model.now)
       const open = model.open === host.id
@@ -1011,7 +1079,14 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                           .class(styles.badgeWarning)
                           .children(`Stale · read ${ago(kept.at, model.now)}`),
                       ]),
-                  ...(host.connected || host.lastSeenAt === 0 ? [] : [h.span.class(styles.seen).children(ago(host.lastSeenAt, model.now))]),
+                  ...(host.connected || host.lastSeenAt === 0
+                    ? []
+                    : [
+                        h.span
+                          .attr('data-fleet-seen', '')
+                          .class(styles.seen)
+                          .children(`seen ${ago(host.lastSeenAt, model.now)}`),
+                      ]),
                 ),
                 ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.meta).children(`Weight ×${host.weight}`)]),
                 ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
@@ -1044,6 +1119,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                   .class(`${buttonClasses.secondarySm} ${styles.quick}`)
                   .children(host.paused ? 'Resume' : 'Pause'),
               ]),
+          // A paused host is away on purpose: it needs no advice until it is resumed.
+          ...(host.absence === null || host.paused ? [] : [absenceNote(host, host.absence)]),
           ...(open ? [controls(host)] : []),
         )
     }
@@ -1109,17 +1186,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             .attr('data-fleet-join-target', join.machine ?? '')
             .class(styles.meta)
             .children(join.machine === null ? 'On the other machine, run:' : `On ${join.machine}, run:`),
-          h.div.class(styles.codeBox).children(
-            h.pre.class(styles.code).children(joinCommand(join)),
-            h.button
-              .attr('type', 'button')
-              .attr('data-fleet-join-copy', '')
-              .attr('aria-label', join.copied ? 'Copied' : 'Copy the command')
-              .attr('data-tip', join.copied ? 'Copied' : 'Copy')
-              .on('click', HostsMessage.JoinCopyAsked())
-              .class(styles.copy)
-              .children(h.span.attr('aria-hidden', 'true').class(join.copied ? styles.checkGlyph : styles.copyGlyph)),
-          ),
+          commandBox({ command: joinCommand(join), copied: join.copied, mark: 'data-fleet-join-copy', asked: HostsMessage.JoinCopyAsked() }),
           ...(loopback === null
             ? []
             : [
@@ -1225,7 +1292,7 @@ export const HostsPanel = HostsPanelNoDeps.pipe(
     LoadReadings.layer,
     LoadCandidates.layer,
     Tick.layer,
-    CopyJoin.layer,
+    CopyCommand.layer,
   ]),
 )
 

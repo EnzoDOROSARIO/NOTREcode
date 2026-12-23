@@ -1,5 +1,6 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { FleetHost } from '../src/contracts.ts'
+import { hostAbsence } from '../src/host-absence.ts'
 
 /**
  * The Fleet panel (`plugins/fleet/src/ui/hosts-panel.ts`): no machine joined yet, the roster still being read, a server
@@ -30,7 +31,7 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   paused: false,
   pausedUntil: null,
   note: '',
-  denied: null,
+  absence: null,
   landing: [],
   ...over,
 })
@@ -62,6 +63,7 @@ const roster: ReadonlyArray<FleetHost> = [
     freeDiskBytes: null,
     freeMemoryBytes: null,
     note: 'Windows; at most one suite',
+    absence: hostAbsence({ id: 'wsl-box', lastSeenAt: 0, refused: null, mayRejoin: false, url: 'ws://100.64.0.1:7350' }),
   }),
 ]
 

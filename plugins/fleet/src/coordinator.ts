@@ -8,6 +8,8 @@ import { type HostAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   CoordinatorMessage,
+  fleetWireVersions,
+  legacyFleetWireVersion,
   negotiateFleetWireVersion,
   type ProcessCallOp,
   type WorkerCapabilities,
@@ -18,6 +20,7 @@ import {
 import type { HostReading } from './host-reading.ts'
 import { type CreditGate, makeCreditGate, makeCreditReturn } from './credit.ts'
 import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
+import type { RefusalCause } from './host-absence.ts'
 import { HostRoster } from './host-roster.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
@@ -397,6 +400,10 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
  */
 const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade notrecode on the worker or coordinator, then run notre worker join again.`
 
+/** Which side of a pair with no common wire version is the older one, so the host list names the machine to update. */
+const outdatedSide = (theirs: ReadonlyArray<number> | undefined): RefusalCause =>
+  Math.max(...(theirs ?? []), legacyFleetWireVersion) < Math.max(...fleetWireVersions) ? 'worker-outdated' : 'server-outdated'
+
 /**
  * How long the rejoin token in each `Welcome` stays valid: a day, so a worker whose coordinator restarted, whose lease
  * expired or whose generation was swapped comes back by itself instead of waiting for a person to issue a token.
@@ -487,7 +494,6 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
 
 /** WebSocket's "Service Restart": a worker reads it as any lost coordinator and rejoins, which reaches the successor. */
 const serviceRestartCloseCode = 1012
-const maxDenials = 64
 
 /** How often a coordinator whose pinned port is still held tries it again. */
 const rebindEvery = Schedule.spaced('1 second')
@@ -520,8 +526,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
   const kept = new Map<string, KeptToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
-  /** The last refusal per worker id, until it joins: `fleet.hosts` shows a host that keeps knocking with a dead credential. */
-  const denials = new Map<string, { readonly reason: string; readonly at: number }>()
   const roster = yield* HostRoster.make({ file: options.hostsFile })
   const sighted = (session: WorkerSession) =>
     roster.seen(
@@ -674,17 +678,15 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     })
 
   /** Refuses an enrollment: the observers see why, the worker reads the same reason, and the connection closes. */
-  const deny = (connection: Connection, workerId: string, reason: string) =>
+  const deny = (connection: Connection, workerId: string, refusal: { readonly reason: string; readonly cause: RefusalCause }) =>
     Effect.as(
       Effect.andThen(
-        Effect.sync(() => {
-          denials.delete(workerId)
-          // Anyone who reaches the port can name any id: keep only the newest few.
-          if (denials.size >= maxDenials) denials.delete(denials.keys().next().value ?? '')
-          denials.set(workerId, { reason, at: WallClock.currentTimeMillis() })
-          publish({ _tag: 'EnrollmentDenied', workerId, reason })
-        }),
-        Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')),
+        // A second worker knocking under a connected host's id says nothing about that host.
+        Effect.andThen(
+          sessions.get(workerId)?.status === 'live' ? Effect.void : roster.refused(workerId, refusal.cause),
+          Effect.sync(() => publish({ _tag: 'EnrollmentDenied', workerId, reason: refusal.reason })),
+        ),
+        Effect.andThen(connection.send({ _tag: 'Denied', reason: refusal.reason }), connection.close(1008, 'enrollment denied')),
       ),
       undefined,
     )
@@ -697,11 +699,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       const issued = fromMemory ?? inherited?.issued
       const existing = sessions.get(message.workerId)
       const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, heartbeatMs: options.heartbeatMs, now: WallClock.currentTimeMillis() })
-      if (reason !== undefined) return yield* deny(connection, message.workerId, reason)
+      if (reason !== undefined) return yield* deny(connection, message.workerId, { reason, cause: 'signed-out' })
       // The version is settled before the token is spent: a worker whose first Hello named an incompatible version still
       // presents the same enrollment after it is upgraded, instead of needing a fresh token.
       const wireVersion = negotiateFleetWireVersion(message.wireVersions)
-      if (wireVersion === undefined) return yield* deny(connection, message.workerId, noCommonWireVersion)
+      if (wireVersion === undefined)
+        return yield* deny(connection, message.workerId, { reason: noCommonWireVersion, cause: outdatedSide(message.wireVersions) })
       // A bound token is spent by its join, wherever it is kept; an unbound one stays usable until it expires.
       if (issued?.workerId !== undefined) yield* revokeToken(message.token)
       const session: WorkerSession = {
@@ -757,10 +760,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
                   Effect.sync(() => sessions.set(session.id, session)),
                   sighted(session),
                 ),
-                Effect.sync(() => {
-                  denials.delete(session.id)
-                  publish({ _tag: 'WorkerJoined', workerId: session.id })
-                }),
+                Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
               ),
             ),
           ),
@@ -1513,10 +1513,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     record: publish,
     /** Every host that ever joined, with its weight, pause and note: `fleet.hosts` and `fleet.hostSet` read and write it. */
     hosts: roster,
-    /** How many unexpired join tokens are bound to `workerId`: what forgetting it would revoke. */
+    /** How many unexpired join tokens are bound to `workerId`: what forgetting it would revoke, and whether it may rejoin. */
     boundTokens,
-    /** Why the coordinator last refused `workerId`, and when; undefined once it joined or was never refused. */
-    denialOf: (workerId: string) => denials.get(workerId),
     /** Whether a session under `workerId` is connected now. */
     isLive: (workerId: string) => sessions.get(workerId)?.status === 'live',
     /**
@@ -1533,7 +1531,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             revoked = true
           }
         if (revoked) yield* keepTokens
-        denials.delete(workerId)
         return yield* roster.forget(workerId)
       }),
     /**
