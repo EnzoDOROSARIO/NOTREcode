@@ -96,6 +96,7 @@ import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-plugin/add-ma
 import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
+import { ResumedEvents } from '@notrecode/threads/web/resumed-events'
 import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { KeptMessages, keepRest, noneKept, takeKept } from './kept-messages.ts'
 import { MessageWindow, windowLimit } from './message-window.ts'
@@ -280,7 +281,12 @@ export class MirroredWorks {
  */
 class OpenThreadFacts {
   private static readonly messagesOf = (threadId: string, facts: ThreadFacts | undefined): ReadonlyArray<ThreadViewMessage> => [
-    ThreadViewMessage.ReceivedBackgroundJobs({ thread: threadId, jobs: facts?.backgroundJobs ?? 0, reason: facts?.waitReason ?? '' }),
+    ThreadViewMessage.ReceivedBackgroundJobs({
+      thread: threadId,
+      jobs: facts?.backgroundJobs ?? 0,
+      reason: facts?.waitReason ?? '',
+      working: facts?.state === 'working',
+    }),
     ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) }),
   ]
 
@@ -645,7 +651,7 @@ export const ThreadViewModel = Schema.Struct({
    * Where this page starts reading the thread's `agent.events`. `null`: live, from the moment it subscribes. `'run'`: it
    * just created the thread and waits for `agent.run` to answer, since a stream opened beside that call loses what the
    * turn says before the stream attaches (an approval is never said twice). A number: the bus offset the turn began at,
-   * then the cursor of the last event read, so a stream opened again resumes there and draws nothing twice.
+   * then the cursor of the last event read, so a tab back on screen resumes there and draws nothing twice.
    */
   agentFrom: Schema.NullOr(Schema.Union([Schema.Literal('run'), Schema.Int])),
   /**
@@ -1080,6 +1086,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   StartedRun: { runId: Schema.String, eventsFrom: Schema.optionalKey(Schema.Int) },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
+  /** `cursor` is where the event stands in `agent.events`; an event no stream delivered (a test's, a replay's) has none. */
   ReceivedAgentEvent: { event: AgentEvent, cursor: Schema.optionalKey(Schema.Int) },
   /** The server's event log began again (it restarted, or its home was restored); its events follow after `cursor`. */
   RestartedAgentEvents: { cursor: Schema.Int },
@@ -1131,8 +1138,13 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedThreadAgent: { thread: Schema.String, id: Schema.String, name: Schema.String },
   /** `threads.facts` answered for the open thread: the work of the CLI subagent it mirrors, if any. */
   ReceivedMirroredWork: { thread: Schema.String, work: Schema.NullOr(MirroredWork) },
-  /** `threads.facts` answered for the open thread: how many background CLI jobs its latest run still waits on. */
-  ReceivedBackgroundJobs: { thread: Schema.String, jobs: Schema.Number, reason: Schema.String },
+  /**
+   * `threads.facts` answered for the open thread: how many background CLI jobs its latest run still waits on, and whether
+   * a turn runs. A tab off screen follows no `agent.events`, so this is how it hears that a turn began.
+   */
+  ReceivedBackgroundJobs: { thread: Schema.String, jobs: Schema.Number, reason: Schema.String, working: Schema.Boolean },
+  /** The thread's newest turn, read because its facts say one runs that this view does not follow (`FindTurn`). */
+  FoundTurn: { thread: Schema.String, runId: Schema.String, active: Schema.Boolean },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
@@ -1605,6 +1617,33 @@ class LoadTail extends Command.Service<LoadTail>()('LoadTail', {
           Effect.map(page => ThreadViewMessage.ReceivedTail({ threadId, opened, messages: [...page.messages], next: page.next })),
           Effect.catch(error => pageFailed({ threadId, opened, edge: 'later', cursor, error })),
           endsWithoutAnswer(tries),
+        )
+    }),
+  )
+}
+
+/**
+ * The thread's newest turn. The newest run is it nearly always: only a background wait standing on top of it is worth a
+ * longer read.
+ */
+const newestTurn = (client: KernelClient['Service'], threadId: string) =>
+  Effect.flatMap(client.invoke(runsList, { threadId, limit: 1 }), newest =>
+    ThreadTurns.latest(newest) !== undefined || newest.length === 0 ? Effect.succeed(newest) : client.invoke(runsList, { threadId, limit: 5 }),
+  ).pipe(Effect.map(ThreadTurns.latest))
+
+/** The run behind a turn the thread's facts say is running, for a view that follows none (a tab off screen). */
+class FindTurn extends Command.Service<FindTurn>()('FindTurn', { args: { thread: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread }) =>
+        newestTurn(client, thread).pipe(
+          Effect.map(turn =>
+            ThreadViewMessage.FoundTurn({ thread, runId: turn?.runId ?? '', active: turn !== undefined && !RunStates.isTerminal(turn.state) }),
+          ),
+          // A failed read marks nothing: the next lifecycle change reads the facts again.
+          Effect.orElseSucceed(() => ThreadViewMessage.FoundTurn({ thread, runId: '', active: false })),
         )
     }),
   )
@@ -2694,6 +2733,7 @@ const layer = Layer.mergeAll(
   WatchPage.layer,
   WatchPlace.layer,
   LoadLater.layer,
+  FindTurn.layer,
   InvalidateMessages.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
@@ -2736,6 +2776,7 @@ type ThreadViewServices =
   | WatchPage
   | WatchPlace
   | LoadLater
+  | FindTurn
   | LoadThumb
   | SteerQueued
   | TakeSteer
@@ -4994,8 +5035,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     InvalidatedMessages: (): ThreadViewStep => only(model),
     RestartedAgentEvents: (message): ThreadViewStep => only(readAgain(model, message.cursor)),
     ReceivedAgentEvent: (message): ThreadViewStep => {
-      const read = typeof model.agentFrom === 'number' && message.cursor !== undefined ? { ...model, agentFrom: message.cursor } : model
-      const next = onAgentEvent(read, message.event)
+      const drawn = onAgentEvent(model, message.event)
+      // A page still waiting for its turn's offset keeps waiting: the offset, not an event heard before it, says where to begin.
+      const next = message.cursor === undefined || model.agentFrom === 'run' ? drawn : { ...drawn, agentFrom: message.cursor }
       // A turn another person started (or this page's own, ahead of its answer): the page follows it, so Enter queues for
       // the agent instead of starting a second run, and Stop reaches it.
       const event = message.event
@@ -5089,7 +5131,17 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : only(model),
     ReceivedMirroredWork: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, mirrored: message.work }) : only(model)),
     ReceivedBackgroundJobs: (message): ThreadViewStep =>
-      message.thread === model.threadId ? only({ ...model, backgroundJobs: message.jobs, waitReason: message.reason }) : only(model),
+      message.thread !== model.threadId
+        ? only(model)
+        : {
+            model: { ...model, backgroundJobs: message.jobs, waitReason: message.reason },
+            commands: message.working && !model.busy ? [FindTurn.make({ thread: message.thread })] : [],
+          },
+    // The facts may trail the turn: a run this view already followed, or one it follows now, is not a new turn.
+    FoundTurn: (message): ThreadViewStep =>
+      message.thread !== model.threadId || !message.active || model.busy || message.runId === model.runId
+        ? only(model)
+        : { model: { ...model, runId: message.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } },
     ToggledTool: (message): ThreadViewStep => {
       const next = {
         ...model,
@@ -5429,14 +5481,22 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
     ),
   )
 
-// Each panel lingers under its own key: panels sharing a thread must each receive its terminal events.
+/**
+ * Each panel lingers under its own key: panels sharing a thread must each receive its terminal events. `after` is where
+ * the panel reads from. For a thread this page just created that is where its first turn began, and the thread's other
+ * readers ask for the same events on the same request. Later it is the last event the panel drew before it left the
+ * screen: what came since is read first, then the live stream every reader of the thread shares.
+ */
 const watchAgent = (threadId: string, replay: boolean, prefix = '', after: number | null = null) =>
   Stream.unwrap(
     KernelClient.use(client =>
-      Effect.as(
-        threadStarts.opened(threadId),
-        agentReads.of().events(client, after === null ? { threadId } : { threadId, after }, lingerFor(replay, `${prefix}agent`)),
-      ),
+      Effect.map(threadStarts.opened(threadId), begins => {
+        const events = (from: number | null, linger = {}) => agentReads.of().events(client, from === null ? { threadId } : { threadId, after: from }, linger)
+        const lingers = lingerFor(replay, `${prefix}agent`)
+        if (after === null || replay || begins) return events(replay ? null : after, lingers)
+
+        return ResumedEvents.of({ after, live: events(null, lingers), missed: events(after) })
+      }),
     ),
   ).pipe(
     Stream.map(reading =>
@@ -5460,14 +5520,8 @@ export class ThreadTurns {
 // waits on a CLI session's background work is no turn, and while it waits the thread is not working (owner 2026-12-12: "Working · Thinking" stood there with only subagents at work, as dshfiles never does).
 const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
-    KernelClient.use(client =>
-      // The newest run is the turn nearly always: only a background wait standing on top of it is worth a longer read.
-      Effect.flatMap(client.invoke(runsList, { threadId, limit: 1 }), newest =>
-        ThreadTurns.latest(newest) !== undefined || newest.length === 0 ? Effect.succeed(newest) : client.invoke(runsList, { threadId, limit: 5 }),
-      ),
-    ).pipe(
-      Effect.map(runs => {
-        const turn = ThreadTurns.latest(runs)
+    KernelClient.use(client => newestTurn(client, threadId)).pipe(
+      Effect.map(turn => {
         return ThreadViewMessage.ReceivedLastRun({
           runId: turn?.runId ?? '',
           active: turn !== undefined && !RunStates.isTerminal(turn.state),
@@ -5723,11 +5777,12 @@ const looked = (threadId: string, entries: ReadonlyArray<QueueEntry>): Stream.St
 const lookFor = (threadId: string, entries: ReadonlyArray<QueueEntry>) =>
   Stream.map(looked(threadId, entries), ({ id, state }) => ThreadViewMessage.QueueLooked({ threadId, id, state }))
 
-/** `panel` prefixes each key (the shell passes the panel id) and names the composer whose Answering chip the seat follows. */
+/** `panel` prefixes each key (the shell passes the panel id) and names the composer whose Answering chip the seat follows; `onScreen` is false for a tab another one covers. */
 const subscriptions = <M>(
   model: ThreadViewModel,
   wrap: (message: ThreadViewMessage) => M,
   panel = '',
+  onScreen = true,
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => {
   const prefix = panel === '' ? '' : `${panel}/`
   const { agentFrom } = model
@@ -5773,8 +5828,9 @@ const subscriptions = <M>(
             [model.threadId, model.opened, model.replay, model.since, model.watch.restarts],
             ([threadId, opened, replay, since, restarts]) => watchMessages(threadId, opened, replay, since, prefix, restarts).pipe(Stream.map(wrap)),
           ),
+          // Only a tab on screen draws a turn's deltas. Off screen, `facts` says a turn began and `run` that it ended.
           // The offset stays out of the key: it moves with every event, and only a stream that opens again reads it.
-          ...(agentFrom === 'run'
+          ...(agentFrom === 'run' || !onScreen
             ? []
             : [
                 Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) =>
