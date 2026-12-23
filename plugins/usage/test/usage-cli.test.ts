@@ -66,6 +66,9 @@ describe('notre usage', () => {
         assert.match(byProvider.stdout, /^scripted\t/mu)
         const byModel = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'model'] })
         assert.match(byModel.stdout, /^default\t/mu)
+        // The name that report prints is a name the filter takes.
+        const named = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'model', '--model', 'default'] })
+        assert.strictEqual(named.stdout, byModel.stdout)
         const byProject = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'project'] })
         assert.include(byProject.stdout, dirs.project)
         // Filtering on a project that recorded nothing answers the empty line, never somebody else's rows.
