@@ -1359,6 +1359,21 @@ export const runsRelease = defineOperation({
 })
 
 /**
+ * Internal seam: a run that waits for its answer inside its own drive (`pendingApproval.live`) opened its request, or is
+ * past it. `runs.start` has not returned by then, so whoever tells people that a run waits on them observes this. `state`
+ * says which: `waitingApproval` while the request is open, anything else once it is gone.
+ */
+export const runsAsked = defineOperation({
+  id: 'runs.asked',
+  kind: 'mutation',
+  description:
+    'Internal to the runs plugin: a run that keeps working while it asks opened its request, or had it answered. Changes nothing itself. Runs only when the user asked.',
+  seam: true,
+  input: RunSummary,
+  output: Schema.Struct({}),
+})
+
+/**
  * The runs operations a CLI or an agent may call, in one list: what `notre ops list` shows for this plugin. The run engine's
  * internal operations (`runs.driving`, `runs.compensate`, `runs.replay`, …) stay out of it.
  */

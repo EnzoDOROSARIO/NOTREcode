@@ -9,7 +9,7 @@ import { messagesSend, threadsCreate, threadsGet, threadsMany } from '@notrecode
 import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
-import { Deferred, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
@@ -201,6 +201,29 @@ describe('attention inbox', () => {
       const after = yield* countsInbox(kernel)
       assert.strictEqual(after.needsYou, 0)
       assert.strictEqual(after.unread, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a request an agent’s CLI holds open lands in the inbox while its run still goes on, and clears once answered', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      const started = yield* Effect.forkChild(startRun(kernel, { kind: 'fixture.live-approval', input: {}, threadId: thread.id, runId: 'live' }))
+      const asked = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
+      assert.deepInclude(asked.item, { runId: 'live', thread: thread.id, participant: aliceRef, needsYou: true, status: 'unread' })
+      assert.strictEqual((yield* countsInbox(kernel)).needsYou, 1)
+
+      yield* approve(kernel, 'live')
+      assert.strictEqual((yield* Fiber.join(started)).state, 'completed')
+      yield* takeUntil(inbox.next, upsertedByKind('finished'))
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.kind),
+        ['finished'],
+      )
+      assert.strictEqual((yield* countsInbox(kernel)).needsYou, 0)
     }).pipe(Effect.provide(database)),
   )
 

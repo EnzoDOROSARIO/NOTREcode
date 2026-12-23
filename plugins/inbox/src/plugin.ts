@@ -26,6 +26,7 @@ import {
 } from '@notrecode/runtime-contracts/notifications'
 import {
   runsApprove,
+  runsAsked,
   runsCancel,
   runsPause,
   runsRecover,
@@ -754,6 +755,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             )
           })
         }).pipe(withWrites, logFailure('could not update a run’s attention row'))
+
+      /**
+       * What a call on a run answers. A run that asks inside its own drive (`pendingApproval.live`) tells `runs.asked`
+       * itself, and `runs.approve` answers before that drive reads the decision: its summary would open the row again.
+       */
+      const followRun = (run: RunSummary) => (run.pendingApproval?.live === true ? Effect.void : syncRun(run))
 
       /** Everything `@token` can resolve to in this thread: its creator, people who posted, current watchers, the directory. */
       const mentionCandidates = (message: MentionSource, thread: Thread | undefined) =>
@@ -1753,37 +1760,41 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           run: input => Effect.succeed(routeFor({ categories, kind: input.kind, source: input.source ?? null })),
         }),
 
+        contribute(runsAsked).observe({
+          name: 'attention',
+          tap: event => (event._tag === 'Succeeded' ? syncRun(event.input) : Effect.void),
+        }),
         contribute(runsStart).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output) : Effect.void),
         }),
         contribute(runsResume).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output) : Effect.void),
         }),
         contribute(runsRetry).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output) : Effect.void),
         }),
         contribute(runsApprove).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output.run) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output.run) : Effect.void),
         }),
         contribute(runsReject).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output.run) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output.run) : Effect.void),
         }),
         contribute(runsPause).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output.run) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output.run) : Effect.void),
         }),
         contribute(runsCancel).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? syncRun(event.output.run) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? followRun(event.output.run) : Effect.void),
         }),
         contribute(runsRecover).observe({
           name: 'attention',
-          tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.output.resumed, syncRun, { discard: true }) : Effect.void),
+          tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.output.resumed, followRun, { discard: true }) : Effect.void),
         }),
         contribute(messagesSend).finalize({ name: 'thread-writers', map: recordWriter }),
         contribute(messagesSend).observe({

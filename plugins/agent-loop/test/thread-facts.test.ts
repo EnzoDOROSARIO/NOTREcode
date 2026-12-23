@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { awaitEvent, runKind, runsGet, runsList, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
+import { awaitApproval, awaitEvent, runKind, runsApprove, runsGet, runsList, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { runsStatusLines } from '@notrecode/runs/contracts'
 import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
@@ -315,6 +315,42 @@ describe('threads.facts', () => {
           yield* settled('fixture-cli-model')
           const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
           assert.strictEqual(facts[0]?.model, 'claude-code/claude-opus')
+        }),
+      )
+    }),
+  )
+
+  live('attention counts a thread whose external CLI turn waits for an approval', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fixtures = definePlugin({
+        id: 'fixture-external-asks',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          runKind({
+            kind: 'agent.external.fixture',
+            description: 'A fixture CLI turn that asks a person.',
+            input: Schema.Struct({ agent: Schema.String, model: Schema.String }),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () => Effect.as(awaitApproval('the agent wants to run Bash'), { ok: true }),
+          }),
+        ),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [fixtures] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'cli turn' })
+          yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.fixture',
+            input: { agent: 'claude-code', model: 'claude-code/claude-opus' },
+            threadId: thread.id,
+            runId: 'fixture-cli-asks',
+          })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 0 })
+          yield* kernel.invoke(runsApprove, { runId: 'fixture-cli-asks' })
+          yield* settled('fixture-cli-asks')
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 0 })
         }),
       )
     }),

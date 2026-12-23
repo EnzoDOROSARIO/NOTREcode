@@ -16,6 +16,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "a request an agent’s CLI holds open lands in the inbox while its run still goes on, and clears once answered"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/inbox/test/audience.test.ts",
           "test": "an approval reaches only the deciders the resolver names, and clears for all of them once answered (multiplayer M10)"
         },

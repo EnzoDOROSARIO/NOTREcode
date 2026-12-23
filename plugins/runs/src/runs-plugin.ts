@@ -28,6 +28,7 @@ import {
   type RunSummary,
   type StoppedBy,
   runsApprove,
+  runsAsked,
   runsDecideMany,
   runsBody,
   runsCancel,
@@ -557,6 +558,20 @@ const makeEngine = (options: {
     let snapshot = row.snapshot
     const view = () => RunLifecycle.read(snapshot)
 
+    /** Tells whoever follows `runs.asked` about this run's live request. The wait never depends on it: a failure is logged. */
+    const tellAsked =
+      kernel === undefined
+        ? Effect.void
+        : load(runId).pipe(
+            Effect.flatMap(current => kernel.invoke(runsAsked, summary(current))),
+            Effect.catchCause(cause =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.interrupt
+                : Effect.logWarning(`run ${runId} could not tell the inbox about its request; the thread still shows it`, cause),
+            ),
+            Effect.asVoid,
+          )
+
     /** Persists accepted events; a rejected one (already applied, or illegal now) changes nothing. */
     const transition = (event: MachineEvent, output?: typeof Schema.Json.Type, answered?: LifecycleEvent['answered']) =>
       Effect.gen(function* () {
@@ -790,6 +805,7 @@ const makeEngine = (options: {
               request: { tool: request.tool, agent: request.agent, cwd: request.cwd, account: request.account ?? null, digest: approvalDigest(request) },
               live: true,
             })
+            yield* tellAsked
             // An answer given on another surface approves this same wait, recorded as the signal `runs.approve` records,
             // so the loop below applies it like any other answer; a card answered first makes this record nothing. A
             // rejection there (what asked is gone) is recorded as `runs.reject` records it.
@@ -812,9 +828,13 @@ const makeEngine = (options: {
             while (true) {
               yield* drain
               const decided = yield* decisionOf(key)
-              if (Option.isSome(decided)) return decided.value
-              if (view().state !== 'waitingApproval') return yield* new RunSuspended()
-              yield* Effect.raceFirst(PubSub.take(answered), Effect.sleep(pollInterval))
+              if (Option.isNone(decided) && view().state === 'waitingApproval') {
+                yield* Effect.raceFirst(PubSub.take(answered), Effect.sleep(pollInterval))
+                continue
+              }
+              yield* tellAsked
+
+              return Option.isSome(decided) ? decided.value : yield* new RunSuspended()
             }
           }).pipe(Effect.scoped),
         nextWaitKey: Effect.sync(() => `wait:${++waits}`),
@@ -2848,6 +2868,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsDrive,
       runsBody,
       runsRelease,
+      runsAsked,
     ],
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'runs', migrations })
@@ -3234,6 +3255,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsReconcile).impl({ name: 'journal', run: engine.reconcile }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
         contribute(runsRelease).impl({ name: 'journal', run: () => Effect.succeed({ notes: [] }) }),
+        contribute(runsAsked).impl({ name: 'journal', run: () => Effect.succeed({}) }),
         contribute(runsHandover).impl({ name: 'journal', run: engine.handover }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({

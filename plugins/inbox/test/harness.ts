@@ -92,6 +92,18 @@ export const fixtureKinds = () =>
           }),
       }),
       ...runKind({
+        kind: 'fixture.live-approval',
+        description: 'Asks as an agent CLI does: the run keeps going while it waits for the answer.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ decision: Schema.String }),
+        run: () =>
+          awaitApproval('the agent wants to run Bash', {
+            key: 'call-1',
+            request: { tool: 'Bash', input: { command: 'ls' }, cwd: '/work/app', agent: 'claude-code' },
+            live: true,
+          }).pipe(Effect.map(decision => ({ decision: decision._tag }))),
+      }),
+      ...runKind({
         kind: 'fixture.finish',
         description: 'Completes without waiting.',
         input: Schema.Struct({ label: Schema.String }),

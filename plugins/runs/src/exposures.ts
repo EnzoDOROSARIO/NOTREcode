@@ -368,6 +368,8 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },
 
   { _tag: 'Internal', operation: 'runs.release', reason: 'the seam a run kind stops its leftovers in when recovery gives a run up' },
+
+  { _tag: 'Internal', operation: 'runs.asked', reason: 'the seam a run that asks inside its own drive tells the inbox through' },
 ]
 
 export const exposures = exposeTools({ name: 'runs', defaults: true, entries })

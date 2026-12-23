@@ -307,17 +307,18 @@ const inScope = Effect.fn('threads count in scope')(function* (threads: Readonly
 })
 
 /**
- * Threads blocked on the caller (`threads.counts` attention, the rail's red badge): a turn waiting for an approval, or a
- * question asked of the caller and not answered, counted in the thread it is relayed to (where the person answers it).
+ * Threads blocked on the caller (`threads.counts` attention, the rail's red badge): a run of any kind waiting for an
+ * approval, or a question asked of the caller and not answered, counted in the thread it is relayed to (where the person
+ * answers it).
  */
 const attentionCount = (scope: CountScope) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const approvals = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['waitingApproval'], limit: 500 }).pipe(Effect.orElseSucceed(() => []))
+    const waits = yield* personWaits
     const questions = yield* kernel.invoke(questionsList, { status: 'open', limit: 200 }).pipe(Effect.orElseSucceed(() => []))
 
     const threads = new Set([
-      ...approvals.flatMap(run => (run.threadId === null ? [] : [run.threadId])),
+      ...waits.keys(),
       ...questions.flatMap(question => [question.relayThreadId ?? question.threadId ?? ''].filter(thread => thread !== '')),
     ])
 
