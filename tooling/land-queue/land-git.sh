@@ -301,9 +301,11 @@ plan_gate_steps() { # → GATE_STEPS GATE_LINT_STEPS GATE_LINT_SCOPED GATE_SYSTE
     && git diff --name-only --no-renames --diff-filter=D "$BASE" HEAD >"$G/deleted.files" \
     || { LINT_SCOPE="whole tree (no diff against the base)"; return 0; }
   [ -f tooling/land-queue/gate-steps-main.ts ] || { LINT_SCOPE="whole tree (no planner on this tree)"; return 0; }
-  local why="planner ok"
+  # A manifest or lockfile line that leaves oxlint alone lints the changed files; without the diff the planner takes the whole tree.
+  local why="planner ok" toolchain=(--toolchain-diff "$G/toolchain.diff")
+  git diff -U0 --no-color --no-ext-diff "$BASE" HEAD -- package.json pnpm-lock.yaml pnpm-workspace.yaml >"$G/toolchain.diff" || toolchain=()
   if ! timeout 60 node tooling/land-queue/gate-steps-main.ts --changed "$G/changed.files" --deleted "$G/deleted.files" \
-    --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then why="planner failed: $(tail -1 "$G/steps.err" | cut -c1-80)"
+    ${toolchain[@]+"${toolchain[@]}"} --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then why="planner failed: $(tail -1 "$G/steps.err" | cut -c1-80)"
   fi
   if [ "$why" = "planner ok" ] && [ "${REGATE_MODE:-full}" = full ]; then
     . "$G/steps.sh"
