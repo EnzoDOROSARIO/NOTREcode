@@ -714,7 +714,7 @@ describe.concurrent('runs operations', () => {
       const { db } = yield* scratch
       yield* Effect.gen(function* () {
         yield* migrate({ plugin: 'runs', migrations })
-        const journal = yield* makeJournal({ onEvent: Effect.void })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
         yield* journal.createRun({
           runId: 'run-1',
           kind: 'k',
@@ -746,7 +746,7 @@ describe.concurrent('runs operations', () => {
       const { db } = yield* scratch
       yield* Effect.gen(function* () {
         yield* migrate({ plugin: 'runs', migrations })
-        const journal = yield* makeJournal({ onEvent: Effect.void })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
         yield* journal.createRun({
           runId: 'run-1',
           kind: 'k',
@@ -784,7 +784,7 @@ describe.concurrent('runs operations', () => {
       const { db } = yield* scratch
       yield* Effect.gen(function* () {
         yield* migrate({ plugin: 'runs', migrations })
-        const journal = yield* makeJournal({ onEvent: Effect.void })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
         yield* journal.createRun({
           runId: 'run-1',
           kind: 'k',

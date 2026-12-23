@@ -426,7 +426,10 @@ type MutableCreateRun = { -readonly [Key in keyof Parameters<Journal['createRun'
 
 const makeEngine = (options: {
   readonly journal: Journal
+  /** Published after every event this process writes: `runs.watch` reads on. */
   readonly wake: PubSub.PubSub<void>
+  /** Published after every signal this process records: a live drive looks for its cancel or its answer. */
+  readonly signalled: PubSub.PubSub<void>
   readonly timers: PubSub.PubSub<void>
   readonly pollInterval: Duration.Input
   readonly timerPollInterval: Duration.Input
@@ -457,8 +460,19 @@ const makeEngine = (options: {
   /** A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), else refuses. */
   readonly requireBackup: boolean
 }) => {
-  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis, hungCallAfterMillis } =
-    options
+  const {
+    journal,
+    wake,
+    signalled,
+    pollInterval,
+    timerPollInterval,
+    parkedPins,
+    leaseMillis,
+    heartbeatMillis,
+    maxRedrives,
+    stallAfterMillis,
+    hungCallAfterMillis,
+  } = options
   const { locks, owner } = options.drivers
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
@@ -623,7 +637,7 @@ const makeEngine = (options: {
           ? Effect.never
           : Effect.scoped(
               Effect.gen(function* () {
-                const subscription = yield* PubSub.subscribe(wake)
+                const subscription = yield* PubSub.subscribe(signalled)
                 while (true) {
                   const signals = yield* journal
                     .pendingSignals(runId)
@@ -715,7 +729,7 @@ const makeEngine = (options: {
             if (mode === 'compensate') return yield* new RunSuspended()
             yield* boundary
             // Subscribed before the wait is persisted, so an answer recorded in between still wakes this drive.
-            const answered = yield* PubSub.subscribe(wake)
+            const answered = yield* PubSub.subscribe(signalled)
             yield* transition({
               type: 'approvalRequested',
               key,
@@ -738,7 +752,6 @@ const makeEngine = (options: {
                       payload: { key, by: answered.by, reason: answered.rejected ?? 'answered' },
                     }),
                   ),
-                  Effect.andThen(PubSub.publish(wake, undefined)),
                   Effect.catchCause(cause => Effect.logWarning(`run ${runId} could not record the answer given elsewhere for ${key}`, cause)),
                 ),
               )
@@ -1384,10 +1397,7 @@ const makeEngine = (options: {
       if (view.state === 'running') {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
         // signal is applied here or a cancel would be recorded and never seen.
-        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) {
-          yield* PubSub.publish(wake, undefined)
-          return summary(row)
-        }
+        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
         return Option.getOrElse(yield* settleDriverless(runId), () => summary(row))
       }
       // A cancel on a parked run whose driver is gone settles it without driving the body, so it needs none of the
@@ -1408,10 +1418,7 @@ const makeEngine = (options: {
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
         // The drive that asked still holds the run and reads the answer itself: driving it again would start a second
         // body beside it. Only a wait whose driver is gone is settled here.
-        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) {
-          yield* PubSub.publish(wake, undefined)
-          return summary(row)
-        }
+        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
         return yield* exclusiveAdvance(runId, { event: 'reask', rePin: false, steal: false })
       }
       return yield* exclusiveAdvance(runId, { rePin: false, steal: false })
@@ -2739,7 +2746,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       yield* migrate({ plugin: 'runs', migrations })
       const wake = yield* PubSub.sliding<void>(1)
       const archive = yield* makeRunArchive()
-      const stored = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
+      const signalled = yield* PubSub.sliding<void>(1)
+      const stored = yield* makeJournal({
+        onEvent: Effect.asVoid(PubSub.publish(wake, undefined)),
+        onSignal: Effect.asVoid(PubSub.publish(signalled, undefined)),
+      })
       // Every reader goes through this: a fork, replay or inspect of a run whose step results moved restores them first.
       const journal = Option.match(archive, { onNone: () => stored, onSome: cold => cold.thawing(stored) })
       const timers = yield* PubSub.sliding<void>(1)
@@ -2888,6 +2899,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const engine = makeEngine({
         journal,
         wake,
+        signalled,
         timers,
         pollInterval: options.pollInterval ?? '1 second',
         timerPollInterval: options.timerPollInterval ?? '30 seconds',

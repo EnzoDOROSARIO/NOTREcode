@@ -5,11 +5,11 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, Fiber, Layer, Schema, Stream } from 'effect'
+import { type Duration, Effect, Fiber, Layer, Schema, Stream, Tracer } from 'effect'
 import { activity, runKind, RunScope } from '../src/authoring.ts'
 import { runsCancel, runsGet, runsPlugin, runsStart, runsWatch } from '../src/index.ts'
 import { makeJournal } from '../src/journal.ts'
-import { platform, scratch, type Services } from './fixtures.ts'
+import { linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
 const Empty = Schema.Struct({})
 
@@ -36,12 +36,12 @@ const stoppablePlugin = () =>
     ]),
   })
 
-const server = (db: string) =>
+const server = (db: string, pollInterval: Duration.Input = '20 millis') =>
   Effect.gen(function* () {
     const context = yield* Layer.build(SqlitePlatform.node({ filename: db }))
-    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval: '20 millis' }), stoppablePlugin()]
+    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval }), stoppablePlugin(), linesPlugin()]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
-    const journal = yield* makeJournal({ onEvent: Effect.void }).pipe(Effect.provideContext(context))
+    const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void }).pipe(Effect.provideContext(context))
 
     return { kernel, journal }
   })
@@ -94,6 +94,38 @@ describe('stopRequested', () => {
         (yield* kernel.invoke(runsGet, { runId: 'stoppable-cancel' })).activities.map(entry => entry.name),
         ['hold'],
       )
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  // 20 agents at work read `run_signals` 28,001 times in 35 s: every event of any run woke every running run's stop watch.
+  it.effect('events of other runs do not make it look again, and a cancel still wakes it before the next poll', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const { kernel } = yield* server(db, '1 hour')
+      let looks = 0
+      const counting = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes('FROM run_signals')) looks++
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      const drive = yield* Effect.forkChild(
+        kernel.invoke(runsStart, { kind: 'fixture.stoppable', input: {}, runId: 'stoppable-quiet' }).pipe(Effect.provideService(Tracer.Tracer, counting)),
+      )
+      yield* holdStarted(kernel, 'stoppable-quiet')
+      yield* Effect.yieldNow
+      const before = looks
+      assert.isAbove(before, 0)
+      const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`)
+      yield* kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines }, runId: 'busy-neighbour' })
+      assert.isAtMost(looks - before, 1)
+      yield* kernel.invoke(runsCancel, { runId: 'stoppable-quiet', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
+      assert.strictEqual((yield* Fiber.join(drive)).state, 'cancelled')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

@@ -20,7 +20,7 @@ const server = (db: string) =>
     const context = yield* Layer.build(SqlitePlatform.node({ filename: db }))
     const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin(), linesPlugin(), crash]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
-    const journal = yield* makeJournal({ onEvent: Effect.void }).pipe(Effect.provideContext(context))
+    const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void }).pipe(Effect.provideContext(context))
 
     return { kernel, journal, paused: Deferred.await(paused) }
   })

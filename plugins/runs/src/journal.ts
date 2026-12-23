@@ -427,7 +427,12 @@ export interface Snapshot {
  * signals and an append-only event log. Every write that belongs to a drive is fenced on the claim epoch
  * (`… WHERE epoch = ? RETURNING`; no row → `StaleEpoch`), so a driver superseded by a newer claim cannot commit.
  */
-export const makeJournal = Effect.fn('journal make')(function* (options: { readonly onEvent: Effect.Effect<void> }) {
+export const makeJournal = Effect.fn('journal make')(function* (listeners: {
+  /** After an event is written: watchers read on. */
+  readonly onEvent: Effect.Effect<void>
+  /** After a signal is recorded: the live drives look whether it is theirs. */
+  readonly onSignal: Effect.Effect<void>
+}) {
   const sql = yield* SqlClient.SqlClient
   const now = Clock.currentTimeMillis
 
@@ -489,7 +494,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
     transaction(effect).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(cause => (cause instanceof StaleEpoch ? cause : new JournalError({ operation, message: String(cause) }))),
-      Effect.tap(() => options.onEvent),
+      Effect.tap(() => listeners.onEvent),
     )
 
   return {
@@ -506,7 +511,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
           yield* sql`UPDATE runs SET last_activity_at = ${at} WHERE run_id = ${runId} AND NOT EXISTS (SELECT 1 FROM run_events
               WHERE run_id = ${runId} AND at < ${at} AND json_extract(body, '$._tag') = 'Progress' AND json_extract(body, '$.key') = ${event.key}
                 AND json_extract(body, '$.phase') = ${event.phase})`
-          yield* options.onEvent
+          yield* listeners.onEvent
         }),
       ),
     /** False when the run already exists: `runs.start` is idempotent on `runId`. */
@@ -785,7 +790,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
 
     /** Informational events (activity started or failed) are not fenced: they describe what a driver attempted. */
     appendEvent: (runId: string, body: RunEventBody) =>
-      query('appendEvent')(Effect.flatMap(now, at => insertEvent(runId, at, body))).pipe(Effect.andThen(options.onEvent)),
+      query('appendEvent')(Effect.flatMap(now, at => insertEvent(runId, at, body))).pipe(Effect.andThen(listeners.onEvent)),
 
     events: (filter: { readonly runId?: string | undefined; readonly after: number; readonly limit: number }) =>
       query('events')(
@@ -824,7 +829,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
 
           return rows.length > 0
         }),
-      ),
+      ).pipe(Effect.tap(recorded => (recorded ? listeners.onSignal : Effect.void))),
 
     /** Latches an event for a run not parked on it yet; false when one is already latched, so the first delivery wins. */
     latchEvent: (options: { readonly runId: string; readonly event: string; readonly by: string; readonly data: typeof Schema.Json.Type | undefined }) =>
