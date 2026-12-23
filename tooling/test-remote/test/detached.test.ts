@@ -31,6 +31,14 @@ describe('the plan of a detached run', () => {
     assert.strictEqual(planParts({ files, hosts: [status('busy', 0, times)] }).flatMap(part => part.files).length, 4)
   })
 
+  it('gives a file to the host that recorded it faster, when both are free', () => {
+    const hosts = [status('slow', 2, ['ms 48000 a.test.ts']), status('fast', 2, ['ms 27000 a.test.ts'])]
+    assert.deepStrictEqual(
+      planParts({ files: ['a.test.ts'], hosts }).map(part => part.workerId),
+      ['fast'],
+    )
+  })
+
   it('reads a host under its free-disk floor as full', () => {
     assert.isTrue(parseStatus('one', 'free-disk-mb 900\nmin-disk-mb 3000').diskFull)
     assert.isFalse(status('one', 1).diskFull)
@@ -115,6 +123,8 @@ const parts = {
   verdict: 8,
   files: 5,
   gate: 3,
+  seat: 2,
+  order: 4,
   hosts: 7,
   limits: 4,
   verbs: 7,

@@ -16,6 +16,9 @@ cap=${NOTRECODE_TEST_DETACHED_CAP_SECONDS:-600}
 worker_mb=${NOTRECODE_TEST_DETACHED_WORKER_MB:-900}
 reserve_mb=${NOTRECODE_TEST_DETACHED_RESERVE_MB:-1500}
 starve_seconds=${NOTRECODE_TEST_DETACHED_STARVE_SECONDS:-20}
+# A run of at most this many recorded seconds is short: it goes before longer ones, until one of those waited for the second.
+short_seconds=${NOTRECODE_TEST_DETACHED_SHORT_SECONDS:-240}
+overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-300}
 # A lane is one checkout with its packages. Below the first, no further lane is made; below the second, nothing starts.
 lane_disk_mb=${NOTRECODE_TEST_DETACHED_LANE_DISK_MB:-12000}
 # Below this, a lane nobody used for this many minutes goes; the first one stays, the next run takes it.
@@ -86,15 +89,21 @@ sample_cpu() {
     iostat -n 0 -w 1 | while read -r _ _ idle _; do [[ $idle =~ ^[0-9]+$ ]] && echo "$idle" >"$root/idle"; done
   fi
 }
-# Whole workers this host has room for now: measured idle CPU less the runs too young to show in it, and free memory.
-room() {
-  local idle young=0 id start now mem
-  idle=$(cat "$root/idle" 2>/dev/null || echo 30)
+# Workers of the runs too young to show in a measurement.
+young() {
+  local id start now young=0
   now=$(date +%s)
   for id in $(ids running); do
     start=$(cat "$runs/$id/start" 2>/dev/null || echo "$now")
     [[ $((now - start)) -lt 6 ]] && young=$((young + $(cat "$runs/$id/workers" 2>/dev/null || echo 1)))
   done
+  echo "$young"
+}
+# Whole workers this host has room for now: measured idle CPU and free memory, less the young runs.
+room() {
+  local idle young mem
+  idle=$(cat "$root/idle" 2>/dev/null || echo 30)
+  young=$(young)
   mem=$(( ($(free_mb) - reserve_mb) / worker_mb - young ))
   local cpu=$(( $(cores) * idle / 100 - young ))
   [[ $mem -lt $cpu ]] && cpu=$mem
@@ -114,15 +123,39 @@ ids() {
     [[ $s = "$1" ]] && printf '%s\t%s\n' "$(cat "${d}order")" "$(basename "$d")"
   done | sort -n | cut -f2
 }
-# The fair next run: fewest running workers for its owner, then the owner served longest ago, then submit order.
+# What this host recorded for a run's files, in whole seconds, read once: `durations.tsv` only grows.
+seconds_of() {
+  local dir=$runs/$1 unknown=300
+  case $(cat "$dir/project") in unit) unknown=3;; system | acceptance) unknown=40;; esac
+  if [[ ! -s $dir/seconds ]]; then
+    touch "$root/durations.tsv"
+    # By name, not NR==FNR: a run with no files (a typecheck) would read every recorded time as asked for.
+    awk -F'\t' -v unknown="$unknown" 'FILENAME==ARGV[1]{want[$1]=1;n++;next} $1 in want{ms[$1]=$2} END{for(f in want)s+=(f in ms)?ms[f]/1000:unknown; print int(n?s:unknown)}' "$dir/files" "$root/durations.tsv" >"$dir/seconds"
+  fi
+  cat "$dir/seconds"
+}
+is_short() { [[ $(seconds_of "$1") -le $short_seconds ]]; }
+# A short unit run may start beside the long ones of a host with no room, so nobody waits ten minutes for a one-minute
+# answer. One at a time, and only in memory that is free.
+short_seat() {
+  local r
+  [[ $(cat "$runs/$1/project") = unit ]] && is_short "$1" || return 1
+  for r in $(ids running); do is_short "$r" && return 1; done
+  [[ $(free_mb) -gt $((reserve_mb + worker_mb + $(young) * worker_mb)) ]]
+}
+# The next run: a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
+# rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
 next_run() {
-  local id owner busy r last
+  local id owner busy r last class now
+  now=$(date +%s)
   ids waiting | while read -r id; do
     owner=$(cat "$runs/$id/owner"); busy=0
     for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
     last=$(cat "$root/served/$owner" 2>/dev/null || echo 0)
-    printf '%s\t%s\t%s\t%s\n' "$busy" "$last" "$(cat "$runs/$id/order")" "$id"
-  done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n | head -1 | cut -f4
+    class=2
+    if is_short "$id"; then class=1; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=0; fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$(cat "$runs/$id/order")" "$id"
+  done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
 }
 fingerprint() { git -C "$1" ls-tree -r HEAD | grep -E '(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version)$|	patches/' | cksum; }
 
@@ -261,6 +294,7 @@ drain() {
       oldest=$(( $(cat "$runs/$id/order") / 1000 )); waited=$(( $(date +%s) - oldest ))
       # A machine that is always busy (a gate all night) still serves: one worker at low priority, memory permitting.
       [[ $free -lt 1 && $waited -ge $starve_seconds && $(free_mb) -gt $((reserve_mb + worker_mb)) && $used = " " ]] && free=1
+      [[ $free -lt 1 ]] && short_seat "$id" && free=1
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"

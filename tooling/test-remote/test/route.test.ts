@@ -206,6 +206,18 @@ describe('the requests the detached queue takes', () => {
     )
   })
 
+  it('keeps a short batch in one run however many files it has, and cuts a long one by its recorded seconds', () => {
+    const files = Array.from({ length: 80 }, (_, index) => `${String(index)}.test.ts`)
+    const cut = (seconds: number) =>
+      queuedRuns({ ...unit, typecheck: false, files }, Object.fromEntries(files.map(file => [file, seconds]))).map(run => run.length - 1)
+    assert.deepEqual(cut(1), [80])
+    assert.deepEqual(cut(19), [20, 20, 20, 20])
+    assert.deepEqual(
+      cut(900),
+      Array.from({ length: 80 }, () => 1),
+    )
+  })
+
   it('sends the preflight as its test plan and one run of the static checks, each repeated by --fresh', () => {
     const request = { project: 'preflight', typecheck: false, files: ['a.test.ts'] } as const
     assert.deepEqual(queuedRuns(request), [['unit', 'a.test.ts'], ['preflight']])

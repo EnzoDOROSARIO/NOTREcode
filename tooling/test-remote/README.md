@@ -36,8 +36,9 @@ covers the packages the line can reach, as the landing gate's does.
 ## A run that outlives its caller
 
 `unit`, `system` and `acceptance` with files, `unit --changed`, `typecheck` and `preflight` all run this way: the command submits, waits
-until every run has ended and exits with the first red. If it is cut, the same command again joins the runs it left. More
-than 50 unit files, or 12 system files (36 s each on average), become several runs, so none meets the time limit. A single
+until every run has ended and exits with the first red. If it is cut, the same command again joins the runs it left. A
+batch of unit files over 400 recorded seconds, or of more than 12 system files (36 s each on average), becomes several runs, so none meets
+the time limit; a file with no recorded time counts 8 s. A shorter batch stays one run, which never waits for its own second half. A single
 system file that needs over 10 minutes ends `Incomplete`.
 
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
@@ -50,6 +51,10 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 - **Never "no free slot".** A busy host queues. Each start takes as many workers as measured idle CPU and free memory allow;
   next comes the owner (the workspace) with the fewest running workers, then the one served longest ago. A run that waited
   20 s on a host that never gets idle starts with one worker at low priority.
+- **A short run does not wait behind long ones.** A run of at most 240 seconds, by the times the host recorded
+  (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones, until one of those has waited 5 minutes
+  (`NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS`): that one is next. On a host with no room, one short unit run at a time still starts,
+  with one worker, beside the long ones or a gate, and only while its memory is free. The nightly run never uses the 5 minutes.
 - **Only the difference travels**: a git pack from the newest commit the host has. Commits of this repository are sent, so
   name only hosts of your own. Files `snapshot.ts`'s rules deny are left out. A lane (a checkout with its packages) stays
   on the host, and installs again only when a manifest or the lockfile changed. With under 15 GB of free disk
@@ -60,7 +65,7 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.
-- **A landing gate comes first.** While its lock is held, or a gate elsewhere has a shard here, a host starts one worker at most, or none when memory is short.
+- **A landing gate comes first.** While its lock is held, or a gate elsewhere has a shard here, a host runs one worker, plus one for a short run, or starts none when memory is short.
   Runs that had started before keep their workers.
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
@@ -78,15 +83,25 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 
 ### A narrowed run
 
-`unit --changed` and the preflight take the files `checks.select` picks. It can only say "everything" when the change adds
-or deletes a module, touches the toolchain, or when the workspace's own record knows few files, which is the usual case.
-Then `changed.ts` makes the landing gate's cut (900 recorded seconds): the touched test files, a new one always, the tree
+`unit --changed` first copies main's test map from a host, at most once an hour (`tooling/test-select/fleet-map.ts`), so
+`checks.select` can say which files a change reaches. An agent waits for the answer, so of those files it runs:
+
+- the tree rules, once (`tooling/tree-rules/test/tree-rules.test.ts`, the verdicts of `node --run tree:check`);
+- the tree guards the change touches: a guard recorded to read or import a changed file, an edited guard, and a guard with no recorded
+  input when the change is in its own package;
+- the touched test files, then the closest tests, up to 60 recorded seconds, and no single file over 30.
+
+The last lines name every file left out and why, and the landing gate still runs every guard. **A guard that reads the tree in a
+child process has no recorded input: outside its own package only the gate runs it.** The preflight answers for the gate, so it
+keeps every guard and takes the gate's 900 recorded seconds.
+
+`checks.select` can still only say "everything" when the change touches the toolchain, or when no host gave a map and the
+workspace's own record knows few files. Then `changed.ts` makes the landing gate's cut (900 recorded seconds): the touched test files, a new one always, the tree
 guards, the tests of a touched package and the tests that import a changed module by name. Unlike the gate it does not
 fill the budget with files nothing connects to the change. **A test that reaches the change only through other modules, in
 another package, is left to the unit run on main.** The verdict says so: `Green (narrowed)`, then a last line with the
 files that ran, the files left and why. `wait <id>` prints that line too. The 40 changes landed before 2026-12-23 need 66
-to 292 of 3,104 unit files this way. Above 600 files `--changed` refuses and says to name them; the preflight cuts to the
-gate's budget instead.
+to 292 of 3,104 unit files this way.
 
 ## Every system file on main
 

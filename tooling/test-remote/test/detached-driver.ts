@@ -7,7 +7,8 @@ import { testRemote } from '../client.ts'
 /**
  * The client of `detached-stub.sh` in one process: a Node start for each of its commands was most of what the stub cost.
  * A line on stdin says that `$STUB/ask` holds a command: the number of its words, the words, then the environment,
- * each ended by a NUL. Its output goes to `$STUB/out` and `$STUB/err`, and its exit code to the `$STUB/answer` pipe.
+ * each ended by a NUL. Its output goes to `$STUB/out` and `$STUB/err`, its exit code to `$STUB/code`, and then a line to the
+ * `$STUB/answer` pipe.
  */
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -36,7 +37,8 @@ const program = Effect.gen(function* () {
     )
     yield* fs.writeFileString(`${stub}/out`, said.out)
     yield* fs.writeFileString(`${stub}/err`, said.err)
-    yield* fs.writeFileString(`${stub}/answer`, `${String(code)}\n`)
+    yield* fs.writeFileString(`${stub}/code`, String(code))
+    yield* fs.writeFileString(`${stub}/answer`, '\n')
   })
 
   yield* (yield* Stdio.Stdio).stdin.pipe(Stream.decodeText, Stream.splitLines, Stream.runForEach(answer))

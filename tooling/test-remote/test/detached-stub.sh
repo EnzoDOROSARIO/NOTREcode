@@ -14,9 +14,11 @@ T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; done; return 1; }
+# The process that serves a host's queue has ended: the next submit starts one with its own switches.
+drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; }
 finish() {
-  touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"; [ -z "${driver:-}" ] || kill "$driver"; local h
-  for h in a b; do for _ in $(seq 1 100); do [ -d "$T/$h/d" ] || break; (exec 9>"$T/$h/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; done
+  touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"; [ -z "${driver:-}" ] || kill "$driver"
+  drained a; drained b
   rm -rf "$T"
 }
 trap finish EXIT
@@ -69,18 +71,18 @@ for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t
 mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
 git init -q -b main . && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
 export PATH=$T/bin:$PATH NOTRECODE_TEST_DETACHED_ROOT='$HOME/d' NOTRECODE_TEST_DETACHED_STARVE_SECONDS=0
-export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
+export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
 hosts() { export NOTRECODE_TEST_REMOTE_WORKERS=$1; }
 client() { node "$HERE/tooling/test-remote/main.ts" "$@" 2>"$T/err"; }
 # Both pipes are held open here, so neither side waits for the other to open one.
 mkfifo "$T/asks" "$T/answer"; exec 5<>"$T/answer" 6<>"$T/asks"
 node "$HERE/tooling/test-remote/test/detached-driver.ts" <&6 >/dev/null 2>"$T/driver" 5>&- 6>&- & driver=$!
 remote() {
-  local r
   { printf '%s\0' "$#" "$@"; env -0; } >"$T/ask"; echo >&6
-  until read -r -t 1 r <&5; do kill -0 "$driver" 2>/dev/null || { cat "$T/driver" >&2; return 99; }; done
+  # The line only wakes this shell: a read whose second ends inside the line loses what it had, so the code is in a file.
+  until read -r -t 1 _ <&5; do kill -0 "$driver" 2>/dev/null || { cat "$T/driver" >&2; return 99; }; done
   [ "$1" = submit ] && cp "$T/err" "$T/err.submit"
-  cat "$T/out"; return "$r"
+  cat "$T/out"; return "$(cat "$T/code")"
 }
 ran() { grep -c "$1" "$T/ran" 2>/dev/null || true; }
 
@@ -137,19 +139,53 @@ kill -0 $held; alive=$?; touch "$T/go"; wait $held; rc=$?; rm "$T/go"
 check "it holds through every wait that ends first, and answers once" '[ $alive = 0 ] && [ $rc = 0 ] && grep -q "^Green: 1 files" "$T/held"'
 fi
 
-if want gate; then
-hosts a=a
 # The stand-in gate lives until a line reaches its pipe.
-mkfifo "$T/gate-ends"; (read -r _ <>"$T/gate-ends") & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; echo '// HOLD gate' >t/hold.test.ts
+gate_starts() { mkfifo "$T/gate-ends"; (read -r _ <>"$T/gate-ends") & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; }
+gate_ends() { echo >"$T/gate-ends"; wait $gate; gate=; rm -r "$T/gate" "$T/gate-ends"; }
+if want gate; then
+hosts a=a; gate_starts; echo '// HOLD gate' >t/hold.test.ts
 id=$(remote submit unit t/hold.test.ts); other=$(remote submit unit t/three.test.ts); until_file "$T/a/d/runs/$id/pid"
 touch "$T/go"; remote wait "$id" 20 >/dev/null; remote wait "$other" 20 >/dev/null; rc=$?; rm "$T/go"
 at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
 check "beside a landing gate one worker runs and the next waits for it" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ "$(at "$other" picked)" -ge "$(at "$id" ended)" ]'
-echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
+drained a; echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
 check "and none while the memory is short" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
-remote stop "$id" >/dev/null; rm -r "$T/gate"
-free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); echo >"$T/gate-ends"; wait $gate; gate=
+remote stop "$id" >/dev/null; drained a; mv "$T/gate" "$T/was-gate"
+free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); mv "$T/was-gate" "$T/gate"; gate_ends
 check "a shard of a gate on another host counts as a gate, and a dead one's file does not" '! echo "$free" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
+fi
+
+if want seat; then
+hosts a=a; gate_starts
+# One long run holds the gate's one worker; a short one starts beside it, a second long one does not.
+printf 't/hold.test.ts\t900000\nt/three.test.ts\t900000\n' >>"$T/a/d/durations.tsv"; echo '// HOLD seat' >t/hold.test.ts
+long=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$long/pid"; other=$(remote submit unit t/three.test.ts)
+none=$(remote submit unit t/two.test.ts); out=$(remote wait "$none" 10); rc=$?
+check "a short run starts beside a long one while a gate runs, and a long one does not" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$long/state")" = running ] && [ "$(cat "$T/a/d/runs/$other/state")" = waiting ]'
+echo '// HOLD short' >t/one.test.ts; short=$(remote submit unit t/one.test.ts); until_file "$T/a/d/runs/$short/pid"
+echo '// second short' >t/two.test.ts; none=$(remote submit unit t/two.test.ts)
+# Its recorded seconds are read when the queue first weighs it: before that, "not started" would say nothing.
+until_file "$T/a/d/runs/$none/seconds"; remote wait "$none" 1 >/dev/null; rc=$?
+check "and only one short run has that seat" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$none/pid" ]'
+touch "$T/go"; for id in "$long" "$short" "$other" "$none"; do remote wait "$id" 20 >/dev/null; done; rm "$T/go"; gate_ends
+fi
+
+if want order; then
+# Each run is submitted with no process to serve it, so all three wait when the order is asked for.
+hosts a=a; mkdir -p "$T/a/d"
+# Said again before each case: a run writes the few milliseconds it really took.
+times() { printf 't/one.test.ts\t500000\nt/two.test.ts\t2000\nt/three.test.ts\t700000\n' >>"$T/a/d/durations.tsv"; }
+queue() { NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit "$@"; }
+serve() { local v; for v in "$T"/a/d/host-*.sh; do :; done; env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" NOTRECODE_TEST_DETACHED_LANES=1 "$@" bash "$v" drain; }
+times; long=$(queue unit t/one.test.ts); short=$(queue unit t/two.test.ts); serve
+at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
+check "a run of few recorded seconds overtakes a longer one that came first" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
+times; echo '// again' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
+check "but not one that waited past the bound" '[ "$(at "$long" picked)" -lt "$(at "$short" picked)" ]'
+times; echo '// third' >t/two.test.ts; first=$(queue unit t/three.test.ts); second=$(queue unit t/one.test.ts --fresh); serve
+check "two long ones keep their order" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
+times; echo '// fourth' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); echo nightly-main >"$T/a/d/runs/$long/owner"; short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
+check "and the nightly run gives way however long it waited" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
 fi
 
 if want hosts; then

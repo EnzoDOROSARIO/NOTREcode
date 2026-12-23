@@ -99,12 +99,17 @@ export const planParts = (input: {
   /** Seconds a host needs for one recorded second; 1 when unknown. */
   readonly slowness?: ReadonlyMap<string, number> | undefined
 }): ReadonlyArray<Part> => {
-  const seconds = (file: string) => {
+  const mean = (file: string) => {
     const known = input.hosts.flatMap(host => host.durations.get(file) ?? [])
     return known.length === 0 ? unknownFileSeconds : known.reduce((sum, ms) => sum + ms, 0) / known.length / 1000
   }
+  // What this host recorded, when it did: one host needs up to twice the other's time for the same file.
+  const secondsOn = (host: HostStatus, entry: { readonly file: string; readonly seconds: number }) => {
+    const ms = host.durations.get(entry.file)
+    return ms === undefined ? entry.seconds * slow(host) : ms / 1000
+  }
   const sized = input.files
-    .map(file => ({ file, seconds: seconds(file) }))
+    .map(file => ({ file, seconds: mean(file) }))
     .sort((left, right) => right.seconds - left.seconds || (left.file < right.file ? -1 : 1))
   const total = sized.reduce((sum, entry) => sum + entry.seconds, 0)
   const wanted = Math.max(1, Math.ceil(total / secondsPerWorker))
@@ -124,10 +129,10 @@ export const planParts = (input: {
     .slice(0, wanted)
   for (const entry of sized) {
     let best = lanes[0]
-    for (const lane of lanes) if (best === undefined || lane.end + entry.seconds * slow(lane.host) < best.end + entry.seconds * slow(best.host)) best = lane
+    for (const lane of lanes) if (best === undefined || lane.end + secondsOn(lane.host, entry) < best.end + secondsOn(best.host, entry)) best = lane
     if (best === undefined) return []
     best.files.push(entry.file)
-    best.end += entry.seconds * slow(best.host)
+    best.end += secondsOn(best.host, entry)
   }
 
   return input.hosts.flatMap(host => {

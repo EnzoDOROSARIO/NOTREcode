@@ -48,9 +48,10 @@ node --run test:remote -- typecheck
 
 `--changed` asks `checks.select` (the selector the landing's affected gate uses) which unit files the stack since
 `fork_point(@ | main@origin)` must run; an empty answer sends only the
-typecheck. When the workspace's record cannot answer (a new module, a toolchain file, a workspace that ran only a few
-tests), it runs the touched tests, the tree guards and the tests nearest the change, and the last line says how many
-files were left to the unit run on main, and why. A change that reaches more than 600 files is refused: name the files. `--typecheck` runs the whole-repository typecheck beside the tests. Unit files and the typecheck wait in a queue
+typecheck. It reads main's test map from a host and runs the tree rules, the tree guards the change touches, the
+touched tests and about a minute of the closest ones; the last lines name what was left to the landing gate, and why. When no
+map can answer (a toolchain file, no host with a map), it runs the touched tests, every tree guard and the tests nearest the
+change, and counts the rest. `--typecheck` runs the whole-repository typecheck beside the tests. Unit files and the typecheck wait in a queue
 on the hosts and survive a cut command: run the same command again to join them
 ([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)).
 A host paused on this installation's

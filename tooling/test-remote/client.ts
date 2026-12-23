@@ -51,22 +51,22 @@ const selectFailure = (failure: { readonly message: string; readonly hint?: stri
 
 /** `--changed`: the unit files the workspace's change needs, and what was left out of them. */
 const selectChanged = Effect.fn('remote tests select')(function* (input: { readonly request: TestRequest; readonly root: string }) {
-  const changed = yield* ChangedFiles.of({ root: input.root, over: 'refuse' }).pipe(Effect.mapError(selectFailure))
+  const changed = yield* ChangedFiles.of({ root: input.root, guards: 'touched' }).pipe(Effect.mapError(selectFailure))
   const chosen = fromSelection({ request: input.request, files: changed.files })
   yield* Console.error(chosen.note)
 
-  return { request: chosen.request, left: changed.left }
+  return { request: chosen.request, left: changed.left, seconds: changed.seconds }
 })
 
 /** The preflight's test plan: the unit files the change needs, cut as a landing gate cuts them, plus every tree guard. */
 const gatePlan = Effect.fn('remote tests preflight plan')(function* (root: string) {
-  const { files: selected, left } = yield* ChangedFiles.of({ root, over: 'cut' }).pipe(Effect.mapError(selectFailure))
+  const { files: selected, left, seconds } = yield* ChangedFiles.of({ root, guards: 'all' }).pipe(Effect.mapError(selectFailure))
   const picked = TestSelectCore.treeGuardsIn(selected)
   const guards = picked.length > 0 ? picked : TestSelectCore.treeGuardsIn(yield* TestSelectCore.unitFiles(root).pipe(Effect.mapError(selectFailure)))
   const files = [...new Set([...selected, ...guards])]
   const note = `[preflight] the gate's test plan: ${String(files.length)} unit files, ${String(guards.length)} of them tree guards`
 
-  return { files, guards, note, left }
+  return { files, guards, note, left, seconds }
 })
 
 /** Every static landing check and the gate's test plan, on the line merged onto main@origin: the tree its stamp names. */
@@ -83,7 +83,7 @@ const preflight = Effect.fn('remote tests preflight')(function* (input: { readon
   const files = yield* PreflightStamp.present({ root, tree: identity.tree, files: plan.files })
   if (files.length < plan.files.length)
     yield* Console.error(`[preflight] ${String(plan.files.length - files.length)} of them no longer exist on main@origin and are left out`)
-  const code = yield* detached({ runs: queuedRuns({ ...input.request, files }), note: plan.left, merged: identity }).pipe(
+  const code = yield* detached({ runs: queuedRuns({ ...input.request, files }, plan.seconds), note: plan.left, merged: identity }).pipe(
     Effect.catchTag('NoHostTakesIt', none =>
       runHere({ request: input.request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal: false, root }),
     ),
@@ -115,11 +115,11 @@ const run = Effect.fn('test:remote')(function* (words: ReadonlyArray<string>) {
   const { changed, ...asked } = parsedRequest
   if (asked.report !== undefined) return yield* detached({ report: asked.report, fresh: asked.fresh === true })
   if (asked.project === 'preflight') return yield* preflight({ request: asked, root })
-  const { request, left } = changed ? yield* selectChanged({ request: asked, root }) : { request: asked, left: undefined }
+  const { request, left, seconds } = changed ? yield* selectChanged({ request: asked, root }) : { request: asked, left: undefined, seconds: {} }
   if (request.project === 'none' && !request.typecheck) return 0
   const allowed = yield* Config.String('NOTRECODE_TEST_REMOTE_ALLOW_LOCAL').pipe(Config.withDefault(''))
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: allowed })
-  const code = yield* detached({ runs: queuedRuns(request), note: left }).pipe(
+  const code = yield* detached({ runs: queuedRuns(request, seconds), note: left }).pipe(
     Effect.catchTag('NoHostTakesIt', none => runHere({ request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal, root })),
   )
   if (left !== undefined) yield* Console.log(left)

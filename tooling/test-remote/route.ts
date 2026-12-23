@@ -14,8 +14,9 @@ export const usage = [
   '       node --run test:remote -- typecheck [--allow-local]',
   '       node --run test:remote -- preflight [--fresh]',
   '',
-  '--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin); when the record cannot',
-  '               answer, the tree guards and the tests nearest the change, and the last line says how many were left to main',
+  "--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin), from main's test map:",
+  '               the tree rules, the guards the change touches and the closest tests, about a minute of them; the last lines',
+  '               name what is left to the landing gate',
   '--typecheck    the whole-repository typecheck too, beside the tests',
   '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
   'Test files, the typecheck and the preflight wait in a queue on the hosts (`run`, below) and survive a cut command; the same',
@@ -140,23 +141,49 @@ export const fromSelection = (input: { readonly request: TestRequest; readonly f
 }
 
 /**
- * A run ends at the host's 10-minute limit; this many files stay under it on one worker beside a gate. Measured on
- * 2026-12-23 (cachyos, load 19): such a worker got through 63 unit files of a tooling change in 577 s, and a run of 150
- * was cut. A system file takes 36 s on average (757 recorded files, median 20 s), so twelve are about 7 minutes.
+ * A run ends at the host's 10-minute limit; this much recorded time stays under it on one worker beside a gate, and a batch
+ * under it is one run, whatever its file count: a second one would wait for the first. A file with no recorded time counts
+ * 8 s, so 50 of them are one run. Measured on 2026-12-23 (cachyos, load 19): such a worker got through 63 unit files of a
+ * tooling change in 577 s. A system file takes 36 s on average (757 recorded files, median 20 s), so twelve are about 7 minutes.
  */
-const filesPerRun = { unit: 50, system: 12, acceptance: 12 }
+const secondsPerRun = 400
+const unknownSeconds = 8
+const heavyFilesPerRun = 12
+
+/** Recorded seconds per test file, as `durations.ts` reads them. */
+type Seconds = Readonly<Record<string, number>>
+
+const bySeconds = (files: ReadonlyArray<string>, seconds: Seconds): ReadonlyArray<ReadonlyArray<string>> => {
+  const runs: Array<Array<string>> = []
+  let left = 0
+  for (const file of files) {
+    const known = seconds[file]
+    // Starting a file costs about a second beside what Vitest records for it.
+    const cost = known === undefined ? unknownSeconds : known + 1
+    const run = runs.at(-1)
+    if (run === undefined || cost > left) {
+      runs.push([file])
+      left = secondsPerRun - cost
+    } else {
+      run.push(file)
+      left -= cost
+    }
+  }
+
+  return runs
+}
 
 /** Test files as runs of the detached queue. */
-const testRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
+const testRuns = (request: TestRequest, seconds: Seconds): ReadonlyArray<ReadonlyArray<string>> => {
   const { project } = request
-  if (project === 'none' || project === 'preflight') return Array.chunksOf(request.files, filesPerRun.unit).map(chunk => ['unit', ...chunk])
+  if (project === 'system' || project === 'acceptance') return Array.chunksOf(request.files, heavyFilesPerRun).map(chunk => [project, ...chunk])
 
-  return Array.chunksOf(request.files, filesPerRun[project]).map(chunk => [project, ...chunk])
+  return bySeconds(request.files, seconds).map(run => ['unit', ...run])
 }
 
 /** The runs of the detached queue that answer this request. */
-export const queuedRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
-  const runs = [...testRuns(request), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
+export const queuedRuns = (request: TestRequest, seconds: Seconds = {}): ReadonlyArray<ReadonlyArray<string>> => {
+  const runs = [...testRuns(request, seconds), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
 
   return request.fresh === true ? runs.map(run => [...run, '--fresh']) : runs
 }
