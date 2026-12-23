@@ -6,7 +6,7 @@
 # part. A part builds its own scratch origin and lander, so parts run side by side; with no part named, all run in turn.
 set -u
 MC=${1:?pass the main-check entry}
-PARTS="config lander base-status turns reruns limit new-code stopped"
+PARTS="config lander base-status turns reruns limit new-code stopped voids"
 PART=${2:-}
 if [ -z "$PART" ]; then rc=0; for p in $PARTS; do echo "# $p"; bash "$0" "$MC" "$p" || rc=1; done; exit $rc; fi
 case " $PARTS " in *" $PART "*) ;; *) echo "no part $PART; the parts: $PARTS" >&2; exit 64 ;; esac
@@ -19,6 +19,8 @@ finish() {
   echo "pass=$pass fail=$fail"
   [ "$fail" = 0 ] && [ "$pass" -gt 0 ]; exit
 }
+# A lander exports where its own store is: the default place here is under $T, or a check would write into the real one.
+unset NOTRECODE_CACHE_DIR LANDER_CACHE_ENV
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$T/origin.git"
 git init -q -b main "$T/src"
@@ -93,7 +95,7 @@ fs.writeFileSync(out, process.env.STUB_RERUN_LOG ? fs.readFileSync(process.env.S
 console.log('RERAN quiet-box')
 process.exitCode = Number(process.env.STUB_RERUN_RC ?? 0)
 JS
-mkdir -p "$T/src/x" && : >"$T/src/x/a.test.ts" && : >"$T/src/x/b.test.ts"
+mkdir -p "$T/src/x" "$T/src/y" && : >"$T/src/x/a.test.ts" && : >"$T/src/x/b.test.ts" && : >"$T/src/x/half.test.ts" && : >"$T/src/x/k.test.ts" && : >"$T/src/x/late.test.ts" && : >"$T/src/y/b.test.ts"
 cp "$SETUPDIR/land-git.sh" "$SETUPDIR/give-way.sh" "$T/src/tooling/land-queue/"
 git -C "$T/src" add -A && git -C "$T/src" commit -q -m one && git -C "$T/src" push -q "$T/origin.git" main
 MAIN=$(git -C "$T/src" rev-parse HEAD)
@@ -419,7 +421,8 @@ if [ "$PART" = new-code ]; then
 # --- A landing that changes main-check while it runs (2026-12-23: the process that checked 3b447b57 looped on with the
 # code from before the rerun and the even split had landed).
 mkdir -p "$T/tool/tooling/land-queue" "$T/tool/tooling/land-shard"; ln -s "$SETUPDIR/../../node_modules" "$T/tool/node_modules"
-cp "$SETUPDIR"/{main-check,conf,lead-notice,system-deferred}.ts "$T/tool/tooling/land-queue/"; cp "$SETUPDIR/../land-shard/runner.ts" "$T/tool/tooling/land-shard/"
+cp "$SETUPDIR"/{main-check,conf,lead-notice,system-deferred,pass-voids}.ts "$T/tool/tooling/land-queue/"; cp "$SETUPDIR/../land-shard/runner.ts" "$T/tool/tooling/land-shard/"
+ln -s "$SETUPDIR/../cache" "$T/tool/tooling/cache"
 moving() { # moving <hold>: a main-check from the copy, held in its unit run; the next push leaves its mark meanwhile
   rm -f "$1.started" "$1.release"
   (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" STUB_UNIT_HOLD="$1" $REAL_NODE "$T/tool/tooling/land-queue/main-check.ts" >"$T/out3" 2>&1) & units=$!
@@ -466,5 +469,65 @@ for shell in bash zsh; do
 done
 advance after; run3 landq3.conf
 check "the next start checks main at once" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && ! grep -q "NOT STARTED" "$T/out3"'
+fi
+
+if [ "$PART" = voids ]; then
+# --- A red on main ends the stored pass of its file on every landing host (pass-voids.ts). lander1 keeps its store in the
+# default place, lander2 where its cache env says, as the two real landers do; `$T/lander2-down` makes lander2 unreachable.
+# No host reruns a red here (STUB_RERUN_RC=75), so each one stays, until the last case.
+rm -f "$MARK"; export STUB_UNIT_LOG=$T/unit.log FAKE_SHARD_RC=1 STUB_RERUN_RC=75
+printf 'NOTRECODE_CACHE_DIR=%s\n' "$L/store2" >"$L/cache.env"
+{ cat "$L/lander.conf"; echo "LANDER_CACHE_ENV=$L/cache.env"; } >"$L/lander2.conf"
+cat >"$L/bin/ssh" <<EOF
+#!/usr/bin/env bash
+echo "ssh \$*" >>"$T/calls3"
+case " \$* " in *" lander2-alias "*) [ -e "$T/lander2-down" ] && exit 255 ;; esac
+for last; do :; done
+case "\$last" in *task-cache*) [ -e "$T/kill-main-check" ] && { bash -c "\$last" >/dev/null; kill -9 \$PPID; exit 1; } ;; esac
+exec bash -c "\$last"
+EOF
+node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq5.conf" --fleet "$T/fleet3" --state "$T/state" --repo "$T/push.git" --checkout "$T/fleet3" \
+  --main-check "$MC" --main-check-wt "$L/mcwt" --main-check-out "$L/out" --main-check-notify "$T/main-red.log" \
+  --host "lander1,ssh=lander-alias,config=$L/lander.conf" --host "lander2,ssh=lander2-alias,config=$L/lander2.conf" >/dev/null
+OWED=$T/fleet3/main-check/voids.pending
+void_of() { grep -rl "\"task\":\"vitest-void $2\"" "$1" 2>/dev/null | wc -l | tr -d ' '; }  # void_of <store> <test file>
+S1=$T/.cache/notrecode/task-cache S2=$L/store2
+told() { echo "$(grep -c "VOID-PENDING lander2" "$T/main-red.log") $(grep -c "VOID-DONE lander2" "$T/main-red.log")"; }  # started, stopped
+advance halfred; reds "$STUB_UNIT_LOG" 'x/half.test.ts > a > b=wrong'; FAKE_SHARD_RC=75; run3 landq5.conf
+check "an INCOMPLETE run voids nothing, whatever reds its log names" 'grep -q "INCOMPLETE after 2 attempts" "$T/out3" && [ "$(void_of "$S1" x/half.test.ts)" = 0 ] && [ "$(void_of "$S2" x/half.test.ts)" = 0 ] && [ ! -s "$OWED" ]'
+rm -f "$MARK"; advance cuthalf; FAKE_SHARD_RC=77; export STUB_NOT_RUN=x/k.test.ts; run3 landq5.conf; unset STUB_NOT_RUN
+check "nor does a run its total limit cut" 'grep -q "${NEW:0:12}: CUT at the total limit" "$T/out3" && [ "$(void_of "$S1" x/half.test.ts)" = 0 ] && [ "$(void_of "$S2" x/half.test.ts)" = 0 ] && [ ! -s "$OWED" ]'
+rm -f "$MARK"; : >"$T/lander2-down"
+advance red; reds "$STUB_UNIT_LOG" 'x/a.test.ts > a > b=wrong' 'x/a.test.ts > a > c=wrong' 'y/b.test.ts > d=wrong'; FAKE_SHARD_RC=1; run3 landq5.conf
+check "one red of a complete run voids its file on the host that answers, in the store its gates read" 'grep -q "3 red" "$T/out3" && [ "$(void_of "$S1" x/a.test.ts)" = 1 ] && [ "$(void_of "$S1" y/b.test.ts)" = 1 ]'
+check "the host that did not answer stays owed, loudly, in the log and the notify log" '[ "$(void_of "$S2" x/a.test.ts)" = 0 ] && [ "$(grep -c lander2 "$OWED")" = 2 ] && ! grep -q lander1 "$OWED" && grep -q "WARNING main-check: void NOT written on lander2.*x/a.test.ts y/b.test.ts" "$T/out3" && [ "$(told)" = "1 0" ]'
+advance again; reds "$STUB_UNIT_LOG" 'y/b.test.ts > d=wrong'; FAKE_SHARD_RC=1; run3 landq5.conf
+check "a host that already owes adds no second line to the notify log, only to main-check's own" 'grep -q "WARNING main-check: void NOT written on lander2" "$T/out3" && [ "$(told)" = "1 0" ]'
+rm -f "$T/lander2-down"
+advance later; : >"$STUB_UNIT_LOG"; FAKE_SHARD_RC=75; run3 landq5.conf
+check "the next main-check writes what is owed, even when its own run is incomplete" '[ "$(void_of "$S2" x/a.test.ts)" = 1 ] && [ "$(void_of "$S2" y/b.test.ts)" = 1 ] && [ ! -s "$OWED" ] && ! grep -q "void NOT written" "$T/out3"'
+check "the notify log gets one line when the host stops owing" '[ "$(told)" = "1 1" ]'
+rm -f "$MARK"; rm -rf "$S2"; : >"$S2"
+advance full; reds "$STUB_UNIT_LOG" 'x/a.test.ts > a > b=wrong'; FAKE_SHARD_RC=1; run3 landq5.conf
+check "a host that answers but cannot store the void is owed it too" 'grep -q "WARNING main-check: void NOT written on lander2" "$T/out3" && [ "$(grep -c x/a.test.ts "$OWED")" = 1 ] && [ "$(told)" = "2 1" ]'
+# lander2 comes back after its owed void has outlived every pass it covers (pass-voids.test.ts has the exact moment).
+rm -f "$S2" "$MARK"
+node -e 'console.log([Date.now() - (72 * 60 + 6) * 60_000, "lander2", "x/a.test.ts"].join("\t"))' >"$T/old"; cp "$T/old" "$OWED"
+advance old; echo "      Tests  5 passed (5)" >"$STUB_UNIT_LOG"; FAKE_SHARD_RC=0; run3 landq5.conf
+check "an owed void older than any servable pass is dropped unwritten, and said so" 'grep -q "void no longer needed on lander2.*x/a.test.ts" "$T/out3" && [ "$(void_of "$S2" x/a.test.ts)" = 0 ] && [ ! -s "$OWED" ] && [ "$(told)" = "2 2" ]'
+# Killed after the hosts stored the void and before main-check read it back.
+: >"$T/kill-main-check"
+advance killed; reds "$STUB_UNIT_LOG" 'x/k.test.ts > a=wrong'; FAKE_SHARD_RC=1; run3 landq5.conf
+check "a main-check killed before the read-back leaves the whole owed list" '[ "$(cat "$T/rc3")" != 0 ] && [ "$(grep -c x/k.test.ts "$OWED")" = 2 ] && [ -d "$MCD/.lock" ]'
+rm -f "$T/kill-main-check"; cp "$OWED" "$T/owed-before"
+mv "$MCD/.lock" "$T/dead-lock"; mkdir "$MCD/.lock"; echo $$ >"$MCD/.lock/pid"; run3 landq5.conf
+check "a second main-check beside a live one touches nothing that is owed" 'cmp -s "$OWED" "$T/owed-before" && [ ! -s "$T/out3" ]'
+rm -rf "$MCD/.lock"; mv "$T/dead-lock" "$MCD/.lock"
+echo "      Tests  5 passed (5)" >"$STUB_UNIT_LOG"; FAKE_SHARD_RC=0; run3 landq5.conf
+check "the next one clears the killed one's lock and pays what it owed" '[ "$(void_of "$S1" x/k.test.ts)" = 1 ] && [ "$(void_of "$S2" x/k.test.ts)" = 1 ] && [ ! -s "$OWED" ] && [ ! -e "$MCD/.lock" ] && [ "$(told)" = "2 2" ]'
+# A red voids too, although its rerun is green, and so does a red only the rerun finds.
+reds "$STUB_UNIT_LOG" 'x/late.test.ts > waits=late'; reds "$T/rerun.log" 'y/b.test.ts > found=wrong'; export STUB_RERUN_LOG=$T/rerun.log STUB_RERUN_RC=1
+rm -rf "$S1"; advance latevoid; FAKE_SHARD_RC=1; run3 landq5.conf
+check "a red that is green alone still ends the stored passes, and a red the rerun finds does too" 'grep -q "FLAKY main-check ${NEW:0:12}: .*: x/late.test.ts > waits$" "$T/out3" && [ "$(void_of "$S1" x/late.test.ts)" = 1 ] && [ "$(void_of "$S1" y/b.test.ts)" = 1 ]'
 fi
 finish

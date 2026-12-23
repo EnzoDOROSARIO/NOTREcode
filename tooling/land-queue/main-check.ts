@@ -5,6 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Runner } from '../land-shard/runner.ts'
 import { QueueConfRules, type QueueHost } from './conf.ts'
 import { LeadNotice } from './lead-notice.ts'
+import { PassVoids } from './pass-voids.ts'
 import { type DeferredList, SystemDeferred } from './system-deferred.ts'
 
 /**
@@ -42,6 +43,10 @@ import { type DeferredList, SystemDeferred } from './system-deferred.ts'
  *                              starts before it. `--static-only` and `--deferred-system` go on. The log names the commits
  *                              left unchecked, and the first start after that time checks the newest main
  * The lander's clone, test map, known reds and PATH come from its lander.conf.
+ *
+ * A red also voids the file's stored pass on every `host` line's result cache (`pass-voids.ts`), so no gate serves a pass
+ * main contradicts. A host that does not read the void back stays owed in `main-check/voids.pending`, and every later start
+ * writes it again. An incomplete run voids nothing.
  *
  * `--static-only` (`landq.sh base-status`, started by the consumer when main's tip has no base-status record): the
  * static steps alone on main's tip, niced, in `<main_check_wt>-static`, and that sha's record. A landing gate on the
@@ -576,6 +581,81 @@ const program = Effect.gen(function* () {
         }
       })
 
+    /** Whole or not at all: a main-check killed here leaves the earlier file, never half of one. */
+    const replace = (file: string, text: string) =>
+      Effect.andThen(fs.writeFileString(`${file}.${String(process.pid)}`, text), fs.rename(`${file}.${String(process.pid)}`, file))
+
+    /**
+     * Ends the stored passes of `files` on every landing host, with what an earlier run still owes. A host that does not
+     * read a void back keeps it owed in `voids.pending`. The log names each one; the notify log, which wakes people, gets
+     * one line when a host starts to owe and one when it stops (`voids.told` holds the hosts it named).
+     */
+    const voidPasses = (files: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const owedFile = path.join(outDir, 'voids.pending')
+        const toldFile = path.join(outDir, 'voids.told')
+        const now = yield* Clock.currentTimeMillis
+        const hosts = parsed.hosts.map(QueueConfRules.host)
+        const fresh = files.flatMap(file => hosts.map(host => ({ host: host.name, file, at: now })))
+        const earlier = PassVoids.parse(yield* readText(owedFile)).filter(item => hosts.some(host => host.name === item.host))
+        const owed = PassVoids.owed({ voids: [...earlier, ...fresh], now })
+        // Owed before the first write: a main-check that dies here leaves them to the next one.
+        if (earlier.length > 0 || owed.length > 0) yield* replace(owedFile, PassVoids.format(owed))
+        const left = yield* Effect.forEach(
+          hosts,
+          host =>
+            Effect.gen(function* () {
+              const mine = owed.filter(item => item.host === host.name)
+              if (mine.length === 0) return []
+              const lines = yield* PassVoids.linesOf(mine)
+              const answer = yield* exec(
+                'ssh',
+                [
+                  '-o',
+                  'ConnectTimeout=8',
+                  '-o',
+                  'BatchMode=yes',
+                  '-o',
+                  'ServerAliveInterval=30',
+                  host.ssh,
+                  `. ${QueueConfRules.quote(host.config)} && export PATH=$LANDER_PATH:$PATH && {\n${PassVoids.script}\n}`,
+                ],
+                { cwd: fleetPath, stdin: lines.stdin },
+              )
+
+              return lines.unproven(answer.stdout)
+            }),
+          { concurrency: 'unbounded' },
+        )
+        const unproven = left.flat()
+        const proven = owed.filter(item => !unproven.includes(item))
+        // Read again: what another main-check added while this one wrote stays owed.
+        if (proven.length > 0) yield* replace(owedFile, PassVoids.format(PassVoids.without(PassVoids.parse(yield* readText(owedFile)), proven)))
+
+        const told = (yield* readText(toldFile)).split('\n').filter(name => hosts.some(host => host.name === name))
+        const lines: Array<string> = []
+        for (const { name } of hosts) {
+          const late = unproven.filter(item => item.host === name).map(item => item.file)
+          const done = proven.filter(item => item.host === name).map(item => item.file)
+          const old = earlier.filter(item => item.host === name && !owed.some(kept => kept.host === name && kept.file === item.file))
+          if (done.length > 0) yield* Console.log(`main-check: stored passes voided on ${name}: ${done.join(' ')}`)
+          if (old.length > 0)
+            yield* Console.log(
+              `main-check: void no longer needed on ${name}, every pass it covers is too old to serve: ${old.map(item => item.file).join(' ')}`,
+            )
+          if (late.length > 0)
+            yield* Console.log(
+              `WARNING main-check: void NOT written on ${name}: its gates may still serve a stored pass of ${late.join(' ')}; the next main-check writes it again`,
+            )
+          if (late.length > 0 && !told.includes(name))
+            lines.push(`VOID-PENDING ${name} may still serve a stored pass of ${late.join(' ')}; later ones only in main-check.log`)
+          if (late.length === 0 && told.includes(name)) lines.push(`VOID-DONE ${name} serves no pass that main has seen red`)
+        }
+        if (lines.length === 0) return
+        if (notify !== '') yield* fs.writeFileString(notify, lines.map(line => `${clockMinutes(now)} ${line}\n`).join(''), { flag: 'a' }).pipe(Effect.ignore)
+        yield* replace(toldFile, [...new Set(unproven.map(item => item.host))].map(name => `${name}\n`).join(''))
+      })
+
     const cleanup = Effect.gen(function* () {
       const names = yield* fs.readDirectory(outDir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
       const mtimeOf = (name: string) =>
@@ -968,13 +1048,16 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
      * 3b447b57 (2026-12-23) had started before the rerun and the even split landed, and looped on without them.
      */
     const ownCode = Effect.map(
-      Effect.forEach(['main-check.ts', 'conf.ts', 'lead-notice.ts', 'system-deferred.ts', '../land-shard/runner.ts'], name =>
-        readText(path.join(import.meta.dirname, name)),
+      Effect.forEach(
+        ['main-check.ts', 'conf.ts', 'lead-notice.ts', 'system-deferred.ts', 'pass-voids.ts', '../cache/voids.ts', '../land-shard/runner.ts'],
+        name => readText(path.join(import.meta.dirname, name)),
       ),
       texts => texts.join('\n'),
     )
     const startedAs = yield* ownCode
 
+    // What an earlier run could not write goes first: an incomplete run below must not keep it waiting.
+    yield* voidPasses([])
     while (yield* fs.exists(pending)) {
       if ((yield* ownCode) !== startedAs) {
         yield* Console.log("main-check: a landing changed main-check itself; this one ends and the consumer's next start checks main with the new code")
@@ -1067,6 +1150,11 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
       const total = trimTrailingNewlines(yield* readText(path.join(outDir, 'total')))
       if (total === '') continue
 
+      // One red of a complete run is enough, a time limit too: a void can only make a gate run the file. Before the map,
+      // whose install may fail, and before the rerun.
+      const firstRun = yield* parseReds('failing-ids')
+      if (firstRun.reds.length > 0) yield* voidPasses(PassVoids.filesOf(firstRun.reds))
+
       const mapScript = [
         `O=${QueueConfRules.quote(mout)}; W=${QueueConfRules.quote(mwt)}; T=$LANDER_TEST_MAP; mkdir -p "$T" && [ -s "$O/dependencies.json" ]`,
         `  && { [ ! -s "$T/dependencies.json" ] || ! grep -q -- --newer "$W/tooling/test-select/merge-record.ts" 2>/dev/null`,
@@ -1085,7 +1173,6 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
       for (const line of installed.stdout.split('\n').filter(text => text.startsWith('durations ')))
         yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
 
-      const firstRun = yield* parseReds('failing-ids')
       if (firstRun.reds.length === 0 && total.includes('failed')) {
         yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), '')
         yield* Console.log(`main-check ${sha.slice(0, 12)}: summary says failed but no test id was read (${total}); known reds kept`)
@@ -1093,6 +1180,8 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
       }
 
       const { reds, flaky } = firstRun.reds.length === 0 ? { reds: [], flaky: [] } : yield* rerunReds(sha, firstRun, deadline)
+      const found = reds.filter(id => !firstRun.reds.includes(id))
+      if (found.length > 0) yield* voidPasses(PassVoids.filesOf(found))
       const now = yield* Clock.currentTimeMillis
       yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), reds.map(id => `${id}\n`).join(''))
       const systemReds = (yield* readText(systemRedsBaseline)).split('\n').filter(line => line !== '')

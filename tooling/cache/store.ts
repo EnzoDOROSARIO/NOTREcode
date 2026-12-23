@@ -81,6 +81,8 @@ const signerFromSeed = (input: { readonly name: string; readonly seed: string })
 
 export interface Store {
   readonly name: string
+  /** This host's own disk: the only place a void is read from (`voids.ts`). */
+  readonly local: boolean
   readonly get: (key: string) => Effect.Effect<Option.Option<Entry>, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
   /** Keep one entry, and say whether it was kept: a full disk, a refusal or a timeout answers `false`, never an error. */
   readonly put: (entry: Entry) => Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
@@ -92,11 +94,15 @@ export interface Store {
   readonly del: (key: string) => Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
 }
 
+/** Where a local store keeps a key, below its directory. */
+const localPath = (key: string) => `${key.slice(0, 2)}/${key}.json`
+
 /** One file per key under `<dir>/<first two hex>/<key>.json`, written through a temporary name so a reader never sees half. */
 const localStore = (dir: string): Store => {
-  const fileOf = (path: Path.Path, key: string) => path.join(dir, key.slice(0, 2), `${key}.json`)
+  const fileOf = (path: Path.Path, key: string) => path.join(dir, localPath(key))
   return {
     name: `local:${dir}`,
+    local: true,
     get: key =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -146,6 +152,7 @@ const httpStore = (input: {
   const urlOf = (key: string) => `${input.url.replace(/\/+$/u, '')}/v8/artifacts/${key}?slug=${encodeURIComponent(input.team)}`
   return {
     name: `http:${input.url}`,
+    local: false,
     get: key =>
       Effect.gen(function* () {
         const client = yield* HttpClient.HttpClient
@@ -237,4 +244,4 @@ const lookup = Effect.fn('cache lookup')(function* (input: {
 })
 
 /** Signing, the two backends and the trusted lookup, in one namespace. */
-export const Stores = { sign, verify, generateSigner, signerFromSeed, localStore, httpStore, lookup } as const
+export const Stores = { sign, verify, generateSigner, signerFromSeed, localStore, localPath, httpStore, lookup } as const

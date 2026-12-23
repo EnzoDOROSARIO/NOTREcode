@@ -20,6 +20,7 @@ const parts = [
   ['limit', 'ends at its total limit and never calls what did not run green'],
   ['new-code', 'leaves the next commit to a new process once its own code changed'],
   ['stopped', 'ends its run on the lander when it is stopped itself'],
+  ['voids', 'ends the stored passes of a red file on every landing host'],
 ] as const
 
 // Side by side: each part mostly waits for the processes it starts. One part takes up to 20 s on an idle machine and

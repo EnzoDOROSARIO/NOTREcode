@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Console, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Clock, Console, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { PassVoids } from '../../land-queue/pass-voids.ts'
 import { ShardPlan } from '../../land-shard/shard-plan.ts'
 import type { CacheContext } from '../cache.ts'
 import { runVitest } from '../run-unit.ts'
@@ -505,6 +506,66 @@ export default defineConfig({
         }),
       ).pipe(Effect.provide(layer)),
     // Two real Vitest runs.
+    120_000,
+  )
+
+  it.live(
+    'end with one red on main: the next gate runs the file, on the host that earned the pass and on the one that copied it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-void-' })
+          const file = 'machine.test.ts'
+          // The wrong pass: what decides this test lies outside the checkout, where no trace looks.
+          const machine = path.join(home, 'machine.txt')
+          yield* fs.writeFileString(machine, 'good')
+          const repo = yield* fixture({
+            [file]: `${imports}test('the machine is good', async () => expect(await read(${JSON.stringify(machine)})).toBe('good'))\n`,
+            'fine.test.ts': `import { expect, test } from 'vitest'\ntest('fine', () => expect(1).toBe(1))\n`,
+          })
+          const local = (name: string) => Stores.localStore(path.join(home, name))
+          const earner: CacheContext = { ...repo.context, stores: [local('earner')] }
+          const copier: CacheContext = { ...repo.context, stores: [local('copier'), { ...local('earner'), local: false, put: () => Effect.succeed(false) }] }
+          const first = yield* runVitest({ context: earner, filters: [] })
+          assert.deepStrictEqual([first.failed, first.stored], [[], 2], first.notes.join(' | '))
+          yield* fs.writeFileString(machine, 'bad')
+          assert.deepStrictEqual(yield* missing(earner), [], 'the wrong pass is served')
+          assert.deepStrictEqual(yield* missing(copier), [], 'and copied by the other host')
+
+          // What main-check sends each host, run by a real shell over that host's own cache settings.
+          const voidOn = (store: string, at: number) =>
+            Effect.gen(function* () {
+              const item = { host: store, file, at }
+              const lines = yield* PassVoids.linesOf([item])
+              yield* fs.writeFileString(path.join(home, 'cache.env'), `NOTRECODE_CACHE_DIR=${path.join(home, store)}\n`)
+              yield* fs.writeFileString(path.join(home, 'lines'), lines.stdin)
+              yield* fs.writeFileString(
+                path.join(home, 'send.sh'),
+                `LANDER_CACHE_ENV=${path.join(home, 'cache.env')}\n{\n${PassVoids.script}\n} <${path.join(home, 'lines')} >${path.join(home, 'answer')}\n`,
+              )
+              yield* sh(home, 'bash', ['send.sh'])
+              assert.deepStrictEqual(lines.unproven(yield* fs.readFileString(path.join(home, 'answer'))), [], 'the host reads the void back')
+              assert.deepStrictEqual(lines.unproven(''), [item], 'silence proves nothing')
+            })
+          const now = yield* Clock.currentTimeMillis
+          yield* voidOn('earner', now)
+          assert.deepStrictEqual(yield* missing(earner), [file], 'only the red file runs again')
+          assert.deepStrictEqual(yield* missing(copier), [], 'a void holds on the host it was written on')
+          yield* voidOn('copier', now)
+          assert.deepStrictEqual(yield* missing(copier), [file], 'the copy keeps its own time, so the void covers it')
+          const gate = yield* runVitest({ context: copier, filters: [] })
+          assert.deepStrictEqual([gate.failed, gate.hits, gate.ran], [[file], 1, 1], 'the next gate runs it and is red')
+
+          // Two clocks: a pass newer than the void by less than the margin stays ended.
+          yield* voidOn('earner', now - 4 * 60_000)
+          assert.deepStrictEqual(yield* missing(earner), [file])
+          yield* voidOn('earner', now - 6 * 60_000)
+          assert.deepStrictEqual(yield* missing(earner), [], 'a pass clearly newer than the void is served')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Two real Vitest runs over two small files.
     120_000,
   )
 

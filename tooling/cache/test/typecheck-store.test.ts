@@ -61,6 +61,7 @@ const meetingStore = Effect.fn('meeting store')(function* (width: number) {
   const kept: Array<Entry> = []
   const store: Store = {
     name: 'meeting',
+    local: true,
     get: () => Effect.succeed(Option.none()),
     put: entry =>
       Effect.gen(function* () {
@@ -97,6 +98,7 @@ describe('the passes a typecheck stores', () => {
       const uploading = yield* Deferred.make<number>()
       const hanging: Store = {
         name: 'http:hanging',
+        local: false,
         get: () => Effect.succeed(Option.none()),
         put: () => Effect.andThen(Deferred.succeed(uploading, kept.length), Effect.never),
         del: () => Effect.succeed(false),

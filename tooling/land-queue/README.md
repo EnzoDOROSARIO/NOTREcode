@@ -190,6 +190,12 @@ flags, or from an explicit variable. A missing file or key is an error that name
    with the commits left unchecked, once per new commit; the consumer's first tick after that time checks the newest main.
    The key is read before each run, so it needs no restart, and one already going ends. A value that is no time holds
    nothing and warns. `MAIN_CHECK_IGNORE_PAUSE=1` runs now.
+   A red of a complete run ends that file's stored passes on every `host` line (`pass-voids.ts`, `tooling/cache/README.md`
+   Keys 4): the void goes over ssh into the store that host's `lander.conf` names and is read back. A host that does not
+   return it is named in a `WARNING` and kept in `main-check/voids.pending`, which the next main-check writes first; after
+   three days every pass it covers is too old to serve, so it is dropped. The notify log gets one `VOID-PENDING` line when a
+   host starts to owe and one `VOID-DONE` when it stops. An incomplete run ends nothing. One red of a complete run is
+   enough, a time limit whose rerun is green too: a flaky one costs its file one more run per host.
    `test/main-check.system.test.ts` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
    `main-system.ts` is the nightly `system` project on main: it runs
    `node --run test:remote -- system --nightly-main --report <fleet>/main-system/report.json` on main's tip from its own

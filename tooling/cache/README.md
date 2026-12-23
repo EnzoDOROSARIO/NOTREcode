@@ -55,7 +55,10 @@ ended and its passes are stored.
    module read while it loaded counts for every later file of that worker.
 4. An index entry per file and toolchain lists the closures it passed under, so a checkout with no record of its own (a
    fresh clone, another host's shard) finds the pass too. The index is only a hint: the pass key hashes every path. A red
-   on the same inputs voids the pass, a pass older than three days runs again, and a `system` file is never cached.
+   on the same inputs voids the pass, a pass older than three days runs again, and a `system` file is never cached. A red
+   of a complete full run on main also ends every stored pass of that file, whatever its inputs (`voids.ts`): main-check
+   writes the void into each landing host's own store, and a pass is served again only once it is more than five minutes
+   newer, so two hosts' clocks cannot revive it. A void is unsigned: it can only make a file run.
 5. `typecheck` is keyed per unit instead of per tree: a workspace package whose own sources and whose dependencies'
    sources did not move is skipped, and the units that moved run through one `tsrs` call over their include directories
    (`run typecheck`, `tooling/cache/packages.ts`). The `outside` unit covers every tsconfig include directory no package
@@ -86,7 +89,8 @@ ended and its passes are stored.
    store, in `<dir>-unsigned`: those passes serve later runs without `--trust signed`, never a gate.
 
 One limit of that key, not claimed as covered: what a shared module reads inside a test and then keeps in memory is charged
-to the first file that made it read. main-check runs every file with `--no-read`, which is what finds such a pass.
+to the first file that made it read. main-check runs every file and never reads the store, so its red ends such a pass.
+What it runs on is the first host that answers: a pass wrong on the other platform alone lives until it is three days old.
 
 ## Measured
 

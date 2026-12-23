@@ -1,9 +1,10 @@
-import { Clock, Effect, Option } from 'effect'
+import { Effect, Option } from 'effect'
 import type { Links } from '@notrecode/project-checks/tracked-links'
 import { closureParts } from './closure.ts'
 import type { Installed } from './installed.ts'
 import { digest, type Tree } from './inputs.ts'
 import { type Entry, type Signer, type Store, Stores, type Trust, type TrustedKeys } from './store.ts'
+import { Voids } from './voids.ts'
 
 /**
  * One test file's pass, found without a record in the checkout that asks. A pass is stored with the closure its own run
@@ -30,8 +31,6 @@ interface Shelf {
 export type Scopes = readonly [string, ...ReadonlyArray<string>]
 
 const keptClosures = 4
-/** A test that reads the date is a pass about that day: past this age every file runs again, whatever its inputs. */
-const maxAgeMillis = 3 * 24 * 60 * 60 * 1000
 const separator = ''
 const everythingLine = '* '
 
@@ -125,7 +124,7 @@ const redKeyOf = (key: string) => digest(['vitest red v5', key])
 
 /**
  * The pass this tree already has for `file`; `None` as well when the same inputs once went red in a scope this caller
- * reads: a verdict that goes both ways is no verdict.
+ * reads: a verdict that goes both ways is no verdict. Nor is a pass served that a red on main voided on this host.
  */
 const find = Effect.fn('cache pass find')(function* (input: {
   readonly shelf: Shelf
@@ -136,11 +135,11 @@ const find = Effect.fn('cache pass find')(function* (input: {
   readonly listing: (folder: string) => Effect.Effect<string>
   readonly installed: Installed
 }) {
-  const now = yield* Clock.currentTimeMillis
+  const servable = yield* Voids.servable({ stores: input.shelf.stores, file: input.file })
   for (const lines of yield* closuresOf(input)) {
     const keys = yield* passKeysOf({ ...input, closure: closureOf(lines) })
     const passes = yield* Effect.forEach(keys, key => Stores.lookup({ ...input.shelf, key }))
-    const pass = passes.flatMap(Option.toArray).find(({ entry }) => now - Date.parse(entry.at) <= maxAgeMillis)
+    const pass = passes.flatMap(Option.toArray).find(({ entry }) => servable(entry.at))
     if (pass === undefined) continue
     const reds = yield* Effect.forEach(keys, key => Effect.flatMap(redKeyOf(key), red => Stores.lookup({ ...input.shelf, key: red })))
 
