@@ -296,8 +296,11 @@ const deviceDocumentOf = (model: { readonly layout: Layout; readonly preset: str
 const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch="${panel}"]` : `[data-wb-tab="${panel}"]`)
 
 /** The focus an open runs: the panel's tab, then on a desktop the view's first field once drawn (a phone's keyboard would cover it). */
-const focusOpened = (panel: string, phone: boolean) =>
-  phone ? FocusSelector.make({ selector: tabSelector(panel, phone) }) : FocusSelector.make({ selector: tabSelector(panel, phone), opened: panel })
+const focusOpened = (panel: string, phone: boolean, reopen = false) =>
+  FocusSelector.make({
+    selector: phone && reopen ? `[data-wb-body="${panel}"]` : tabSelector(panel, phone),
+    ...(!phone || reopen ? { opened: panel } : {}),
+  })
 
 /**
  * A dock's width resize and its stacked groups' resize ride the splitter gesture under negative paths, so the FSM needs
@@ -848,7 +851,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const message = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
     const key = identity(message)
     const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
-    const existing = key === undefined ? docked : Object.values(model.layout.panels).find(panel => identity(panel) === key)
+    // A keyless view can still be reopened by id. Keep its dock and focus its search on every open.
+    const named = message.panel === undefined ? undefined : model.layout.panels[message.panel]
+    const reuse = named?.kind === message.kind && identity(named) === undefined && registry.kind(message.kind)?.instanceKey !== undefined
+    const existing = key === undefined ? (reuse ? named : docked) : Object.values(model.layout.panels).find(panel => identity(panel) === key)
     const moved =
       existing === undefined || message.to === undefined || message.move !== true
         ? model.layout
@@ -865,14 +871,15 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
       const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
       const shown = retarget ? Layouts.retargetPanel(kept, { panel: existing.id, params }) : kept
-      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone)])
+      // On a phone the switcher can be closed. An explicit reopen can still focus the search in the visible body.
+      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone, reuse)])
     }
     const into = openTarget(model)
     const aside = message.beside === true && !model.phone && into !== undefined ? into : undefined
     const destination = message.to ?? (aside === undefined ? undefined : { _tag: 'Edge' as const, group: aside, edge: 'right' as const })
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
-    const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
+    const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : named
     if (message.preview === true && !model.phone) {
       const previewTab = group?.panels.map(id => model.layout.panels[id]).find(panel => panel?.preview === true && panel.pinned !== true)
       if (previewTab?.kind === message.kind)
