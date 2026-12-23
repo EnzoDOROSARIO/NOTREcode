@@ -4668,6 +4668,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
   const facts = {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
+    opened: model.opened,
     draft: model.draft,
     draftReplaces: model.draftReplaces,
     draftCaret: model.draftCaret ?? null,

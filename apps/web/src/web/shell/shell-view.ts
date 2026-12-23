@@ -447,7 +447,8 @@ export const makeShellView = (options: ShellViewOptions) => {
       },
       landing: (): Content | null => (threadId === '' && isCurrent ? landingThreads(h, model) : null),
       // The panel's three regions: settled by `resolveSlot` over the panel's own items, keyed by tab and thread so two
-      // tabs keep their own plugin items' state.
+      // tabs keep their own plugin items' state. The composer's own node is keyed by its mount instead: a new thread's
+      // first send gives the thread an id, and the field the person types in must stay (`ThreadPanelModel.composerMount`).
       region: (
         name: ThreadRegionName,
         core: Readonly<Record<string, () => Content | null>>,
@@ -485,6 +486,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 }
               : regionWhen(name),
           key: `${panel}:${threadId}`,
+          frame: name === ThreadRegions.composer ? `${panel}:${item.composerMount}` : undefined,
           core,
           onItemEvent,
         })

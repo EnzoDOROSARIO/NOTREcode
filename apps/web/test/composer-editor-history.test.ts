@@ -55,6 +55,25 @@ describe('the composer keeps its own Undo and Redo', () => {
     assert.isNull(chip(field))
   })
 
+  it('a sent draft leaves the front of the field alone: the caret and Undo of the words typed after it stay', () => {
+    const field = editor('')
+    field.textContent = 'Hello'
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'o' }))
+    typeAtEnd(field, 'n')
+    typeAtEnd(field, 'e')
+    field.setSelectionRange(6, 6)
+    field.sentDraft = { count: 1, text: 'Hello' }
+    field.value = 'ne'
+    assert.deepStrictEqual([field.value, field.selectionStart], ['ne', 1])
+    press(field, { key: 'z', metaKey: true })
+    assert.strictEqual(field.value, '', 'Undo takes the words back and never returns the sent draft')
+    press(field, { key: 'z', metaKey: true })
+    assert.strictEqual(field.value, '')
+    field.value = 'Hello again'
+    field.sentDraft = { count: 1, text: 'Hello' }
+    assert.strictEqual(field.value, 'Hello again', 'the sent draft is dropped once')
+  })
+
   it('the browser’s own history input (a phone’s shake, the Edit menu) steps the same history', () => {
     const field = editor('see @Image1 now')
     backspaceChip(field)

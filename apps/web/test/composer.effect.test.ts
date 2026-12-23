@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive } from '@notrecode/threads/web/composer-component'
+import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive, reported } from '@notrecode/threads/web/composer-component'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '@notrecode/threads/web/composer-tray-component'
 import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
@@ -20,6 +20,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busyEnter: 'queue',
   scope: '',
   threadId: 't1',
+  opened: 0,
   draft: '',
   draftReplaces: 0,
   recalling: false,
@@ -265,7 +266,7 @@ describe('the composer reports what the person does', () => {
 })
 
 describe('the draft the thread view draws back', () => {
-  const model = { facts: facts(), draft: 'ab', echoes: ['a', 'ab'] }
+  const model = { facts: facts(), draft: 'ab', echoes: ['a', 'ab'], sent: null, gone: { count: 0, text: '' } }
 
   it('a late echo of the person’s own typing leaves the field alone', () => {
     const next = receive(model, facts({ draft: 'a' }))
@@ -273,8 +274,37 @@ describe('the draft the thread view draws back', () => {
     assert.deepStrictEqual(next.echoes, ['ab'])
   })
 
+  it('a draw of some other fact, with the draft the field already took in, leaves the letter typed since alone', () => {
+    const caughtUp = receive(model, facts({ draft: 'ab' }))
+    const typed = { ...caughtUp, draft: 'abc', echoes: ['abc'] }
+    const drawn = receive(typed, facts({ draft: 'ab', busy: true }))
+    assert.strictEqual(drawn.draft, 'abc')
+    assert.deepStrictEqual(drawn.echoes, ['abc'], 'the letter is still on its way up')
+  })
+
   it('the drawn draft catching up clears the echoes', () => {
     assert.deepStrictEqual(receive(model, facts({ draft: 'ab' })).echoes, [])
+  })
+
+  it('a new thread getting its id leaves the words typed since the send alone; another thread brings its own draft', () => {
+    const typing = { ...model, facts: facts({ threadId: '' }) }
+    assert.strictEqual(receive(typing, facts({ threadId: 't1', draft: 'a' })).draft, 'ab')
+    assert.strictEqual(receive({ ...model, facts: facts({ threadId: 't1' }) }, facts({ threadId: 't2', opened: 1, draft: 'a' })).draft, 'a')
+    const unsent = { ...model, facts: facts({ threadId: '' }) }
+    assert.strictEqual(receive(unsent, facts({ threadId: 't2', opened: 1, draft: 'a' })).draft, 'a', 'an unsent new thread stays behind')
+  })
+
+  it('a send empties the field of what it sent only: words typed before the draw came stay and go up', () => {
+    const typing = { ...model, draft: 'sent next', echoes: ['sent n', 'sent next'], sent: 'sent' }
+    const emptied = receive(typing, facts({ draftReplaces: 1 }))
+    assert.strictEqual(emptied.draft, ' next')
+    assert.strictEqual(emptied.typed, ' next')
+    assert.strictEqual(reported(emptied, { value: 'sent next!', gone: 0 }), ' next!', 'the field had not given the sent draft up yet')
+    assert.strictEqual(reported(emptied, { value: 'sent next!', gone: 1 }), 'sent next!', 'it had: the person typed the same words again')
+    // The thread view's late draws of the sent draft with those words behind it are echoes, never the field's text again.
+    assert.strictEqual(receive(emptied, facts({ draftReplaces: 1, draft: 'sent next' })).draft, ' next')
+    assert.strictEqual(receive({ ...typing, draft: 'sent' }, facts({ draftReplaces: 1 })).typed, undefined)
+    assert.strictEqual(receive({ ...typing, sent: null }, facts({ draftReplaces: 1 })).draft, '', 'a command empties the whole field')
   })
 
   it('any other draft — a command typed it, a send cleared it — replaces the field', () => {
@@ -290,7 +320,7 @@ describe('the draft the thread view draws back', () => {
   })
 
   it('a word typed and taken back is not brought back by the draws in between', () => {
-    const typed = { facts: facts({ draft: 'a' }), draft: 'a', echoes: ['ab', 'a'] }
+    const typed = { ...model, facts: facts({ draft: 'a' }), draft: 'a', echoes: ['ab', 'a'] }
     const unrelated = receive(typed, facts({ draft: 'a', busy: true }))
     assert.strictEqual(receive({ ...typed, ...unrelated }, facts({ draft: 'ab', busy: true })).draft, 'a')
   })
@@ -321,7 +351,7 @@ describe('the draft the thread view draws back', () => {
     Effect.gen(function* () {
       const panel = 'p-typed-early'
       const s = yield* opened(panel, { threadId: '' })
-      const next = facts({ threadId: 't2' })
+      const next = facts({ threadId: 't2', opened: 1 })
       drawComposerFacts({ panel, facts: next, typed: false })
       s.fireElement(Editor, field, 'draft-input', { value: 'early' }).emitted(ComposerEvents.Typed({ value: 'early' }))
       s.subscription('facts', ComposerMessage.Received({ facts: next }))
@@ -333,11 +363,29 @@ describe('the draft the thread view draws back', () => {
     Effect.gen(function* () {
       const panel = 'p-typed-over'
       const s = yield* opened(panel, { draft: 'sent' })
-      const next = facts({ threadId: 't2', draft: 'kept ' })
+      const next = facts({ threadId: 't2', opened: 1, draft: 'kept ' })
       drawComposerFacts({ panel, facts: next, typed: false })
       s.fireElement(Editor, field, 'draft-input', { value: 'sentx' }).emitted(ComposerEvents.Typed({ value: 'kept x' }))
       s.subscription('facts', ComposerMessage.Received({ facts: next }))
       s.expect(field).toHaveValue('kept x')
+    }),
+  )
+
+  // Both the send's empty draft and the field's own count take the sent text off: together they must do it once.
+  it.effect.each([
+    { name: 'other words', sent: 'sent', field: 'sent next', kept: ' next' },
+    { name: 'the sent text again', sent: 'a', field: 'aa', kept: 'a' },
+  ])('a key pressed after a send, before the field heard that it was emptied, keeps only what follows the sent draft: $name', given =>
+    Effect.gen(function* () {
+      const panel = `p-typed-after-send-${given.sent}`
+      const s = yield* opened(panel)
+      s.fireElement(Editor, field, 'draft-input', { value: given.sent, gone: 0 }).emitted(ComposerEvents.Typed({ value: given.sent }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      const next = facts({ draftReplaces: 1 })
+      drawComposerFacts({ panel, facts: next, typed: false })
+      s.fireElement(Editor, field, 'draft-input', { value: given.field, gone: 0 }).emitted(ComposerEvents.Typed({ value: given.kept }))
+      s.subscription('facts', ComposerMessage.Received({ facts: next }))
+      s.expect(field).toHaveValue(given.kept)
     }),
   )
 })

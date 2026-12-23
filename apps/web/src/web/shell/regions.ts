@@ -210,6 +210,11 @@ export interface RegionOptions {
   /** The instance key: two regions of one slot draw two instances. */
   readonly key: string
   /**
+   * The key of the region's own node, when it outlives `key`: the shell's content stays mounted while the plugins' items,
+   * keyed by `key`, are drawn anew. Default `key`.
+   */
+  readonly frame?: string | undefined
+  /**
    * The shell's own content by core item id. Called only when the id resolved, so a plugin that replaced it takes its
    * place; a thunk whose own gate is shut (`filled`, a phone, an open overlay) returns null and draws nothing.
    */
@@ -260,7 +265,7 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
     // Keyed: a sibling that comes before it (the folded WebMCP strip in the status bar) would otherwise redraw the region
     // and mount every item again, reopening their reads and streams.
     return h.div
-      .key(`region:${input.name}:${input.key}`)
+      .key(`region:${input.name}:${input.frame ?? input.key}`)
       .class(styles.contents)
       .attr('data-ui-region', input.name)
       .children(

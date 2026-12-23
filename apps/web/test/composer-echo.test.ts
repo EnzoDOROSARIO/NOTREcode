@@ -36,6 +36,7 @@ describe('composer keystroke facts', () => {
       const base: ComposerFacts = {
         scope: '',
         threadId: 't1',
+        opened: 0,
         draft: 'a',
         draftReplaces: 0,
         recalling: false,

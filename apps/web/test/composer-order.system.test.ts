@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Where the composer sits in the document: first on the new-thread page, so Tab reaches the draft before the first-run
  * card (R13-N); after the timeline once the thread has messages, as Slack's and Linear's composers follow what they
  * answer, with a "Jump to composer" skip link (GitHub's "Skip to content") at the top. Sending the first message moves
- * it and keeps the focus and caret in the draft. Screenshots under `apps/web/artifacts/polish/pp12-order/`.
+ * it and keeps the field itself: its focus, the words typed while the thread is created, the caret and Undo. Screenshots under `apps/web/artifacts/polish/pp12-order/`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -44,12 +44,32 @@ describe('web: the composer follows the timeline once a thread has messages', ()
             assert.isFalse(yield* composerAfterTimeline(page), 'the new-thread page puts the composer first')
             yield* Effect.promise(() => page.locator('#message-draft').click())
             yield* Effect.promise(() => page.keyboard.type(`Hello (${viewport.name})`))
+            const sentFrom = yield* Effect.promise(() => page.locator('#message-draft').elementHandle())
             yield* pressKey(page, 'Enter')
+            // Typed on while the first send creates the thread, with the caret left inside the word.
+            yield* Effect.promise(() => page.keyboard.type('next'))
+            yield* pressKey(page, 'ArrowLeft')
+            yield* pressKey(page, 'ArrowLeft')
             yield* seeText(page, '#messages', `Answered (${viewport.name}).`)
             assert.isTrue(yield* composerAfterTimeline(page), 'a thread with messages puts the composer after the timeline')
             assert.isTrue(yield* focusInDraft(page), 'the first send keeps the focus in the draft')
-            yield* Effect.promise(() => page.keyboard.type('next'))
-            yield* seeText(page, '#message-draft', 'next')
+            assert.isTrue(
+              yield* Effect.promise(() => page.evaluate(field => field?.isConnected === true && field.id === 'message-draft', sentFrom)),
+              'the first send keeps the field itself',
+            )
+            yield* Effect.promise(() => page.keyboard.type('X'))
+            assert.strictEqual(
+              yield* Effect.promise(() => composerValue(page.locator('#message-draft'))),
+              'neXxt',
+              'the words typed meanwhile and the caret are where the person left them',
+            )
+            yield* pressKey(page, 'ControlOrMeta+z')
+            yield* pressKey(page, 'ControlOrMeta+z')
+            assert.strictEqual(
+              yield* Effect.promise(() => composerValue(page.locator('#message-draft'))),
+              '',
+              'Undo still takes back what was typed before the thread had an id',
+            )
 
             const skip = page.getByRole('button', { name: 'Jump to composer' })
             yield* Effect.promise(() => skip.focus())

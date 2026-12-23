@@ -20,6 +20,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busyEnter: 'queue',
   scope: '',
   threadId: 't1',
+  opened: 0,
   draft: '',
   draftReplaces: 0,
   recalling: false,

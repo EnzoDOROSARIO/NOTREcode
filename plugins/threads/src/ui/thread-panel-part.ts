@@ -177,6 +177,11 @@ export const ThreadPanelModel = Schema.Struct({
   titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, opened: Schema.String })),
   /** The queued message whose Move to thread… picker is open, or null. */
   queuePicking: Schema.NullOr(Schema.String),
+  /**
+   * Which composer the panel holds: the next one with each other thread it is asked to show (`showThread`), the same one
+   * when its new thread gets an id, so the field keeps its focus, caret and Undo history through the first send.
+   */
+  composerMount: Schema.Number,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -496,6 +501,7 @@ const init = (): ThreadPanelStep => {
       contextShown: true,
       titleDraft: null,
       queuePicking: null,
+      composerMount: 0,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -695,6 +701,7 @@ export const showThread = (
     dropping: false,
     titleDraft: null,
     queuePicking: null,
+    composerMount: thread.threadId === model.threadView.threadId ? model.composerMount : model.composerMount + 1,
     columnWidth: readColumnWidth(),
   }
 }

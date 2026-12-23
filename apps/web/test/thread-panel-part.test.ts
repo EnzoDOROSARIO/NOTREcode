@@ -49,6 +49,21 @@ describe('thread panel part', () => {
     assert.isNull(other.model.threadView.mirrored, "another thread's answer changes nothing")
   })
 
+  // A panel keyed its composer by thread, so a new thread's first send took the field, its focus and its Undo away.
+  it('a new thread that gets its id keeps its composer; another thread, or the next new one, gets its own', () => {
+    const draft = onThread('', '')
+    const created = ThreadPanelPart.update(
+      draft,
+      toView(ThreadViewMessage.CreatedThread({ threadId: 't1', title: 'Fix login', text: 'Fix login', correlationId: 'c1', posted: false })),
+    ).model
+    assert.strictEqual(created.threadView.threadId, 't1')
+    assert.strictEqual(created.composerMount, draft.composerMount)
+    const another = showThread(created, { threadId: 't2', title: 'Other', choice: undefined, runId: '' })
+    const next = showThread(created, { threadId: '', title: '', choice: undefined, runId: '' })
+    assert.notStrictEqual(another.composerMount, created.composerMount)
+    assert.notStrictEqual(next.composerMount, created.composerMount)
+  })
+
   it('a started turn resets the run control to that run', () => {
     const model = parkedRun(onThread('t1', 'Fix login'))
     const next = ThreadPanelPart.update(model, toView(ThreadViewMessage.StartedRun({ runId: 'run-2' })))

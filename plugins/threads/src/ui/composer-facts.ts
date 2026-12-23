@@ -12,6 +12,8 @@ export const ComposerFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
   threadId: Schema.String,
+  /** How many threads this tab opened (`ThreadViewModel.opened`): a new thread that gets its id is still the same open. */
+  opened: Schema.Number,
   draft: Schema.String,
   /** How many times the thread view replaced the draft outside the field's typing: a send cleared it, a command typed it. */
   draftReplaces: Schema.Number,
@@ -35,6 +37,7 @@ export type ComposerFacts = typeof ComposerFacts.Type
 const emptyFacts: ComposerFacts = {
   scope: '',
   threadId: '',
+  opened: 0,
   draft: '',
   draftReplaces: 0,
   recalling: false,
@@ -50,6 +53,7 @@ const emptyFacts: ComposerFacts = {
 const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.scope === right.scope &&
   left.threadId === right.threadId &&
+  left.opened === right.opened &&
   left.draftReplaces === right.draftReplaces &&
   left.draftCaret === right.draftCaret &&
   left.recalling === right.recalling &&

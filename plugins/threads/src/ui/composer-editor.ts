@@ -159,6 +159,8 @@ export class ComposerEditor extends HTMLElement {
   #current: DraftState = { value: '', selection: [0, 0] }
   /** The last step recorded is a word being typed: the next letter joins it, as a browser's Undo groups typing. */
   #typingWord = false
+  /** How many sent drafts the field gave up (`sentDraft`); every draft it reports says so. */
+  #gone = 0
   /** The selection when the edit under way began: where Undo puts the caret back. */
   #before: readonly [number, number] | null = null
 
@@ -226,6 +228,31 @@ export class ComposerEditor extends HTMLElement {
     this.#typingWord = false
     this.#current = { value: next, selection: [end, end] }
     if (this.#focused()) this.setSelectionRange(end, end)
+  }
+
+  /**
+   * A send went through: the field gives up the draft that was sent and keeps the words typed after it, with their caret
+   * and Undo history. Set before `value`, which then finds the field as it wants it.
+   */
+  set sentDraft(sent: { readonly count: number; readonly text: string }) {
+    if (sent.count === this.#gone) return
+    this.#gone = sent.count
+    const value = this.value
+    if (sent.text !== '' && value !== sent.text && value.startsWith(sent.text)) this.#dropSent(sent.text, value.slice(sent.text.length))
+  }
+
+  #dropSent(sent: string, next: string) {
+    const after = (at: number) => Math.max(0, at - sent.length)
+    const [start, end] = this.#readSelection()
+    this.#render(next, nothingKept, start === end ? after(end) : next.length)
+    this.#undo = this.#undo
+      .filter(state => state.value.startsWith(sent))
+      .map(state => ({ value: state.value.slice(sent.length), selection: [after(state.selection[0]), after(state.selection[1])] }))
+    // The last letters before the send and the first ones after it are one word to the history: Undo stops between them.
+    if (this.#undo[0]?.value !== '') this.#undo.unshift({ value: '', selection: [0, 0] })
+    this.#redo = []
+    this.#current = { value: next, selection: [after(start), after(end)] }
+    this.setSelectionRange(after(start), after(end))
   }
 
   /**
@@ -783,7 +810,7 @@ export class ComposerEditor extends HTMLElement {
     if (this.#composing) return
     this.#normalize()
     this.#record(event instanceof InputEvent ? event : null)
-    this.dispatchEvent(new CustomEvent(ComposerEditor.drafted, { detail: { value: this.value } }))
+    this.dispatchEvent(new CustomEvent(ComposerEditor.drafted, { detail: { value: this.value, gone: this.#gone } }))
   }
 
   /** Records the draft an edit left as one Undo step; a letter typed right after another joins the word's step. */
