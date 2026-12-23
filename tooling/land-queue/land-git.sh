@@ -1249,7 +1249,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing system.deferred reds.main main-record.txt tests.host shards.out'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing system.deferred reds.main main-record.txt tests.host shards.out red-first.err floor.cache.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

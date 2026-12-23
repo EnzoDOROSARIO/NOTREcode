@@ -1,7 +1,7 @@
 import { Host } from '@notrecode/host'
 import type { Links } from '@notrecode/project-checks/tracked-links'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import type { TestModule, TestSpecification } from 'vitest/node'
+import { Clock, Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import type { Reporter, TestModule, TestSpecification } from 'vitest/node'
 import { createVitest } from 'vitest/node'
 import { traceOf, recordOf, type CheckoutClosure, type FileTrace } from '../../plugins/project-checks/src/test-select.ts'
 import { Gates } from '../land/gates.ts'
@@ -239,6 +239,16 @@ export const closureKeyOf = Effect.fn('cache vitest file key')(function* (input:
 })
 
 /**
+ * One line on stderr per red file, as it ends: `{"failing":"<file>"}`. The report on stdout names them only after the whole
+ * batch ended and its passes were stored, which a gate waited 131 s for (2026-12-23) with the red file among the first.
+ */
+const failingLines = (input: { readonly relative: (file: string) => string; readonly print: (line: string) => Promise<void> }): Reporter => ({
+  onTestModuleEnd: async module => {
+    if (module.state() === 'failed') await input.print(JSON.stringify({ failing: input.relative(module.moduleId) }))
+  },
+})
+
+/**
  * Per-file test results. A file whose closure did not move is a hit: the closure is what the checkout already records
  * (Vitest's record of the modules it loaded) and what main-check traced it reading, plus the toolchain and the project's
  * own inputs (its config and global setup). A file no record knows, and every file of a checkout with no record, falls
@@ -271,9 +281,11 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   const project = yield* projectOf(tree, Option.getOrUndefined(record))
   const global = yield* fallbackKey({ tree, cwd, environment: input.context.environment })
   const relative = (file: string) => (file.startsWith(`${cwd}/`) ? file.slice(cwd.length + 1) : file)
+  const runPrint = Effect.runPromiseWith(yield* Effect.context())
+  const failing = failingLines({ relative, print: line => runPrint(Console.error(line)) })
   const vitest = yield* vitestCall(
     'starting vitest',
-    () => createVitest('test', { root: cwd, run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot'] }),
+    () => createVitest('test', { root: cwd, run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot', failing] }),
     'Check vitest.config.ts: every --project name must be a project it declares, and the file must load on its own.',
   )
   return yield* Effect.gen(function* () {
