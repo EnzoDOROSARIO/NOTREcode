@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, paletteRow, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, paletteRow, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner round 13: the VCS graph detects the repository of the folder a thread runs in — "if the current folder is a
@@ -9,6 +11,8 @@ import { fill, notreCli, openSession, paletteRow, platform, press, seeAttached, 
  * `--project`. A thread is started in a git folder from the composer's folder chip; the VCS graph then reads that
  * repository, names the tool and the checkout, offers the folders as repositories (a linked worktree reads as one),
  * and its head row is one quiet target picker. The tab says VCS graph, never Jujutsu.
+ *
+ * The phone's 44 px targets and width are `menu-boxes.system.test.ts`'s.
  *
  * Screenshots under `apps/web/artifacts/vcs-r13/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -63,12 +67,12 @@ describe('VCS graph of a thread folder', () => {
       () =>
         Effect.gen(function* () {
           const { project, worktree } = yield* makeRepository
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]))
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]))
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(session.paths.artifacts, 'vcs-r13'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', worktree])
-          yield* notreCli(session.home, ['projects', 'add', project])
+          yield* session.invoke('projects.add', { path: worktree })
+          yield* session.invoke('projects.add', { path: project })
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
@@ -100,18 +104,6 @@ describe('VCS graph of a thread folder', () => {
           // The head row: one quiet target picker; its menu lists the landmarks and a pick selects that revision.
           yield* Effect.promise(() => graph.locator('[data-vcs-target]').click())
           yield* seeVisible(page, '[data-vcs-landmark="trunk"]')
-          // The kit places the menu under its trigger once it measured it: shoot it there, not at the viewport's corner.
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () => {
-                const item = document.querySelector('[data-vcs-landmark="trunk"]')?.getBoundingClientRect()
-                const trigger = document.querySelector('[data-vcs-target]')?.getBoundingClientRect()
-                return item !== undefined && trigger !== undefined && item.top >= trigger.bottom
-              },
-              null,
-              { timeout: 5_000 },
-            ),
-          )
           yield* session.paths.shoot(page, 'vcs-r13/desktop-02-target-picker.png')
           yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').click())
           // Here the trunk is also the checkout's own revision: the picker names the landmark picked.
@@ -127,18 +119,13 @@ describe('VCS graph of a thread folder', () => {
           yield* seeText(page, panel, 'feat: the feature branch')
           yield* session.paths.shoot(page, 'vcs-r13/desktop-03-worktree.png')
 
-          // A phone: the graph at 390 px (the phone layout draws the panel anew, on the folder used last); every target 44 px.
+          // A phone: the graph at 390 px (the phone layout draws the panel anew, on the folder used last).
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
           yield* seeVisible(page, `${panel} [data-vcs-target]`, 30_000)
-          const target = yield* Effect.promise(() => graph.locator('[data-vcs-target]').boundingBox())
-          assert.isAtLeast(target?.height ?? 0, 44)
-          const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
-          assert.isAtMost(overflow, 0)
           yield* session.paths.shoot(page, 'vcs-r13/phone-01-graph.png')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, a scripted turn, two CLI writes and the lazy panel chunk.
-      240_000,
+      liveTimeout,
     )
   })
 })

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Console, Effect, Schema } from 'effect'
-import { notreCli, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The turn rail covers the whole thread (owner, 2026-12-22: "it doesnt seem to show everything thats available so i cant rly
@@ -55,7 +55,7 @@ const exported = (now: number) => {
   }
 }
 
-const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const Imported = Schema.Struct({ id: Schema.String })
 
 /** What the rail drew: one mark per time group, with the day each group falls on. */
 interface RailReading {
@@ -116,15 +116,9 @@ describe('web: the turn rail over the whole thread', () => {
       'a thread longer than its loaded page shows every one of its turns, and a press on an old one lands on it',
       () =>
         Effect.gen(function* () {
-          const { paths, openAt, pageErrors, home } = yield* openSession('[]', { artifacts })
-          const imported = yield* Schema.decodeEffect(Imported)(
-            yield* notreCli(home, [
-              'ops',
-              'run',
-              'threads.import',
-              JSON.stringify({ document: exported(Date.UTC(2026, 11, 21, 9, 30)), asNew: true }),
-              '--json',
-            ]),
+          const { paths, openAt, pageErrors, invoke } = yield* openSession('[]', { artifacts })
+          const imported = Schema.decodeUnknownSync(Imported)(
+            yield* invoke('threads.import', { document: exported(Date.UTC(2026, 11, 21, 9, 30)), asNew: true }),
           )
           for (const viewport of [
             { name: 'desktop', width: 1280, height: 800 } satisfies Viewport,

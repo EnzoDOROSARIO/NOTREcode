@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, notreCli, openSession, platform, runPageCommand, seeAttached, shootInto } from '@notrecode/web-testing'
+import { desktop, openSession, platform, runPageCommand, seeAttached, shootInto } from '@notrecode/web-testing'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
  * The project's apps on the real dev app (views-and-projects VP25, VP26), the bubblify plugin on and the layout scoping
@@ -13,6 +13,8 @@ import { Effect, FileSystem, Path } from 'effect'
  *
  * Evidence: `plugins/bubblify/artifacts/project-apps-*`, refreshed with `NOTRECODE_SCREENSHOTS=1`.
  */
+
+const Created = Schema.Struct({ id: Schema.String })
 
 const appsColumn = '[data-project-apps][data-placement="rail"]'
 const app = (kind: string) => `${appsColumn} [data-project-app="${kind}"]`
@@ -60,13 +62,13 @@ describe('web: the project apps', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors, home, invoke } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           const project = path.join(home, '..', 'app')
           yield* fs.makeDirectory(project, { recursive: true })
-          yield* notreCli(home, ['projects', 'add', project])
-          const created = yield* notreCli(home, ['threads', 'new', 'Fix the login redirect', '--project', project])
-          yield* notreCli(home, ['threads', 'send', created.split('\n')[0]?.trim() ?? '', 'The login redirect loops on Safari.'])
-          yield* notreCli(home, ['plugins', 'enable', 'bubblify'])
+          yield* invoke('projects.add', { path: project })
+          const { id: thread } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Fix the login redirect', project }))
+          yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'The login redirect loops on Safari.' }] })
+          yield* invoke('plugins.enable', { id: 'bubblify' })
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
           const shot = shootInto({ directory: path.join(root, 'plugins', 'bubblify', 'artifacts') })
 

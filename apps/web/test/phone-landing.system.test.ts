@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { platform, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A phone that opens the app with no thread in the URL lands on the threads to resume beside the composer that starts a
@@ -13,6 +15,8 @@ import { openSession, platform, type Viewport } from '@notrecode/web-testing'
  *
  * The landing is the threads to resume, not the sidebar: its sort and filter controls belong to the dock, so the compact
  * list leaves them out and keeps the search, the rows and the choice the URL carries (VISION §10.44).
+ *
+ * The row's 44 px and the page's width are `menu-boxes.system.test.ts`'s.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true }
@@ -26,7 +30,7 @@ describe('the phone landing', () => {
       'lists the threads above the new-thread composer on a phone, and leaves the wide page as it was',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const wide = yield* open(desktop)
           yield* ready(wide)
           yield* Effect.promise(async () => {
@@ -58,10 +62,6 @@ describe('the phone landing', () => {
           assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-search').count()), 1, 'the landing keeps its search')
           assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-filters').count()), 0, 'the landing draws no View menu')
           assert.strictEqual(yield* Effect.promise(() => landing.locator('#add-project-trigger').count()), 0, 'the landing draws no Add project')
-          const target = yield* Effect.promise(() => row.boundingBox())
-          assert.isAtLeast(Math.round(target?.height ?? 0), 44, 'a thread row is a 44 px target')
-          const sideways = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
-          assert.strictEqual(sideways, 0, 'the landing never pans sideways')
           yield* paths.shoot(page, 'phone-landing-01-landing.png')
 
           // Picking a row resumes that thread in the same tab.
@@ -73,8 +73,7 @@ describe('the phone landing', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and one turn.
-      120_000,
+      liveTimeout,
     )
   })
 })

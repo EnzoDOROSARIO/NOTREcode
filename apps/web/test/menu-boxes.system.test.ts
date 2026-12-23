@@ -20,12 +20,13 @@ import {
 /**
  * The sizes and places of menus, sheets, a strip's `+` and the goal row, whose content is checked in the test process
  * (`slash-skills`, `inbox-popover`, `route-chip`, `new-thread-start`, `goals`, `tab-strip`, `picker-efforts`, `vcs-follow`,
- * the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
+ * `r51-agents`, `force-stop`, `vcs-thread-folder`, `phone-landing`, `new-thread-start-folder` and the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
  * them all. On a desk: the slash menu sits on the composer card, File opens the browser's picker, the inbox opens beside
  * the rail, a cut objective reads whole under the pointer, the graph's repository list opens under its field and the `+`
  * ends its strip. On a phone: the slash menu follows the card, the routes and the Where menu are sheets of 44 px rows, the
  * goal's actions and the toolkit's tabs are 44 px targets, a tap unfolds the objective and the graph fills the screen. On
- * both, every effort of the model picker is whole.
+ * both, every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, and a running
+ * tool leaves the composer's row inside its card.
  */
 
 const menu = '[role="listbox"][aria-label="Mentions and commands"]'
@@ -51,8 +52,28 @@ const boxOf = (page: Page, selector: string) =>
     return box ?? (yield* Effect.die(new Error(`${selector} has no box`)))
   })
 
+/** The kit draws a popup first and then places it in the top layer: its box and what covers it are read after that. */
+const seePlaced = (page: Page, popup: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      selector => {
+        const positioner = document.querySelector(selector)?.closest('[popover]')
+
+        return positioner instanceof HTMLElement && positioner.matches(':popover-open') && positioner.style.getPropertyValue('--anchor-width') !== ''
+      },
+      popup,
+      { timeout: 10_000 },
+    ),
+  )
+
 const isTall = (page: Page, selector: string, least: number) =>
   Effect.map(boxOf(page, selector), box => assert.isAtLeast(box.height, least, `${selector} is thumb-sized`))
+
+const neverWider = (page: Page, what: string) =>
+  Effect.gen(function* () {
+    const past = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    assert.isAtMost(past, 0, `${what} does not widen the page`)
+  })
 
 /** The list sits on the card, as wide as it, and follows it while the page above settles. */
 const slashMenuSitsOnTheCard = (page: Page) =>
@@ -80,10 +101,15 @@ const drawnObjective = (page: Page) =>
     page.locator(objective).evaluate(element => ({ height: element.getBoundingClientRect().height, cut: element.scrollWidth > element.clientWidth + 1 })),
   )
 
-const openGoal = (page: Page, viewport: Viewport, thread: string) =>
+const openThread = (page: Page, thread: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${thread}`))
     yield* seeAttached(page, '#connection[data-status="connected"]')
+  })
+
+const openGoal = (page: Page, viewport: Viewport, thread: string) =>
+  Effect.gen(function* () {
+    yield* openThread(page, thread)
     yield* seeText(page, objective, long)
     assert.isTrue((yield* drawnObjective(page)).cut, `the ${viewport.name} cuts the objective to one line`)
   })
@@ -104,6 +130,50 @@ const openGraph = (page: Page) =>
   Effect.gen(function* () {
     yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
     yield* seeVisible(page, `${graph}[data-vcs="git"] [data-vcs-rows]`, 60_000)
+  })
+
+/** The agent menu's details follow the pointer without moving its rows. */
+const agentMenuKeepsItsHeight = (page: Page) =>
+  Effect.gen(function* () {
+    yield* clickOn(page, '[data-thread-tools]:not([disabled])')
+    const heightOver = (agent: string) =>
+      Effect.gen(function* () {
+        yield* seeVisible(page, `[data-agent-option="${agent}"]`, 20_000)
+        yield* Effect.promise(() => page.locator(`[data-agent-option="${agent}"]`).first().hover())
+
+        return (yield* boxOf(page, '[aria-label="Agent for this thread"]')).height
+      })
+    const long = yield* heightOver('executor')
+    const short = yield* heightOver('planner')
+    // The kit re-measures the room left above the anchor to the subpixel; a shifting details block moves it by a line.
+    assert.isBelow(Math.abs(long - short), 1, 'hovering another profile never changes the menu height')
+    yield* press(page, '[aria-label="Agent for this thread"]', 'Escape')
+  })
+
+/** A turn held open by a command, then stopped: its row stays in the card, and only a desk says Force stop in words. */
+const runningRowStaysInTheCard = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    yield* fill(page, '#message-draft', `Hang on ${viewport.name}`)
+    yield* press(page, '#message-draft', 'Enter')
+    yield* seeVisible(page, '[data-part="calls-head"][data-status="running"]', 60_000)
+    const past = yield* Effect.promise(() =>
+      page.evaluate(() => {
+        const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+        if (card === undefined) return ['no composer card']
+        return [...document.querySelectorAll<HTMLElement>('[data-part="composer-bar"] *')]
+          .filter(element => element.getClientRects().length > 0)
+          .map(element => ({ element, box: element.getBoundingClientRect() }))
+          .filter(({ box }) => box.width > 0 && box.height > 0 && (box.right > card.right + 1 || box.left < card.left - 1))
+          .map(({ element, box }) => `${element.dataset['part'] ?? element.tagName} from ${box.left} to ${box.right}, card to ${card.right}`)
+      }),
+    )
+    assert.deepStrictEqual(past, [], 'nothing passes the composer card’s edge')
+    yield* clickOn(page, '#interrupt[aria-label="Stop"]')
+    const force = '#interrupt[aria-label="Force stop"]'
+    yield* seeVisible(page, force, 30_000)
+    assert.strictEqual(yield* Effect.promise(() => page.locator(force).innerText()), viewport.name === 'phone' ? '' : 'Force stop')
+    yield* clickOn(page, force)
+    yield* seeAttached(page, '#run-state[data-state="cancelled"]')
   })
 
 /** Every effort button of the picker is whole: inside it, its label not cut, at least `least` px tall. */
@@ -155,10 +225,22 @@ describe('web: the boxes of menus checked in process', () => {
           yield* git(project, 'commit', '--quiet', '--allow-empty', '-m', 'docs: the readme')
           yield* git(project, 'branch', 'release')
 
-          const { open, invoke, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }]), { lastFolder: '' })
+          // A server started without a project has no shell for the held turns; the browser itself chose no folder yet.
+          // The held commands end when their gate opens, whatever a stop did to them.
+          const gate = path.join(project, 'gate.open')
+          yield* Effect.addFinalizer(() => Effect.ignore(fs.writeFileString(gate, '')))
+          const hang = (name: string) => ({
+            match: `Hang on ${name}`,
+            toolCalls: [{ id: `${name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done` } }],
+          })
+          const { open, invoke, pageErrors } = yield* openSession(
+            JSON.stringify([{ match: 'One', text: ['First answer.'] }, hang(desktop.name), hang(phone.name)]),
+            { devArgs: ['--project', project], lastFolder: '' },
+          )
           const page = yield* open(desktop)
           yield* invoke('projects.add', { path: project })
 
+          yield* agentMenuKeepsItsHeight(page)
           yield* slashMenuSitsOnTheCard(page)
           yield* clickOn(page, '[data-context-island="plus"] button')
           yield* seeText(page, menu, 'File/file')
@@ -172,6 +254,7 @@ describe('web: the boxes of menus checked in process', () => {
           yield* seeText(page, '#messages', 'First answer.')
           const answered = page.url()
           yield* clickOn(page, '[data-rail-foot] #open-notifications')
+          yield* seePlaced(page, '[data-inbox-popover]')
           const inbox = yield* boxOf(page, '[data-inbox-popover]')
           assert.isAtLeast(inbox.x, 60, 'the inbox opens beside the rail, not over it')
           assert.isAtMost(inbox.y + inbox.height, desktop.height, 'the inbox stays inside the window')
@@ -202,15 +285,32 @@ describe('web: the boxes of menus checked in process', () => {
           yield* clickOn(page, `${strip} [data-wb-new-tab]`)
           yield* seeVisible(page, '[data-launcher]', 20_000)
           yield* plusEndsTheStrip(page)
+
+          for (const [key, value] of [
+            ['agent-loop.agents', [{ id: 'default', tools: ['shell.run'] }]],
+            ['approvals.mode', 'full-access'],
+            ['web.forceStopAfter', 1],
+          ] as const)
+            yield* invoke('config.set', { key, value })
+          // A command needs a folder: the held turns run in a thread of the project.
+          const { id: held } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held', project }))
+          yield* openThread(page, held)
+          yield* runningRowStaysInTheCard(page, desktop)
           yield* Effect.promise(() => page.close())
 
           const small = yield* open(phone)
+          yield* isTall(small, `[data-thread-empty="true"] [data-landing-threads] [data-thread="${held}"]`, 44)
+          yield* neverWider(small, 'the landing')
+          yield* agentMenuKeepsItsHeight(small)
           yield* slashMenuSitsOnTheCard(small)
           yield* clickOn(small, `${row} [data-project-chip]`)
           yield* clickOn(small, `[data-folder-option="pick:${project}"]`)
           yield* clickOn(small, `${row} button[data-start-where]`)
           yield* isTall(small, '[data-where-option="base:release"]', 44)
           yield* isTall(small, '[data-where-refs="remote"]', 40)
+          yield* isTall(small, '[data-where-option="mode:folder"]', 44)
+          const where = yield* boxOf(small, '#thread-start-where-popup')
+          assert.strictEqual(Math.round(where.x + where.width), phone.width, 'the Where sheet spans the phone')
 
           yield* Effect.promise(() => small.goto(answered))
           yield* clickOn(small, '[data-route-sheet-trigger]')
@@ -246,11 +346,12 @@ describe('web: the boxes of menus checked in process', () => {
               { timeout: 30_000 },
             ),
           )
-          assert.isAtMost(
-            yield* Effect.promise(() => small.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)),
-            0,
-            'the graph does not widen the page',
-          )
+          yield* neverWider(small, 'the graph')
+          yield* isTall(small, `${graph} [data-vcs-target]`, 44)
+          // Its own thread: the script answers a thread by its first message.
+          const { id: heldOnPhone } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held on a phone', project }))
+          yield* openThread(small, heldOnPhone)
+          yield* runningRowStaysInTheCard(small, phone)
           yield* Effect.promise(() => small.close())
 
           // Last, because a Codex account changes the routes above: a model whose own CLI reports nine efforts.
@@ -269,7 +370,7 @@ describe('web: the boxes of menus checked in process', () => {
           yield* effortsAreWhole(yield* open(phone), 44)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Nine surfaces at two sizes in one real browser session, with one turn.
+      // Thirteen surfaces at two sizes in one real browser session, with one turn and two held ones.
       240_000,
     )
   })
