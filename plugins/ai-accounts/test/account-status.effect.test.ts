@@ -466,7 +466,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, loaded(many))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
-        .mounted(FitChips, 4)
+        .mounted(FitChips, { shown: 4, of: 20 })
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-account-chip'))
         .toHaveCount(4)
@@ -481,6 +481,23 @@ describe('the status bar account chips', () => {
         .toExist()
         .expect(Locator.attr('data-account-overflow-row'))
         .toHaveCount(16)
+    }),
+  )
+
+  it.effect('scene: a chip added after the bar measured fewer chips is drawn, not folded into "+1"', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      // The bar measured the one chip it had, then a second account is switched on.
+      s.resolve(LoadAccounts, loaded([mine]))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .mounted(FitChips, { shown: 1, of: 1 })
+        .resolve(RefreshAccounts, loaded([mine, chip()]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-account-chip'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toBeAbsent()
     }),
   )
 
@@ -574,7 +591,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, loaded([off, out, low, mine], [], 'all'))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
-        .mounted(FitChips, 2)
+        .mounted(FitChips, { shown: 2, of: 4 })
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-account-chip', 'codex-low'))
         .toExist()

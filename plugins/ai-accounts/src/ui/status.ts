@@ -165,7 +165,7 @@ const Message = UiSchema.TaggedEnum({
   /** The chip menu finished closing: a preference picked in it applies now, once the chip it hung from may leave. */
   SettledChipMenu: { open: Schema.Boolean },
   /** A reading of the bar's own room: how many account chips its one line takes, the rest folding into "+N". */
-  Fitted: { shown: Schema.Number },
+  Fitted: { shown: Schema.Number, of: Schema.Number },
   /** The "+N" chip: its popover lists the accounts it holds, or closes. */
   ToggledOverflow: { open: Schema.Boolean },
   /** The bar the chips sit in (its element id, `''` outside one): the cards open from its left end, as DSH's do. */
@@ -385,6 +385,10 @@ const overflowId = 'account-overflow-chip'
 /** The room a "+N" chip takes before it is drawn once: its real width refines the fit (`FitChips`). */
 const overflowReserve = 34
 
+/** How many of the bar's chips its one line takes, and how many there were: a list of another length is measured again. */
+const ChipFit = Schema.Struct({ shown: Schema.Number, of: Schema.Number })
+type ChipFit = typeof ChipFit.Type
+
 /**
  * How many chips the bar's one line takes, each time that changes: the rest fold into its "+N" chip
  * (`QuotaSummary.chipsThatFit`, the same fit-to-width the thread header's phone bar uses in `header-measures.ts` (threads)). Without it
@@ -392,7 +396,7 @@ const overflowReserve = 34
  * reads the row's own boxes, so the stylesheet stays the one place that lays it out.
  */
 export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (element: Element) =>
-  Stream.callback<number>(queue =>
+  Stream.callback<ChipFit>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
         // A page that cannot observe, or has not laid the row out yet, folds nothing: every chip draws.
@@ -423,7 +427,8 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
             }
             if (child.getAttribute('data-part') === 'account-overflow') overflow = child.getBoundingClientRect().width
           }
-          Queue.offerUnsafe(queue, QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve }))
+          const shown = QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve })
+          Queue.offerUnsafe(queue, { shown, of: Number(row.getAttribute('data-chips') ?? chips.length) })
         }
         // A chip that loads, or redraws as other words ("88%" to "9%"), changes the row's boxes.
         const changed = new MutationObserver(() => measure())
@@ -436,7 +441,7 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
       }),
       stop => Effect.sync(stop),
     ),
-  ).pipe(Stream.changes),
+  ).pipe(Stream.changesWith((a, b) => a.shown === b.shown && a.of === b.of)),
 )
 
 /** The cards' size before a person drags them: dshfiles' 340 px column, as tall as 640 px fit. */
@@ -1016,7 +1021,7 @@ const Model = Schema.Struct({
   /** `ai-accounts.statusBarOff`: `hide` keeps the accounts turned off out of the bar, `show` draws them as "off". */
   off: OffMode,
   /** How many chips the bar's one line takes (`FitChips`); `null` before its first measurement, which folds nothing. */
-  fit: Schema.NullOr(Schema.Number),
+  fit: Schema.NullOr(ChipFit),
   /** The "+N" chip's list of the accounts it holds is open. */
   overflowOpen: Schema.Boolean,
   /** The status bar's element id (`FoundBar`): what the cards open against, `''` for the chips' own row. */
@@ -1217,7 +1222,7 @@ export const AccountStatusNoDeps = StatusDef.make({
         listing: listingAfter($.model),
       }).run(...readAgain($.model)),
     // The bar measured its own line: the chips past that count fold into "+N".
-    Fitted: ($, { shown }) => $.evolve({ fit: shown }),
+    Fitted: ($, { shown, of }) => $.evolve({ fit: { shown, of } }),
     ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
     FoundBar: ($, { id }) => $.evolve({ barId: id }),
     Resized: ($, { width, height }) => {
@@ -1310,8 +1315,8 @@ export const AccountStatusNoDeps = StatusDef.make({
     const named = model.bar === 'all' ? shown : shown.filter(each => QuotaSummary.hasKnownQuota(quotaOf(each), model.now))
     // `ai-accounts.statusBarOff`: a row of "CO off" chips names nothing that can run; the cards keep their switch.
     const listed = model.off === 'show' ? named : named.filter(each => each.enabled)
-    // The chips the bar's one line takes (`FitChips`); before its first measure nothing folds.
-    const drawn = listed.slice(0, Math.min(model.fit ?? listed.length, listed.length))
+    // The chips the bar's one line takes (`FitChips`); before it measured a list of this length nothing folds.
+    const drawn = model.fit?.of === listed.length ? listed.slice(0, model.fit.shown) : listed
     const folded = listed.slice(drawn.length)
     const mark = (each: Chip) => chipMark(h, each)
     const shortNames = shortNamesOf(model.chips)
@@ -1448,6 +1453,7 @@ export const AccountStatusNoDeps = StatusDef.make({
           .class(styles.row)
           .attr('id', rowId)
           .attr('data-part', 'account-status')
+          .attr('data-chips', String(listed.length))
           .children(
             ...drawn.map(chip),
             // The chips the one line has no room for: one "+N" chip names them, and its popover lists them.
@@ -1741,7 +1747,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     })
     return h.div
       .class(styles.wrap)
-      .onMount(FitChips({}).pipe(Mount.map(shown => Message.Fitted({ shown }))))
+      .onMount(FitChips({}).pipe(Mount.map(fit => Message.Fitted(fit))))
       .children(
         menu,
         cards,
