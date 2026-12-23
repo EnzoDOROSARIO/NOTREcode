@@ -83,6 +83,52 @@ cases that need one skip on a machine with no `bwrap`, the way `packages/languag
 namespaces), which is why the probe decides enforcement instead of the platform name, the way
 `packages/host/src/network-sandbox.ts` already probes `unshare`.
 
+## Next: an agent shell cannot read secrets or logins
+
+Status: `DECIDED` 2026-12-23 (orchestrator's decision, the owner may veto); not started. It comes directly after the speed
+work of December 2026.
+
+**The promise.** On macOS and Linux, a shell an agent runs cannot read the home's `secrets` folder, nor the environment
+or the arguments of the server and of the processes between the server and the shell.
+
+**Why.** `shell.run` removes `NOTRECODE_SECRET_*` from the shell's own environment, but the processes above it can still
+hold a key, and a child of the same user can read that (`/proc/<pid>/environ` on Linux, `ps eww` on macOS). A made-up
+variable in a parent process was readable from a child with a clean environment on two Linux hosts and one Mac
+(2026-12-23). Files in the `secrets` folder are open to the same user too.
+
+**What the sandbox does about it today.** It is off by default. With `mode: enforce` on Linux the command gets its own
+process namespace and a fresh `/proc`, which should already hide the processes above it; no test proves that yet. The disk
+stays readable, `secrets` included. macOS has no mechanism.
+
+**What it has to cover.**
+
+1. Hide the `secrets` folder from the command: an empty mount over it on Linux, a read denial on macOS.
+2. Hide the processes above the command on both systems, or keep every key out of their environment and arguments.
+3. Agents run through a provider's official CLI use that CLI's own shell, not `shell.run`, so the contribution on
+   `shell.run` does not reach them. The CLI itself must still read its own login. How to confine its shell and not the CLI
+   is open, and decides whether the promise holds for those agents.
+4. A shell that cannot be confined says so where the setting is shown; it is never reported as protected.
+
+**Proof.** A system test with a made-up secret, once in the `secrets` folder and once in the server's environment, run
+through `shell.run` and through each provider CLI's shell, on macOS and on Linux. The shell looks in the folder and in the
+environment and arguments of every process above it, prints counts only and finds nothing. The same test is red with the
+sandbox off.
+
+**Login folders an agent shell can open today.** Checked 2026-12-23 on two Macs and one Linux host: only whether the path
+exists and may be opened; no content was read. Not every machine has all of them, and a folder in the list does not have to
+hold a login.
+
+| Kind | Paths under the user's home |
+| --- | --- |
+| Provider CLIs | `.claude`, `.claude.json`, `.codex`, `.config/opencode`, `.local/share/opencode`, `.copilot`, `.vibe`, `.gemini` |
+| Profiles per account | `.dsh/plugins/ai-accounts/homes` |
+| NOTREcode | `.notrecode` |
+| Code hosts, registries, clouds | `.config/gh`, `.npmrc`, `.docker`, `.aws`, `.config/gcloud` |
+| Keys and password tools | `.ssh`, `.config/op`, `Library/Keychains` (macOS; its files are encrypted) |
+
+Which of these to hide as well is `OPEN`: `git push` needs `.ssh` or `.config/gh`, so hiding them by default breaks
+ordinary work.
+
 ## Follow-ups
 
 1. **macOS**: `sandbox-exec` is deprecated by Apple; a harder boundary is the `sandbox_init` API from a signed helper.
