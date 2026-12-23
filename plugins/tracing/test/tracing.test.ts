@@ -216,6 +216,7 @@ describe('tracingPlugin', () => {
       [new Number(3), new String('boxed'), new Boolean(false)],
       new Map([['a', 1]]),
       { deep: { deeper: [[], {}, [{}]] } },
+      Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)),
     ]
     for (const value of cases) assert.strictEqual(jsonByteSize(value), new TextEncoder().encode(JSON.stringify(value)).length, JSON.stringify(value))
     assert.strictEqual(jsonByteSize(undefined), 0)

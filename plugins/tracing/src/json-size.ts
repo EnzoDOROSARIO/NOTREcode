@@ -1,20 +1,23 @@
+/**
+ * Bytes an ASCII character adds to its own one when `JSON.stringify` writes it: 1 for `\n` or `"`, 5 for `\u0001`. A table,
+ * because this runs for every character of every traced answer (poc/native-cores).
+ */
+const extraBytes = new Uint8Array(128).fill(5, 0, 0x20)
+for (const escaped of '"\\\b\t\n\f\r') extraBytes[escaped.charCodeAt(0)] = 1
+
 /** Bytes one UTF-16 string takes as a JSON string literal, quotes and escapes included, as `JSON.stringify` writes it. */
 const stringSize = (text: string): number => {
-  let bytes = 2
+  let bytes = text.length + 2
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index)
-    if (code === 0x22 || code === 0x5c || code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) bytes += 2
-    else if (code < 0x20) bytes += 6
-    else if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      const next = text.charCodeAt(index + 1)
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4
-        index += 1
-      } else bytes += 6
-    } else if (code >= 0xdc00 && code <= 0xdfff) bytes += 6
-    else bytes += 3
+    if (code < 0x80) bytes += extraBytes[code]!
+    else if (code < 0x800) bytes += 1
+    else if (code < 0xd800 || code > 0xdfff) bytes += 2
+    else if (code <= 0xdbff && (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00) {
+      // A pair is two characters and four bytes.
+      bytes += 2
+      index += 1
+    } else bytes += 5
   }
   return bytes
 }
