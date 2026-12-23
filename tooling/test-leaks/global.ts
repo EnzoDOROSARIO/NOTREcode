@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { testOwnerVariable } from '@notrecode/host/test-owner'
-import { Effect, FileSystem, Option } from 'effect'
+import { Effect, Fiber, FileSystem, Option, Path } from 'effect'
+import type { TestProject } from 'vitest/node'
 import { TestLeaks, TestLeakScanFailed, type TemporaryEntry } from './leaks.ts'
+import { RunRoot } from './run-root.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -10,7 +12,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * night of test runs left 39 orphaned supervisor daemons (~3 GB) that way, one per deleted `NOTRECODE_HOME`, so a run that
  * leaves either behind must not look green.
  *
- * It reports and never kills or deletes (executor rule 10): the message names each pid and path, and the exact recovery. A
+ * It never kills a process, and deletes nothing but the run's own temporary root (`run-root.ts`): the message names each
+ * pid and path, the tests that make such a directory, and the exact recovery. A
  * scan that cannot read the process list or a temporary root fails the run with its reason instead of passing blind — the
  * "doubt is a blocker" rule.
  *
@@ -23,7 +26,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * Every run also makes its temporary directories in a root of its own: setup points TMPDIR (and `NOTRECODE_TEST_RUN_TMPDIR`)
  * at a fresh `mtr-…` directory before any worker or child starts, so a home left in it is this run's, however young, and
  * no shard or checkout sharing the machine's temporary root is ever blamed for it (2026-12-07: shards on the lander failed
- * on homes nobody could place). The root is removed at the end when it is empty, and kept for inspection when it is not.
+ * on homes nobody could place). The root is removed when the run ends, green, red or stopped by a signal, after what it
+ * holds was reported; `NOTRECODE_TEST_KEEP_TMP=1` keeps it for inspection. What a killed run left goes with a later run.
  */
 
 /** `tooling/test-leaks/global.ts` → `tooling/test-leaks` → `tooling` → the repository root. */
@@ -35,6 +39,10 @@ const graceMs = 60_000
 const runFailure = (what: string) => (error: TestLeakScanFailed) => new Error(`${what}: ${error.message} ${error.hint}`.trim())
 
 const runRootVariable = 'NOTRECODE_TEST_RUN_TMPDIR'
+const keepsRoot = () => (globalThis.process.env['NOTRECODE_TEST_KEEP_TMP'] ?? '') !== ''
+
+/** What cuts a run short: a stop on a fleet host or a timeout, Ctrl+C, a closed terminal. */
+const cuts = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 
 /**
  * The projects of one run share one root: each project's setup runs in this main process, so the first one makes it and
@@ -42,12 +50,44 @@ const runRootVariable = 'NOTRECODE_TEST_RUN_TMPDIR'
  * its environment on, and that run must make a root of its own inside this one.
  */
 const runRootKey = Symbol.for('notrecode.test-leaks.run-root')
-interface RunRoot {
+interface HeldRoot {
   readonly path: string
   users: number
+  readonly sweeping: Fiber.Fiber<unknown, unknown>
+  readonly handBackSignals: () => void
 }
-// SAFETY: only this module writes the key, always a RunRoot, and an absent key reads as undefined as the type says.
-const shared = globalThis as typeof globalThis & { [runRootKey]?: RunRoot }
+// SAFETY: only this module writes the key, always a HeldRoot, and an absent key reads as undefined as the type says.
+const shared = globalThis as typeof globalThis & { [runRootKey]?: HeldRoot }
+
+/**
+ * A signal ends vitest's main process with no teardown, and vitest's own handler exits 1 ms after it: too soon to remove
+ * anything. So its handlers are held back while the run has a root: a signal removes the root, puts them back and is sent
+ * again, and the run ends as it would have. Bounded: a stop is followed by a KILL (2 s on a fleet host), and a later run
+ * finishes the rest. Answers what puts the handlers back when the run ends by itself.
+ */
+const removeWhenCut = (path: string) => {
+  const { process } = globalThis
+  // SAFETY: only signals are asked for, and Node calls every listener of one with that signal.
+  const held = cuts.map(cut => ({ cut, listeners: process.rawListeners(cut) as Array<NodeJS.SignalsListener> }))
+  const handBack = () => {
+    for (const { cut, listeners } of held) {
+      process.off(cut, onCut)
+      for (const listener of listeners) process.on(cut, listener)
+    }
+  }
+  const onCut = (signal: NodeJS.Signals) => {
+    handBack()
+    // A second signal ends the run at once, through the handlers just put back.
+    const removed = keepsRoot() ? Effect.void : RunRoot.remove(path).pipe(Effect.timeout('1500 millis'), Effect.ignore)
+    void Effect.runPromise(removed.pipe(Effect.provide(NodeServices.layer))).finally(() => process.kill(process.pid, signal))
+  }
+  for (const { cut, listeners } of held) {
+    for (const listener of listeners) process.off(cut, listener)
+    process.on(cut, onCut)
+  }
+
+  return handBack
+}
 
 const claimRunRoot = () =>
   Effect.runPromise(
@@ -57,10 +97,12 @@ const claimRunRoot = () =>
         held.users += 1
         return held.path
       }
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'mtr-' }))
+      const { dirname } = yield* Path.Path
+      const path = yield* RunRoot.claim
 
-      shared[runRootKey] = { path, users: 1 }
+      // Beside the tests, not before them: a killed run can leave gigabytes, and none of it is in this run's way.
+      const sweeping = Effect.runFork(RunRoot.sweep(dirname(path)).pipe(Effect.provide(NodeServices.layer)))
+      shared[runRootKey] = { path, users: 1, sweeping, handBackSignals: removeWhenCut(path) }
       globalThis.process.env[runRootVariable] = path
       globalThis.process.env['TMPDIR'] = path
       // Every `notre serve` and dev server a test spawns watches this pid and stops once it is gone: a run killed before its
@@ -73,7 +115,7 @@ const claimRunRoot = () =>
     ),
   )
 
-/** The last project's teardown removes the run's root when nothing is left in it; a root holding a leak stays to be read. */
+/** The last project's teardown removes the run's root with all it holds; the report has already named what leaked. */
 const releaseRunRoot = () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -81,10 +123,14 @@ const releaseRunRoot = () =>
       if (held === undefined) return
       held.users -= 1
       if (held.users > 0) return
-      const fs = yield* FileSystem.FileSystem
-      const left = yield* fs.readDirectory(held.path)
-      if (left.length === 0) yield* fs.remove(held.path, { recursive: true })
-    }).pipe(Effect.ignore, Effect.provide(NodeServices.layer)),
+      held.handBackSignals()
+      // A sweep that is still going has a lot to remove: the next run goes on with it.
+      yield* Fiber.await(held.sweeping).pipe(Effect.timeout('5 seconds'), Effect.ignore)
+      if (keepsRoot()) return console.warn(`[test-leaks] kept ${held.path} (NOTRECODE_TEST_KEEP_TMP); a run started an hour from now removes it.`)
+      yield* RunRoot.removeOwn(held.path).pipe(
+        Effect.catch(error => Effect.sync(() => console.warn(`[test-leaks] could not remove ${held.path}: ${error.message} A later run tries again.`))),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
 const pathOf = (entry: TemporaryEntry) => `${entry.root}/${entry.name}`
@@ -126,7 +172,7 @@ const outlived = Effect.fn('test-leaks outlived')(function* (fresh: ReadonlyArra
  * sources are read once, and only when some path outlived the run or some process names a temporary home. With neither,
  * no prefix could change the answer: nothing leaked.
  */
-const found = (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string) =>
+const found = (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string, ran: ReadonlyArray<string>) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { roots, entries } = yield* TestLeaks.entries
@@ -134,20 +180,25 @@ const found = (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string) =>
       const fresh = entries.filter(entry => !known.paths.has(pathOf(entry)))
       const old = yield* outlived(fresh.map(pathOf), runRoot)
       if (old.length === 0 && !TestLeaks.namesTemporaryHome({ output, roots })) return { leaked: [], foreign: [], leftovers: [] }
-      const prefixes = yield* TestLeaks.prefixes(repoRoot)
+      const sources = yield* TestLeaks.prefixSources(repoRoot)
+      const prefixes = [...sources.keys()]
       const homes = TestLeaks.temporaryHomes({ entries: fresh, prefixes })
       const attributed = yield* TestLeaks.scan({ repoRoot, output, roots, prefixes, createdByRun: new Set(homes.map(home => home.path)) })
       const namedByLive = new Set([...attributed.leaked, ...attributed.foreign].map(entry => entry.home))
 
-      return { ...attributed, leftovers: homes.filter(home => old.includes(home.path) && !namedByLive.has(home.path)) }
+      const leftovers = homes.filter(home => old.includes(home.path) && !namedByLive.has(home.path))
+      return { ...attributed, leftovers: yield* Effect.forEach(leftovers, home => TestLeaks.described({ home, sources, ran, repoRoot })) }
     }).pipe(Effect.mapError(runFailure('the test-leak check could not finish')), Effect.provide(NodeServices.layer)),
   )
 
-const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string) => {
-  const { leaked: named, foreign, leftovers } = await found(known, runRoot)
+const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string, ran: ReadonlyArray<string>) => {
+  const { leaked: named, foreign, leftovers } = await found(known, runRoot, ran)
   const leaked = named.filter(entry => !known.pids.has(entry.pid))
   const stale = named.filter(entry => known.pids.has(entry.pid))
-  const reports = [...(leftovers.length > 0 ? [TestLeaks.homeReport(leftovers)] : []), ...(leaked.length > 0 ? [TestLeaks.leakReport(leaked)] : [])]
+  const reports = [
+    ...(leftovers.length > 0 ? [TestLeaks.homeReport({ homes: leftovers, removedWith: keepsRoot() ? undefined : runRoot })] : []),
+    ...(leaked.length > 0 ? [TestLeaks.leakReport(leaked)] : []),
+  ]
   if (reports.length > 0) throw new Error(reports.join('\n\n'))
   // Old leaks are named so they stay visible, but they are not this run's failure: no test run can clean a process that
   // predates it, and failing every run on a shared machine would hide the leak that this run actually added.
@@ -169,14 +220,14 @@ const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: strin
     )
 }
 
-export const setup = async () => {
+export const setup = async (project: TestProject) => {
   const runRoot = await claimRunRoot()
   // Finished before the first test runs: another run's leftover is not this run's leak, and what a quick test leaves must
   // not pass for older than the run because the listing was still going (one `ps`, 20 to 40 ms).
   const before = await snapshot()
   return async () => {
     try {
-      await judge(before, runRoot)
+      await judge(before, runRoot, project.vitest.state.getFilepaths())
     } finally {
       await releaseRunRoot()
     }

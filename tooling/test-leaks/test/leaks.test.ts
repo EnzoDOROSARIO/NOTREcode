@@ -261,13 +261,17 @@ describe('test-leak scan', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it('names every leftover directory, why it matters and a recovery that removes exactly those paths', () => {
-    const report = TestLeaks.homeReport([{ path: '/tmp/notrecode-cli-a' }, { path: '/tmp/notrecode-cli-b' }])
-    assert.include(report, '/tmp/notrecode-cli-a')
-    assert.include(report, '/tmp/notrecode-cli-b')
-    assert.include(report, 'rm -rf <path>')
-    assert.include(report, 'never a prefix or a wildcard')
-    assert.include(report, 'only reports')
+  it('names every leftover directory with its test, and a recovery for exactly the ones that stay', () => {
+    const inRoot = { path: '/tmp/mtr-abc/notrecode-cli-a', holds: ['home', 'project'], madeBy: ['apps/cli/test/a.test.ts'] }
+    const outside = { path: '/tmp/notrecode-cli-b', holds: [], madeBy: ['1', '2', '3', '4', '5', '6', '7'] }
+    const report = TestLeaks.homeReport({ homes: [inRoot, outside], removedWith: '/tmp/mtr-abc' })
+    assert.include(report, inRoot.path)
+    assert.include(report, 'holds home, project')
+    assert.include(report, 'made by apps/cli/test/a.test.ts')
+    assert.include(report, 'made by 1, 2, 3, 4, 5 and 2 more')
+    assert.include(report, 'NOTRECODE_TEST_KEEP_TMP=1')
+    assert.match(report, /rm -rf <path>.*never a prefix or a wildcard: \/tmp\/notrecode-cli-b$/mu)
+    assert.notInclude(TestLeaks.homeReport({ homes: [inRoot], removedWith: '/tmp/mtr-abc' }), 'rm -rf')
   })
 
   it('names every pid, the reason and a recovery that stops exactly those pids', () => {

@@ -5,7 +5,7 @@ import { Host } from '@notrecode/host/host'
 /**
  * Finds what a test run leaked: a pid alive after the run whose command line names a temporary home the test harnesses
  * created (39 orphaned supervisor daemons, ~3 GB, survived one night that way — the incident behind the supervisor fix),
- * and a temporary home the run created and never removed. It only reports: nothing here signals, kills or removes a
+ * and a temporary home the run created and never removed. It only reports: nothing in this file signals, kills or removes a
  * process or a directory (executor rule 10), and a scan that cannot read the process list, the temp root or a prefix
  * source fails closed instead of passing blind.
  */
@@ -34,6 +34,14 @@ export interface LeakAttribution {
 /** One directory directly under a temporary root that carries a harness prefix: a test home, or a run directory. */
 export interface TestTemporaryHome {
   readonly path: string
+}
+
+/** A test home a run left, with what is needed to find its test once the directory itself is gone. */
+export interface LeftHome extends TestTemporaryHome {
+  /** The first names inside it. */
+  readonly holds: ReadonlyArray<string>
+  /** The files that make directories of this name: the ones this run ran when any did, otherwise every one. */
+  readonly madeBy: ReadonlyArray<string>
 }
 
 /** One name a temporary root lists: what the scan matches against the harness prefixes. */
@@ -191,8 +199,8 @@ const temporaryRoots = Effect.gen(function* () {
   return [...new Set([root, real, '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp'])]
 })
 
-/** The test temporary-home prefixes: every `prefix: '…-'` of a test, a test harness, or the verification checks. */
-const prefixesOf = Effect.fn('prefixes of')(function* (repoRoot: string) {
+/** The test temporary-home prefixes, each with the files that name it: every `prefix: '…-'` of a test, a test harness, or the verification checks. */
+const prefixSourcesOf = Effect.fn('prefix sources of')(function* (repoRoot: string) {
   const path = yield* Path.Path
   const groups: ReadonlyArray<readonly [string, string]> = [
     [repoRoot, 'verification/acceptance/test/**/*.ts'],
@@ -209,11 +217,12 @@ const prefixesOf = Effect.fn('prefixes of')(function* (repoRoot: string) {
   const files = yield* Effect.forEach(groups, ([root, pattern]) => filesMatching(root, pattern), { concurrency: 4 }).pipe(
     Effect.map(found => [...new Set(found.flat())]),
   )
-  const sources = yield* Effect.forEach(files, readText, { concurrency: 16 })
+  const sources = yield* Effect.forEach(files, file => Effect.map(readText(file), text => ({ file, text })), { concurrency: 16 })
 
-  const prefixes = new Set<string>()
-  for (const source of sources) for (const prefix of TestLeaks.tempPrefixesNamed(source)) prefixes.add(prefix)
-  return [...prefixes]
+  const prefixes = new Map<string, Set<string>>()
+  for (const { file, text } of sources)
+    for (const prefix of TestLeaks.tempPrefixesNamed(text)) prefixes.set(prefix, (prefixes.get(prefix) ?? new Set()).add(file))
+  return prefixes
 })
 
 /** The process snapshot a test run is judged by: pids at the start, then the leaks it left behind. */
@@ -316,16 +325,55 @@ export class TestLeaks {
   }): ReadonlyArray<TestTemporaryHome> =>
     options.entries.flatMap(entry => (options.prefixes.some(prefix => entry.name.startsWith(prefix)) ? [{ path: `${entry.root}/${entry.name}` }] : []))
 
-  /** The failure a run ends with when it left a directory behind: every path, and how to remove exactly those. */
-  static readonly homeReport = (homes: ReadonlyArray<TestTemporaryHome>): string =>
-    [
+  /** What a report says of one leftover home. Its longest prefix is the closest name: `notrecode-web-` makes no `notrecode-web-build-lock-…`. */
+  static readonly described = Effect.fn('leftover home describe')(function* (options: {
+    readonly home: TestTemporaryHome
+    readonly sources: ReadonlyMap<string, ReadonlySet<string>>
+    readonly ran: ReadonlyArray<string>
+    readonly repoRoot: string
+  }) {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const holds = yield* fs.readDirectory(options.home.path).pipe(Effect.orElseSucceed(() => []))
+    const name = path.basename(options.home.path)
+    const prefix = [...options.sources.keys()].filter(candidate => name.startsWith(candidate)).sort((one, other) => other.length - one.length)[0]
+    const files = [...(options.sources.get(prefix ?? '') ?? [])].map(file => path.relative(options.repoRoot, file)).sort()
+    const ran = new Set(options.ran.map(file => path.relative(options.repoRoot, file)))
+    const here = files.filter(file => ran.has(file))
+
+    return { path: options.home.path, holds: holds.slice(0, 5), madeBy: here.length > 0 ? here : files } satisfies LeftHome
+  })
+
+  /**
+   * The failure a run ends with when it left a directory behind: every path, what it held and which files make one. The
+   * run's own root (`removedWith`) goes when the run ends, so only a home outside it is left for a person to remove.
+   */
+  static readonly homeReport = (options: { readonly homes: ReadonlyArray<LeftHome>; readonly removedWith?: string | undefined }): string => {
+    const { homes, removedWith } = options
+    const staying = homes.filter(home => removedWith === undefined || !isBelow(home.path, removedWith))
+    const shown = 5
+    return [
       `${homes.length} test temporary home(s) survived this test run (this run created them, and only they are named):`,
-      ...homes.map(home => `  ${home.path}`),
+      ...homes.flatMap(home => [
+        `  ${home.path}`,
+        `    holds ${home.holds.length === 0 ? 'nothing' : home.holds.join(', ')}`,
+        ...(home.madeBy.length === 0
+          ? []
+          : [`    made by ${home.madeBy.slice(0, shown).join(', ')}${home.madeBy.length > shown ? ` and ${home.madeBy.length - shown} more` : ''}`]),
+      ]),
       '',
-      'A harness that fails between creating its installation home and removing it leaves a full `NOTRECODE_HOME` behind: databases, logs, and whatever the test wrote. The next run is slower and disk fills quietly.',
-      'Recovery: read each path, keep anything you recognize, then remove only the paths listed above with `rm -rf <path>` — never a prefix or a wildcard.',
-      'This check only reports. It removes nothing, and it fails closed when it cannot list the temporary roots.',
+      'A harness that fails between creating its installation home and removing it leaves a full `NOTRECODE_HOME` behind: databases, logs, and whatever the test wrote. Make the directory with `makeTempDirectoryScoped`, or remove it in a finalizer.',
+      ...(staying.length < homes.length
+        ? [`What was in ${removedWith} is removed with it. To read it, run the file again with NOTRECODE_TEST_KEEP_TMP=1, which keeps the directory.`]
+        : []),
+      ...(staying.length > 0
+        ? [
+            `Recovery: read each path, keep anything you recognize, then remove only these with \`rm -rf <path>\` — never a prefix or a wildcard: ${staying.map(home => home.path).join(', ')}`,
+          ]
+        : []),
+      'It fails closed when it cannot list the temporary roots.',
     ].join('\n')
+  }
 
   /** Every live pid: a pid present before the run is another run's leftover, not this run's leak. */
   static readonly pids = Effect.map(listProcesses, output => new Set(TestLeaks.namedProcesses(output).map(named => named.pid)))
@@ -334,7 +382,10 @@ export class TestLeaks {
   static readonly processes = listProcesses
 
   /** The prefixes the harnesses use for test temporary homes, read from their sources. */
-  static readonly prefixes = prefixesOf
+  static readonly prefixes = (repoRoot: string) => Effect.map(prefixSourcesOf(repoRoot), sources => [...sources.keys()])
+
+  /** The same prefixes, each with the files that name it: which test a leftover home belongs to. */
+  static readonly prefixSources = prefixSourcesOf
 
   /**
    * Every name directly under a temporary root, whoever made it: listing is cheap, while telling a test home apart reads
