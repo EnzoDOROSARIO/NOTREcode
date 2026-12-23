@@ -1,10 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigProvider, Deferred, Effect, Fiber, Layer, Ref, Stdio, Stream, Terminal, type Scope } from 'effect'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Runtime, Secrets } from '@notrecode/runtime'
+import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Ref, Stdio, Stream, Terminal, type Scope } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { runCli } from '../src/cli.ts'
 import { Output, type OutputShape } from '../src/output.ts'
-import { type CliRunOptions, runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { withCoreRuntime } from '../src/runtime.ts'
+import { SharedRuntime } from '../src/shared-runtime.ts'
+import { type CliResult, type CliRunOptions, runCliIn, runMainIn } from '@notrecode/cli-testing'
 import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -27,6 +31,34 @@ const quietTerminal = Layer.effect(
   ),
 )
 
+/** What `start.ts` provides a command, for the tests that run one outside `runCliIn`. */
+const environment = (options: Omit<CliRunOptions, 'args'>, output: OutputShape) =>
+  Layer.mergeAll(
+    NodeServices.layer,
+    FetchHttpClient.layer,
+    ConfigProvider.layer(
+      ConfigProvider.fromEnv({ env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.project, ...options.env } }),
+    ),
+    Stdio.layerTest({ stdin: Stream.make(new Uint8Array()), stdinIsTerminal: Effect.succeed(false) }),
+    quietTerminal,
+    Layer.succeed(Output, output),
+  )
+
+const silent: OutputShape = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
+
+/**
+ * Boots the core profile once and hands `use` a `run` whose commands reuse it, the way a REPL's slash commands do: each
+ * is still parsed, run and rendered by the real CLI, without a boot of its own.
+ */
+const onOneBoot = <A, E>(options: Omit<CliRunOptions, 'args'>, use: (run: (args: ReadonlyArray<string>) => Effect.Effect<CliResult>) => Effect.Effect<A, E>) =>
+  withCoreRuntime(services =>
+    Effect.gen(function* () {
+      // Only the runtime's services: the boot's own output and terminal must not replace each command's.
+      const context = Context.pick(Kernel, Runtime, Secrets)(yield* Effect.context<Kernel | Runtime | Secrets>())
+      return yield* use(args => runCliIn({ ...options, args }).pipe(Effect.provideService(SharedRuntime, { services, context })))
+    }),
+  ).pipe(Effect.provide(environment(options, silent)))
+
 /**
  * Starts a streaming command and stops it on its first stdout line (a signal, not a timer): what a terminal user does
  * with Ctrl-C once the events they wanted arrived. Returns the lines printed before the interrupt.
@@ -45,16 +77,6 @@ const stdoutUntilFirstLine = (options: CliRunOptions) =>
       status: () => Effect.void,
       diagnostic: () => Effect.void,
     }
-    const layer = Layer.mergeAll(
-      NodeServices.layer,
-      FetchHttpClient.layer,
-      ConfigProvider.layer(
-        ConfigProvider.fromEnv({ env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.project, ...options.env } }),
-      ),
-      Stdio.layerTest({ stdin: Stream.make(new Uint8Array()), stdinIsTerminal: Effect.succeed(false) }),
-      quietTerminal,
-      Layer.succeed(Output, output),
-    )
     return yield* Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(Effect.exit(runCli(options.args)))
       const outcome = yield* Effect.raceFirst(
@@ -64,7 +86,7 @@ const stdoutUntilFirstLine = (options: CliRunOptions) =>
       yield* Fiber.interrupt(fiber)
 
       return { text: (yield* Ref.get(chunks)).join(''), finishedEarly: outcome._tag === 'exit' }
-    }).pipe(Effect.provide(layer))
+    }).pipe(Effect.provide(environment(options, output)))
   })
 
 interface AgentInfo {
@@ -175,43 +197,48 @@ describe.concurrent('usage', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const env = yield* withScript(dirs, [{ text: ['Hi.'], usage: { inputTokens: 12, outputTokens: 4 } }])
-        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
-        const chat = yield* run(['chat', 'new', 'usage turn', '--yes', '--json'])
+        const options = { home: dirs.home, project: dirs.project, env }
+        const chat = yield* runCliIn({ ...options, args: ['chat', 'new', 'usage turn', '--yes', '--json'] })
         assert.isTrue(chat.success, chat.output)
         const { threadId } = parse<{ threadId: string }>(chat.stdout)
 
-        const byThread = yield* run(['usage', '--by', 'thread', '--json'])
-        assert.isTrue(byThread.success, byThread.output)
-        const threadGroups = usageGroups(byThread.stdout)
-        assert.lengthOf(threadGroups, 1)
-        assert.strictEqual(threadGroups[0]?.key, threadId)
-        assert.deepInclude(threadGroups[0], { calls: 1, inputTokens: 12, outputTokens: 4, estimatedCalls: 0 })
+        yield* onOneBoot(options, run =>
+          Effect.gen(function* () {
+            const byThread = yield* run(['usage', '--by', 'thread', '--json'])
+            assert.isTrue(byThread.success, byThread.output)
+            const threadGroups = usageGroups(byThread.stdout)
+            assert.lengthOf(threadGroups, 1)
+            assert.strictEqual(threadGroups[0]?.key, threadId)
+            assert.deepInclude(threadGroups[0], { calls: 1, inputTokens: 12, outputTokens: 4, estimatedCalls: 0 })
 
-        const byModel = usageGroups((yield* run(['usage', '--by', 'model', '--json'])).stdout)
-        // One model is one row whoever recorded it, so the key is the model's id without its provider.
-        assert.deepStrictEqual(
-          byModel.map(group => group.key),
-          ['default'],
+            const byModel = usageGroups((yield* run(['usage', '--by', 'model', '--json'])).stdout)
+            // One model is one row whoever recorded it, so the key is the model's id without its provider.
+            assert.deepStrictEqual(
+              byModel.map(group => group.key),
+              ['default'],
+            )
+            // `notre usage` defaults to the participant, and the turn's model calls run as the agent participant.
+            const byParticipant = usageGroups((yield* run(['usage', '--json'])).stdout)
+            assert.deepStrictEqual(
+              byParticipant.map(group => group.key),
+              ['agent:default'],
+            )
+
+            assert.lengthOf(usageGroups((yield* run(['usage', '--since', '1h', '--json'])).stdout), 1)
+            assert.deepStrictEqual(usageGroups((yield* run(['usage', '--since', '2999-01-01', '--json'])).stdout), [])
+
+            const report = yield* run(['usage', 'report', '--by', 'thread', '--json'])
+            assert.deepStrictEqual(parse<{ groups: ReadonlyArray<unknown> }>(report.stdout), parse<{ groups: ReadonlyArray<unknown> }>(byThread.stdout))
+          }),
         )
-        // `notre usage` defaults to the participant, and the turn's model calls run as the agent participant.
-        const byParticipant = usageGroups((yield* run(['usage', '--json'])).stdout)
-        assert.deepStrictEqual(
-          byParticipant.map(group => group.key),
-          ['agent:default'],
-        )
 
-        assert.lengthOf(usageGroups((yield* run(['usage', '--since', '1h', '--json'])).stdout), 1)
-        assert.deepStrictEqual(usageGroups((yield* run(['usage', '--since', '2999-01-01', '--json'])).stdout), [])
-
-        const invalid = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['usage', '--since', 'bogus', '--json'], env })
+        // The two starts of their own: what a person reads, and the refusal with its exit code.
+        const invalid = yield* runMainIn({ ...options, args: ['usage', '--since', 'bogus', '--json'] })
         assert.strictEqual(invalid.exitCode, 2)
         assert.include(invalid.stderr, 'invalid_value')
         assert.include(invalid.stderr, '7d')
 
-        const report = yield* run(['usage', 'report', '--by', 'thread', '--json'])
-        assert.deepStrictEqual(parse<{ groups: ReadonlyArray<unknown> }>(report.stdout), parse<{ groups: ReadonlyArray<unknown> }>(byThread.stdout))
-
-        const human = yield* run(['usage', '--by', 'thread'])
+        const human = yield* runCliIn({ ...options, args: ['usage', '--by', 'thread'] })
         assert.include(human.stdout, `${threadId}\t1 calls\t12 in\t4 out`)
       }),
     30_000,
