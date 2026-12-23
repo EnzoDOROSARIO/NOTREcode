@@ -137,6 +137,23 @@ describe('a stopping `notre serve` exits within its grace', () => {
     }),
   )
 
+  /** 2026-12-23: 53 of 64 forced exits said "it holds no run" on a journal that had already closed. */
+  it.live('says the runs could not be read when the journal does not answer, never that there are none', () =>
+    Effect.gen(function* () {
+      const seen = yield* recorder
+      yield* ServeExit.bounded({
+        grace: Duration.millis(20),
+        report: seen.report,
+        serving: exit => Effect.scoped(exit.arm(Effect.fail(new Error('database is not open')))),
+      }).pipe(Effect.provideService(Host, seen.host))
+
+      yield* Deferred.await(seen.signaled)
+      const lines = yield* Ref.get(seen.lines)
+      assert.include(lines[0], 'could not be read')
+      assert.notInclude(lines[0], 'holds no run')
+    }),
+  )
+
   /** An in-process host (the unit-test runner, a worker thread) outlives the command: a clean teardown must never signal it. */
   it.live('a hosted process is never signalled after its teardown ends', () =>
     Effect.gen(function* () {

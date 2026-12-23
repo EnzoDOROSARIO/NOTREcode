@@ -534,9 +534,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
       servingAgain,
     })
     const handoff = Option.isSome(previous) ? serveHandoff.handoffTo({ previous: previous.value, socket }) : undefined
-    /** The scope this server's background fibers live in: a boot recovery pass rides an adopted run to its end. */
-    const servingScope = yield* Effect.scope
     return yield* withCliRuntime(
+      // Scoped inside the runtime: what this server forks (a recovery pass rides an adopted run to its end) is interrupted
+      // while the kernel and the database are still open. In the command's own scope it outlived both (2026-12-23).
       ({ kernel }) =>
         Effect.gen(function* () {
           // Each hot reload rewrites the generated-command manifest, so the next `notre --help` shows what changed.
@@ -597,7 +597,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           const announced = yield* Ref.make(false)
           const announceStopped = Effect.gen(function* () {
             // From here the process has to end: a drive that never ends when interrupted cannot keep it alive (2026-12-14).
-            yield* exit.arm(serveHandoff.driving(kernel))
+            yield* exit.arm(serveHandoff.readDriven(kernel))
             const host = yield* Host
             const already = yield* Ref.getAndSet(announced, true)
             if (already) return
@@ -620,7 +620,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Runs no project claims are adopted on every boot, take-over or plain stop: a run started over HTTP records no
           // project, and a warm session's keeper outlives the server that drove it, so its run is `running` with nobody
           // driving it until this pass. Past a take-over it waits for the replaced pid to leave first.
-          yield* Effect.forkChild(serveHandoff.recoverUnclaimed({ kernel, previous: Option.getOrUndefined(previous), scope: servingScope }))
+          yield* Effect.forkChild(serveHandoff.recoverUnclaimed({ kernel, previous: Option.getOrUndefined(previous) }))
           // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
@@ -680,7 +680,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
               }),
             ),
           )
-        }),
+        }).pipe(Effect.scoped),
       {
         mode: 'server',
         pluginLoad: 'config',

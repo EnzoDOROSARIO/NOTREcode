@@ -8,25 +8,7 @@ import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailure
 import { RecoveryReport, runsLease, runsRecover, runsStart } from '@notrecode/runs/contracts'
 import { type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { handoverGrace } from '@notrecode/transport'
-import {
-  Clock,
-  Config,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  FileSystem,
-  Option,
-  Path,
-  PubSub,
-  Queue,
-  Ref,
-  Schedule,
-  Schema,
-  Scope,
-  Semaphore,
-  Stream,
-} from 'effect'
+import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
@@ -128,11 +110,8 @@ const runIdsOf = (kernel: KernelShape, operation: string) =>
     ),
   )
 
-/** The runs this process holds a live lease on; it fails when they cannot be read. */
+/** The runs this process holds a live lease on, for the drain and the exit guard; it fails when they cannot be read. */
 const readDriven = (kernel: KernelShape) => runIdsOf(kernel, 'runs.driving')
-
-/** The runs this process holds a live lease on, for a report: a failed read names none. The drain never decides on it. */
-const driving = (kernel: KernelShape) => readDriven(kernel).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
 const reasonOf = (error: Effect.Error<ReturnType<typeof runIdsOf>>) =>
   error._tag === 'OperationDenied' || error._tag === 'ApprovalRequired' ? error.reason : error.message || error._tag
@@ -449,7 +428,7 @@ const startBackgroundWhenTrusted = (options: { readonly runtime: RuntimeShape; r
  * project-scoped pass at boot never lists it, and a warm turn's keeper can outlive the server that drove it. After a
  * take-over it also waits for the replaced pid to leave first: that server's drives still hold their leases until then.
  */
-const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly previous: number | undefined; readonly scope: Scope.Scope }) =>
+const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly previous: number | undefined }) =>
   Effect.gen(function* () {
     const host = yield* Host
     if (options.previous !== undefined) yield* host.isAlive(options.previous).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
@@ -464,10 +443,10 @@ const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly prev
     // scope (bootRecovery forks it, and its lease watch re-passes a run the dead server still leased), never under a
     // timeout. A pass cut at a fixed cap released the adopted run's lease and left it `running` with no driver, which is
     // the 2026-12-12 stuck warm turn: the keeper kept the CLI and nothing ever read its answer.
-    // The watch has to outlive this fiber (a pass rides an adopted run to its end), so it is forked into the server's
-    // own scope rather than a scope of ours.
+    // The watch outlives this fiber (a pass rides an adopted run to its end), so it is forked into the caller's scope,
+    // which has to close before the runtime does: an adopted run gives up its lease through the open database.
     const lease = (runId: string) => options.kernel.invoke(runsLease, { runId }).pipe(withInvocation({ ...invocation, scope: unscoped }))
-    yield* bootRecovery({ recover, lease }).pipe(Effect.provideService(Scope.Scope, options.scope))
+    yield* bootRecovery({ recover, lease })
   }).pipe(Effect.withSpan('serve takeover recover'))
 
 /**
@@ -582,7 +561,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
 export const serveHandoff = {
   handoffTo,
   handOver,
-  driving,
+  readDriven,
   drain,
   finishRuns,
   whenHandedOff,

@@ -11,7 +11,7 @@ export class ProcessOwnership extends Context.Service<ProcessOwnership, { readon
 
 /** What a stopping server hands its exit guard: the runs it still holds, read only if the guard fires. */
 export interface ServeExitArm {
-  readonly arm: (held: Effect.Effect<ReadonlyArray<string>>) => Effect.Effect<void>
+  readonly arm: (held: Effect.Effect<ReadonlyArray<string>, unknown>) => Effect.Effect<void>
 }
 
 /**
@@ -40,11 +40,14 @@ export class ServeExit {
     Effect.gen(function* () {
       const host = yield* Host
       const owned = Option.match(yield* Effect.serviceOption(ProcessOwnership), { onNone: () => true, onSome: owner => owner.owned })
-      const armed = yield* Ref.make(Option.none<{ readonly held: Effect.Effect<ReadonlyArray<string>>; readonly guard: Fiber.Fiber<void> }>())
-      const force = (held: Effect.Effect<ReadonlyArray<string>>) =>
+      const armed = yield* Ref.make(Option.none<{ readonly held: Effect.Effect<ReadonlyArray<string>, unknown>; readonly guard: Fiber.Fiber<void> }>())
+      const force = (held: Effect.Effect<ReadonlyArray<string>, unknown>) =>
         Effect.gen(function* () {
-          // The kernel may be half torn down: a read that does not answer at once is not worth another wait.
-          const runs = yield* held.pipe(Effect.timeoutOption('2 seconds'))
+          // The kernel may be half torn down: a read that fails or does not answer at once is not worth another wait.
+          const runs = yield* held.pipe(
+            Effect.timeoutOption('2 seconds'),
+            Effect.catchCause(() => Effect.succeed(Option.none<ReadonlyArray<string>>())),
+          )
           const named = Option.match(runs, {
             onNone: () => 'the runs it still holds could not be read',
             onSome: ids =>
