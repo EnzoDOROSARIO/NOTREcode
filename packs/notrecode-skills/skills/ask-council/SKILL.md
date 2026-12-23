@@ -1,6 +1,6 @@
 ---
 name: ask-council
-description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.3 Astra (medium) and DeepSeek 4.1 Flash (high); a visual or design council adds a second Flash account and always keeps one Opus seat. Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
+description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.3 Astra (medium), DeepSeek 4.1 Flash (high) and Gemini 4 Hydrogen through the Copilot account; a visual or design council adds a second Flash account and always keeps one Opus seat. Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
 ---
 
 # Ask the council
@@ -27,13 +27,18 @@ while blind seats reading the code scored it 5 and found defects the design text
 
 ## Seats
 
-| Seat           | Route (find it at run time)                           | Effort |
-| -------------- | ----------------------------------------------------- | ------ |
-| Claude Opus    | the Claude account with quota, latest `claude-opus-*` | medium |
-| GPT Astra      | any account whose catalog lists `gpt-*-astra`         | medium |
-| DeepSeek Flash | an OpenCode Go account, latest `deepseek-*-flash`     | high   |
+| Seat            | Route (find it at run time)                                          | Effort         |
+| --------------- | -------------------------------------------------------------------- | -------------- |
+| Claude Opus     | the Claude account with quota, latest `claude-opus-*`                | medium         |
+| GPT Astra       | any account whose catalog lists `gpt-*-astra`                        | medium         |
+| DeepSeek Flash  | an OpenCode Go account, latest `deepseek-*-flash`                    | high           |
+| Gemini Hydrogen | the GitHub Copilot account (`copilot-1`), latest `gemini-*-hydrogen` | none to choose |
 
 Always use Astra at medium effort for the GPT seat (owner, 2026-12-12).
+
+Gemini Hydrogen holds the seat once meant for Neon (owner, 2026-12-23). It spends the Copilot plan's monthly allowance, so
+read what is left first (`accounts.quota` on that account) and leave the seat out, by name, when the plan is spent:
+never billed extra usage. If the subagent route refuses Copilot, run the seat as a thread on that account.
 
 A visual or design council seats four by default (owner, 2026-12-08): Claude Opus 5.5, DeepSeek Flash on two accounts
 (your two OpenCode Go accounts, then the next one) and GPT Astra. It always keeps at least one Opus seat, and every round hands each seat the reference
@@ -114,11 +119,12 @@ Each of these lost whole rounds; `node --run council:check` refuses most of them
 
 Rounds: 2
 
-| Seat           | Round 1 | Round 2 |
-| -------------- | ------- | ------- |
-| Claude Opus    | 7/10    | 9/10    |
-| GPT Astra      | 6/10    | 9/10    |
-| DeepSeek Flash | 8/10    | 9/10    |
+| Seat            | Round 1 | Round 2 |
+| --------------- | ------- | ------- |
+| Claude Opus     | 7/10    | 9/10    |
+| GPT Astra       | 6/10    | 9/10    |
+| DeepSeek Flash  | 8/10    | 9/10    |
+| Gemini Hydrogen | 7/10    | 8/10    |
 ```
 
 Then the useful findings, the disagreements between seats, what was changed and the next steps. A seat that gave no
@@ -152,7 +158,8 @@ wait
    the seat's model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare
    `codex exec` spends whoever is signed in there, and NOTREcode records none of it. No such account: Opus and Flash
    still run and `astra.out` names the missing seat.
-2. Opus reads the prompt from stdin, never as an argument.
+2. Opus reads the prompt from stdin, never as an argument. Gemini Hydrogen has no line here: its account signs in with a
+   `secret:` reference that only NOTREcode resolves, so without subagents it runs as a thread or is reported missing.
 3. Start the prompt with "Read-only: read and grep only; no edits, builds or tests." (or "Answer from knowledge only; do
    not run commands or edit files." when the seat needs no code), and keep the asked answer short (≤ 350 words).
 4. Check the newest model ids before a run (`codex debug models`); the ones above are 2026-12-12's. `gpt-6.3-astra`
