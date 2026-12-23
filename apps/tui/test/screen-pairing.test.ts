@@ -1,13 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type PairingMethod, type PairingRequest, pairingDecide, pairingMethods, pairingRequests } from '@notrecode/pairing/contracts'
-import { localConnection } from '@notrecode/sdk'
-import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
+import { threadsWatch } from '@notrecode/threads/contracts'
+import { tuiMcpBuiltin } from '@notrecode/tui-mcp/builtin'
+import { Effect, Fiber, Ref, Schema, type Scope, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
+import { kernelConnection } from '../src/kernel-connection.ts'
 import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import { makeFrames, makeTestTerminal, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
@@ -15,6 +19,9 @@ import { callsUntil, frameMatching } from './screen-frames.ts'
  * a real kernel. A person reads the joiners waiting for them, compares the match code, and allows or denies one — two
  * presses, because the code on both screens is the consent. The offer methods that can mint such a request sit beside
  * the requests, read from `pairing.methods`, so the screen says what this installation can still hand out.
+ *
+ * The kernel holds what the frame shows and nothing else. A whole runtime here made the first wait last as long as its
+ * plugins' modules took to load, past ten seconds on a busy host.
  */
 
 interface Call {
@@ -41,6 +48,22 @@ const waiting: ReadonlyArray<PairingRequest> = [
   request({ id: 'req-1', method: 'code', name: 'Ada' }),
   request({ id: 'req-2', method: 'link', name: 'helper on box', code: null, did: 'did:key:z6MkExample' }),
 ]
+
+/** Who sits at the terminal. */
+const person: Participant = { id: 'local', kind: 'human' }
+
+/** An installation with no thread yet, so the frame behind the screen is the one a new installation draws. */
+const noThreads = definePlugin({
+  id: 'no-threads',
+  version: '0.1.0',
+  operations: [threadsWatch],
+  setup: Effect.succeed([
+    contribute(threadsWatch).impl({
+      name: 'no-threads',
+      run: () => Stream.concat(Stream.make({ _tag: 'Snapshot' as const, threads: [], cursor: '0' }), Stream.never),
+    }),
+  ]),
+})
 
 /** The real contracts, with an implementation that answers the samples above and records what the TUI really sent. */
 const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, requests: Ref.Ref<ReadonlyArray<PairingRequest>>) => {
@@ -86,7 +109,8 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, requests: Ref.Ref<Readonly
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
 
-const settled = (seen: Seen) => seen.model.connection === 'ready'
+/** Connected, with the thread list and the terminal's own lease answered: both are in the frame a snapshot holds. */
+const settled = (seen: Seen) => seen.model.connection === 'ready' && seen.model.pairing !== null && seen.text.includes('no threads yet')
 const screenOpen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'pairing' && settled(seen)
 const inScreen = (seen: Seen) => screenOpen(seen) && seen.text.includes('› ● Ada')
 /** What `/pairing` answered this build: the screen, or the notice that no slash command goes by that name (the red state). */
@@ -103,15 +127,13 @@ describe('the pairing screen', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const requests = yield* Ref.make<ReadonlyArray<PairingRequest>>(waiting)
-        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
-          home,
-          project: null,
-          capabilities: ['models', 'agent-loop'],
-          scripted: [{ text: ['Ready.'] }],
-          plugins: [fixture(calls, requests)],
+        const lease = yield* Effect.promise(() => tuiMcpBuiltin.load({}))
+        const kernel = yield* makeKernel([fixture(calls, requests), noThreads, ...lease])
+        const connection = kernelConnection({
+          kernel,
+          participant: person,
+          invocation: () => ({ participant: person, scope: {}, correlationId: 'pairing-screen' }),
         })
-        yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 30 })
         const frames = yield* makeFrames
@@ -119,7 +141,7 @@ describe('the pairing screen', () => {
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
-        yield* frameMatching(frames, seen => seen.model.connection === 'ready', 'the ready connection')
+        yield* frameMatching(frames, settled, 'the ready connection')
 
         yield* term.type('/pairing')
         yield* term.press('return')
@@ -219,7 +241,7 @@ describe('the pairing screen', () => {
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
-    // Boots a runtime with SQLite and runs the TUI's real loop: about 4 s here, more when the machine is loaded.
-    30_000,
+    // Longer than one frame wait, so a wait that fails dies with the frame it was left on.
+    20_000,
   )
 })
