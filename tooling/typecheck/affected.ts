@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Path } from 'effect'
+import { type ImportGraph, Outside } from './outside.ts'
 import { ownerOf } from './scope.ts'
 
 /**
@@ -10,9 +11,11 @@ import { ownerOf } from './scope.ts'
  * tsconfig whose `include` holds the directories of the changed packages and of every package that depends on them,
  * transitively, over the pnpm workspace graph.
  *
- * A change the closure cannot bound keeps the whole-repository run: a file outside every workspace package (the root
- * tsconfigs, the lockfile, `vitest.config.ts`), a base the repository cannot diff against, or a closure wide enough
- * that narrowing buys nothing, which is what a shared package looks like.
+ * A source or JSON file outside every workspace package (`tooling/`, `vitest.config.ts`) is followed through the
+ * relative imports that name it (`outside.ts`): the packages among its readers join the closure, and the readers the
+ * root `include` lists are checked themselves. A change neither closure can bound keeps the whole-repository run: the
+ * root tsconfigs, the lockfile, a patch, a base the repository cannot diff against, or a closure wide enough that
+ * narrowing buys nothing, which is what a shared package looks like.
  */
 
 /** One directory the root tsconfig's `include` selects, with the entry that selected it. */
@@ -44,8 +47,11 @@ const defaultCoverageLimit = 0.6
 
 const all = (reason: string): TypecheckPlan => ({ mode: 'all', reason, packages: [], include: [] })
 
-/** Files no TypeScript program imports or resolves: prose, pictures, plain text, recorded output, shell scripts. */
-const unread = /\.(md|mdx|png|jpe?g|gif|webp|avif|svg|txt|log|sh|bash|zsh)$/iu
+/** Files no TypeScript program imports or resolves: prose, pictures, plain text, recorded output, shell scripts, JSON with comments (`resolveJsonModule` takes `.json` alone). */
+const unread = /\.(jsonc|md|mdx|png|jpe?g|gif|webp|avif|svg|txt|log|sh|bash|zsh)$/iu
+
+/** A file whose readers the relative imports name. A declaration file is not one: its ambient types reach files that import nothing. */
+const followed = (file: string) => /\.(?:ts|tsx|mts|json)$/u.test(file) && !/\.d\.m?ts$/u.test(file) && !/(?:^|\/)(?:package|tsconfig[^/]*)\.json$/u.test(file)
 
 /** The reverse of the workspace graph: for each package, the packages that depend on it. */
 const dependentsOf = (packages: ReadonlyArray<PackageScope>): Map<string, ReadonlyArray<string>> => {
@@ -77,6 +83,8 @@ export const plan = (options: {
   readonly packages: ReadonlyArray<PackageScope>
   readonly include: ReadonlyArray<IncludeDirectory>
   readonly coverageLimit?: number
+  /** The relative imports of the repository, and the root `include`: without them a file outside every package means the whole repository. */
+  readonly outside?: { readonly graph: ImportGraph; readonly include: ReadonlyArray<string>; readonly scriptsOnly: boolean } | undefined
 }): TypecheckPlan => {
   if (options.changed.length === 0) return all('no file changed since the base')
   // A note, a picture or a shell script is in no program: it cannot break a type, so it cannot widen the run (2026-12-07:
@@ -85,24 +93,39 @@ export const plan = (options: {
   // nothing to check: `none` skips the run instead of spending the gate's 45-100 s on main's own tree.
   const read = options.changed.filter(file => !unread.test(file))
   if (read.length === 0) return { mode: 'none', reason: 'only files no program reads changed', packages: [], include: [] }
-  const roots: Array<PackageScope> = []
+  const roots = new Set<string>()
+  const files = new Set<string>()
   for (const file of read) {
     const owner = ownerOf(file, options.packages)
-    if (owner === undefined) return all(`${file} is outside every workspace package`)
-    if (!roots.some(candidate => candidate.name === owner.name)) roots.push(owner)
+    if (owner !== undefined) {
+      roots.add(owner.name)
+      continue
+    }
+    const { outside } = options
+    // The root manifest: a new script changes nothing the compiler reads, unless a source imports the manifest itself.
+    const manifest = file === 'package.json' && outside?.scriptsOnly === true
+    if (outside === undefined || !(manifest || followed(file))) return all(`${file} is outside every workspace package`)
+    const readers = Outside.readers(file, outside.graph)
+    if (readers.opaque !== undefined) return all(`${readers.opaque} holds an import that names no file, and ${file} reaches it`)
+    for (const reader of readers.files) {
+      const readerOwner = ownerOf(reader, options.packages)
+      if (readerOwner !== undefined) roots.add(readerOwner.name)
+      else if (!reader.endsWith('.json') && Outside.listed(reader, outside.include)) files.add(reader)
+    }
   }
-  const reached = closureOf({ roots: roots.map(root => root.name), dependents: dependentsOf(options.packages) })
+  if (roots.size === 0 && files.size === 0) return { mode: 'none', reason: 'no program reads what changed', packages: [], include: [] }
+  const reached = closureOf({ roots: [...roots], dependents: dependentsOf(options.packages) })
   const affected = options.packages.filter(pkg => reached.has(pkg.name))
   const limit = options.coverageLimit ?? defaultCoverageLimit
   if (affected.length >= Math.ceil(options.packages.length * limit))
     return all(`${affected.length} of ${options.packages.length} workspace packages depend on the change`)
-  const include = [
-    ...new Set(options.include.filter(entry => reached.has(ownerOf(entry.directory, options.packages)?.name ?? '')).map(entry => entry.directory)),
-  ].toSorted()
-  if (include.length === 0) return all('no included directory belongs to an affected package')
+  const directories = options.include.filter(entry => reached.has(ownerOf(entry.directory, options.packages)?.name ?? '')).map(entry => entry.directory)
+  const include = [...new Set([...directories, ...files])].toSorted()
+  // A root package outside the include directories is checked by no scope of its own: the whole run decides.
+  if (include.length === 0 || (affected.length > 0 && directories.length === 0)) return all('no included directory belongs to an affected package')
   return {
     mode: 'affected',
-    reason: `${affected.length} of ${options.packages.length} workspace packages depend on the change`,
+    reason: `${affected.length} of ${options.packages.length} workspace packages depend on the change${files.size === 0 ? '' : `, ${String(files.size)} files outside them`}`,
     packages: affected.map(pkg => pkg.name).toSorted(),
     include,
   }
