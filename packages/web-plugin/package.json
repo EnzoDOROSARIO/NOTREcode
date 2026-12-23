@@ -82,6 +82,7 @@
     "./scroll-place": "./src/scroll-place.ts",
     "./in-view": "./src/in-view.ts",
     "./shell-channel": "./src/shell-channel.ts",
+    "./thread-guesses": "./src/thread-guesses.ts",
     "./composer-route": "./src/composer-route.ts",
     "./settings-fix": "./src/settings-fix.ts",
     "./settings-origin": "./src/settings-origin.ts",
