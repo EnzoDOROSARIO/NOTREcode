@@ -8943,6 +8943,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
