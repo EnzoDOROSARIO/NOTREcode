@@ -233,6 +233,10 @@ and small:
   random. The session keeps it for its whole life, and its session marker records it as `compactWindow`, so the two groups
   can be counted later. Sessions already open, and other models, follow `claudeCompactWindow`. Unset it to end the trial:
   a session that has a window keeps it. Off by default.
+- **Each turn records what caused its cache misses.** A request is compared with the session's request before it, by its
+  size, the time since, the account and the model (`src/cache-misses.ts`), and the sums go to `usage.record`. The last
+  request is kept in the session marker, so a session resumed by another server is still compared with its own. A
+  subagent's requests are not split: they count as unclassified.
 
 The user's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
 

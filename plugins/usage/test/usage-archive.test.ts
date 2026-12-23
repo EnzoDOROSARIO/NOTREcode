@@ -6,6 +6,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
 import { TestClock } from 'effect/testing'
 import { archiveUsage, planUsageArchive, pruneArchivedUsage, restoreUsage } from '../src/usage-archive.ts'
 import { UsageStore } from '../src/usage-store.ts'
@@ -148,6 +149,49 @@ describe('usage archive', () => {
       const failure = yield* Effect.flip(restoreUsage({ month: '2026-10', directory }))
       assert.strictEqual(failure._tag, 'ColdSegmentInvalid')
       assert.lengthOf(yield* rows, 3)
+    }).pipe(Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('keeps what caused the cache misses, and restores a segment written before calls named one', () =>
+    Effect.gen(function* () {
+      const { directory } = yield* seeded
+      const path = yield* Path.Path
+      const sql = yield* SqlClient.SqlClient
+      const causes = '{"newText":3,"compaction":5,"expired":0,"rewritten":0,"firstCall":0,"switched":0,"unclassified":0}'
+      const october = Date.UTC(2026, 10, 1)
+      const stored = sql`SELECT id, cache_misses FROM usage_entries WHERE at < ${october} ORDER BY id`
+      yield* sql`UPDATE usage_entries SET cache_misses = ${causes} WHERE id = 1`
+      yield* archiveUsage({ ...window, directory })
+      yield* sql`DELETE FROM usage_entries WHERE at < ${october}`
+      yield* restoreUsage({ month: '2026-10', directory })
+      assert.deepStrictEqual(yield* stored, [
+        { id: 1, cache_misses: causes },
+        { id: 2, cache_misses: null },
+        { id: 3, cache_misses: null },
+      ])
+
+      // The same rows as an older version wrote them: without the column.
+      const [segment] = yield* sql<{
+        file: string
+        rows: number
+        sha256: string
+      }>`SELECT file, rows, sha256 FROM usage_archive_segments WHERE day = '2026-10-05'`
+      if (segment === undefined) return assert.fail('no segment')
+      const lines = yield* readColdSegment({ ...segment, file: path.join(directory, segment.file) })
+      const older = yield* writeColdSegment({
+        directory: path.join(directory, '2026-10'),
+        name: 'older',
+        lines: lines.map(line => line.replace(/,"cache_misses":(?:null|"(?:[^"\\]|\\.)*")/u, '')),
+      })
+      assert.notStrictEqual(older.sha256, segment.sha256)
+      yield* sql`UPDATE usage_archive_segments SET file = ${path.relative(directory, older.file)}, sha256 = ${older.sha256} WHERE file = ${segment.file}`
+      yield* sql`DELETE FROM usage_entries WHERE at < ${october}`
+      assert.deepStrictEqual(yield* restoreUsage({ month: '2026-10', directory }), { segments: 1, rows: 3, restored: 3 })
+      assert.deepStrictEqual(yield* stored, [
+        { id: 1, cache_misses: null },
+        { id: 2, cache_misses: null },
+        { id: 3, cache_misses: null },
+      ])
     }).pipe(Effect.provide([database, NodeServices.layer])),
   )
 })

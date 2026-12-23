@@ -19,6 +19,28 @@ export { UsagePurpose } from './usage-purpose.ts'
 export const UsageOutcome = Schema.Literals(['succeeded', 'failed', 'aborted'])
 export type UsageOutcome = typeof UsageOutcome.Type
 
+/**
+ * The part of a prompt the provider's cache did not serve, by what caused it; the causes add up to `inputTokens` less
+ * `cachedTokens`.
+ */
+export const CacheMisses = Schema.Struct({
+  /** Text the prompt gained since the previous call: messages, tool results, files read. It is always written once. */
+  newText: Count,
+  /** The whole prompt after a compaction shortened it. */
+  compaction: Count,
+  /** The previous prompt, sent again after its cache lifetime ended. */
+  expired: Count,
+  /** The previous prompt, sent again within its cache lifetime: its first bytes changed (tools, instructions). */
+  rewritten: Count,
+  /** The first prompt of a session. */
+  firstCall: Count,
+  /** The previous prompt, sent again under another account or model, whose cache is its own. */
+  switched: Count,
+  /** Missed for a cause the recorder could not tell. */
+  unclassified: Count,
+})
+export type CacheMisses = typeof CacheMisses.Type
+
 export const UsageRecordInput = Schema.Struct({
   provider: Schema.String,
   model: Schema.String,
@@ -47,6 +69,8 @@ export const UsageRecordInput = Schema.Struct({
    * predates the field meant exactly that.
    */
   cacheWriteTokens: Schema.optionalKey(Count),
+  /** What caused the misses, when the recorder saw each call; omitted is not known, never zero. */
+  cacheMisses: Schema.optionalKey(CacheMisses),
   /**
    * The share of `outputTokens` the model spent reasoning before it answered, when the provider reports it (DeepSeek's
    * `completion_tokens_details.reasoning_tokens`, Anthropic's thinking tokens). Optional and 0 when omitted: a provider
@@ -89,6 +113,8 @@ export const UsageEntry = Schema.Struct({
   outputTokens: Count,
   cachedTokens: Count,
   cacheWriteTokens: Count,
+  /** What caused the row's cache misses; absent when its recorder did not say. */
+  cacheMisses: Schema.optionalKey(CacheMisses),
   /** The part of `outputTokens` spent reasoning: the part an effort setting moves first. */
   reasoningTokens: Count,
   /** The model requests the row totals; absent reads 1. */

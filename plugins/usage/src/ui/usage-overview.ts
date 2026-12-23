@@ -57,6 +57,8 @@ const styles = {
   wide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   nameCell: css.class({ paneNarrow: { width: '100%', maxWidth: '0px' }, phone: { width: '100%', maxWidth: '0px' } }),
   td: css.class({ paddingBlock: 0.75, paddingInline: 1, borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border', maxWidth: '28ch' }),
+  causeCell: css.class({ width: '100%', maxWidth: 'none' }),
+  causeMeaning: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   threads: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   thread: css.class({
     display: 'grid',
@@ -478,6 +480,82 @@ const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
   )
 }
 
+/** What each cause means, in the reader's words; `Not classified` closes the list whatever its size. */
+const missCauses = [
+  ['newText', 'New text', 'Messages, tool results and files'],
+  ['compaction', 'After compaction', 'Shortened prompt, written again'],
+  ['expired', 'Cache expired', 'Paused longer than the cache lasts'],
+  ['rewritten', 'Prompt changed', 'Different tools or instructions'],
+  ['firstCall', 'First request', 'Start of a session'],
+  ['switched', 'Account or model switched', 'Each has its own cache'],
+] as const
+
+const points = (part: number, whole: number) => (whole === 0 ? 0 : (part / whole) * 100)
+
+const pointsText = (value: number) => (value > 0 && value < 0.05 ? '<0.1%' : `${value.toFixed(1)}%`)
+
+/** The prompt tokens the cache did not serve, by cause, against the previous period: a lower cache hit names its reason. */
+const cacheMissesCard = (h: Html.H<UsageMsg>, dashboard: UsageDashboard) => {
+  const { current, previous } = dashboard.cacheMisses
+  const input = dashboard.totals.inputTokens
+  const before = dashboard.previous.inputTokens
+  const missedBefore = Math.max(0, before - dashboard.previous.cachedTokens)
+  // Most of the previous period named no cause: its causes are unknown, not zero.
+  const comparable = before > 0 && previous.unclassified * 2 <= missedBefore
+  const missedShare = points(Math.max(0, input - dashboard.totals.cachedTokens), input)
+  const rows = [
+    ...missCauses.filter(([cause]) => current[cause] > 0 || previous[cause] > 0).toSorted(([left], [right]) => current[right] - current[left]),
+    ...(current.unclassified > 0 ? [['unclassified', 'Not classified', 'Subagents and agents that report only totals'] as const] : []),
+  ]
+  const head = (label: string, options: { readonly number?: boolean; readonly wide?: boolean } = {}) =>
+    h.th
+      .attr('scope', 'col')
+      .class(styles.th, options.number === false ? '' : styles.thNumber, options.wide === true ? styles.wide : '')
+      .children(label)
+  const movedText = (moved: number) => (Math.abs(moved) < 0.05 ? '→ 0.0 pt' : `${moved > 0 ? '↑' : '↓'} ${Math.abs(moved).toFixed(1)} pt`)
+  const change = (cause: (typeof rows)[number][0]) => {
+    if (!comparable) return '–'
+    const moved = points(current[cause], input) - points(previous[cause], before)
+    // More unnamed misses is a gap in the reports, neither better nor worse.
+    if (Math.abs(moved) < 0.05 || cause === 'unclassified') return movedText(moved)
+    return h.span.class(moved > 0 ? styles.up : styles.down).children(movedText(moved))
+  }
+  return UsageParts.card(
+    h,
+    {
+      id: 'usage-cache-misses',
+      title: 'Cache misses',
+      note: `${pointsText(missedShare)} of input tokens not read from the cache${before > 0 ? ` · ${movedText(missedShare - points(missedBefore, before))} since the previous period` : ''}`,
+    },
+    rows.length === 0
+      ? h.p.class(panelClasses.note).children('No cache miss in this window.')
+      : h.div.class(styles.scroll).children(
+          h.table
+            .attr('id', 'usage-cache-misses-table')
+            .class(styles.table)
+            .children(
+              h.thead(h.tr.children(head('Cause', { number: false }), head('Tokens', { wide: true }), head('Of input'), head('Change'))),
+              h.tbody(
+                rows.map(([cause, label, meaning]) =>
+                  h.tr
+                    .key(cause)
+                    .attr('data-part', 'usage-cache-miss')
+                    .attr('data-cause', cause)
+                    .children(
+                      h.td
+                        .class(styles.td, styles.causeCell)
+                        .children(h.span.class(styles.threadName).children(h.span.children(label), h.span.class(styles.causeMeaning).children(meaning))),
+                      h.td.class(styles.td, UsageParts.partStyles.number, styles.wide).children(UsageFormat.tokens(current[cause])),
+                      h.td.class(styles.td, UsageParts.partStyles.number).children(pointsText(points(current[cause], input))),
+                      h.td.class(styles.td, UsageParts.partStyles.number).children(change(cause)),
+                    ),
+                ),
+              ),
+            ),
+        ),
+  )
+}
+
 /** Monday first: the weekday header starts on the day a week bar starts on. */
 const weekdayIndex = (at: number) => (new Date(at).getDay() + 6) % 7
 const monday = new Date(2024, 0, 1).getTime()
@@ -633,6 +711,7 @@ export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usag
       whereCard(h, model, dashboard),
       tableCard(h, model, dashboard),
       cacheHitCard(h, model),
+      cacheMissesCard(h, dashboard),
       h.div.class(UsageParts.partStyles.twoUp).children(calendarCard(h, model, dashboard), tokensCard ?? null),
       h.div.class(UsageParts.partStyles.twoUp).children(cacheCard ?? null, requestsCard ?? null),
       h.div.class(UsageParts.partStyles.twoUp).children(latencyCard ?? null, topThreadsCard(h, model, dashboard)),

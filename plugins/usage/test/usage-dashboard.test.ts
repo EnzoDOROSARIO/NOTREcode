@@ -49,6 +49,34 @@ const recordAt = (kernel: KernelShape, at: number, input: Partial<UsageRecordInp
   })
 
 describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
+  it.effect('splits the cache misses by cause, and counts a call that named none as unclassified', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 10 * day
+      const none = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
+      yield* recordAt(kernel, from - hour, { cacheMisses: { ...none, newText: 40 } })
+      yield* recordAt(kernel, from + hour, { cacheMisses: { ...none, newText: 10, compaction: 30 } })
+      yield* recordAt(kernel, from + hour, { cacheMisses: { ...none, newText: 5, expired: 35 } })
+      yield* recordAt(kernel, from + 2 * hour, {})
+      // More read than sent, as some providers count: no miss, never a negative one.
+      yield* recordAt(kernel, from + 2 * hour, { inputTokens: 10 })
+
+      const dashboard = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.deepStrictEqual(dashboard.cacheMisses, {
+        current: { ...none, newText: 15, compaction: 30, expired: 35, unclassified: 40 },
+        previous: { ...none, newText: 40 },
+      })
+      const { requests } = yield* kernel.invoke(usageRequests, { from, to: from + hour + 1 })
+      assert.deepStrictEqual(
+        requests.map(request => request.cacheMisses),
+        [
+          { ...none, newText: 5, expired: 35 },
+          { ...none, newText: 10, compaction: 30 },
+        ],
+      )
+    }).pipe(Effect.provide(store())),
+  )
+
   it.effect('totals the window against the one before it, and splits it by day, model and purpose', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])

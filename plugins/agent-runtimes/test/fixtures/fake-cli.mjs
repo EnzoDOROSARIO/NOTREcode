@@ -35,6 +35,7 @@ const echoes = () => (echo ? ` argv:[${argv.join(' ')}] codexHome:${process.env.
 // limit, before any assistant output.
 const profile = process.env.CLAUDE_CONFIG_DIR ?? 'default'
 
+let requests = 0
 const claude = prompt => {
   const session = flag('--resume') ?? 'sess-1'
   if (profile.endsWith('/exhausted')) {
@@ -131,6 +132,35 @@ const claude = prompt => {
     },
     session_id: session,
   })
+  // A prompt naming `cache-call:<uncached>/<read>/<written>` spends exactly that in one model request, and its result counts
+  // it since the previous one (recorded shape, claude 2.1.332): the request is two lines with one id.
+  const called = [...prompt.matchAll(/cache-call:(\d+)\/(\d+)\/(\d+)/gu)].at(-1)
+  if (called !== undefined) {
+    const [uncached, read, written] = called.slice(1).map(Number)
+    const id = `msg-${process.pid}-${requests++}`
+    const usage = {
+      input_tokens: uncached,
+      cache_read_input_tokens: read,
+      cache_creation_input_tokens: written,
+      cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: written },
+      output_tokens: 5,
+    }
+    for (const text of ['counting', 'counted'])
+      write({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { id, content: [{ type: 'text', text }], usage } })
+    write({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'counted',
+      session_id: session,
+      total_cost_usd: 0.01,
+      usage,
+      model_usage_since_last_result: {
+        'claude-sonnet-4-5': { inputTokens: uncached, outputTokens: 5, cacheReadInputTokens: read, cacheCreationInputTokens: written, costUSD: 0.01 },
+      },
+    })
+    return
+  }
   write({
     type: 'assistant',
     session_id: session,

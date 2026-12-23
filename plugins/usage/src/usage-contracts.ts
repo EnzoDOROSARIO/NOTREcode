@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { UsageEntry, UsageOutcome, UsagePurpose, usageRecord, usageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import { CacheMisses, UsageEntry, UsageOutcome, UsagePurpose, usageRecord, usageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -212,6 +212,11 @@ export const UsageDashboard = Schema.Struct({
   group: UsageDimension,
   totals: UsageTotals,
   previous: UsageTotals,
+  /**
+   * The prompt tokens the cache did not serve, by what caused it, in the window and the one before it. Each adds up to its
+   * input tokens less its cached ones; a call whose recorder named no cause is under `unclassified`.
+   */
+  cacheMisses: Schema.Struct({ current: CacheMisses, previous: CacheMisses }),
   /** The keys the charts draw a series for, costliest first; the rest add up under `Other`. */
   series: Schema.Array(Schema.NullOr(Schema.String)),
   other: Schema.Boolean,
@@ -237,7 +242,7 @@ export const usageDashboard = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
+    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, what caused the cache misses, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
   input: UsageDashboardQuery,
   output: UsageDashboard,
   error: UsageStoreError,

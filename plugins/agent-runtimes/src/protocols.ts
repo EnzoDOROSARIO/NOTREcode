@@ -49,6 +49,10 @@ const ClaudeBlock = Schema.Union([claudeTextBlock, claudeThinkingBlock, claudeRe
 const decodeClaudeBlock = Schema.decodeUnknownOption(ClaudeBlock)
 const decodeBlockType = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.String }))
 /** A block this protocol cannot read, named by its type: a newer CLI's addition must not take its line's answer with it. */
+/** A request that wrote its cache for five minutes only; one that wrote nothing, or an hour's worth, keeps the CLI's usual hour. */
+const writesFiveMinutes = (written: { readonly ephemeral_5m_input_tokens?: number; readonly ephemeral_1h_input_tokens?: number } | undefined) =>
+  (written?.ephemeral_5m_input_tokens ?? 0) > 0 && (written?.ephemeral_1h_input_tokens ?? 0) === 0
+
 const unhandledBlock = (raw: Schema.Json): ExternalEvent => ({
   _tag: 'Unhandled',
   part: Option.match(decodeBlockType(raw), { onNone: () => 'a block with no type', onSome: block => block.type }),
@@ -162,6 +166,7 @@ const ClaudeLine = Schema.Union([
     parent_tool_use_id: parentToolUseId,
     // Each block is decoded on its own (`decodeClaudeBlock`), so one the protocol does not know leaves the others.
     message: Schema.Struct({
+      id: Schema.optionalKey(Schema.String),
       /** `<synthetic>` on the CLI's own error notice (a spend limit, an API error), which the failed `result` repeats. */
       model: Schema.optionalKey(Schema.String),
       content: Schema.Array(Schema.Json),
@@ -171,6 +176,12 @@ const ClaudeLine = Schema.Union([
           input_tokens: Schema.Number,
           cache_read_input_tokens: Schema.optionalKey(Schema.Number),
           cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
+          cache_creation: Schema.optionalKey(
+            Schema.Struct({
+              ephemeral_5m_input_tokens: Schema.optionalKey(Schema.Number),
+              ephemeral_1h_input_tokens: Schema.optionalKey(Schema.Number),
+            }),
+          ),
         }),
       ),
     }),
@@ -363,7 +374,21 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     const usage = value.message.usage
     const events: Array<ExternalEvent> =
       parent === null && usage !== undefined
-        ? [{ _tag: 'Context', tokens: Math.trunc(usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)) }]
+        ? [
+            {
+              _tag: 'Context',
+              tokens: Math.trunc(usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)),
+              ...(value.message.id === undefined
+                ? {}
+                : {
+                    call: {
+                      id: value.message.id,
+                      cached: Math.trunc(usage.cache_read_input_tokens ?? 0),
+                      lifetimeMs: writesFiveMinutes(usage.cache_creation) ? 5 * 60_000 : 60 * 60_000,
+                    },
+                  }),
+            },
+          ]
         : []
     for (const raw of value.message.content) {
       const decodedBlock = decodeClaudeBlock(raw)

@@ -373,6 +373,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                 outputTokens: input.outputTokens,
                 cachedTokens: input.cachedTokens,
                 cacheWriteTokens: input.cacheWriteTokens ?? 0,
+                ...(input.cacheMisses === undefined ? {} : { cacheMisses: input.cacheMisses }),
                 reasoningTokens: input.reasoningTokens ?? 0,
                 ...(input.modelCalls === undefined || input.modelCalls === 1 ? {} : { modelCalls: input.modelCalls }),
                 costMicros: input.costMicros,

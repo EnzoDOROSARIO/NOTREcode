@@ -86,6 +86,7 @@ import { type LocalLaunch, plainLaunch } from './launch-files.ts'
 import { SessionLines } from './session-lines.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
+import { CacheMissTally } from './cache-misses.ts'
 import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
@@ -757,7 +758,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const failure = yield* Ref.make<string | null>(null)
     const failureCause = yield* Ref.make<string | null>(null)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
-    const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag'> | null>(null)
+    const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag' | 'call'> | null>(null)
+    /** What caused the cache misses of the requests since the last usage row. */
+    const misses = new CacheMissTally()
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
     const triggered = yield* Ref.make(false)
     /** The running compaction's progress key, and how many this turn had: each is one entry of the run's journal. */
@@ -1149,8 +1152,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Context') {
-            const { _tag, ...size } = event
+            const { _tag, call, ...size } = event
             yield* Ref.set(context, size)
+            if (call !== undefined)
+              misses.add(call.id, call.cached, {
+                tokens: event.tokens,
+                lifetimeMs: call.lifetimeMs,
+                at: live ? yield* Clock.currentTimeMillis : null,
+                account: yield* Ref.get(currentAccount),
+                model: (yield* Ref.get(model)) ?? runModel,
+              })
             continue
           }
           // Only a turn the person did not start says what started it, once: a turn they started reads their message.
@@ -1215,12 +1226,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     ]
                   })
                 : totals
-            // The session's new total rides beside its marker, so the next turn resuming it records only its own spend.
-            if ((event.ledger === 'session' || warmProcess) && current !== null)
+            const caused = misses.take(Math.max(0, spent.inputTokens - spent.cachedTokens))
+            const lastCall = misses.lastCall
+            // The session's new total rides beside its marker, so the next turn resuming it records only its own spend. Its
+            // last request rides there too, also for a CLI that reports each turn alone and so has no total to keep.
+            const counted = event.ledger === 'session' || warmProcess
+            const baseline = counted ? totals : yield* Ref.get(sessionSpent)
+            if ((counted || lastCall !== null) && current !== null)
               yield* effect(
                 Effect.asVoid(
                   postKeyed(
-                    [{ _tag: 'Extension', kind: sessionSpentKind, data: { agent: input.agent, sessionId: current, spent: totals } }],
+                    [
+                      {
+                        _tag: 'Extension',
+                        kind: sessionSpentKind,
+                        data: { agent: input.agent, sessionId: current, spent: lastCall === null ? baseline : { ...baseline, lastCall } },
+                      },
+                    ],
                     `spent/${String(usages)}`,
                   ),
                 ),
@@ -1240,6 +1262,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 outputTokens: spent.outputTokens,
                 cachedTokens: spent.cachedTokens,
                 cacheWriteTokens: spent.cacheWriteTokens ?? 0,
+                ...(caused === undefined ? {} : { cacheMisses: caused }),
                 ...(event.modelCalls === undefined ? {} : { modelCalls: event.modelCalls }),
                 costMicros: spent.costMicros,
                 measured: true,
@@ -2010,6 +2033,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* runOn(leased.account)
         yield* Ref.set(currentHost, leased.host ?? 'local')
         yield* Ref.set(sessionId, resumable)
+        // A session this turn already ran keeps the calls it saw; another one starts from what the thread kept of it.
+        if (resumable === null) misses.start(null)
+        else if (resumable === input.sessionId && !misses.seen) misses.start(input.sessionSpent?.lastCall)
         yield* Ref.set(failure, null)
         const producedBefore = yield* Ref.get(produced)
         const attempt = (

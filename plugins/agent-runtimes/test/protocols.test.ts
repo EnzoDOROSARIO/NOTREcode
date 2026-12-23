@@ -68,6 +68,30 @@ describe('claude code stream-json', () => {
     assert.deepStrictEqual(ruled({ claudeCompactWindow: 'auto' }), { _tag: 'Context', tokens: 301_202 }, "the CLI's own window is not known here")
   })
 
+  it('names the request, what the cache served of it and how long its prefix lives', () => {
+    const callOf = (id: string | undefined, written: typeof Schema.Json.Type) => {
+      const [first] = eventsOf(claudeCodeProtocol, {
+        type: 'assistant',
+        session_id: 's1',
+        parent_tool_use_id: null,
+        message: {
+          ...(id === undefined ? {} : { id }),
+          content: [{ type: 'text', text: 'ok' }],
+          usage: { input_tokens: 2, cache_read_input_tokens: 900, cache_creation_input_tokens: 100, cache_creation: written, output_tokens: 9 },
+        },
+      })
+      return first?._tag === 'Context' ? first.call : assert.fail('no context')
+    }
+    const hour = { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 100 }
+    assert.deepStrictEqual(callOf('msg_1', hour), { id: 'msg_1', cached: 900, lifetimeMs: 3_600_000 })
+    assert.deepStrictEqual(callOf('msg_1', { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 0 }), {
+      id: 'msg_1',
+      cached: 900,
+      lifetimeMs: 300_000,
+    })
+    assert.isUndefined(callOf(undefined, hour), 'a line that names no request cannot be counted once')
+  })
+
   it('turns a user tool_result into a ToolResult and keeps the error flag', () => {
     const events = eventsOf(claudeCodeProtocol, {
       type: 'user',

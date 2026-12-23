@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import { CacheMisses, type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
 import { usageArchiveMigrations } from './usage-archive.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
@@ -130,7 +130,25 @@ const migrations: ReadonlyArray<Migration> = [
     id: '014_usage_once',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE TABLE usage_once (once TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID`)),
   },
+  {
+    id: '015_usage_cache_misses',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // One JSON object per row: rows already written keep null, since nobody recorded what caused their misses.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN cache_misses TEXT`
+    }),
+  },
 ]
+
+const CacheMissesJson = Schema.fromJsonString(CacheMisses)
+const encodeCacheMisses = Schema.encodeSync(CacheMissesJson)
+
+/** One cause summed over a slot; a row whose recorder named no cause counts its misses as unclassified. */
+const causeSum = (cause: keyof CacheMisses) =>
+  cause === 'unclassified'
+    ? `SUM(CASE WHEN cache_misses IS NOT NULL THEN json_extract(cache_misses, '$.unclassified') WHEN input_tokens > cached_tokens THEN input_tokens - cached_tokens ELSE 0 END) AS "unclassified"`
+    : `COALESCE(SUM(json_extract(cache_misses, '$.${cause}')), 0) AS "${cause}"`
+const causeSums = UsageDashboards.causes.map(causeSum).join(', ')
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
 const EntryRow = Schema.Struct({
@@ -155,6 +173,7 @@ const EntryRow = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   at: Schema.Number,
   run: Schema.NullOr(Schema.String),
+  cacheMisses: Schema.NullOr(CacheMissesJson),
 })
 
 const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
@@ -169,6 +188,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
     cachedTokens: row.cachedTokens,
     cacheWriteTokens: row.cacheWriteTokens,
     reasoningTokens: row.reasoningTokens,
+    ...(row.cacheMisses === null ? {} : { cacheMisses: row.cacheMisses }),
     ...(row.modelCalls === 1 ? {} : { modelCalls: row.modelCalls }),
     costMicros: row.costMicros,
     measured: row.measured === 1,
@@ -185,7 +205,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
 
 const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
   cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", model_calls AS "modelCalls", cost_micros AS "costMicros", measured, purpose, outcome,
-  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at, run_id AS "run"`
+  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at, run_id AS "run", cache_misses AS "cacheMisses"`
 
 /** One slot as SQL sums it: `current` is 0 or 1. */
 const SlotRow = Schema.Struct({
@@ -206,6 +226,7 @@ const SlotRow = Schema.Struct({
   cacheWriteTokens: Schema.Number,
   outputTokens: Schema.Number,
   costMicros: Schema.Number,
+  ...CacheMisses.fields,
 })
 
 const slotOf = (row: typeof SlotRow.Type): UsageSlot => ({
@@ -226,6 +247,7 @@ const slotOf = (row: typeof SlotRow.Type): UsageSlot => ({
   cacheWriteTokens: row.cacheWriteTokens,
   outputTokens: row.outputTokens,
   costMicros: row.costMicros,
+  misses: UsageDashboards.missesOf(row),
 })
 
 const LatencyRow = Schema.Struct({ start: Schema.Number, metric: Schema.Literals(['ttft', 'duration']), p50: Schema.Number, p90: Schema.Number })
@@ -375,7 +397,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             model, provider, account, project, purpose, thread, MAX(at) AS "lastAt", COUNT(*) AS "requests",
             SUM(outcome = 'failed') AS "failures", SUM(1 - measured) AS "estimatedCalls", SUM(input_tokens) AS "inputTokens",
             SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(output_tokens) AS "outputTokens",
-            SUM(cost_micros) AS "costMicros"
+            SUM(cost_micros) AS "costMicros", ${sql.literal(causeSums)}
           FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${narrowedBy(read)}
           GROUP BY 1, 2, model, provider, account, project, purpose, thread`.pipe(
         Effect.flatMap(decodeSlots),
@@ -403,10 +425,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           FROM ranked GROUP BY start, metric`.pipe(Effect.flatMap(decodeLatencies))
     const insertEntry = (entry: UsageEntry) =>
       sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
-          purpose, outcome, duration_ms, ttft_ms, reason, at, run_id)
+          purpose, outcome, duration_ms, ttft_ms, reason, at, run_id, cache_misses)
         VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
           ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
-          ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null})`
+          ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null}, ${entry.cacheMisses === undefined ? null : encodeCacheMisses(entry.cacheMisses)})`
 
     return {
       dashboard: read => Effect.all({ slots: findSlots(read), latencies: findLatencies(read) }, { concurrency: 1 }).pipe(Effect.mapError(toStoreError)),

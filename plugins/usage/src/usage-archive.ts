@@ -122,6 +122,8 @@ const ArchivedEntry = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   source: Schema.NullOr(Schema.String),
   source_id: Schema.NullOr(Schema.String),
+  /** Absent from a segment archived before the column existed. */
+  cache_misses: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 
 const archivedColumns = Object.keys(ArchivedEntry.fields).join(', ')

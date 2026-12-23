@@ -3,7 +3,19 @@ import { SqlitePlatform } from '@notrecode/kernel-test/database'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { notreCli, openSettings, pageCaller, platform, seeAttached, seeText, settingsTab, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import {
+  notreCli,
+  openSettings,
+  pageCaller,
+  platform,
+  pressKey,
+  seeAttached,
+  seeCount,
+  seeText,
+  settingsTab,
+  type Viewport,
+  writeScreenshotReported,
+} from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -44,6 +56,18 @@ const random = (seed: number) => {
     state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
     return state / 2_147_483_648
   }
+}
+
+/** What caused a call's cache misses, for two of the providers here; the others name none. */
+const causesOf = (options: { readonly provider: string; readonly purpose: string; readonly missed: number; readonly index: number; readonly back: number }) => {
+  if (options.missed === 0 || (options.provider !== 'anthropic' && options.provider !== 'openai')) return null
+  const none = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
+  if (options.purpose === 'compaction') return JSON.stringify({ ...none, compaction: options.missed })
+  if (options.index === 0) return JSON.stringify({ ...none, firstCall: options.missed })
+  // The last week loses more to expiry than the one before it, so the change column has something to say.
+  const again = Math.round(options.missed * (options.back < 7 ? 0.5 : 0.25))
+  const cause = options.index % 5 === 0 ? 'rewritten' : options.index % 11 === 0 ? 'switched' : 'expired'
+  return JSON.stringify({ ...none, newText: options.missed - again, [cause]: again })
 }
 
 /** A month of calls ending now, busier on weekdays, in the threads given. */
@@ -89,6 +113,7 @@ const monthOf = (threads: ReadonlyArray<{ readonly id: string; readonly project:
         aborted ? null : ttft,
         failed ? (next() < 0.6 ? 'rate-limited' : 'overloaded') : aborted ? null : next() < 0.7 ? 'tool-calls' : 'stop',
         at,
+        causesOf({ provider: model.provider, purpose, missed: input - cached, index, back }),
       ])
     }
   }
@@ -108,10 +133,10 @@ const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArra
             options.rows,
             row =>
               sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens,
-                cache_write_tokens, cost_micros, measured, purpose, outcome, duration_ms, ttft_ms, reason, at)
+                cache_write_tokens, cost_micros, measured, purpose, outcome, duration_ms, ttft_ms, reason, at, cache_misses)
                 VALUES (${row[0] ?? null}, ${row[1] ?? null}, ${row[2] ?? null}, ${row[3] ?? null}, ${row[4] ?? null}, ${row[5] ?? null}, ${row[6] ?? null},
                   ${row[7] ?? null}, ${row[8] ?? null}, ${row[9] ?? null}, ${row[10] ?? null}, ${row[11] ?? null}, ${row[12] ?? null}, ${row[13] ?? null},
-                  ${row[14] ?? null}, ${row[15] ?? null}, ${row[16] ?? null}, ${row[17] ?? null})`,
+                  ${row[14] ?? null}, ${row[15] ?? null}, ${row[16] ?? null}, ${row[17] ?? null}, ${row[18] ?? null})`,
             { discard: true },
           ),
         )
@@ -147,6 +172,33 @@ const shoot = (page: Page, name: string) => {
       return shot
     })
     yield* writeScreenshotReported({ file: path.join(directory, name), bytes })
+  })
+}
+
+/** One card alone, for the cards a tall window still leaves below its edge. */
+const shootCard = (page: Page, options: { readonly card: string; readonly name: string }) => {
+  if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return Effect.void
+  return Effect.gen(function* () {
+    const path = yield* Path.Path
+    const bytes = yield* Effect.promise(() => page.locator(options.card).screenshot({ animations: 'disabled' }))
+    yield* writeScreenshotReported({ file: path.join(path.resolve(import.meta.dirname, '..'), 'artifacts', 'usage-panel', options.name), bytes })
+  })
+}
+
+/** The panel moved from the side dock to the main area by its header, so the desktop pictures show its wide layout too. */
+const widen = (page: Page) => {
+  if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return Effect.void
+  return Effect.promise(async () => {
+    const from = await page.locator('[data-wb-dock]:has(#usage) [data-wb-dock-handle]').first().boundingBox()
+    const to = await page.locator('[data-wb-center]').first().boundingBox()
+    if (from === null || to === null) throw new Error('the docked Usage panel or the main area is not drawn')
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 }
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    await page.mouse.move(start.x + 12, start.y + 8, { steps: 4 })
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
+    await page.mouse.up()
+    await page.locator('[data-wb-center] #usage-chart').waitFor({ timeout: 30_000 })
   })
 }
 
@@ -207,13 +259,19 @@ describe('web: Observe › Usage', () => {
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Usage')
             yield* seeAttached(page, '#usage-chart')
+            // The dialog stays over the panel its row opened, which only a real browser's click notices: Escape puts it away.
+            yield* pressKey(page, 'Escape')
+            yield* seeCount(page, '[data-ui-region="shell.overlays"] [role="presentation"][data-open]', 0)
+            if (viewport.width >= 768) yield* widen(page)
             yield* seeText(page, '#usage-table', 'claude-opus-4.5')
             yield* seeText(page, '#usage-top-threads', 'Port the usage page')
+            yield* seeText(page, '#usage-cache-misses-table', 'Cache expired')
             yield* Effect.promise(() => usagePage(page).getByRole('button', { name: 'More numbers' }).click())
             // The reveal: the eight numbers the cards' clock lines keep out of sight, and the control naming itself back.
             yield* seeText(page, '#usage-totals', 'Per day')
             yield* seeAttached(page, '#usage-totals [aria-expanded="true"]')
             yield* shoot(page, `${viewport.name}-01-overview.png`)
+            yield* shootCard(page, { card: '#usage-cache-misses', name: `${viewport.name}-05-cache-misses.png` })
 
             yield* Effect.promise(() => page.locator('#usage [data-usage-share="account"]').click())
             yield* seeText(page, '#usage-where-map', 'claude-work')

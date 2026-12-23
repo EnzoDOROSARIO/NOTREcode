@@ -68,9 +68,15 @@ export const ExternalEvent = Schema.Union([
   /**
    * The prompt the CLI's latest main-session request sent (cache reads, writes and uncached input), and the point where
    * the CLI compacts it on its own, when the runtime knows it: the thread's context meter reads the CLI's context, not
-   * an estimate of notrecode's mirror of it.
+   * an estimate of notrecode's mirror of it. `call` names the request, how much of its prompt the cache served and how long
+   * the cache keeps what it wrote, from a CLI that reports them: several lines can belong to one request.
    */
-  Schema.TaggedStruct('Context', { tokens: Count, window: Schema.optionalKey(Count), compactAt: Schema.optionalKey(Count) }),
+  Schema.TaggedStruct('Context', {
+    tokens: Count,
+    window: Schema.optionalKey(Count),
+    compactAt: Schema.optionalKey(Count),
+    call: Schema.optionalKey(Schema.Struct({ id: Schema.String, cached: Count, lifetimeMs: Count })),
+  }),
   /**
    * The CLI shortens its conversation on its own (`active`), then goes on: until it is over nothing else runs, and a long
    * thread waits minutes for it. Claude Code repeats the start every 30 s while it lasts.

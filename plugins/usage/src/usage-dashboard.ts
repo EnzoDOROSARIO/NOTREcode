@@ -1,4 +1,4 @@
-import type { UsageEntry, UsagePurpose } from '@notrecode/runtime-contracts/usage'
+import type { CacheMisses, UsageEntry, UsagePurpose } from '@notrecode/runtime-contracts/usage'
 import { modelKeyOf } from './usage-model-key.ts'
 import type { UsageBucket, UsageDashboard, UsageDashboardQuery, UsageDimension, UsageGrain, UsageShare, UsageTotals } from './usage-contracts.ts'
 
@@ -65,6 +65,26 @@ const grainFor = (asked: UsageGrain, from: number, to: number, offset: number): 
 
 const slotMs = 15 * 60_000
 
+const causes = ['newText', 'compaction', 'expired', 'rewritten', 'firstCall', 'switched', 'unclassified'] as const satisfies ReadonlyArray<keyof CacheMisses>
+
+const noMisses: CacheMisses = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
+
+const missesOf = (from: CacheMisses): CacheMisses => ({
+  newText: from.newText,
+  compaction: from.compaction,
+  expired: from.expired,
+  rewritten: from.rewritten,
+  firstCall: from.firstCall,
+  switched: from.switched,
+  unclassified: from.unclassified,
+})
+
+const sumMisses = (slots: ReadonlyArray<UsageSlot>): CacheMisses => {
+  const sum = { ...noMisses }
+  for (const slot of slots) for (const cause of causes) sum[cause] += slot.misses[cause]
+  return sum
+}
+
 /** The 15-minute slot that holds `at` on the reader's clock: every bar starts on one, so a slot never straddles two. */
 const slotOf = (at: number, offset: number) => Math.floor((at + offset) / slotMs) * slotMs - offset
 
@@ -88,6 +108,8 @@ export interface UsageSlot {
   readonly cacheWriteTokens: number
   readonly outputTokens: number
   readonly costMicros: number
+  /** The prompt tokens the cache did not serve, by cause; a call whose recorder named none is unclassified. */
+  readonly misses: CacheMisses
 }
 
 /** The nearest-rank p50 and p90 of one bar's answered calls, for one measure; a bar with none measured has no row. */
@@ -174,6 +196,7 @@ const dashboardRowsOf = (read: UsageDashboardRead, entries: ReadonlyArray<UsageE
     cacheWriteTokens: entry.cacheWriteTokens,
     outputTokens: entry.outputTokens,
     costMicros: entry.costMicros,
+    misses: entry.cacheMisses ?? { ...noMisses, unclassified: Math.max(0, entry.inputTokens - entry.cachedTokens) },
   }))
   const latencies = read.bars.flatMap(bar => {
     const answered = inWindows.filter(entry => entry.outcome === 'succeeded' && entry.at >= bar.from && entry.at < bar.to)
@@ -374,6 +397,7 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
     group,
     totals: tallyOf(current),
     previous: tallyOf(previous),
+    cacheMisses: { current: sumMisses(current), previous: sumMisses(previous) },
     series,
     other,
     buckets,
@@ -392,6 +416,8 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
 /** `usage.dashboard`'s plan, the memory store's rows and the fold the two stores share. */
 export class UsageDashboards {
   static readonly slotMs = slotMs
+  static readonly causes = causes
+  static readonly missesOf = missesOf
   static readonly plan = planDashboard
   static readonly rowsOf = dashboardRowsOf
   static readonly fold = foldDashboard

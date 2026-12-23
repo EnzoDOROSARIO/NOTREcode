@@ -175,6 +175,49 @@ describe('Usage overview over the real store', () => {
     }).pipe(Effect.provide(store)),
   )
 
+  it.effect('names what caused the cache misses, largest first, against the previous period', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const none = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
+      const textOf = (cause: string) => Locator.attr('data-cause', cause)
+      const kernel = yield* realKernel
+      yield* recordAt(kernel, now - 9 * day, { cacheMisses: { ...none, newText: 400 } })
+      yield* recordAt(kernel, now - day, { cacheMisses: { ...none, newText: 100, compaction: 300 } })
+      yield* recordAt(kernel, now - day, { cachedTokens: 800 })
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadDashboard, yield* dashboardOf(kernel))
+        .expect(textOf('compaction'))
+        .toHaveText('After compactionShortened prompt, written again30015.0%↑ 15.0 pt')
+        .expect(textOf('newText'))
+        .toHaveText('New textMessages, tool results and files1005.0%↓ 35.0 pt')
+        .expect(textOf('unclassified'))
+        .toHaveText('Not classifiedSubagents and agents that report only totals20010.0%↑ 10.0 pt')
+        .expect(Locator.attr('id', 'usage-cache-misses'))
+        .toHaveText(/30\.0% of input tokens not read from the cache · ↓ 10\.0 pt since the previous period/)
+        .expect(textOf('expired'))
+        .toBeAbsent()
+    }).pipe(Effect.provide(store)),
+  )
+
+  it.effect('shows no change against a period that named no cause', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const kernel = yield* realKernel
+      yield* recordAt(kernel, now - 9 * day, {})
+      yield* recordAt(kernel, now - day, {
+        cacheMisses: { newText: 0, compaction: 400, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 },
+      })
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadDashboard, yield* dashboardOf(kernel))
+        .expect(Locator.attr('data-cause', 'compaction'))
+        .toHaveText('After compactionShortened prompt, written again40040.0%–')
+    }).pipe(Effect.provide(store)),
+  )
+
   it.effect('draws cache hit per model, account and harness from the window’s usage reports, one tab each', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/')

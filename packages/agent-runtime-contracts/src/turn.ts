@@ -55,6 +55,18 @@ const ExternalExecutionBinding = Schema.Struct({
   model: Schema.optionalKey(Schema.NonEmptyString),
 })
 
+/** One request a CLI made: the prompt it sent, when, and whose cache it wrote. */
+export const PromptCall = Schema.Struct({
+  tokens: Count,
+  /** How long the cache keeps what the request wrote. */
+  lifetimeMs: Count,
+  /** Null for a request read back after a restart, whose time is not known. */
+  at: Schema.NullOr(Schema.Number),
+  account: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+})
+export type PromptCall = typeof PromptCall.Type
+
 /** A running spend: what a CLI reported so far, in the units a usage row records. */
 export const ExternalSpent = Schema.Struct({
   inputTokens: Count,
@@ -63,6 +75,8 @@ export const ExternalSpent = Schema.Struct({
   /** Absent on markers written before cache writes were reported: they read as 0. */
   cacheWriteTokens: Schema.optionalKey(Count),
   costMicros: Count,
+  /** The session's latest request, which the next one's cache misses are compared with; absent when the CLI names none. */
+  lastCall: Schema.optionalKey(PromptCall),
 })
 export type ExternalSpent = typeof ExternalSpent.Type
 
