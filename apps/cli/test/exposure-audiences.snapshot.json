@@ -366,6 +366,7 @@
     "delegation.activity",
     "delegation.callSubagents",
     "delegation.pageTurnChildren",
+    "delegation.subagentsWatch",
     "delegation.turnChildren",
     "docklayout.get",
     "docklayout.presets.get",

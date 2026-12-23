@@ -395,6 +395,7 @@ export const delegationThreadSubagents = defineOperation({
 export const delegationSubagentsWatch = defineOperation({
   id: 'delegation.subagentsWatch',
   kind: 'subscription',
+  exposure: ['ui'],
   description:
     "Several threads' subagents, live: each thread's answer as `delegation.threadSubagents` gives it, then that thread's answer again whenever it changes. One subscription for a whole thread list, so a page never reads or watches thread by thread. Read-only.",
   input: Schema.Struct({
