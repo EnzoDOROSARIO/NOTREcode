@@ -226,6 +226,24 @@ const continueOrRelease = (sources: AgentLoopSources, threadId: string, run: Run
     }),
   )
 
+/** Held by the one native turn a thread runs at a time, whichever server of the home started it. */
+const turnKeyOf = (threadId: string) => `${turnRunKind}:${threadId}`
+
+const invokeRunsStart = (input: MutableRunStart) => Effect.flatMap(Kernel, kernel => kernel.invoke(runsStart, input))
+
+/**
+ * Writes a turn to the journal, or answers the run that holds the thread. A turn whose body returned holds its key until
+ * the runs plugin settles it, and reads no more messages: the new turn is journaled behind it, never joined to it.
+ */
+const journalTurn = (
+  sources: AgentLoopSources,
+  turn: MutableRunStart,
+  exclusiveKey: string,
+): Effect.Effect<RunSummary, Effect.Error<ReturnType<typeof invokeRunsStart>>, Kernel> =>
+  Effect.flatMap(invokeRunsStart({ ...turn, exclusiveKey }), run =>
+    run.runId !== turn.runId && sources.turnState.ended.has(run.runId) ? journalTurn(sources, turn, `${exclusiveKey}:after:${run.runId}`) : Effect.succeed(run),
+  )
+
 /** Drives a turn to its end, then starts the turn a queued message waiting on it asks for, until none is pending. */
 const follow = (
   sources: AgentLoopSources,
@@ -236,7 +254,7 @@ const follow = (
     const kernel = yield* Kernel
     let turn = input.turn
     while (true) {
-      const startInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: turn.threadId, runId }
+      const startInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: turn.threadId, runId, exclusiveKey: turnKeyOf(turn.threadId) }
       if (input.parentRunId !== undefined) startInput.parentRunId = input.parentRunId
       const run = yield* kernel.invoke(runsStart, startInput)
       const next = yield* continueOrRelease(sources, input.turn.threadId, run, input.agent)
@@ -487,14 +505,26 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     }
     const routed: TurnInput = route === undefined ? plain : { ...plain, route }
     const turn: TurnInput = preset === undefined ? routed : { ...routed, preset }
+    // Journal the run row here, before anything drives it: a fan-out caller reads the children it started from
+    // `runs.children` in the same breath as this call, and a row only the forked drive creates was missing there
+    // (plans/work/swarm.md G12). The claim above is this process's own, so the key settles a tie with another server of
+    // this home: the journal takes one turn, and the other caller joins it.
+    const created: MutableRunStart = {
+      kind: turnRunKind,
+      input: turn,
+      threadId: thread.id,
+      runId: claimed.runId,
+      deferDrive: true,
+    }
+    if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
+    // A start that wrote no row gives the thread back: a claim left behind reads as a queued turn, and every later start joins it.
+    const journaled = yield* journalTurn(sources, created, turnKeyOf(thread.id)).pipe(
+      Effect.onExit(exit =>
+        exit._tag === 'Success' && exit.value.runId === claimed.runId ? Effect.void : Effect.sync(() => Turns.releaseClaim(sources, thread.id, claimed.runId)),
+      ),
+    )
+    if (journaled.runId !== claimed.runId) return { runId: journaled.runId, started: false, state: journaled.state, eventsFrom, ...claimed.posted }
     if (input.wait !== true) {
-      // Journal the run row here, before the drive is forked: a fan-out caller reads the children it started from
-      // `runs.children` in the same breath as this call, and a row only the forked drive creates was missing there
-      // (plans/work/swarm.md G12). `follow` then finds the row and drives it.
-      const created: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true }
-      if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
-      // A refused start gives the thread back: a claim left behind reads as a queued turn, and every later start joins it.
-      yield* kernel.invoke(runsStart, created).pipe(Effect.onError(() => Effect.sync(() => Turns.releaseClaim(sources, thread.id, claimed.runId))))
       yield* Effect.forkIn(follow(sources, withParent({ runId: claimed.runId, turn, agent }, input.parentRunId)), sources.forkScope)
       return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
     }
