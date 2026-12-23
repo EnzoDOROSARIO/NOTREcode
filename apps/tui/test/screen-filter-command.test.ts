@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import memoryScreen from '@notrecode/memory/tui/memory'
-import { localConnection } from '@notrecode/sdk'
 import type { UiCaller, UiController } from '@notrecode/ui-control'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect } from 'effect'
 import { runCommand } from '../src/app/commands.ts'
 import { step } from '../src/app/loop.ts'
@@ -12,7 +12,10 @@ import { darkTheme } from '../src/app/theme.ts'
 import { TuiControl } from '../src/app/ui-control.ts'
 import { view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['memory', 'health'])
 
 /**
  * A screen's filter as a command (`tui.screen.filter`): `/` narrows the Memory screen through `memory.search`, and a key
@@ -28,8 +31,6 @@ const paired: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
 const alpha = 'alpha: deploys go through the overlay chart'
 const beta = 'beta: the sourdough starter needs a twelve hour proof'
 
-type Local = ReturnType<typeof localConnection>
-
 interface Terminal {
   readonly control: UiController
   readonly model: () => Model
@@ -40,7 +41,7 @@ interface Terminal {
 }
 
 /** A controller over one terminal, with the commands its Messages asked for run against the connection. */
-const terminal = (connection: Local, start: Model): Effect.Effect<Terminal> =>
+const terminal = (connection: Connection, start: Model): Effect.Effect<Terminal> =>
   Effect.gen(function* () {
     let model = start
     const pending: Array<Command> = []
@@ -75,10 +76,10 @@ const openScreen = (model: Model) => (model.overlay._tag === 'Screen' ? model.ov
 const noteRows = (model: Model) => openScreen(model)?.rows.filter(row => row.section !== 'review').length
 
 /** One scratch installation with two notes in it, a Memory screen and the controller over it. */
-const scene = <A, E>(use: (scene: { readonly connection: Local; readonly terminal: Terminal }) => Effect.Effect<A, E>) =>
+const scene = <A, E>(use: (scene: { readonly connection: Connection; readonly terminal: Terminal }) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const home = yield* scratchHome({})
-    const connection = localConnection({ home, project: null, capabilities: ['memory'] })
+    const connection = yield* bootedConnection({ home, project: null, capabilities: ['memory'], onlyBuiltins: builtins })
     yield* Effect.addFinalizer(() => connection.close)
     yield* connection.invokeEncoded('memory.note', { scope: 'personal', kind: 'user', text: alpha })
     yield* connection.invokeEncoded('memory.note', { scope: 'project', kind: 'project', text: beta })

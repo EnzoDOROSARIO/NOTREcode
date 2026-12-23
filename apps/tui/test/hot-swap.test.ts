@@ -1,6 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'
@@ -11,7 +10,10 @@ import { type Frame, view } from '../src/app/view.ts'
 import type { HotCandidate } from '../src/hot/swap.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['threads', 'runs', 'tui-mcp'])
 
 /**
  * A code candidate's screens: the real view with a title stamped on it, which is what a save to a screen module looks
@@ -30,7 +32,7 @@ const titled =
  */
 const open = (home: string) =>
   Effect.gen(function* () {
-    const connection = localConnection({ home, project: null, pluginLoad: 'off', capabilities: [] })
+    const connection = yield* bootedConnection({ home, project: null, pluginLoad: 'off', capabilities: [], onlyBuiltins: builtins })
     yield* Effect.addFinalizer(() => connection.close)
     const hot = yield* Queue.unbounded<HotCandidate>()
     const term = yield* makeTestTerminal({ columns: 100, rows: 30 })

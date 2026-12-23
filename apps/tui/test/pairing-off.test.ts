@@ -1,6 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { tuiMcpBuiltin } from '@notrecode/tui-mcp/builtin'
 import { Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -8,7 +7,10 @@ import { FeatureRegistry } from '../src/app/features/index.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { Update } from '../src/app/update.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+
+const needed = await loadedBuiltins(['threads', 'runs', 'tui-mcp'])
 
 /**
  * The terminal channel is a plugin, so the TUI has to boot without it: the lease the status line draws is what the
@@ -50,11 +52,12 @@ describe('the terminal with no lease plugin', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({
+          const connection = yield* bootedConnection({
             home,
             project: null,
             pluginLoad: 'off',
             capabilities: [],
+            onlyBuiltins: needed,
             // The channel as an installation that turned it off: still declared, switched off, loading nothing.
             builtins: [{ ...tuiMcpBuiltin, enabledByDefault: false, resolve: () => Effect.succeed([]) }],
           })
