@@ -9,6 +9,7 @@ Remote work: workers dial out and enroll with a short-lived token, receive a con
 1. **Split a slow test suite**: `notre fleet run` places files across workers only when the estimate says it is faster.
 2. **Use a second machine**: enroll a laptop or a box on the tailnet, then run commands there from this installation.
 3. **Survive a lost worker**: its leased work is rescheduled on another worker.
+4. **Borrow a machine at night**: `notre fleet hours <host> --from 00:00 --to 08:00` lets it take work only then, and nothing runs there past the end.
 
 ## Key settings
 

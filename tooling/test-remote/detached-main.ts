@@ -25,7 +25,7 @@ import {
 } from './detached.ts'
 import { Nightly } from './nightly.ts'
 import { isDenied } from './snapshot.ts'
-import { type RemoteWorker, withoutPaused } from './worker.ts'
+import { type RemoteWorker, withoutHeld } from './worker.ts'
 
 /**
  * `submit` sends the workspace's difference to the hosts and returns an id at once; the run survives this process, its
@@ -266,10 +266,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const { parsed, home } = yield* configuredWorkers(path.resolve('.'))
   if (parsed._tag === 'Unconfigured') return yield* new NoHostTakesIt({ message: parsed.message, hint: parsed.hint, tried: [] })
   if (parsed._tag !== 'Workers') return yield* new DetachedFailure({ message: parsed.message, hint: parsed.hint })
-  // A host a person paused in the fleet roster takes no new run; `wait` still asks it for what it already holds.
+  // A host the fleet roster holds back (paused, or with allowed hours) takes no new run; `wait` still asks it for what it already holds.
   const now = yield* Clock.currentTimeMillis
   const roster = home === undefined ? '' : ((yield* readList(path.join(home, 'data', 'fleet', 'hosts.json'))) ?? '')
-  const pauses = withoutPaused({ workers: parsed.workers, paused: HostRoster.pausedIn({ text: roster, now }), now })
+  const pauses = withoutHeld({ workers: parsed.workers, held: HostRoster.heldIn({ text: roster, now }), now })
   /** What a host runs, in this order: the queue's version is both files, so both decide whether it is main's. */
   const scriptParts = ['disk.sh', 'host.sh']
   const script = concat(...(yield* Effect.forEach(scriptParts, part => fs.readFile(path.join(import.meta.dirname, part)))))

@@ -14,7 +14,7 @@ import {
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Deferred, Effect, Exit, Path, Stream } from 'effect'
-import { fleetEnrollCommand, fleetHostsCommand, fleetPauseCommand, fleetResumeCommand } from '../src/cli/fleet.ts'
+import { fleetEnrollCommand, fleetHostsCommand, fleetHoursCommand, fleetPauseCommand, fleetResumeCommand } from '../src/cli/fleet.ts'
 import { fleetHostSet, fleetHosts, fleetWorkers } from '../src/contracts.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, startCluster } from './cluster.ts'
@@ -206,6 +206,55 @@ describe('notre fleet pause and resume', () => {
           assert.match(absent, /spare-mac\s+never connected/u)
           assert.include(absent, 'spare-mac: No worker has joined from this machine yet.')
           assert.include(absent, 'notre fleet enroll --worker-id spare-mac')
+        }),
+      ),
+    15_000,
+  )
+})
+
+describe('notre fleet hours', () => {
+  // 15 s: a real worker over a loopback WebSocket, as the other cluster tests take.
+  it.live(
+    'sets the hours a host may work, lists them, lifts them, and says what a wrong call needs',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const calls: Array<ServerCall> = []
+          const provide = <A, E, R>(recorded: Recorded, effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              Effect.provideService(Caller, neverLocal),
+              Effect.provideService(Confirm, neverAsked),
+              Effect.provideService(Output, recordingOutput(recorded)),
+              Effect.provideService(Server, recordingServer({ kernel: cluster.kernel, calls })),
+            )
+          type Flags = Parameters<typeof fleetHoursCommand.run>[0]['flags']
+          const hours = (recorded: Recorded, flags: Flags) =>
+            provide(recorded, fleetHoursCommand.run({ args: { host: 'spare-mac' }, flags, prepared: undefined, usage: 'notre fleet hours' }))
+
+          const set: Recorded = { stdout: [], stderr: [] }
+          yield* hours(set, { from: '00:00', to: '08:00', days: 'Mon, tuesday', timeZone: 'Europe/Paris' })
+          assert.deepStrictEqual(calls.at(-1)?.input, {
+            host: 'spare-mac',
+            hours: { days: ['monday', 'tuesday'], from: '00:00', to: '08:00', timeZone: 'Europe/Paris' },
+          })
+          assert.match(set.stdout.join('\n'), /^spare-mac: allowed 00:00–08:00 Mon, Tue, Europe\/Paris time; outside them it takes no work/mu)
+
+          // Paused, the state column says so, and the hours stand under the table.
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'spare-mac', pauseMinutes: 0 })
+          const listed: Recorded = { stdout: [], stderr: [] }
+          yield* provide(listed, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet hosts' }))
+          assert.include(listed.stdout.join('\n'), 'spare-mac: allowed 00:00–08:00 Mon, Tue, Europe/Paris time')
+
+          yield* hours({ stdout: [], stderr: [] }, { always: true })
+          assert.deepStrictEqual(calls.at(-1)?.input, { host: 'spare-mac', hours: null })
+
+          const made = calls.length
+          const refused = (flags: Flags) => Effect.map(Effect.flip(hours({ stdout: [], stderr: [] }, flags)), textOf)
+          assert.include(yield* refused({ from: '00:00' }), 'a start and an end')
+          assert.include(yield* refused({ from: '00:00', to: '08:00', always: true }), 'a start and an end')
+          assert.include(yield* refused({ from: '00:00', to: '08:00', days: 'mo' }), 'no day is named "mo"')
+          assert.lengthOf(calls, made, 'a wrong call reaches no server')
         }),
       ),
     15_000,

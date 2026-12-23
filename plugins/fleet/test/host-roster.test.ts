@@ -6,6 +6,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Fiber, FileSystem, Logger, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
+import { HostHours } from '../src/allowed-hours.ts'
 import { HostRoster } from '../src/host-roster.ts'
 import { runWorker } from '../src/worker.ts'
 import { fleetPlugin } from '../src/plugin.ts'
@@ -86,11 +87,19 @@ const landingFixture = definePlugin({
 describe('fleet host roster', () => {
   it('a pause holds until its end or until resumed, and a weight of 4 is never below 1', () => {
     const now = 1_000_000
-    const paused = HostRoster.policyAt({ weight: 2, pause: { at: now, until: now + 60_000 } }, now + 59_999)
-    assert.deepStrictEqual(paused, { weight: 2, paused: true })
-    assert.deepStrictEqual(HostRoster.policyAt({ weight: 2, pause: { at: now, until: now + 60_000 } }, now + 60_000), { weight: 2, paused: false })
-    assert.deepStrictEqual(HostRoster.policyAt({ weight: 4, pause: { at: now, until: null } }, now + 10 ** 12), { weight: 4, paused: true })
-    assert.deepStrictEqual(HostRoster.policyAt({ weight: 1, pause: null }, now), { weight: 1, paused: false })
+    const paused = HostRoster.policyAt({ weight: 2, hours: null, pause: { at: now, until: now + 60_000 } }, now + 59_999)
+    assert.deepStrictEqual(paused, { weight: 2, paused: true, leftMs: null })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 2, hours: null, pause: { at: now, until: now + 60_000 } }, now + 60_000), {
+      weight: 2,
+      paused: false,
+      leftMs: null,
+    })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 4, hours: null, pause: { at: now, until: null } }, now + 10 ** 12), {
+      weight: 4,
+      paused: true,
+      leftMs: null,
+    })
+    assert.deepStrictEqual(HostRoster.policyAt({ weight: 1, hours: null, pause: null }, now), { weight: 1, paused: false, leftMs: null })
   })
 
   // 20 s: two in-process workers on a real coordinator; each placement runs `true` in a real shell.
@@ -321,7 +330,11 @@ describe('fleet host roster', () => {
           const path = yield* Path.Path
           const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hosts-' }), 'fleet', 'hosts.json')
           const first = yield* HostRoster.make({ file })
-          yield* first.set('wsl-box', { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
+          yield* first.set(
+            'wsl-box',
+            { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined, hours: undefined },
+            5,
+          )
           const second = yield* HostRoster.make({ file })
           const spare = (yield* second.list).find(host => host.id === 'wsl-box')
           assert.deepInclude(spare, { id: 'wsl-box', note: 'at most one suite; never lands', weight: 1 })
@@ -388,11 +401,11 @@ describe('fleet host roster', () => {
   )
 })
 
-describe('the paused hosts a roster file holds', () => {
+describe('the hosts a roster file holds back', () => {
   const now = 1_800_000_000_000
-  const change = { name: undefined, weight: undefined, note: undefined, pauseMinutes: undefined, resume: undefined }
+  const change = { name: undefined, weight: undefined, note: undefined, pauseMinutes: undefined, resume: undefined, hours: undefined }
 
-  it.live('names the hosts still paused, until resumed or with their end, and drops a pause that ran out', () =>
+  it.live('names the hosts still paused, with their end, and each host with hours, and drops a pause that ran out', () =>
     live(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -402,19 +415,21 @@ describe('the paused hosts a roster file holds', () => {
         yield* roster.set('emi-fixe', { ...change, pauseMinutes: 0 }, now)
         yield* roster.set('cachyos', { ...change, pauseMinutes: 30 }, now)
         yield* roster.set('m1-perso', { ...change, pauseMinutes: 5 }, now - 10 * 60_000)
+        yield* roster.set('spare-mac', { ...change, hours: { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'UTC' } }, now)
 
         assert.deepEqual(
-          HostRoster.pausedIn({ text: yield* fs.readFileString(file), now }).map(host => ({ id: host.id, until: host.until })),
+          HostRoster.heldIn({ text: yield* fs.readFileString(file), now }).map(host => ({ id: host.id, why: host.why })),
           [
-            { id: 'emi-fixe', until: null },
-            { id: 'cachyos', until: now + 30 * 60_000 },
+            { id: 'emi-fixe', why: { _tag: 'paused', until: null } },
+            { id: 'cachyos', why: { _tag: 'paused', until: now + 30 * 60_000 } },
+            { id: 'spare-mac', why: { _tag: 'hours', words: 'Allowed 00:00–08:00' } },
           ],
         )
       }),
     ),
   )
 
-  it('reads an unreadable roster as no pause', () => {
-    assert.deepEqual(HostRoster.pausedIn({ text: 'not json', now }), [])
+  it('reads an unreadable roster as nothing held back', () => {
+    assert.deepEqual(HostRoster.heldIn({ text: 'not json', now }), [])
   })
 })

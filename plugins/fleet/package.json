@@ -157,6 +157,23 @@
       {
         "path": [
           "fleet",
+          "hours"
+        ],
+        "summary": "Let a host run fleet work only in these daily hours, or at any time again with --always.",
+        "module": "./cli/fleet",
+        "export": "fleetHoursCommand",
+        "operations": [
+          "fleet.hostSet"
+        ],
+        "capabilities": [],
+        "json": "FleetHost",
+        "remote": {
+          "url": "the roster and its hours live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
           "run"
         ],
         "summary": "Run one shell command through the coordinator: on an eligible worker or here, whichever it places; the command's own output, then where and how it ended.",

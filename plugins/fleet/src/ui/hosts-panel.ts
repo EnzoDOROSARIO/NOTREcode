@@ -11,6 +11,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Duration, Effect, Option, Record, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
+import { HostHours } from '../allowed-hours.ts'
 import type { HostAbsence } from '../host-absence.ts'
 import { SshUses } from '../ssh-use.ts'
 
@@ -71,6 +72,7 @@ const HostsModel = Schema.Struct({
   open: Schema.NullOr(Schema.String),
   draft: Schema.String,
   nameDraft: Schema.String,
+  hoursDraft: Schema.Struct({ from: Schema.String, to: Schema.String }),
   /** What forgetting the open host would remove, as fleet.hostForget previewed it; null until Forget is pressed. */
   forget: Schema.NullOr(Schema.Struct({ host: Schema.String, summary: Schema.String })),
   join: Schema.NullOr(Join),
@@ -111,6 +113,11 @@ export const HostsMessage = UiSchema.TaggedEnum({
   Paused: { host: Schema.String, minutes: Schema.Number },
   Resumed: { host: Schema.String },
   NoteSaved: { host: Schema.String },
+  /** One end of the allowed hours typed in the opened row, `HH:MM`, or '' while the field is empty. */
+  HoursDrafted: { end: Schema.Literals(['from', 'to']), time: Schema.String },
+  HoursSaved: { host: Schema.String },
+  /** The host may work at any time again. */
+  HoursLifted: { host: Schema.String },
   Changed: {},
   JoinAsked: {},
   JoinShown: { command: Schema.String, expiresAt: Schema.Number, now: Schema.Number },
@@ -378,10 +385,16 @@ const statusOf = (host: FleetHost, now: number): HostStatus => {
   if (absent?.tone === 'warning') return absent
   if (host.status === 'offline' && host.landing.length > 0)
     return { tone: 'accent', label: `Landing · lane ${host.landing.map(gate => gate.lane).join(', ')} · no worker` }
+  // Outside its hours a host is away as asked, whether or not its machine is on.
+  if (host.hours?.open === false) return { tone: 'muted', label: HostHours.words(host.hours.allowed) }
   if (absent !== null) return absent
   if (host.status === 'busy') return { tone: 'accent', label: `Busy · ${host.outstanding}/${host.slots}` }
   return { tone: 'success', label: 'Online' }
 }
+
+/** Paused, or outside its hours with nothing a person must fix first. */
+const awayOnPurpose = (host: FleetHost) =>
+  host.paused || (host.hours?.open === false && (host.absence === null || absentLabels[host.absence.cause].tone === 'muted'))
 
 /** What the host is and has, in one line: platform, cores, slots, free disk and memory it last reported. */
 const resourcesOf = (host: FleetHost) =>
@@ -630,6 +643,23 @@ const styles = {
     fontSize: 'sm',
     phone: { height: '44px', fontSize: 'field' },
   }),
+  time: css.class({
+    flex: '0 0 auto',
+    boxSizing: 'border-box',
+    minWidth: 0,
+    height: '32px',
+    paddingBlock: 0.75,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    phone: { height: '44px', fontSize: 'field' },
+  }),
   forget: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -743,6 +773,7 @@ const started: HostsModel = {
   open: null,
   draft: '',
   nameDraft: '',
+  hoursDraft: { from: '', to: '' },
   forget: null,
   join: null,
   candidates: null,
@@ -754,6 +785,13 @@ const started: HostsModel = {
   renewing: false,
   readings: {},
   local: null,
+}
+
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+/** A time field has no 24:00: midnight as an end is 00:00, which the hours read as the next day. */
+const hoursDraftOf = (host: FleetHost | undefined) => {
+  const allowed = host?.hours?.allowed
+  return { from: allowed?.from ?? '', to: allowed === undefined ? '' : allowed.to === '24:00' ? '00:00' : allowed.to }
 }
 
 const setHost = (input: HostSetInput) => SetHost.make({ input })
@@ -791,7 +829,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     Failed: ($, failure) => $.evolve({ error: failure.message }),
     Toggled: ($, toggled) => {
       const host = $.model.hosts?.find(candidate => candidate.id === toggled.host)
-      return $.evolve({ open: $.model.open === toggled.host ? null : toggled.host, draft: host?.note ?? '', nameDraft: host?.name ?? '', forget: null })
+      return $.evolve({
+        open: $.model.open === toggled.host ? null : toggled.host,
+        draft: host?.note ?? '',
+        nameDraft: host?.name ?? '',
+        hoursDraft: () => hoursDraftOf(host),
+        forget: null,
+      })
     },
     Drafted: ($, drafted) => $.evolve({ draft: drafted.text }),
     NameDrafted: ($, drafted) => $.evolve({ nameDraft: drafted.text }),
@@ -804,6 +848,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     Paused: ($, paused) => $.run(setHost({ host: paused.host, pauseMinutes: paused.minutes })),
     Resumed: ($, resumed) => $.run(setHost({ host: resumed.host, resume: true })),
     NoteSaved: ($, saved) => $.run(setHost({ host: saved.host, note: $.model.draft.trim() })),
+    HoursDrafted: ($, drafted) => $.evolve({ hoursDraft: draft => ({ ...draft, [drafted.end]: drafted.time }) }),
+    HoursSaved: ($, saved) => {
+      const set = $.model.hosts?.find(host => host.id === saved.host)?.hours?.allowed
+      const { from, to } = $.model.hoursDraft
+      return $.run(setHost({ host: saved.host, hours: { days: set?.days ?? HostHours.days, from, to, timeZone: set?.timeZone ?? browserZone() } }))
+    },
+    HoursLifted: ($, lifted) => $.evolve({ hoursDraft: () => ({ from: '', to: '' }) }).run(setHost({ host: lifted.host, hours: null })),
     Changed: $ => $.evolve({ error: null }).run(LoadHosts.make({ delayMillis: 0 })),
     JoinAsked: $ => ($.model.candidatesAsked ? $.run(Enroll.make()) : $.evolve({ candidatesAsked: true }).run(Enroll.make(), LoadCandidates.make())),
     ListenAsked: ($, asked) => $.evolve({ renewing: true }).run(ListenAndEnroll.make({ address: asked.address })),
@@ -841,6 +892,47 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     },
   },
   view: (h, model: HostsModel) => {
+    const hoursField = (host: FleetHost) => {
+      const allowed = host.hours?.allowed
+      const set = hoursDraftOf(host)
+      const { from, to } = model.hoursDraft
+      const time = (end: 'from' | 'to', label: string) =>
+        h.input
+          .attr('type', 'time')
+          .attr('aria-label', `${label} for ${host.id}`)
+          .attr('data-fleet-hours', end)
+          .value(model.hoursDraft[end])
+          .on('input', ({ value }) => HostsMessage.HoursDrafted({ end, time: value }))
+          .class(styles.time)
+      return h.div.class(styles.field).children(
+        h.span.class(styles.label).children('Allowed hours'),
+        time('from', 'Work from'),
+        h.span.class(styles.meta).children('to'),
+        time('to', 'Work until'),
+        h.button
+          .attr('type', 'button')
+          .attr('data-fleet-hours-save', host.id)
+          .disabled(from === '' || to === '' || (from === set.from && to === set.to))
+          .on('click', HostsMessage.HoursSaved({ host: host.id }))
+          .class(buttonClasses.secondary)
+          .children('Save hours'),
+        ...(allowed === undefined
+          ? [h.span.attr('data-fleet-hours-note', '').class(styles.meta).children('Any time; set hours to keep fleet work inside them')]
+          : [
+              h.button
+                .attr('type', 'button')
+                .attr('data-fleet-hours-lift', host.id)
+                .on('click', HostsMessage.HoursLifted({ host: host.id }))
+                .class(buttonClasses.secondary)
+                .children('Allow any time'),
+              h.span
+                .attr('data-fleet-hours-note', '')
+                .class(styles.meta)
+                .children(`${HostHours.dayWords(allowed)}, ${allowed.timeZone} time`),
+            ]),
+      )
+    }
+
     const controls = (host: FleetHost) =>
       h.div
         .attr('data-fleet-controls', host.id)
@@ -897,6 +989,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                     .children(pause.label),
                 )),
           ),
+          hoursField(host),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Note'),
             h.input
@@ -1097,6 +1190,10 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                         .class(styles.meta)
                         .children(`${SshUses.words(host.usedOverSsh)} · ${ago(host.usedOverSsh.at, model.now)}`),
                     ]),
+                // The badge says them while closed; open or paused, they stand here.
+                ...(host.hours === null || status.label === HostHours.words(host.hours.allowed)
+                  ? []
+                  : [h.span.attr('data-fleet-hours-line', '').class(styles.meta).children(HostHours.words(host.hours.allowed))]),
                 ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.meta).children(`Weight ×${host.weight}`)]),
                 ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
                 ...(working.length === 0
@@ -1112,7 +1209,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               meters(
                 host.id,
                 kept === undefined ? null : kept.reading,
-                kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots },
+                kept === undefined || host.paused || host.hours?.open === false ? null : { outstanding: host.outstanding, slots: host.slots },
                 stale,
               ),
             ),
@@ -1128,8 +1225,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                   .class(`${buttonClasses.secondarySm} ${styles.quick}`)
                   .children(host.paused ? 'Resume' : 'Pause'),
               ]),
-          // A paused host is away on purpose: it needs no advice until it is resumed.
-          ...(host.absence === null || host.paused ? [] : [absenceNote(host, host.absence)]),
+          // A paused host, or one outside its hours, is away on purpose: it needs no advice until work may go there again.
+          ...(host.absence === null || awayOnPurpose(host) ? [] : [absenceNote(host, host.absence)]),
           ...(open ? [controls(host)] : []),
         )
     }

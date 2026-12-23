@@ -882,8 +882,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       RunShard: message =>
         Effect.acquireUseRelease(
           beginRun(message.snapshotId),
-          () =>
-            Effect.gen(function* () {
+          () => {
+            const shard = Effect.gen(function* () {
               const directory = path.join(runDirectory, message.snapshotId)
               const results = yield* Effect.forEach(
                 message.files,
@@ -891,7 +891,10 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
                 { concurrency: options.slots ?? 1 },
               )
               yield* send({ _tag: 'ShardDone', requestId: message.requestId, results })
-            }),
+            })
+            // The end of this host's hours. The coordinator stops waiting at the same moment, so no answer is due.
+            return message.timeoutMs === undefined ? shard : Effect.asVoid(Effect.timeoutOption(shard, message.timeoutMs))
+          },
           () => endRun(message.snapshotId, false),
         ),
       RunCommand: message =>

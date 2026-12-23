@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
+import { HostHours } from '../allowed-hours.ts'
 import { FleetHost, fleetHosts, fleetWatch } from '../contracts.ts'
 import { fleetHostsPanel } from '../ui-metadata.ts'
 import { statusChip } from '@notrecode/web-plugin/status-chip'
@@ -59,6 +60,9 @@ const summaryOf = (hosts: ReadonlyArray<FleetHost>) => {
   return [`${connected}/${hosts.length} host${hosts.length === 1 ? '' : 's'}`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
 }
 
+/** A host outside its allowed hours is away on purpose, so it says when it works, as its row in the panel does. */
+const wordOf = (host: FleetHost) => (host.status === 'offline' && host.hours?.open === false ? HostHours.words(host.hours.allowed).toLowerCase() : host.status)
+
 const FleetChipModel = Schema.Struct({ hosts: Schema.NullOr(Schema.Array(FleetHost)), blocked: Schema.Boolean })
 type FleetChipModel = typeof FleetChipModel.Type
 
@@ -81,7 +85,7 @@ export const FleetChipNoDeps = FleetChipDef.make({
       .attr('type', 'button')
       .attr('data-fleet-chip', 'shown')
       .attr('aria-label', `Fleet: ${summary}. Open the Fleet panel`)
-      .attr('data-tip', model.hosts.map(host => `${host.id} · ${host.status}`).join('\n'))
+      .attr('data-tip', model.hosts.map(host => `${host.id} · ${wordOf(host)}`).join('\n'))
       .attr('data-tip-side', 'top')
       .class(statusChip.chip)
       .on('click', FleetChipMessage.Opened())

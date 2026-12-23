@@ -13,8 +13,8 @@ interface AwayNews {
 
 /**
  * One notice per absence. A host counts as away from the later of its last connection and `watchedSince`, because after
- * a server restart every worker needs a moment to rejoin. A paused host, a drained one and one that never joined are
- * away on purpose.
+ * a server restart every worker needs a moment to rejoin. A paused host, a drained one, one that never joined and one
+ * outside its allowed hours are away on purpose; when its hours start, the wait starts with them.
  */
 const news = (input: {
   readonly hosts: ReadonlyArray<FleetHost>
@@ -27,9 +27,10 @@ const news = (input: {
     host =>
       !host.connected &&
       !host.paused &&
+      host.hours?.open !== false &&
       host.lastSeenAt > 0 &&
       input.awayOf(host.id) === null &&
-      input.now - Math.max(host.lastSeenAt, input.watchedSince) >= input.afterMs,
+      input.now - Math.max(host.lastSeenAt, input.watchedSince, host.hours?.since ?? 0) >= input.afterMs,
   ),
   settled: input.hosts.flatMap(host => {
     const away = input.awayOf(host.id)

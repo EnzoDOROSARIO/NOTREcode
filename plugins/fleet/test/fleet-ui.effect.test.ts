@@ -3,6 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
+import { HostHours } from '../src/allowed-hours.ts'
 import { FleetHost } from '../src/contracts.ts'
 import { type HostAbsence, hostAbsence, type RefusalCause } from '../src/host-absence.ts'
 import { FleetChipMessage, FleetChipNoDeps, PollHosts } from '../src/ui/fleet-chip.ts'
@@ -84,7 +85,7 @@ describe('fleet: declared as islands', () => {
     assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), ['empty', 'error', 'loading', 'phone', 'populated'])
     assert.deepStrictEqual(
       roster.map(entry => entry.status),
-      ['busy', 'paused', 'offline'],
+      ['busy', 'paused', 'offline', 'offline'],
     )
   })
 })
@@ -101,7 +102,7 @@ describe('fleet: the Fleet panel', () => {
         .resolve(LoadTitles, HostsMessage.Titled({ titles: { 't-1': 'Shard the web system tests' } }))
         .resolve(LoadReadings, unread)
         .expect(Locator.attr('data-fleet-count'))
-        .toHaveText('3 hosts · 2 connected · 1 paused')
+        .toHaveText('4 hosts · 2 connected · 1 paused')
         .expect(inHost('linux-tower', Locator.attr('data-fleet-status')))
         .toHaveText('Busy · 3/4')
         .expect(inHost('linux-tower', Locator.attr('data-fleet-weight-badge')))
@@ -163,7 +164,7 @@ describe('fleet: the Fleet panel', () => {
         .toHaveText('Offline')
         .expect(inHost('wsl-box', Locator.attr('data-fleet-ssh-use', 'tests')))
         .toHaveText(/^Used over ssh for tests · 5 ?m/)
-        .expect(inHost('linux-tower', Locator.attr('data-fleet-ssh-use')))
+        .expect(inHost('mac-mini', Locator.attr('data-fleet-ssh-use')))
         .toBeAbsent()
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
     }),
@@ -217,6 +218,63 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('says the allowed hours of a host outside them instead of Offline, and still warns when it needs a person', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('family-mac', Locator.attr('data-fleet-status')))
+        .toHaveText('Allowed 00:00–08:00')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-absence')))
+        .toBeAbsent()
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours-line')))
+        .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+
+      const outdated = roster.map(entry =>
+        entry.id === 'family-mac' ? { ...entry, absence: away('family-mac', { refused: 'worker-outdated', mayRejoin: true }) } : entry,
+      )
+      const warned = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      warned
+        .resolve(LoadHosts, HostsMessage.Seen({ hosts: outdated, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('family-mac', Locator.attr('data-fleet-status')))
+        .toHaveText('Needs an update')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-absence', 'worker-outdated')))
+        .toHaveText(/notre upgrade/)
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours-line')))
+        .toHaveText('Allowed 00:00–08:00')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
+  it.effect('sets the hours a host may work, keeping its days and time zone, and lifts them', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .click(toggle('family-mac'))
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours', 'from')))
+        .toHaveValue('00:00')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours-note')))
+        .toHaveText('every day, Europe/Paris time')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-hours-save')))
+        .toBeDisabled()
+        .type(inHost('family-mac', Locator.attr('data-fleet-hours', 'to')), '07:30')
+        .click(inHost('family-mac', Locator.attr('data-fleet-hours-save')))
+        .resolve(
+          SetHost.make({ input: { host: 'family-mac', hours: { days: HostHours.days, from: '00:00', to: '07:30', timeZone: 'Europe/Paris' } } }),
+          HostsMessage.Failed({ message: 'kept' }),
+        )
+        .click(inHost('family-mac', Locator.attr('data-fleet-hours-lift')))
+        .resolve(SetHost.make({ input: { host: 'family-mac', hours: null } }), HostsMessage.Failed({ message: 'kept' }))
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
   it.effect('reads each connected host and this machine, and draws their CPU, memory, load, disk and slots as meters', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
@@ -235,7 +293,7 @@ describe('fleet: the Fleet panel', () => {
         .expect(meter('mac-mini', 'slots'))
         .toHaveText('—')
         .expect(Locator.attr('data-fleet-count'))
-        .toHaveText('4 hosts · 3 connected · 1 paused')
+        .toHaveText('5 hosts · 3 connected · 1 paused')
         .expect(meter('linux-tower', 'cpu'))
         .toHaveText('93%')
         .expect(meter('linux-tower', 'load'))
@@ -541,9 +599,9 @@ describe('fleet: the status bar count', () => {
         .expectExact(PollHosts.make({ delayMillis: 0 }))
         .resolve(PollHosts, FleetChipMessage.Seen({ hosts: roster }))
         .expect(chip)
-        .toHaveText('2/3 hosts · 1 paused')
+        .toHaveText('2/4 hosts · 1 paused')
         .expect(chip)
-        .toHaveAttribute('data-tip', 'linux-tower · busy\nmac-mini · paused\nwsl-box · offline')
+        .toHaveAttribute('data-tip', 'linux-tower · busy\nmac-mini · paused\nfamily-mac · allowed 00:00–08:00\nwsl-box · offline')
         .click(chip)
         .emitted(IslandEvents.OpenPanel({ kind: 'fleet.hosts', params: {} }))
         // A failed read retries later; a refused one stops asking.

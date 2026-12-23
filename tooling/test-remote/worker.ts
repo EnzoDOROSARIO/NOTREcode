@@ -161,24 +161,32 @@ export const parseRemoteWorkers = (input: {
   return { _tag: 'Unconfigured', message: 'no remote worker is configured', hint: workersHint }
 }
 
+/** A host the fleet roster holds back, in the shape `HostRoster.heldIn` answers. */
+interface HeldHost {
+  readonly id: string
+  readonly name: string
+  readonly why: { readonly _tag: 'paused'; readonly until: number | null } | { readonly _tag: 'hours'; readonly words: string }
+}
+
 /**
- * The workers a person paused on the installation's fleet (`notre fleet pause`) take no test run either: they are left
- * out before anything is sent, each with the line that says why and how long. A worker matches a paused host by its
- * `fleetHost` (the file's `host`), else by its own name, against the host's id or display name.
+ * The workers a person paused on the installation's fleet (`notre fleet pause`) or gave allowed hours (`notre fleet
+ * hours`) take no test run: they are left out before anything is sent, each with the line that says why. A worker
+ * matches a held host by its `fleetHost` (the file's `host`), else by its own name, against the host's id or display name.
  */
-export const withoutPaused = (input: {
-  readonly workers: ReadonlyArray<RemoteWorker>
-  readonly paused: ReadonlyArray<{ readonly id: string; readonly name: string; readonly until: number | null }>
-  readonly now: number
-}) => {
+export const withoutHeld = (input: { readonly workers: ReadonlyArray<RemoteWorker>; readonly held: ReadonlyArray<HeldHost>; readonly now: number }) => {
   const kept: Array<RemoteWorker> = []
   const skipped: Array<{ readonly workerId: string; readonly message: string }> = []
   for (const worker of input.workers) {
     const key = worker.fleetHost ?? worker.workerId
-    const host = input.paused.find(each => each.id === key || (each.name !== '' && each.name === key))
+    const host = input.held.find(each => each.id === key || (each.name !== '' && each.name === key))
     if (host === undefined) kept.push(worker)
+    else if (host.why._tag === 'hours')
+      skipped.push({
+        workerId: worker.workerId,
+        message: `fleet host ${host.id} has limited hours (${host.why.words}), and a test run has no fixed end; \`notre fleet hours ${host.id} --always\` lets runs in`,
+      })
     else {
-      const left = host.until === null ? 'until resumed' : `${String(Math.ceil((host.until - input.now) / 60_000))} min left`
+      const left = host.why.until === null ? 'until resumed' : `${String(Math.ceil((host.why.until - input.now) / 60_000))} min left`
       skipped.push({ workerId: worker.workerId, message: `fleet host ${host.id} is paused (${left}); \`notre fleet resume ${host.id}\` lets runs in` })
     }
   }

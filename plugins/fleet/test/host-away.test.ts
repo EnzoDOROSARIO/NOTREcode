@@ -5,6 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Exit, Queue, Scope } from 'effect'
 import { type FleetHost, fleetDrain, fleetHostForget, fleetHosts, fleetHostSet } from '../src/contracts.ts'
+import { HostHours } from '../src/allowed-hours.ts'
 import { HostAway } from '../src/host-away.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, startCluster } from './cluster.ts'
@@ -140,6 +141,7 @@ const host = (change: Partial<FleetHost>): FleetHost => ({
   weight: 1,
   paused: false,
   pausedUntil: null,
+  hours: null,
   note: '',
   absence: null,
   landing: [],
@@ -158,6 +160,15 @@ describe('what is news about an absence', () => {
 
   it('leaves out a host that never joined', () => {
     assert.lengthOf(HostAway.news({ ...look, hosts: [host({ lastSeenAt: 0 })] }).gone, 0)
+  })
+
+  it('leaves out a host outside its allowed hours, and counts the wait from when they opened', () => {
+    const allowed = { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'UTC' }
+    const closed = host({ hours: { allowed, open: false, since: null, changesAt: 9_000 } })
+    assert.deepStrictEqual(HostAway.news({ ...look, hosts: [closed] }), { gone: [], settled: [] })
+    const opened = (since: number) => host({ hours: { allowed, open: true, since, changesAt: 9_000 } })
+    assert.lengthOf(HostAway.news({ ...look, hosts: [opened(1_501)] }).gone, 0, 'its worker may still be starting')
+    assert.lengthOf(HostAway.news({ ...look, hosts: [opened(1_400)] }).gone, 1)
   })
 
   it('keeps a drained host expected until it is back, also while it is paused', () => {

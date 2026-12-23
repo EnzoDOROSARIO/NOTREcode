@@ -64,6 +64,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['fleet hosts', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetHostsCommand)],
   ['fleet pause', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetPauseCommand)],
   ['fleet resume', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetResumeCommand)],
+  ['fleet hours', () => import('@notrecode/fleet/cli/fleet').then(module => module.fleetHoursCommand)],
   ['fleet run', () => import('@notrecode/fleet/cli/run').then(module => module.fleetRunCommand)],
   ['fleet drain', () => import('@notrecode/fleet/cli/drain').then(module => module.fleetDrainCommand)],
   ['worker join', () => import('@notrecode/fleet/cli/worker').then(module => module.workerJoinCommand)],

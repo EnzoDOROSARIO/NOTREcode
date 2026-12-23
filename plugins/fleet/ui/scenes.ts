@@ -1,11 +1,12 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { FleetHost } from '../src/contracts.ts'
+import { HostHours } from '../src/allowed-hours.ts'
 import { hostAbsence } from '../src/host-absence.ts'
 
 /**
  * The Fleet panel (`plugins/fleet/src/ui/hosts-panel.ts`): no machine joined yet, the roster still being read, a server
- * that hosts no coordinator, and this machine above three hosts — one busy on a thread, one a person paused and
- * annotated, one named before it ever joined — each connected one with its own CPU, memory, load, disk and slot meters,
+ * that hosts no coordinator, and this machine above four hosts — one busy on a thread, one a person paused and
+ * annotated, one outside its allowed hours, one named before it ever joined — each connected one with its own CPU, memory, load, disk and slot meters,
  * on a desktop and on a phone.
  */
 
@@ -30,6 +31,7 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   weight: 1,
   paused: false,
   pausedUntil: null,
+  hours: null,
   note: '',
   absence: null,
   landing: [],
@@ -38,7 +40,15 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
 })
 
 const roster: ReadonlyArray<FleetHost> = [
-  host({ id: 'linux-tower', name: 'Linux tower', status: 'busy', outstanding: 3, threads: ['t-1'], weight: 4 }),
+  host({
+    id: 'linux-tower',
+    name: 'Linux tower',
+    status: 'busy',
+    outstanding: 3,
+    threads: ['t-1'],
+    weight: 4,
+    usedOverSsh: { at: at - 6 * minute, what: 'tests' },
+  }),
   host({
     id: 'mac-mini',
     platform: 'darwin',
@@ -50,6 +60,26 @@ const roster: ReadonlyArray<FleetHost> = [
     paused: true,
     pausedUntil: at + 90 * minute,
     note: 'Runs the release builds; never lands',
+  }),
+  host({
+    id: 'family-mac',
+    name: 'Family Mac',
+    connected: false,
+    status: 'offline',
+    lastSeenAt: at - 4 * 60 * minute,
+    platform: 'darwin',
+    arch: 'arm64',
+    cpus: 8,
+    slots: 1,
+    freeDiskBytes: null,
+    freeMemoryBytes: null,
+    hours: {
+      allowed: { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'Europe/Paris' },
+      open: false,
+      since: null,
+      changesAt: at + 6 * 60 * minute,
+    },
+    absence: hostAbsence({ id: 'family-mac', lastSeenAt: at - 4 * 60 * minute, refused: null, mayRejoin: true, url: 'ws://100.64.0.1:7350' }),
   }),
   host({
     id: 'wsl-box',

@@ -87,6 +87,8 @@ export const workspaceRefusalReasons = [
   'unknown-workspace',
   /** The worker is draining, so it starts no new work: a placement must pick a live target instead. */
   'worker-draining',
+  /** The host takes work only in its allowed hours, and a placed workspace has no end. */
+  'limited-hours',
 ] as const
 
 export const WorkspaceRefusalReason = Schema.Literals(workspaceRefusalReasons)
@@ -283,6 +285,11 @@ export const CoordinatorMessage = Schema.Union([
     leaseId: Schema.String,
     files: Schema.Array(Schema.String),
     command: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * The worker stops the shard after this long and answers nothing: the end of its host's allowed hours, held on the
+     * host itself so it also holds when the connection is lost. Absent means no end.
+     */
+    timeoutMs: Schema.optionalKey(Schema.Number),
   }),
   Schema.TaggedStruct('RunCommand', {
     requestId: Schema.String,

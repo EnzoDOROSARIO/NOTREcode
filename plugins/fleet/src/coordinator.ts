@@ -103,6 +103,8 @@ export type AdmissionRefusal =
   | { readonly _tag: 'not-connected'; readonly workerId: string }
   | { readonly _tag: 'draining'; readonly worker: WorkerInfo }
   | { readonly _tag: 'paused'; readonly worker: WorkerInfo }
+  /** Outside its allowed hours (`leftMs` 0), or the work could still run when they end; no `maxMs` means no known end. */
+  | { readonly _tag: 'hours'; readonly worker: WorkerInfo; readonly leftMs: number; readonly maxMs: number | undefined }
   | { readonly _tag: 'full'; readonly worker: WorkerInfo }
   | { readonly _tag: 'disk'; readonly worker: WorkerInfo }
   | { readonly _tag: 'tool'; readonly worker: WorkerInfo; readonly tool: string }
@@ -117,7 +119,7 @@ export type AdmissionRefusal =
       readonly arch: string | undefined
       /** Every live worker that advertises the tool and labels, and why none of them could take the work. */
       readonly blocked: ReadonlyArray<WorkerInfo>
-      readonly reason: 'none' | 'full' | 'disk' | 'draining' | 'paused' | 'arch'
+      readonly reason: 'none' | 'full' | 'disk' | 'draining' | 'paused' | 'hours' | 'arch'
     }
 
 /** A live worker as callers see it, read at one instant. */
@@ -533,6 +535,22 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       WallClock.currentTimeMillis(),
     )
   const paused = (id: string) => roster.policy(id, WallClock.currentTimeMillis()).paused
+  const leftMsOf = (id: string) => roster.policy(id, WallClock.currentTimeMillis()).leftMs
+  const fits = (id: string, maxMs: number | undefined) => HostRoster.fits({ leftMs: leftMsOf(id) }, maxMs)
+  const hoursEnded = (workerId: string) =>
+    new WorkerUnavailable({
+      workerId,
+      message: `${workerId} is outside its allowed hours, so its work stopped there`,
+      hint: `Run it on another worker, wait for its hours (\`notre fleet hosts\` shows them), or lift them: \`notre fleet hours ${workerId} --always\`.`,
+    })
+  /** The timeout one frame may carry: what the caller asked for, cut to what the host's hours leave each of its `programs`. */
+  const withinHours = (workerId: string, timeoutMs: number | undefined, programs = 1): Effect.Effect<number | undefined, WorkerUnavailable> =>
+    Effect.suspend(() => {
+      const left = leftMsOf(workerId)
+      if (left === null) return Effect.succeed(timeoutMs)
+      const each = Math.floor(left / programs)
+      return each <= 0 ? Effect.fail(hoursEnded(workerId)) : Effect.succeed(timeoutMs === undefined ? each : Math.min(timeoutMs, each))
+    })
   const weightOf = (id: string) => roster.policy(id, WallClock.currentTimeMillis()).weight
   /** Least load for its weight first (dshfiles' Auto weight), then the heavier host, then most slots, then lowest id. */
   const byLoad = (left: WorkerInfo, right: WorkerInfo) =>
@@ -1080,11 +1098,19 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       })
     }
     publish({ _tag: 'ShardDispatched', workerId: input.workerId, shard: input.shard, attempt: input.attempt })
-    const frame = (requestId: string): CoordinatorMessage => {
-      const shard = { snapshotId: input.snapshotId, leaseId: `${input.shard}:${input.attempt}`, files: input.files } as const
-      return input.command === undefined ? { _tag: 'RunShard', requestId, ...shard } : { _tag: 'RunShard', requestId, ...shard, command: input.command }
-    }
-    const done = yield* request(session, frame)
+    const left = leftMsOf(input.workerId)
+    if (left === 0) return yield* hoursEnded(input.workerId)
+    const asked = request(session, (requestId): CoordinatorMessage => ({
+      _tag: 'RunShard',
+      requestId,
+      snapshotId: input.snapshotId,
+      leaseId: `${input.shard}:${input.attempt}`,
+      files: input.files,
+      ...(input.command === undefined ? {} : { command: input.command }),
+      ...(left === null ? {} : { timeoutMs: left }),
+    }))
+    // The worker stops the shard at the end of its host's hours; the caller runs it again elsewhere.
+    const done = yield* left === null ? asked : Effect.timeoutOrElse(asked, { duration: left, orElse: () => Effect.fail(hoursEnded(input.workerId)) })
     if (done._tag !== 'ShardDone') return yield* unexpectedReply(session, done)
 
     return done.results
@@ -1118,6 +1144,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         hint: 'Send the command to a worker attesting that architecture (`notre fleet workers` shows each one), or omit arch to run it anywhere.',
       })
     }
+    const timeoutMs = yield* withinHours(input.workerId, input.timeoutMs)
     const done = yield* request(
       session,
       requestId => ({
@@ -1126,7 +1153,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         snapshotId: input.snapshotId,
         command: input.command,
         cwd: input.cwd,
-        timeoutMs: input.timeoutMs,
+        timeoutMs,
       }),
       input.admission,
     )
@@ -1166,6 +1193,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         }
         const unsupported = streamsUnsupported(input.workerId, session.capabilities)
         if (unsupported !== undefined) return yield* unsupported
+        // The worker gives the setup and the program the whole timeout each.
+        const timeoutMs = yield* withinHours(input.workerId, input.timeoutMs, input.setup === undefined ? 1 : 2)
         const requestId = yield* random.uuidV4()
         // Never full while the worker keeps to its credit: at most `streamWindow` unconsumed `Output` frames, plus the
         // one-off frames no credit gates. A worker that overruns it fails its stream (`receive`), it never grows the host.
@@ -1184,7 +1213,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           env: input.env,
           stdin: input.stdin,
           cwd: input.cwd,
-          timeoutMs: input.timeoutMs,
+          timeoutMs,
         }
         // Absent stays absent: a worker from before either key ignores it instead of failing the frame.
         if (input.setup !== undefined) frame = { ...frame, setup: [...input.setup] }
@@ -1245,6 +1274,19 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         )
       : Option.none<WorkspaceRefusal>()
 
+  /** A placed workspace stays until it is moved, so nothing can promise it ends inside a host's allowed hours. */
+  const refuseLimitedHours = (workerId: string, workspaceId: string) =>
+    fits(workerId, undefined)
+      ? Option.none<WorkspaceRefusal>()
+      : Option.some(
+          new WorkspaceRefusal({
+            workspaceId,
+            reason: 'limited-hours',
+            message: `worker ${workerId} takes work only in its allowed hours, and a placed workspace has no end`,
+            hint: `Pick a worker without hours (\`notre fleet hosts\` shows them), or lift them: \`notre fleet hours ${workerId} --always\`.`,
+          }),
+        )
+
   /**
    * Uploads a workspace to a worker at one epoch, resuming wherever the worker already holds files: a transfer that
    * broke halfway re-sends the file it stopped in, never the whole workspace. The root it stages is inert until
@@ -1260,6 +1302,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     const session = yield* liveSession(input.workerId)
     const draining = refuseDraining(session, input.workspaceId)
     if (Option.isSome(draining)) return yield* draining.value
+    const limited = refuseLimitedHours(input.workerId, input.workspaceId)
+    if (Option.isSome(limited)) return yield* limited.value
     const chunks = WorkspaceTransfer.chunkPlan(input.snapshot.manifest)
 
     const state = yield* request(session, requestId => ({
@@ -1658,6 +1702,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       readonly arch?: string | undefined
       /** A soft checkout preference: it only sorts a worker that holds it ahead of one that does not. */
       readonly preferRepository?: string | undefined
+      /** The longest the work may take; without it, a host with allowed hours is never chosen. */
+      readonly maxMs?: number | undefined
       /** The thread the work belongs to, so the host roster can say whose work a machine holds. */
       readonly thread?: string | undefined
     }): Effect.Effect<Admission, AdmissionRefusal> =>
@@ -1673,6 +1719,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const refusalOf = (session: WorkerSession, info: WorkerInfo): AdmissionRefusal | undefined => {
           if (session.draining) return { _tag: 'draining', worker: info }
           if (paused(session.id)) return { _tag: 'paused', worker: info }
+          const left = leftMsOf(session.id)
+          if (left !== null && !HostRoster.fits({ leftMs: left }, input.maxMs)) return { _tag: 'hours', worker: info, leftMs: left, maxMs: input.maxMs }
           if (!session.capabilities.tools.includes(input.tool)) return { _tag: 'tool', worker: info, tool: input.tool }
           if (!hasLabels(session.capabilities.labels, labels)) return { _tag: 'labels', worker: info, labels }
           if (!PlacementCapabilities.attests(session.capabilities, input)) return { _tag: 'arch', worker: info, arch: input.arch ?? '' }
@@ -1700,7 +1748,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
               PlacementCapabilities.repositoryRank(right.capabilities, input.preferRepository) || byLoad(left, right),
         )
         const available = ranked.find(
-          worker => !worker.draining && !paused(worker.id) && worker.outstanding < worker.capabilities.slots && DiskFloor.clears(worker, minFreeDiskBytes),
+          worker =>
+            !worker.draining &&
+            !paused(worker.id) &&
+            fits(worker.id, input.maxMs) &&
+            worker.outstanding < worker.capabilities.slots &&
+            DiskFloor.clears(worker, minFreeDiskBytes),
         )
         const chosen = available === undefined ? undefined : sessions.get(available.id)
         if (chosen !== undefined) return Effect.succeed(hold(chosen))
@@ -1708,12 +1761,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const short = eligible.find(worker => !worker.draining && worker.outstanding < worker.capabilities.slots && !DiskFloor.clears(worker, minFreeDiskBytes))
         const draining = eligible.find(worker => worker.draining)
         const pausedOne = eligible.find(worker => paused(worker.id))
-        const reason = (): 'none' | 'full' | 'disk' | 'draining' | 'paused' | 'arch' => {
+        const reason = (): 'none' | 'full' | 'disk' | 'draining' | 'paused' | 'hours' | 'arch' => {
           if (advertising.length > 0 && eligible.length === 0) return 'arch'
           if (full !== undefined) return 'full'
           if (short !== undefined) return 'disk'
           if (draining !== undefined) return 'draining'
           if (pausedOne !== undefined) return 'paused'
+          if (eligible.some(worker => !fits(worker.id, input.maxMs))) return 'hours'
           return 'none'
         }
         return Effect.fail({ _tag: 'no-worker', tool: input.tool, labels, arch: input.arch, blocked: advertising, reason: reason() })
@@ -1742,6 +1796,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
               session =>
                 !session.draining &&
                 !paused(session.id) &&
+                fits(session.id, undefined) &&
                 session.capabilities.tools.includes(input.tool) &&
                 inFlight(session) < session.capabilities.slots &&
                 hasLabels(session.capabilities.labels, input.labels ?? []) &&

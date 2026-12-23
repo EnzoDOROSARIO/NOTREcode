@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Schema } from 'effect'
+import { AllowedHours, HostHours } from './allowed-hours.ts'
 import { RefusalCause } from './host-absence.ts'
 import { makeStagedFile } from './staged-file.ts'
 
@@ -37,6 +38,8 @@ const HostRecord = Schema.Struct({
   weight: HostWeight,
   pause: Schema.NullOr(HostPause),
   note: Schema.String,
+  /** The hours it may run fleet work; null is any time. */
+  hours: Schema.NullOr(AllowedHours).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Why its worker was last refused, until it joins: kept in the file, so a server restart does not turn it into a plain "offline". */
   refused: Schema.NullOr(Schema.Struct({ cause: RefusalCause })).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /**
@@ -55,6 +58,8 @@ const decodeHostsFile = Schema.decodeUnknownOption(HostsFile)
 interface HostPolicy {
   readonly weight: HostWeight
   readonly paused: boolean
+  /** How long work started now may run: 0 outside the host's allowed hours, null without a limit. */
+  readonly leftMs: number | null
 }
 
 /** A change a person asked for; an absent field keeps what the host had. */
@@ -65,6 +70,8 @@ interface HostChange {
   /** Minutes until the pause ends on its own; 0 holds it until resumed. */
   readonly pauseMinutes: number | undefined
   readonly resume: boolean | undefined
+  /** The hours the host may run work; null allows any time again. */
+  readonly hours: AllowedHours | null | undefined
 }
 
 /** What the coordinator knows about a host the moment it is seen. */
@@ -88,14 +95,20 @@ const unseen = (id: string, now: number): HostRecord => ({
   weight: 1,
   pause: null,
   note: '',
+  hours: null,
   refused: null,
   away: null,
 })
 
-const policyAt = (record: { readonly weight: HostWeight; readonly pause: HostPause | null }, now: number): HostPolicy => ({
+const policyAt = (record: Pick<HostRecord, 'weight' | 'pause' | 'hours'>, now: number): HostPolicy => ({
   weight: record.weight,
   paused: record.pause !== null && (record.pause.until === null || now < record.pause.until),
+  leftMs: HostHours.leftMs(record.hours, now),
 })
+
+/** Whether work that may take `maxMs` (undefined: no end known) fits in what the host has left. */
+const fits = (policy: Pick<HostPolicy, 'leftMs'>, maxMs: number | undefined): boolean =>
+  policy.leftMs === null || (maxMs !== undefined && maxMs <= policy.leftMs)
 
 const pauseOf = (current: HostPause | null, change: HostChange, now: number): HostPause | null => {
   if (change.resume === true) return null
@@ -129,7 +142,7 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
     /** Placement's read: synchronous, because admission decides in one step. */
     policy: (id: string, now: number): HostPolicy => {
       const record = records.get(id)
-      return record === undefined ? { weight: 1, paused: false } : policyAt(record, now)
+      return record === undefined ? { weight: 1, paused: false, leftMs: null } : policyAt(record, now)
     },
     /** A join or a loss: refreshes what the host said about itself and when it was last connected, and ends an earlier refusal. */
     seen: (sighting: HostSighting, now: number) =>
@@ -166,6 +179,7 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
           weight: change.weight ?? current.weight,
           note: change.note ?? current.note,
           pause: pauseOf(current.pause, change, now),
+          hours: change.hours === undefined ? current.hours : change.hours,
         }
         records.set(id, next)
         return Effect.as(keep, next)
@@ -175,17 +189,26 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
   }
 })
 
-/** The hosts a roster file holds paused at `now`, by id and name, for a reader outside the coordinator (test:remote). */
-const pausedIn = (input: {
-  readonly text: string
-  readonly now: number
-}): ReadonlyArray<{ readonly id: string; readonly name: string; readonly until: number | null }> =>
+/** Why a host takes no run that has no known end, for a reader outside the coordinator (test:remote). */
+interface HeldHost {
+  readonly id: string
+  readonly name: string
+  readonly why: { readonly _tag: 'paused'; readonly until: number | null } | { readonly _tag: 'hours'; readonly words: string }
+}
+
+/**
+ * The hosts a roster file holds back at `now`: the paused ones, and every host with allowed hours, at any time of day.
+ * A detached test run waits in the host's own queue, so nothing can promise that it ends inside those hours.
+ */
+const heldIn = (input: { readonly text: string; readonly now: number }): ReadonlyArray<HeldHost> =>
   Option.match(decodeHostsFile(input.text), {
     onNone: () => [],
     onSome: roster =>
-      roster.hosts.flatMap(record =>
-        record.pause !== null && policyAt(record, input.now).paused ? [{ id: record.id, name: record.name, until: record.pause.until }] : [],
-      ),
+      roster.hosts.flatMap((record): ReadonlyArray<HeldHost> => {
+        const host = { id: record.id, name: record.name }
+        if (record.pause !== null && policyAt(record, input.now).paused) return [{ ...host, why: { _tag: 'paused', until: record.pause.until } }]
+        return record.hours === null ? [] : [{ ...host, why: { _tag: 'hours', words: HostHours.words(record.hours) } }]
+      }),
   })
 
-export const HostRoster = { make, policyAt, pausedIn }
+export const HostRoster = { make, policyAt, fits, heldIn }

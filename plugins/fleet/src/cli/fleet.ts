@@ -3,6 +3,7 @@ import { presentation } from '@notrecode/cli-plugin/presentation'
 import { TableLayout } from '@notrecode/runtime-contracts/render'
 import { Clock, Effect, Schema, Terminal } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHosts, fleetHostSet, fleetWorkers, type WorkerSummary } from '../contracts.ts'
+import { AllowedHours, HostHours } from '../allowed-hours.ts'
 import type { HostAbsence } from '../host-absence.ts'
 import { SshUses } from '../ssh-use.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -155,13 +156,17 @@ const absentStates = {
   'never-joined': 'never connected',
 } as const satisfies { readonly [Cause in Exclude<HostAbsence['cause'], 'not-running'>]: string }
 
-const absentState = (host: FleetHost) =>
-  host.paused || host.absence === null || host.absence.cause === 'not-running' ? undefined : absentStates[host.absence.cause]
+/** Paused, or outside its hours with nothing a person must fix first: it needs no advice until work may go there again. */
+const awayOnPurpose = (host: FleetHost) =>
+  host.paused || (host.hours?.open === false && (host.absence === null || host.absence.cause === 'not-running' || host.absence.cause === 'never-joined'))
 
-/** Each host without a worker that nobody paused: why, and the command that brings it back. */
+const absentState = (host: FleetHost) =>
+  awayOnPurpose(host) || host.absence === null || host.absence.cause === 'not-running' ? undefined : absentStates[host.absence.cause]
+
+/** Each host without a worker that is not away on purpose: why, and the command that brings it back. */
 const absenceLines = (hosts: ReadonlyArray<FleetHost>) =>
   hosts.flatMap(host =>
-    host.paused || host.absence === null ? [] : ['', `${host.id}: ${host.absence.sentence}`, `  ${host.absence.next} ${host.absence.command}`],
+    awayOnPurpose(host) || host.absence === null ? [] : ['', `${host.id}: ${host.absence.sentence}`, `  ${host.absence.next} ${host.absence.command}`],
   )
 
 /** Each host that got work over ssh, which its state and its busy count do not show. */
@@ -172,14 +177,26 @@ const sshUseLines = (hosts: ReadonlyArray<FleetHost>, now: number) => {
   return lines.length === 0 ? [] : ['', ...lines]
 }
 
+const hoursWords = (hours: AllowedHours) => HostHours.words(hours).replace(/^A/u, 'a')
+
 /** A host's state as one cell: `paused · 59 min left`, `paused until resumed`, or its status, as the panel words it. */
 const hostState = (host: FleetHost, now: number) => {
   const absent = absentState(host)
   if (absent !== undefined) return absent
   if (!host.paused && host.status === 'offline' && host.landing.length > 0) return `offline · landing lane ${host.landing.map(gate => gate.lane).join(', ')}`
-  if (!host.paused) return host.status
+  if (!host.paused) return host.hours?.open === false ? hoursWords(host.hours.allowed) : host.status
   if (host.pausedUntil === null) return 'paused until resumed'
   return `paused · ${Math.max(1, Math.ceil((host.pausedUntil - now) / 60_000))} min left`
+}
+
+/** The hours of each host its state does not show them for: open now, or paused. */
+const hoursLines = (hosts: ReadonlyArray<FleetHost>, now: number) => {
+  const lines = hosts.flatMap(host => {
+    if (host.hours === null) return []
+    const words = hoursWords(host.hours.allowed)
+    return hostState(host, now) === words ? [] : [`${host.id}: ${words}, ${host.hours.allowed.timeZone} time`]
+  })
+  return lines.length === 0 ? [] : ['', ...lines]
 }
 
 const hostTable = (hosts: ReadonlyArray<FleetHost>, now: number) => ({
@@ -214,9 +231,11 @@ const hosts = Effect.fn('fleet hosts')(function* () {
           const width = yield* terminalWidth
           const now = yield* Clock.currentTimeMillis
           const table = TableLayout.lines({ table: hostTable(known.hosts, now), after: [], width })
-          yield* Effect.forEach([...table.map(row => row.text), ...sshUseLines(known.hosts, now), ...absenceLines(known.hosts)], line => out.line(line), {
-            discard: true,
-          })
+          yield* Effect.forEach(
+            [...table.map(row => row.text), ...hoursLines(known.hosts, now), ...sshUseLines(known.hosts, now), ...absenceLines(known.hosts)],
+            line => out.line(line),
+            { discard: true },
+          )
           const paused = known.hosts.filter(host => host.paused).length
           yield* out.status(
             `${TextKit.plural({ count: known.hosts.length, one: 'host' })} · ${known.hosts.filter(host => host.connected).length} connected · ${paused} paused`,
@@ -243,6 +262,32 @@ const resume = Effect.fn('fleet resume')(function* (options: { readonly host: st
   yield* render(host, out.line(`${host.id}: ${hostState(host, now)}`))
 })
 
+/** `mon,tue` or full names; the first name it does not know fails with the ones it does. */
+const daysOf = (text: string) =>
+  Effect.forEach(text.split(','), part => {
+    const asked = part.trim().toLowerCase()
+    const day = HostHours.days.find(name => name === asked || (asked.length >= 3 && name.startsWith(asked)))
+    return day === undefined
+      ? failure(`no day is named "${part.trim()}"`, `Use ${HostHours.days.join(', ')}, or their first three letters.`)
+      : Effect.succeed(day)
+  })
+
+/** Sets the hours a host may run work, or lifts them. */
+const hours = Effect.fn('fleet hours')(function* (options: { readonly host: string; readonly hours: AllowedHours | null }) {
+  const server = yield* Server
+  const out = yield* Output
+  const host = yield* onFleet(server.invoke(fleetHostSet, { host: options.host, hours: options.hours }))
+  const allowed = host.hours?.allowed
+  yield* render(
+    host,
+    out.line(
+      allowed === undefined
+        ? `${host.id}: allowed at any time`
+        : `${host.id}: ${hoursWords(allowed)}, ${allowed.timeZone} time; outside them it takes no work, \`notre fleet hours ${host.id} --always\` lifts them`,
+    ),
+  )
+})
+
 const hostArg = Schema.Struct({ host: Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists.' }) })
 
 export const fleetHostsCommand = defineCliCommand({
@@ -267,4 +312,31 @@ export const fleetResumeCommand = defineCliCommand({
   args: hostArg,
   flags: Schema.Struct({}),
   run: ({ args }) => resume({ host: args.host }),
+})
+
+export const fleetHoursCommand = defineCliCommand({
+  args: hostArg,
+  flags: Schema.Struct({
+    from: Schema.optionalKey(AllowedHours.fields.from),
+    to: Schema.optionalKey(AllowedHours.fields.to),
+    days: Schema.optionalKey(Schema.String.annotate({ description: 'The days the hours start on, for example `mon,tue,wed`. Default: every day.' })),
+    timeZone: Schema.optionalKey(
+      Schema.String.annotate({ description: "The time zone both times are read in, for example `Europe/Paris`. Default: this machine's." }),
+    ),
+    always: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Lift the hours, so the host takes work at any time.' })),
+  }),
+  run: ({ args, flags }) =>
+    Effect.gen(function* () {
+      const { from, to } = flags
+      if (flags.always === true && from === undefined && to === undefined) return yield* hours({ host: args.host, hours: null })
+      if (flags.always === true || from === undefined || to === undefined)
+        return yield* failure(
+          'the hours need a start and an end, or --always alone',
+          `\`notre fleet hours ${args.host} --from 00:00 --to 08:00\`, or \`notre fleet hours ${args.host} --always\`.`,
+        )
+      const days = flags.days === undefined ? HostHours.days : yield* daysOf(flags.days)
+      const timeZone = flags.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+
+      return yield* hours({ host: args.host, hours: { days, from, to, timeZone } })
+    }),
 })

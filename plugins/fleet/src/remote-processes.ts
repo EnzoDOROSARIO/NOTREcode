@@ -1,4 +1,6 @@
 import { contribute, type EachContribution, type Contribution } from '@notrecode/kernel/contribution'
+import { HostRoster } from './host-roster.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
@@ -128,8 +130,22 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
   const choose = (placement: ProcessPlacement, start: { readonly name: string; readonly command: string }) =>
     Effect.gen(function* () {
       const workers = yield* coordinator.processWorkers(placement.labels ?? [])
-      const chosen = placement.workerId === undefined ? workers[0] : workers.find(id => id === placement.workerId)
+      // A placed process runs until someone stops it, so it never fits a host with allowed hours.
+      const takes = (id: string) => {
+        const policy = coordinator.hosts.policy(id, WallClock.currentTimeMillis())
+        return !policy.paused && HostRoster.fits(policy, undefined)
+      }
+      const named = workers.filter(id => placement.workerId === undefined || id === placement.workerId)
+      const chosen = named.find(takes)
       if (chosen !== undefined) return chosen
+      const [held] = named
+      if (held !== undefined)
+        return yield* new ProcessStartFailed({
+          name: start.name,
+          command: start.command,
+          message: `${named.length === 1 ? `worker ${held} is` : `workers ${named.join(', ')} are`} paused, or limited to allowed hours, and a placed process has no end`,
+          hint: `\`notre fleet hosts\` shows which; let ${held} take it with \`notre fleet resume ${held}\` or \`notre fleet hours ${held} --always\`, or change \`placement\`.`,
+        })
       const asked = placement.workerId === undefined ? `a worker with labels ${(placement.labels ?? []).join(', ')}` : `worker ${placement.workerId}`
       return yield* new ProcessStartFailed({
         name: start.name,

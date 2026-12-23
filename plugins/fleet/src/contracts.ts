@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { HostMetrics, HostProcesses, HostProcessesInput } from '@notrecode/host-monitor/contracts'
 import { Schema, Struct } from 'effect'
+import { AllowedHours } from './allowed-hours.ts'
 import { HostAbsence } from './host-absence.ts'
 import { SshUse } from './ssh-use.ts'
 import { HostWeight } from './host-roster.ts'
@@ -250,6 +251,18 @@ export const FleetHost = Schema.Struct({
   paused: Schema.Boolean,
   /** When a pause ends on its own; null while it holds until resumed, or when not paused. */
   pausedUntil: Schema.NullOr(Schema.Number),
+  /** When it may run fleet work; null is any time. */
+  hours: Schema.NullOr(
+    Schema.Struct({
+      allowed: AllowedHours,
+      /** Whether they are open now; closed, it takes no new work. */
+      open: Schema.Boolean,
+      /** When the open hours started; null while closed. */
+      since: Schema.NullOr(Schema.Number),
+      /** When they end, or while closed when they start next; null for hours that never end. */
+      changesAt: Schema.NullOr(Schema.Number),
+    }),
+  ),
   note: Schema.String,
   /** Why no worker is connected from it, with the next step and its command; null while one is. */
   absence: Schema.NullOr(HostAbsence),
@@ -265,7 +278,7 @@ export const fleetHosts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause and note.',
+    'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause, allowed hours and note.',
   input: Schema.Struct({}),
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
@@ -275,7 +288,7 @@ export const fleetWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Says when what fleet.hosts answers moved: a host joined, left, was paused, resumed, renamed, reweighted, noted, forgotten, or turned busy or idle. Carries no hosts; read fleet.hosts on each.',
+    'Says when what fleet.hosts answers moved: a host joined, left, was paused, resumed, renamed, reweighted, noted, given other allowed hours, forgotten, its hours began or ended, or it turned busy or idle. Carries no hosts; read fleet.hosts on each.',
   input: Schema.Struct({}),
   output: Schema.Struct({ at: Schema.Number }),
 })
@@ -349,7 +362,7 @@ export const fleetHostSet = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, or a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
+    'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed, or the daily hours it may run work: outside them it takes none, and work that could still run when they end is not started there. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
     name: Schema.optionalKey(
@@ -369,6 +382,12 @@ export const fleetHostSet = defineOperation({
       }),
     ),
     resume: Schema.optionalKey(Schema.Boolean.annotate({ description: 'End a pause now, so the host takes new work again.' })),
+    hours: Schema.optionalKey(
+      Schema.NullOr(AllowedHours).annotate({
+        description:
+          'The only hours the host may run work, in its own time zone, for example `{"from":"00:00","to":"08:00","timeZone":"Europe/Paris"}` (every day unless `days` names some). Null lets it work at any time again.',
+      }),
+    ),
   }),
   output: FleetHost,
 })

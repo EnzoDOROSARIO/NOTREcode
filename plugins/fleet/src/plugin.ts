@@ -73,7 +73,8 @@ import {
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
 import { hostAbsence } from './host-absence.ts'
 import { HostAway } from './host-away.ts'
-import type { HostRecord } from './host-roster.ts'
+import { HostHours } from './allowed-hours.ts'
+import { type HostRecord, HostRoster } from './host-roster.ts'
 import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { PlacementPlanner } from './planner.ts'
@@ -238,6 +239,7 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, join: { read
     weight: record.weight,
     paused,
     pausedUntil: paused ? pausedUntil : null,
+    hours: record.hours === null ? null : { allowed: record.hours, ...HostHours.at(record.hours, now) },
     note: record.note,
     absence: worker === undefined ? hostAbsence({ id: record.id, lastSeenAt: record.lastSeenAt, refused: record.refused, ...join }) : null,
     landing: [],
@@ -329,6 +331,18 @@ const admissionError = (
       message: `worker ${refusal.worker.id} is paused, so it takes no new work${suffix}`,
       hint: `Omit workerId to pick another, or resume it: \`notre fleet host-set ${refusal.worker.id} --resume\` (the Fleet panel's Resume does the same).`,
     })
+  if (refusal._tag === 'hours') {
+    const { id } = refusal.worker
+    const left = Math.floor(refusal.leftMs / 60_000)
+    const why = refusal.maxMs === undefined ? 'this work has no known end' : `this work may take ${Math.ceil(refusal.maxMs / 60_000)} min`
+    return new PlacementFailed({
+      message:
+        refusal.leftMs === 0
+          ? `worker ${id} is outside its allowed hours, so it takes no new work${suffix}`
+          : `worker ${id} may run work for ${left} more min, and ${why}${suffix}`,
+      hint: `Omit workerId to pick another${refusal.leftMs === 0 ? '' : ', pass a shorter timeoutMs'}, or lift its hours: \`notre fleet hours ${id} --always\` (\`notre fleet hosts\` shows them).`,
+    })
+  }
   if (refusal._tag === 'full')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} is at its slot cap (${refusal.worker.outstanding}/${refusal.worker.capabilities.slots} in flight)${suffix}`,
@@ -374,6 +388,11 @@ const admissionError = (
       message: `every worker advertising ${input.wanted} is paused${suffix}`,
       hint: 'Resume one (`notre fleet hosts` lists them, `notre fleet host-set <host> --resume`) or join another worker.',
     })
+  if (refusal.reason === 'hours')
+    return new PlacementFailed({
+      message: `every worker advertising ${input.wanted} is outside its allowed hours, or they end before this work could${suffix}`,
+      hint: 'Wait for its hours (`notre fleet hosts` shows them), pass a shorter timeoutMs, lift them (`notre fleet hours <host> --always`), or join another worker.',
+    })
   if (refusal.reason === 'draining')
     return new PlacementFailed({
       message: `every worker advertising ${input.wanted} is draining${suffix}`,
@@ -394,6 +413,8 @@ const localSummary = (refusal: AdmissionRefusal, wanted: string): string => {
       .join(', ')
     if (full !== '') return `every worker advertising ${wanted} is at its slot cap (${full}); running here`
   }
+  if (refusal._tag === 'no-worker' && refusal.reason === 'hours')
+    return `every worker advertising ${wanted} is outside its allowed hours, or they end before this work could; running here`
   return `no connected worker advertises ${wanted}; running here`
 }
 
@@ -608,19 +629,23 @@ export const fleetPlugin = (options: FleetOptions) =>
         input.workspace === undefined ? Effect.succeed(emptySnapshot) : snapshotOf(input.workspace)
       /**
        * The live workers that could take test work: the required tool, a free slot, room on the disk, and the architecture
-       * the call requires. The architecture is a requirement here too, so a fleet of another architecture is an empty
+       * the call requires. A host whose allowed hours end sooner than one command may take is left out: a shard cut there
+       * would only run again elsewhere. The architecture is a requirement here too, so a fleet of another architecture is an empty
        * fleet rather than a fallback.
        */
       const eligibleWorkers = (arch: string | undefined) =>
         Effect.map(coordinator.liveWorkers, live =>
-          live.filter(
-            worker =>
+          live.filter(worker => {
+            const policy = coordinator.hosts.policy(worker.id, WallClock.currentTimeMillis())
+            return (
               worker.capabilities.tools.includes(requiredTool) &&
               worker.capabilities.slots > 0 &&
-              !coordinator.hosts.policy(worker.id, WallClock.currentTimeMillis()).paused &&
+              !policy.paused &&
+              HostRoster.fits(policy, commandTimeoutMs) &&
               DiskFloor.clears(worker, coordinator.minFreeDiskBytes) &&
-              PlacementCapabilities.attests(worker.capabilities, { arch }),
-          ),
+              PlacementCapabilities.attests(worker.capabilities, { arch })
+            )
+          }),
         )
 
       /**
@@ -840,7 +865,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         const decided: CommandDecision = yield* Effect.gen(function* () {
           if (mode === 'local') return localDecision('forced', 'caller asked for local placement')
           if (input.workerId !== undefined) {
-            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels, arch, preferRepository, thread }))
+            const admitted = yield* Effect.result(
+              coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels, arch, preferRepository, thread, maxMs: timeoutMs }),
+            )
             if (admitted._tag === 'Success') return remoteDecision(admitted.success, 'chosen-worker', `caller asked for worker ${input.workerId}`)
             const live = yield* coordinator.liveWorkers
             return yield* admissionError(admitted.failure, {
@@ -849,7 +876,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               live: live.map(worker => worker.id),
             })
           }
-          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels, arch, preferRepository, thread }))
+          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels, arch, preferRepository, thread, maxMs: timeoutMs }))
           if (admitted._tag === 'Success') {
             const live = yield* coordinator.liveWorkers
             return remoteDecision(
@@ -863,7 +890,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
             if (acquired.workerId !== null) {
               const provisioned = yield* Effect.result(
-                coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels, arch, preferRepository, thread }),
+                coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels, arch, preferRepository, thread, maxMs: timeoutMs }),
               )
               if (provisioned._tag === 'Success')
                 return remoteDecision(provisioned.success, 'provisioned-worker', `no connected worker advertised ${wanted}; ${acquired.summary}`)
@@ -984,7 +1011,11 @@ export const fleetPlugin = (options: FleetOptions) =>
                 hint: 'Pass a path like `packages/app`, or omit `cwd` to run at the workspace root.',
               })
             const thread = (yield* CurrentInvocation).scope.thread
-            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, thread }))
+            const timeoutMs = input.timeoutMs ?? commandTimeoutMs
+            // The setup and the program get the whole timeout each.
+            const admitted = yield* Effect.result(
+              coordinator.admit({ workerId: input.workerId, tool: requiredTool, thread, maxMs: timeoutMs * (input.setup === undefined ? 1 : 2) }),
+            )
             if (admitted._tag === 'Failure') {
               const live = yield* coordinator.liveWorkers
               return yield* admissionError(admitted.failure, {
@@ -1030,7 +1061,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 stdin: input.stdin ?? null,
                 keepStdinOpen: input.keepStdinOpen,
                 cwd,
-                timeoutMs: input.timeoutMs ?? commandTimeoutMs,
+                timeoutMs,
                 // Absent stays absent: no caller but a turn that needs a report file collects anything.
                 collect: input.collect,
                 secrets: secrets?.sealed,
@@ -1107,7 +1138,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const announced = <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.tap(write, () => PubSub.publish(rosterWritten, undefined))
       /**
        * A change to what `fleet.hosts` answers: workers come and go and take work through the coordinator's events, people
-       * edit the roster, and a timed pause ends on its own (the 30 s tick). Only a moved host is said.
+       * edit the roster, and a timed pause ends and allowed hours open and close on their own (the 30 s tick). Only a moved host is said.
        */
       const hostChanges = Stream.mergeAll(
         [Stream.fromPubSub(coordinator.events).pipe(Stream.as(undefined)), Stream.fromPubSub(rosterWritten), Stream.tick(pauseExpiryCheck)],
@@ -1117,7 +1148,11 @@ export const fleetPlugin = (options: FleetOptions) =>
       ).pipe(
         Stream.mapEffect(() => hostList),
         Stream.map(hosts =>
-          hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.absence?.cause].join(' ')).join('\n'),
+          hosts
+            .map(host =>
+              [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.absence?.cause, JSON.stringify(host.hours)].join(' '),
+            )
+            .join('\n'),
         ),
         Stream.changes,
         Stream.drop(1),
@@ -1234,7 +1269,14 @@ export const fleetPlugin = (options: FleetOptions) =>
               const record = yield* announced(
                 coordinator.hosts.set(
                   input.host,
-                  { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
+                  {
+                    name: input.name?.trim(),
+                    weight: input.weight,
+                    note: input.note,
+                    pauseMinutes: input.pauseMinutes,
+                    resume: input.resume,
+                    hours: input.hours,
+                  },
                   now,
                 ),
               )
@@ -1270,6 +1312,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 host.note === '' ? '' : `note “${host.note}”`,
                 host.weight === 1 ? '' : `weight ×${host.weight}`,
                 host.paused ? 'its pause' : '',
+                host.hours === null ? '' : `its hours (${HostHours.words(host.hours.allowed)})`,
                 tokens === 0 ? '' : `${tokens} join token${tokens === 1 ? '' : 's'}`,
               ].filter(Boolean)
               const what = `${label}${kept.length === 0 ? '' : ` with its ${kept.join(', ')}`}`
