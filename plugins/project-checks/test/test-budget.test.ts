@@ -205,6 +205,38 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect("gives readers of a changed path a share of the budget, the rarest path first, then the package's own tests, then the other readers", () =>
+    Effect.gen(function* () {
+      const readers = [1, 2, 3, 4].map(index => `apps/web/test/reader-${String(index)}.test.ts`)
+      const own = 'plugins/a/test/own.test.ts'
+      const rest = 'apps/web/test/rest.test.ts'
+      const cutTo = (budgetSeconds: number) =>
+        Effect.map(
+          budgeted({
+            selection: {
+              _tag: 'Selected' as const,
+              files: [...readers, own, rest],
+              recorded: 6,
+              unrecorded: [],
+              // A joined reason counts by its paths: `b.json` has one reader, the last.
+              why: Object.fromEntries(readers.map((file, index) => [file, [index === 3 ? 'traced a.json, b.json' : 'traced a.json']])),
+            },
+            changed: ['plugins/a/src/thing.ts'],
+            durations: { seconds: new Map([...readers.map(file => [file, 2] as const), [own, 12], [rest, 1]]), unknownSeconds: 3 },
+            budgetSeconds,
+            maxFileSeconds: 90,
+            fileOverheadSeconds: 0,
+            text: () => Effect.succeed(''),
+          }),
+          answer => answer.files,
+        )
+      // 15 % of 14 s is one reader of 2 s; the package takes the other 12 s.
+      expect(yield* cutTo(14), 'the rarest reader and the package').toEqual([readers[3], own])
+      expect(yield* cutTo(20), 'the other readers before the rest').toEqual([...readers, own])
+      expect(yield* cutTo(21), 'then the rest').toEqual([...readers, rest, own])
+    }),
+  )
+
   it.effect('says why each deferred file was selected and why it was deferred', () =>
     Effect.gen(function* () {
       const answer = yield* budgeted({

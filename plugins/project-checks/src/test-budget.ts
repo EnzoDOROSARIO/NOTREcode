@@ -14,12 +14,17 @@ import { treeGuardsIn } from './tree-guards.ts'
  * 2. the tree guards, which read the tree and so are near every change;
  * 3. test files an earlier gate refused a line for (`redBefore`);
  * 4. test files that spell a string the change moved (`moved-literals.ts`) or read a changed file (a script, a workflow, a
- *    generated table);
- * 5. test files of a workspace package the change touched (`plugins/x`, `apps/y`);
+ *    generated table), those that share it with the fewest first, for `readerShare` of the budget at most;
+ * 5. test files of a workspace package the change touched (`plugins/x`, `apps/y`), then the readers tier 4 had no room for;
  * 6. test files whose own source imports a changed module by name, or that are at most two imports from one (`close`,
  *    `related.ts`), then those whose own source imports the package that holds it;
  * 7. the rest;
  * 8. test files no written import connects to the change (`far`, `related.ts`): they boot every plugin.
+ *
+ * Tiers 4 and 5 are in this order because of 54 refused gates of 2026-12 replayed against 191 files that were really red
+ * (2026-12-24, calculated on one record): in a batch the readers of a widely shared path are 507 files and 2,681 s, three
+ * budgets on their own, at 0.1 red per 1,000 s outside the changed packages against 0.5 to 0.8 inside them. Running them
+ * first left 32 of the 191 to main at 900 s; this order leaves 16.
  *
  * Tiers 1 and 2 always run. A file whose recorded time is over `maxFileSeconds` never runs in a gate whatever its tier:
  * it is deferred and named in `slow`, so the slowest file in a gate is the cap, not a 296 s site build.
@@ -142,6 +147,18 @@ const moduleStem = (path: string) => {
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 
+/** The part of the budget the readers of a changed path may spend before the changed packages' own tests; one always may. */
+const readerShare = 0.15
+
+/** The strings and paths a file was selected for reading, one key each: a reason joins several with a comma. */
+const readKeysOf = (reasons: ReadonlyArray<string>): ReadonlySet<string> =>
+  new Set(
+    reasons.flatMap(reason => {
+      const [, rule, named] = /^(spells|traced|marks) (.*)$/su.exec(reason) ?? []
+      return rule === undefined || named === undefined ? [] : named.split(', ').map(name => `${rule} ${name}`)
+    }),
+  )
+
 /**
  * `selection` cut to the budget: `files` is what the gate runs, `deferred` what it leaves to main's full run. Nothing is
  * dropped silently: every selected file is in exactly one of the two.
@@ -164,10 +181,22 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   const always = candidates.filter(file => changed.has(file) || unrecorded.has(file) || guards.has(file))
   const rest = candidates.filter(file => !always.includes(file))
   const redBefore = rest.filter(file => input.redBefore?.has(file) === true)
-  const spelling = rest.filter(file => !redBefore.includes(file) && selection.why?.[file]?.some(reason => /^(?:spells|traced|marks) /u.test(reason)) === true)
-  const first = new Set([...redBefore, ...spelling])
+  const readKeys = new Map(rest.map(file => [file, readKeysOf(selection.why?.[file] ?? [])] as const))
+  const sharedBy = new Map<string, number>()
+  for (const keys of readKeys.values()) for (const key of keys) sharedBy.set(key, (sharedBy.get(key) ?? 0) + 1)
+  const readers = rest.filter(file => !redBefore.includes(file) && (readKeys.get(file)?.size ?? 0) > 0)
+  const rarest = (file: string) => Math.min(...[...(readKeys.get(file) ?? [])].map(key => sharedBy.get(key) ?? 0))
+  const narrow: Array<string> = []
+  let narrowCost = 0
+  for (const file of shortestFirst(readers).sort((left, right) => rarest(left) - rarest(right))) {
+    if (narrow.length > 0 && narrowCost + costOf(file) > input.budgetSeconds * readerShare) continue
+    narrow.push(file)
+    narrowCost += costOf(file)
+  }
+  const first = new Set([...redBefore, ...narrow])
   const near = rest.filter(file => !first.has(file) && packages.has(packageOf(file)))
-  const pending = rest.filter(file => !first.has(file) && !near.includes(file))
+  const wide = readers.filter(file => !first.has(file) && !near.includes(file))
+  const pending = rest.filter(file => !first.has(file) && !near.includes(file) && !wide.includes(file))
   const close = new Set(selection.close)
   const holders = [...packages].flatMap(directory => (/^(?:apps|packages|plugins)\//u.test(directory) ? [`@notrecode/${directory.split('/')[1]}`] : []))
   const texts = new Map(yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => [file, text] as const), { concurrency: 32 }))
@@ -197,7 +226,7 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   }
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
-  const fill = [redBefore, spelling, near, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
+  const fill = [redBefore, narrow, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
   for (const file of fill.flatMap(shortestFirst)) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)
