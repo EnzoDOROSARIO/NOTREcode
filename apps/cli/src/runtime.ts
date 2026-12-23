@@ -10,6 +10,7 @@ import { diskConfig } from './disk-config.ts'
 import { type CliServices, SharedRuntime } from './shared-runtime.ts'
 import { commandEntry } from './command-table.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
+import type { Contributors } from './exposed/manifest-file.ts'
 import { narrowWatch, onNarrowed } from './exposed/watched-kernel.ts'
 import { settleNarrowed, unlessWidened } from './exposed/widened.ts'
 import { noticeSink } from './notices.ts'
@@ -164,6 +165,7 @@ interface CommandBoot {
   readonly only: ReadonlyArray<string>
   readonly command: string
   readonly operations: ReadonlyArray<string>
+  readonly contributors: Contributors
 }
 
 /**
@@ -179,7 +181,12 @@ const commandOnlyBuiltins: Effect.Effect<Option.Option<CommandBoot>, never, Stdi
   const operations = target?.kind === 'operations' ? target.operations : []
   const only = yield* unlessWidened({ operations, only: yield* commandBuiltins({ command, bundled: globalThis.NOTRE_BUILD_ID !== undefined }) })
 
-  return Option.map(only, only => ({ only, command: command.join(' '), operations }))
+  if (Option.isNone(only)) return Option.none()
+  const { manifestFile } = yield* Effect.promise(() => import('./exposed/manifest-file.ts'))
+
+  const current = yield* manifestFile.currentContributors({ bundled: manifestFile.bundledBuild(), first: 'snapshot' })
+
+  return Option.map(current, contributors => ({ only: only.value, command: command.join(' '), operations, contributors }))
 })
 
 /**
@@ -200,7 +207,14 @@ const bootNarrowed = <A, E>(options: {
     const exit = yield* Effect.exit(
       Effect.flatMap(options.narrowed, layer =>
         boot(layer, options.project, services =>
-          onNarrowed({ kernel: services.kernel, watch, operations: options.boot.operations, use: kernel => options.use({ ...services, kernel }) }),
+          onNarrowed({
+            kernel: services.kernel,
+            watch,
+            operations: options.boot.operations,
+            only: options.boot.only,
+            contributors: options.boot.contributors,
+            use: kernel => options.use({ ...services, kernel }),
+          }),
         ),
       ),
     )

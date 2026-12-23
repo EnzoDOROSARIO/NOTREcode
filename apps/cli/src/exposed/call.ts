@@ -17,7 +17,7 @@ import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import { unlessWidened } from './widened.ts'
-import type { ExposedOperation } from './manifest-file.ts'
+import { type ExposedOperation, manifestFile } from './manifest-file.ts'
 import type { GeneratedCommand } from './plan.ts'
 import { fieldForms } from '@notrecode/runtime-contracts/field-forms'
 import type { FieldSpec } from '@notrecode/runtime-contracts/schema-fields'
@@ -215,8 +215,19 @@ const locally = Effect.fn('cli locally')(function* <A>(options: {
     operations,
     only: narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined }),
   })
-  if (Option.isSome(only))
-    return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, command: options.command.path.join(' '), operations, use: options.use })
+  // No current table of contributors: nobody could tell an answer that lacks a plugin, so the call boots everything.
+  const contributors = Option.isNone(only)
+    ? Option.none()
+    : yield* manifestFile.currentContributors({ bundled: manifestFile.bundledBuild(), first: 'manifest' })
+  if (Option.isSome(only) && Option.isSome(contributors))
+    return yield* withNarrowedRuntime({
+      only: only.value,
+      runtime: runtimeOptions,
+      command: options.command.path.join(' '),
+      operations,
+      contributors: contributors.value,
+      use: options.use,
+    })
   const runtime = yield* Effect.promise(() => import('../runtime.ts'))
   return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
 })

@@ -11,6 +11,7 @@ import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option, Path, Ref, Schema, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { callGenerated } from '../src/exposed/call.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
+import { type Contributors, manifestFile } from '../src/exposed/manifest-file.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from '../src/exposed/narrow.ts'
 import { unlessWidened } from '../src/exposed/widened.ts'
@@ -93,14 +94,35 @@ describe('narrowed one-shot query boot', () => {
     }),
   )
 
-  live('a contribution whose name holds a slash still boots its plugin', dirs =>
+  live('a contribution whose name holds a slash is still recorded under its plugin', dirs =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'workstream-github': { enabled: true } } } }))
       yield* writeManifest
-      const only = yield* bootSetOf('workstream.backends')
-      assert.include([...(only ?? [])], 'workstream-github', 'the backend registered as `github:<owner>/<repo>` is in the plan of workstream.backends')
+      const contributors = Option.getOrThrow(yield* manifestFile.currentContributors({ bundled: false, first: 'manifest' }))
+      const others = contributors['workstream.backends'] ?? []
+      assert.include([...others], 'workstream-github', 'the backend registered as `github:<owner>/<repo>` takes part in workstream.backends')
+    }),
+  )
+
+  live('a boot set is read against the contributors of the table it came from, and a stale manifest names none', dirs =>
+    Effect.gen(function* () {
+      yield* writeManifest
+      const of = (first: 'snapshot' | 'manifest') =>
+        Effect.map(manifestFile.currentContributors({ bundled: true, first }), found => Option.getOrThrow(found)['threads.list'] ?? [])
+      const own = yield* bootSetOf('threads.list')
+      // The snapshot is a shared home's: read against it, this solo home's own set lacked members and every list ran twice.
+      assert.include(yield* of('snapshot'), 'members')
+      assert.includeMembers([...(own ?? [])], [...(yield* of('manifest'))], "the manifest's set holds everyone the manifest names")
+      const shipped = yield* manifestFile.currentBootSets(true)
+      assert.includeMembers([...(shipped?.find(each => each.operation === 'threads.list')?.builtins ?? [])], [...(yield* of('snapshot'))])
+
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { tracing: { enabled: true } } } }))
+      for (const first of ['snapshot', 'manifest'] as const)
+        assert.isTrue(Option.isNone(yield* manifestFile.currentContributors({ bundled: true, first })), `${first}: no table is current`)
     }),
   )
 
@@ -116,6 +138,7 @@ describe('narrowed one-shot query boot', () => {
         runtime,
         command: 'threads list',
         operations: ['threads.list'],
+        contributors: {},
         use: kernel => Effect.orDie(builtinIds(kernel)),
       })
       const full = yield* withCliRuntime(({ kernel }) => builtinIds(kernel), runtime)
@@ -152,10 +175,80 @@ describe('narrowed one-shot query boot', () => {
         runtime,
         command: 'fixture peek',
         operations: [peek.id],
+        contributors: {},
         use,
       })
       assert.deepStrictEqual(answered, expected)
       assert.strictEqual(yield* Ref.get(setups), 2, 'one narrowed boot, then one full boot')
+    }),
+  )
+
+  live('a read whose nested call lacks a contributor, or reaches one nobody can name, reruns on every built-in; with none lacking it boots once', () =>
+    Effect.gen(function* () {
+      const setups = yield* Ref.make(0)
+      const outer = defineOperation({
+        id: 'fixture.outer',
+        kind: 'query',
+        description: 'fixture: a query whose implementation lists the threads, then answers or fails',
+        input: Schema.Struct({ fail: Schema.Boolean }),
+        output: Schema.Number,
+      })
+      const plugin = definePlugin({
+        id: 'fixture-outer',
+        version: '1.0.0',
+        operations: [outer],
+        setup: Effect.as(
+          Ref.update(setups, count => count + 1),
+          [
+            contribute(outer).impl({
+              name: 'outer',
+              run: ({ fail }) =>
+                Effect.gen(function* () {
+                  const listed = yield* Effect.orDie((yield* Kernel).invoke(threadsList, {}))
+                  if (fail) return yield* Effect.die('fixture: failed after the nested call')
+
+                  return listed.threads.length
+                }),
+            }),
+          ],
+        ),
+      })
+      const boots = (options: { readonly contributors: Contributors; readonly fail: boolean }) =>
+        Effect.gen(function* () {
+          yield* Ref.set(setups, 0)
+          yield* Effect.exit(
+            withNarrowedRuntime({
+              only: ['threads', 'runs', 'plugin-manager'],
+              runtime: { capabilities: [], plugins: [plugin] },
+              command: 'fixture outer',
+              operations: [outer.id],
+              contributors: options.contributors,
+              use: kernel => Effect.orDie(kernel.invokeEncoded(outer.id, { fail: options.fail })),
+            }),
+          )
+          return yield* Ref.get(setups)
+        })
+      assert.strictEqual(yield* boots({ contributors: { 'threads.list': ['runs'] }, fail: false }), 1, 'every contributor is up')
+      assert.strictEqual(yield* boots({ contributors: { 'threads.create': ['participants'] }, fail: false }), 1, 'an operation it never called lacks one')
+      assert.strictEqual(yield* boots({ contributors: { 'threads.list': ['participants'] }, fail: false }), 2, 'the nested call lacks participants')
+      assert.strictEqual(yield* boots({ contributors: { 'threads.list': null }, fail: false }), 2, 'unknown is not equal')
+      assert.strictEqual(yield* boots({ contributors: { 'threads.list': ['participants'] }, fail: true }), 2, 'the failure may come from what was left out')
+    }),
+  )
+
+  live('the recorded contributors make models.list start the accounts plugin that completes it', () =>
+    Effect.gen(function* () {
+      const { contributors } = yield* withCliRuntime(({ kernel }) => exposedManifest.record(kernel))
+      assert.include(contributors['models.list'] ?? [], 'ai-accounts')
+      const booted = yield* withNarrowedRuntime({
+        only: ['models', 'runs', 'plugin-manager'],
+        runtime: { submitOnly: true },
+        command: 'models list',
+        operations: ['models.list'],
+        contributors,
+        use: kernel => Effect.orDie(Effect.andThen(kernel.invokeEncoded('models.list', {}), builtinIds(kernel))),
+      })
+      assert.include(booted, 'ai-accounts')
     }),
   )
 
@@ -199,6 +292,7 @@ describe('narrowed one-shot query boot', () => {
             runtime: { capabilities: [], plugins: [plugin] },
             command: operation,
             operations: [operation],
+            contributors: {},
             use: kernel => Effect.orDie(kernel.invokeEncoded(operation, {})),
           })
         assert.strictEqual(yield* ask(quiet.id), true, 'the answer of the full boot, not of the one that left decisions out')
@@ -240,6 +334,7 @@ describe('narrowed one-shot query boot', () => {
         runtime: { capabilities: [], plugins: [writer] },
         command: 'fixture write',
         operations: [write.id],
+        contributors: {},
         use: kernel => Effect.mapError(kernel.invokeEncoded(write.id, {}), cliErrors.renderError),
       })
       const failed = yield* Effect.flip(narrowed)
@@ -300,6 +395,7 @@ describe('narrowed one-shot query boot', () => {
             runtime: { capabilities: [], plugins: [writer] },
             command: 'fixture listed',
             operations: [write.id],
+            contributors: {},
             use: kernel => Effect.mapError(kernel.invokeEncoded(write.id, {}), cliErrors.renderError),
           }),
         )
@@ -316,6 +412,7 @@ describe('narrowed one-shot query boot', () => {
         runtime: { capabilities: [] },
         command: 'threads new',
         operations: [threadsCreate.id],
+        contributors: {},
         use: kernel => Effect.mapError(kernel.invokeEncoded(threadsCreate.id, { title: 'once' }), cliErrors.renderError),
       })
       assert.isDefined(created)
@@ -328,7 +425,7 @@ describe('narrowed one-shot query boot', () => {
     }),
   )
 
-  live('a write its plan bounds narrows; a write that may start a run, a source checkout, an open fan-out and a query about the runtime itself never do', () =>
+  live('a compared read narrows; a write, a write that may start a run, a source checkout, an open fan-out and a query about the runtime itself never do', () =>
     Effect.gen(function* () {
       yield* writeManifest
       const narrowsAt = (operation: string, bundled: boolean, mode: 'cached' | 'fresh' = 'fresh') =>
@@ -339,7 +436,7 @@ describe('narrowed one-shot query boot', () => {
       assert.isTrue(yield* narrowsAt('threads.list', true))
       assert.isFalse(yield* narrowsAt('threads.list', false), 'from sources the recorded plan may be stale')
       assert.isFalse(yield* narrowsAt('threads.list', true, 'cached'), 'a list not checked against the signature may be stale')
-      assert.isTrue(yield* narrowsAt('threads.create', true), 'a write boots its plan')
+      assert.isFalse(yield* narrowsAt('threads.create', true), 'a write nobody compared boots everything')
       assert.isFalse(yield* narrowsAt('plans.start', true), 'a write that starts a run pins every built-in')
       assert.isFalse(yield* narrowsAt('plugins.enable', true), 'a write that changes the generation boots everything')
       assert.isFalse(yield* narrowsAt('leftovers.list', true), 'its fan-out reports a contributor left out as unavailable')
@@ -423,6 +520,7 @@ describe('narrowed one-shot query boot', () => {
             runtime: {},
             command: 'threads list',
             operations: ['threads.list'],
+            contributors: {},
             use: kernel => Effect.orDie(builtinIds(kernel)),
           }).pipe(Effect.provideService(SharedRuntime, { services, context }))
           assert.include(all, 'participants')

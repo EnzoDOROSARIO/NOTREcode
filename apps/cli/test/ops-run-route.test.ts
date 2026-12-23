@@ -204,7 +204,7 @@ describe('ops run sends a declared installation route to the live serve', () => 
       const refreshed = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ops', 'exposed', '--refresh'], env })
       assert.strictEqual(refreshed.exitCode, 0, refreshed.stderr)
       const written = Schema.decodeUnknownSync(TableStamp)(JSON.parse(yield* fs.readFileString(file)))
-      yield* fs.writeFileString(file, JSON.stringify({ ...written, key: 'old', operations: [] }))
+      yield* fs.writeFileString(file, JSON.stringify({ ...written, key: 'old', operations: [], contributors: {} }))
 
       const served = (yield* server.received).length
       const before = resolutions()
