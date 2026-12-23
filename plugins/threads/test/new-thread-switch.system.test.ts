@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const artifacts = `${import.meta.dirname}/../artifacts`
 
@@ -67,7 +67,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, gate } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Set up and answering.'] }, { text: ['Phone answer.'] }]), {
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Set up and answering.'] }, { text: ['Phone answer.'] }]), {
             devArgs: ['--project', project],
             env: { NOTRECODE_TRUST_ALL: '1' },
             lastFolder: '',
@@ -75,8 +75,8 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-switch'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
-          yield* notreCli(session.home, ['config', 'set', 'workspace.autoWorkspace', 'true'])
+          yield* session.invoke('projects.add', { path: project })
+          yield* session.invoke('config.set', { key: 'workspace.autoWorkspace', value: true })
 
           const row = '[data-part="start-bar-row"]'
           const passes = [
@@ -111,7 +111,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
             yield* seeText(page, '#messages', pass.answer)
             const threadId = new URL(yield* Effect.sync(() => page.url())).searchParams.get('thread') ?? ''
             assert.notStrictEqual(threadId, '')
-            const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
+            const workspaces = Schema.decodeUnknownSync(Workspaces)(yield* session.invoke('workspaces.list', {}))
             const workspace = workspaces.find(entry => entry.thread === threadId)
             assert.isDefined(workspace, 'the thread has its workspace once its first turn ran')
             assert.strictEqual(workspace?.project, project)
@@ -120,8 +120,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           }
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium at two sizes, a real git worktree per viewport with a gate wait and four CLI calls.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
@@ -131,7 +130,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, gate } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Worktree ready.'] }]), {
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Worktree ready.'] }]), {
             devArgs: ['--project', project],
             env: { NOTRECODE_TRUST_ALL: '1' },
             lastFolder: '',
@@ -139,7 +138,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-switch'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
+          yield* session.invoke('projects.add', { path: project })
 
           const row = '[data-part="start-bar-row"]'
           const page = yield* session.open(desktop)
@@ -170,7 +169,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           yield* seeText(page, '#messages', 'Worktree ready.')
           const threadId = new URL(yield* Effect.sync(() => page.url())).searchParams.get('thread') ?? ''
           assert.notStrictEqual(threadId, '')
-          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(yield* session.invoke('workspaces.list', {}))
           const workspace = workspaces.find(entry => entry.thread === threadId)
           assert.isDefined(workspace, 'the thread has its worktree once its first turn ran')
           assert.strictEqual(workspace?.project, project)
@@ -179,8 +178,7 @@ describe('web: a new thread switches at once while its workspace is set up', () 
           assert.include(yield* git(project, ['worktree', 'list']), workspace?.path ?? '(none)', 'a fresh worktree of that repository')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, a real git worktree with a gate wait and two CLI calls.
-      120_000,
+      liveTimeout,
     )
   })
 })

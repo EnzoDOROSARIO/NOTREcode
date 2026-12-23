@@ -1,16 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path } from 'effect'
-import { notreCli, openSession, platform, type Viewport } from '@notrecode/web-plugin/testing'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { openSession, platform, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Preview tabs (VS Code) in the real app: a single click on a thread row opens it in the focused group's preview tab
  * (italic title); double-clicking the row keeps it, and the next single click gets a preview tab of its own. Three
- * threads are created through the CLI; screenshots under `plugins/threads/artifacts/preview-tabs/` with
+ * threads are created through the running server; screenshots under `plugins/threads/artifacts/preview-tabs/` with
  * `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+
+const Created = Schema.Struct({ id: Schema.String })
 
 const row = (page: Page, title: string) => page.locator('#threads [data-thread]').filter({ hasText: title }).first()
 
@@ -24,10 +26,10 @@ describe('web: preview tabs keep on double-click and preview the next single cli
           const fs = yield* FileSystem.FileSystem
           const project = path.resolve(import.meta.dirname, '..')
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'preview-tabs'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession('[]', { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
+          const { open, paths, pageErrors, invoke } = yield* openSession('[]', { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
           for (const title of ['Preview Alpha', 'Preview Beta', 'Preview Gamma']) {
-            const created = yield* notreCli(home, ['threads', 'new', title])
-            yield* notreCli(home, ['threads', 'send', created.split('\n')[0]?.trim() ?? '', 'Preview note'])
+            const { id } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title, project }))
+            yield* invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: 'Preview note' }] })
           }
           const page = yield* open(desktop)
           const select = (title: string) => row(page, title).locator('button[id^="select-"]')
@@ -68,7 +70,7 @@ describe('web: preview tabs keep on double-click and preview the next single cli
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: boots the dev server and Chromium, creates three threads through the CLI and clicks their rows.
+      // Justified: boots the dev server and Chromium, creates three threads and clicks their rows.
       180_000,
     )
   })
