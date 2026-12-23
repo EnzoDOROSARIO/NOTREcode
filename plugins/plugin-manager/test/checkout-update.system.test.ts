@@ -339,6 +339,36 @@ describe('Update notrecode: the checkout it runs from', () => {
     60_000,
   )
 
+  /** jj drops an empty revision it moves off only when nothing describes it, and a person's settings can describe every one. */
+  it.effect(
+    'leaves no empty revision behind in a jj checkout whose settings describe every new one',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { origin, checkout } = yield* jjFixture()
+        yield* jj(checkout, 'config', 'set', '--repo', 'templates.new_description', `'"wip"'`)
+        const update = yield* make(checkout)
+        const beside = jj(checkout, 'log', '--no-graph', '-r', 'all() ~ ::main@origin', '-T', 'description.first_line() ++ "|"')
+
+        yield* commit(origin, 'one.txt', 'feat: one')
+        yield* update.fetch()
+        assert.isNull((yield* update.apply()).problem)
+        yield* commit(origin, 'two.txt', 'feat: two')
+        yield* update.fetch()
+        assert.isNull((yield* update.apply()).problem)
+        assert.strictEqual(yield* beside, '|', 'only the working copy')
+
+        yield* fs.writeFileString(path.join(checkout, 'mine.txt'), 'mine')
+        yield* commit(origin, 'three.txt', 'feat: three')
+        yield* update.fetch()
+        yield* update.keep()
+        assert.isNull((yield* update.apply()).problem)
+        assert.sameMembers((yield* beside).split('|'), ['', '', 'wip: local changes set aside to update NOTREcode'], 'and what a person asked to keep')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   /** Owner 2026-12-18: the panel's Keep and Drop replace the `jj commit` / `jj restore` a person had to type. */
   it.effect(
     "keeps a jj working copy's changes in a revision beside it, or drops them only when confirmed, then the update applies",

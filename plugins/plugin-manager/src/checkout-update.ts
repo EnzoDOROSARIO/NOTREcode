@@ -42,6 +42,12 @@ interface Output {
 /** A `git log` of the newest revisions is far below this; it bounds a checkout that prints something else. */
 const maxOutputBytes = 1024 * 1024
 
+/**
+ * `jj new` with no description, whatever `templates.new_description` a person set: jj drops an empty revision once the
+ * working copy moves off it only while nothing describes it, so each update would leave one behind.
+ */
+const undescribed = ['--config', 'templates.new_description=""']
+
 const gitHint = 'Check that git is installed and that the checkout is a git repository (`git status` in it), then try again.'
 
 /** Runs a program in the checkout, never a shell, and never on a terminal prompt: a credential ask fails instead of hanging. */
@@ -500,7 +506,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
     yield* ToCompletion.run(
       before.checkout?.vcs === 'jj'
-        ? writeRefs({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory })
+        ? writeRefs({ command: 'jj', args: ['new', ...undescribed, `${options.branch}@${options.remote}`], cwd: directory })
         : writeRefs({ command: 'git', args: ['merge', '--ff-only', '--quiet', tracking], cwd: directory }),
     )
     const from = before.checkout?.head ?? ''
@@ -550,7 +556,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const jj = (args: ReadonlyArray<string>) => provide(text({ command: 'jj', args: ['--no-pager', '--color=never', ...args], cwd: directory }))
       const kept = yield* jj(['log', '--no-graph', '-r', '@', '-T', 'change_id.short(12)'])
       yield* jj(['describe', '-m', message])
-      yield* jj(['new', '@-'])
+      yield* jj(['new', ...undescribed, '@-'])
       const result: LocalChangesKept = { files, kept, reapply: `jj squash --from ${kept} --into @`, status: yield* statusIn(directory, false) }
 
       return result
