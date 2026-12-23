@@ -632,8 +632,10 @@ const observationHolds = (observation: ModuleObservation, now: EntityTable | und
 
 /**
  * Whether a selected test file's recorded pass still holds at head (land's carry, at the granularity of functions): it
- * passed when recorded, every changed path that reached it is a module it observed, and every module it observed is
- * either the same text at head or still holds its observation there. Comparing the recording with head, never with the
+ * passed when recorded, and every module it observed is either the same text at head or still holds its observation there.
+ * A changed module it did not observe never ran: the recording lists every module the file loaded, and the import record
+ * also names those behind an `import()` no test of the file reaches (`marketplace.gen.json`, 313 files of which few open
+ * the marketplace). To load it now, something the file did run would have to differ. Comparing the recording with head, never with the
  * change's base, is what keeps it sound when main moved since the recording: everything the file ran is checked, not
  * only what this change touched.
  *
@@ -642,13 +644,11 @@ const observationHolds = (observation: ModuleObservation, now: EntityTable | und
  */
 const carries = (input: {
   readonly coverage: FileCoverage | undefined
-  readonly reached: ReadonlyArray<string>
   readonly head: (path: string) => string | undefined
   readonly table: (path: string, text: string) => EntityTable | undefined
 }): boolean => {
   const { coverage } = input
   if (coverage === undefined || !coverage.passed) return false
-  if (input.reached.some(path => coverage.modules[path] === undefined)) return false
   for (const [path, module] of Object.entries(coverage.modules)) {
     const text = input.head(path)
     if (text === undefined) return false

@@ -277,7 +277,7 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
   const candidates = [...input.why].flatMap(([file, reasons]) => {
     const coverage = input.coverage.get(file)
     if (coverage === undefined || !coverage.passed || reasons.length === 0 || !reasons.every(reason => reason.startsWith('imports '))) return []
-    return [{ file, coverage, reached: reasons.map(reason => reason.slice('imports '.length)) }]
+    return [{ file, coverage }]
   })
   if (candidates.length === 0) return []
   const loaded = yield* Effect.option(Effect.tryPromise(() => import('./function-carry.ts')))
@@ -297,7 +297,7 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
     return tables.get(file)
   }
   return candidates
-    .filter(candidate => FunctionCarry.carries({ coverage: candidate.coverage, reached: candidate.reached, head: file => texts.get(file), table }))
+    .filter(candidate => FunctionCarry.carries({ coverage: candidate.coverage, head: file => texts.get(file), table }))
     .map(candidate => candidate.file)
 })
 

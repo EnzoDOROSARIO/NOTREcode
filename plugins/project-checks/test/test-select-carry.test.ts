@@ -164,6 +164,18 @@ describe('function-level carry', () => {
     }),
   )
 
+  it.effect('a changed module the recorded run never loaded carries, until something the run executed could load it', () =>
+    Effect.gen(function* () {
+      const observation = observed(before, ['@used:0'])
+      const unloaded = { ...observation, modules: { 'src/helper.ts': { blob: FunctionCarry.hash(helper), opaque: 'not observed' } } }
+      const edit = before.replace('+ 1', '+ 2')
+      const lazy = yield* answerFor({ after: edit, coverage: unloaded })
+      const reachable = yield* answerFor({ after: edit, coverage: unloaded, helperAfter: "export const helper = import('./a.ts')\n" })
+      expect(lazy._tag === 'Selected' && lazy.carried).toStrictEqual(['src/a.test.ts'])
+      expect(reachable._tag === 'Selected' && reachable.files).toStrictEqual(['src/a.test.ts'])
+    }),
+  )
+
   it('a comment or a type-only statement is not part of what a function or the skeleton hashes', () => {
     const table = FunctionCarry.entityTable(parser, 'src/a.ts', before)
     // The cut is exact: whitespace around a comment or a type is still text, which only costs a carry, never a miss.
@@ -175,7 +187,7 @@ describe('function-level carry', () => {
       'all',
     )
     expect(FunctionCarry.observationHolds(observation, edited)).toBe(true)
-    expect(FunctionCarry.carries({ coverage: undefined, reached: [], head: () => undefined, table: () => undefined })).toBe(false)
+    expect(FunctionCarry.carries({ coverage: undefined, head: () => undefined, table: () => undefined })).toBe(false)
   })
 
   it('an export is observed when the run of a module that imports it reads it, not when that module only imports it', () => {
