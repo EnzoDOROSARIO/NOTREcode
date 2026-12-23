@@ -2,26 +2,28 @@ import { Option, Schema } from 'effect'
 
 /**
  * What a changed file outside every workspace package (`tooling/`, `vitest.config.ts`, `knip.jsonc`, the root manifest)
- * can do to a typecheck. No manifest names its dependents, so any of them used to mean the whole repository: 789 of
- * 3880 commits in the two weeks to 2026-12-23, mostly for a file under `tooling/`. Its readers stand in the source: a
- * relative import names its file with the extension, so the import lines of the repository say who reads it, and a file
- * no import names is not in the program unless the root tsconfig's `include` lists it. Where the lines cannot tell (a
+ * can do to a typecheck, and which of those files a changed package reaches. No manifest names its dependents, so any of
+ * them used to mean the whole repository: 789 of 3880 commits in the two weeks to 2026-12-23, mostly for a file under
+ * `tooling/`. Its readers stand in the source: a relative import names its file with the extension, so the import lines
+ * of the repository say who reads it, and a file no import names is not in the program unless the root tsconfig's
+ * `include` lists it. Where the lines cannot tell (a
  * computed import, a name with no file behind it) in the file or in one of its readers, the whole repository is checked.
  */
 
 /** Who imports what, and the files whose imports this reading cannot follow. */
 export interface ImportGraph {
+  /** By file, and by package name for an import that names a workspace package. */
   readonly importers: ReadonlyMap<string, ReadonlyArray<string>>
   /** Files with a computed import, or a relative one that names no file of the repository. */
   readonly opaque: ReadonlySet<string>
 }
 
 /**
- * The `git grep` pattern of what the compiler follows to a file by a relative name (an import, a re-export, `import('…')`,
- * a module augmentation, a path reference), and of a dynamic import with no literal in it. The formatter keeps each on
- * one line.
+ * The `git grep` pattern of what the compiler follows to a file by a relative name or to a package of this repository (an
+ * import, a re-export, `import('…')`, a module augmentation, a reference), and of a dynamic import with no literal in
+ * it. The formatter keeps each on one line.
  */
-const importPattern = `(from|import|require|declare module|path=) *\\(? *['"\`]\\.\\.?/[^'"\`]+['"\`]|import\\(([^'"\`)]|$)`
+const importPattern = `(from|import|require|declare module|path=|types=) *\\(? *['"\`](\\.\\.?/|@notrecode/)[^'"\`]+['"\`]|import\\(([^'"\`)]|$)`
 
 /** `<folder>/<specifier>` with its `.` and `..` segments resolved; none when it leaves the repository. */
 const resolved = (from: string, specifier: string) => {
@@ -45,14 +47,21 @@ const graphOf = (input: { readonly printed: string; readonly files: ReadonlySet<
     const at = line.indexOf(':')
     if (at === -1) continue
     const from = line.slice(0, at)
+    const add = (to: string) => {
+      const known = importers.get(to)
+      if (known === undefined) importers.set(to, [from])
+      else known.push(from)
+    }
+    const packageName = /['"`](@notrecode\/[^/'"`]+)[^'"`]*['"`]$/u.exec(line)?.[1]
+    if (packageName !== undefined) {
+      add(packageName)
+      continue
+    }
     const specifier = /['"`](\.\.?\/[^'"`]+)['"`]$/u.exec(line)?.[1]
     const named = specifier === undefined ? undefined : resolved(from, specifier)
     const to = named === undefined || input.files.has(named) ? named : sourceOf(named)
     if (to === undefined || !input.files.has(to)) opaque.add(from)
-    if (to === undefined) continue
-    const known = importers.get(to)
-    if (known === undefined) importers.set(to, [from])
-    else known.push(from)
+    if (to !== undefined) add(to)
   }
 
   return { importers, opaque }

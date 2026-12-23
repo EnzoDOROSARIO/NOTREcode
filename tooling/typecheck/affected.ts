@@ -13,9 +13,10 @@ import { ownerOf } from './scope.ts'
  *
  * A source or JSON file outside every workspace package (`tooling/`, `vitest.config.ts`) is followed through the
  * relative imports that name it (`outside.ts`): the packages among its readers join the closure, and the readers the
- * root `include` lists are checked themselves. A change neither closure can bound keeps the whole-repository run: the
- * root tsconfigs, the lockfile, a patch, a base the repository cannot diff against, or a closure wide enough that
- * narrowing buys nothing, which is what a shared package looks like.
+ * root `include` lists are checked themselves. A package the change reaches is followed the same way to the files outside
+ * every package that import it, by its name or by a path into it: no manifest names those either. A change neither
+ * closure can bound keeps the whole-repository run: the root tsconfigs, the lockfile, a patch, a base the repository
+ * cannot diff against, or a closure wide enough that narrowing buys nothing, which is what a shared package looks like.
  */
 
 /** One directory the root tsconfig's `include` selects, with the entry that selected it. */
@@ -40,6 +41,14 @@ export interface TypecheckPlan {
   readonly packages: ReadonlyArray<string>
   /** The repo-relative `include` directories of an `affected` run; empty for `all`, which uses the root tsconfig. */
   readonly include: ReadonlyArray<string>
+}
+
+/** What a plan knows of the files outside every package. */
+interface OutsideFiles {
+  readonly graph: ImportGraph
+  readonly include: ReadonlyArray<string>
+  /** Whether the root manifest changed in `scripts` alone. */
+  readonly scriptsOnly: boolean
 }
 
 /** A closure that covers this share of the workspace is the whole repository in all but name. */
@@ -74,6 +83,28 @@ const closureOf = (options: { readonly roots: ReadonlyArray<string>; readonly de
   return reached
 }
 
+/** For each package, the files outside every package that import it by its name or by a path into it. */
+const enteredFrom = (graph: ImportGraph, packages: ReadonlyArray<PackageScope>): ReadonlyMap<string, ReadonlySet<string>> => {
+  const entered = new Map<string, Set<string>>()
+  const names = new Set(packages.map(pkg => pkg.name))
+  const owners = new Map<string, string | undefined>()
+  const nameOf = (file: string) => {
+    const folder = file.slice(0, Math.max(file.lastIndexOf('/'), 0))
+    if (!owners.has(folder)) owners.set(folder, ownerOf(folder, packages)?.name)
+    return owners.get(folder)
+  }
+  for (const [to, importers] of graph.importers) {
+    const from = importers.filter(file => nameOf(file) === undefined)
+    if (from.length === 0) continue
+    const name = names.has(to) ? to : nameOf(to)
+    if (name === undefined) continue
+    const known = entered.get(name)
+    if (known === undefined) entered.set(name, new Set(from))
+    else for (const file of from) known.add(file)
+  }
+  return entered
+}
+
 /**
  * The scope a set of changed files needs. `changed` and every directory are repository-relative, so the decision is a
  * pure function of the workspace graph and the `include` directories the caller expanded from disk.
@@ -83,8 +114,8 @@ export const plan = (options: {
   readonly packages: ReadonlyArray<PackageScope>
   readonly include: ReadonlyArray<IncludeDirectory>
   readonly coverageLimit?: number
-  /** The relative imports of the repository, and the root `include`: without them a file outside every package means the whole repository. */
-  readonly outside?: { readonly graph: ImportGraph; readonly include: ReadonlyArray<string>; readonly scriptsOnly: boolean } | undefined
+  /** The imports of the repository, and the root `include`: without them a file outside every package means the whole repository. */
+  readonly outside?: OutsideFiles | undefined
 }): TypecheckPlan => {
   if (options.changed.length === 0) return all('no file changed since the base')
   // A note, a picture or a shell script is in no program: it cannot break a type, so it cannot widen the run (2026-12-07:
@@ -95,6 +126,17 @@ export const plan = (options: {
   if (read.length === 0) return { mode: 'none', reason: 'only files no program reads changed', packages: [], include: [] }
   const roots = new Set<string>()
   const files = new Set<string>()
+  /** Adds what reads a file outside every package; returns the file whose imports cannot be followed, if one is among them. */
+  const follow = (file: string, outside: OutsideFiles) => {
+    const readers = Outside.readers(file, outside.graph)
+    for (const reader of readers.files) {
+      const owner = ownerOf(reader, options.packages)
+      if (owner !== undefined) roots.add(owner.name)
+      else if (!reader.endsWith('.json') && Outside.listed(reader, outside.include)) files.add(reader)
+    }
+
+    return readers.opaque
+  }
   for (const file of read) {
     const owner = ownerOf(file, options.packages)
     if (owner !== undefined) {
@@ -105,16 +147,27 @@ export const plan = (options: {
     // The root manifest: a new script changes nothing the compiler reads, unless a source imports the manifest itself.
     const manifest = file === 'package.json' && outside?.scriptsOnly === true
     if (outside === undefined || !(manifest || followed(file))) return all(`${file} is outside every workspace package`)
-    const readers = Outside.readers(file, outside.graph)
-    if (readers.opaque !== undefined) return all(`${readers.opaque} holds an import that names no file, and ${file} reaches it`)
-    for (const reader of readers.files) {
-      const readerOwner = ownerOf(reader, options.packages)
-      if (readerOwner !== undefined) roots.add(readerOwner.name)
-      else if (!reader.endsWith('.json') && Outside.listed(reader, outside.include)) files.add(reader)
-    }
+    const opaque = follow(file, outside)
+    if (opaque !== undefined) return all(`${opaque} holds an import that names no file, and ${file} reaches it`)
   }
   if (roots.size === 0 && files.size === 0) return { mode: 'none', reason: 'no program reads what changed', packages: [], include: [] }
-  const reached = closureOf({ roots: [...roots], dependents: dependentsOf(options.packages) })
+  const dependents = dependentsOf(options.packages)
+  let reached = closureOf({ roots: [...roots], dependents })
+  if (options.outside !== undefined) {
+    const entered = enteredFrom(options.outside.graph, options.packages)
+    const seen = new Set<string>()
+    // A file outside can lead back into a package (a test that imports a tooling helper): the closure grows until a round
+    // adds nothing. A computed import among these readers widens nothing: the reader is known, and what it computes is `any`.
+    for (let size = -1; size !== reached.size; reached = closureOf({ roots: [...roots], dependents })) {
+      size = reached.size
+      for (const name of reached)
+        for (const file of entered.get(name) ?? []) {
+          if (seen.has(file)) continue
+          seen.add(file)
+          follow(file, options.outside)
+        }
+    }
+  }
   const affected = options.packages.filter(pkg => reached.has(pkg.name))
   const limit = options.coverageLimit ?? defaultCoverageLimit
   if (affected.length >= Math.ceil(options.packages.length * limit))

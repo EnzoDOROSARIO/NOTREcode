@@ -7,6 +7,8 @@ const packages: ReadonlyArray<PackageScope> = [
   { name: '@notrecode/a', directory: 'plugins/a', dependencies: [] },
   { name: '@notrecode/b', directory: 'plugins/b', dependencies: ['@notrecode/a'] },
   { name: '@notrecode/c', directory: 'plugins/c', dependencies: [] },
+  { name: '@notrecode/d', directory: 'plugins/d', dependencies: [] },
+  { name: '@notrecode/e', directory: 'plugins/e', dependencies: [] },
 ]
 
 const printed = [
@@ -20,6 +22,12 @@ const printed = [
   'tooling/loader/load.ts:import(n',
   "tooling/loader/load.ts:from './table.ts'",
   "tooling/loader/broken.ts:from './missing.ts'",
+  "tooling/gate/names.ts:from '@notrecode/c/contracts'",
+  "tooling/helper/deep.ts:from '../../plugins/b/src/b.ts'",
+  "tooling/gate/deep.ts:from '../helper/deep.ts'",
+  "tooling/helper/back.ts:from '@notrecode/d'",
+  "plugins/c/test/c.test.ts:from '../../../tooling/helper/back.ts'",
+  "tooling/loader/load.ts:from '@notrecode/e'",
 ]
 
 const files = new Set([
@@ -30,6 +38,7 @@ const files = new Set([
   'tooling/quick/late.ts',
   'tooling/shared/scratch.ts',
   'tooling/loader/table.ts',
+  'plugins/b/src/b.ts',
 ])
 
 const graph = Outside.graph({ printed: printed.join('\n'), files })
@@ -65,7 +74,7 @@ describe('a changed file outside every package', () => {
   })
 
   it('adds nothing to the packages another file reaches', () => {
-    assert.deepStrictEqual(scope(['knip.jsonc', 'package.json', 'plugins/c/src/x.ts'], true).include, ['plugins/c/src'])
+    assert.deepStrictEqual(scope(['knip.jsonc', 'package.json', 'plugins/c/src/x.ts'], true).include, ['plugins/c/src', 'tooling/gate/names.ts'])
   })
 
   it('follows a compiled name to its source', () => {
@@ -91,6 +100,26 @@ describe('a changed file outside every package', () => {
       'tooling/gate/x.mjs',
     ])
       assert.strictEqual(scope([file]).mode, 'all', file)
+  })
+})
+
+describe('a changed package', () => {
+  it('checks the listed file that imports it by name', () => {
+    assert.deepStrictEqual(scope(['plugins/c/src/x.ts']).include, ['plugins/c/src', 'tooling/gate/names.ts'])
+  })
+
+  it('checks the listed file that reaches a dependent of it by path, through a file the include list leaves out', () => {
+    assert.deepStrictEqual(scope(['plugins/a/src/x.ts']).include, ['plugins/a/src', 'plugins/b/src', 'tooling/gate/deep.ts'])
+  })
+
+  it('checks the package a file outside leads back into, and what imports that one', () => {
+    const planned = scope(['plugins/d/src/x.ts'])
+    assert.deepStrictEqual(planned.packages, ['@notrecode/c', '@notrecode/d'])
+    assert.deepStrictEqual(planned.include, ['plugins/c/src', 'plugins/d/src', 'tooling/gate/names.ts'])
+  })
+
+  it('stays narrow when a reader outside holds a computed import: the reader is known and is not listed', () => {
+    assert.deepStrictEqual(scope(['plugins/e/src/x.ts']).include, ['plugins/e/src'])
   })
 })
 
