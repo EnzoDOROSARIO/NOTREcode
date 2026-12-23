@@ -146,6 +146,21 @@ describe('read traces', () => {
   )
 
   it.live(
+    'answers a modified data file only a probe names with the files that probed it: a child or a copy read it unseen',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.write('conf/b.json', '{}\n')
+        yield* fixture.next
+        yield* fixture.write('conf/b.json', '{ "a": 1 }\n')
+        expect(yield* explained()).toMatchObject({ files: ['b.test.ts'], why: { 'b.test.ts': expect.arrayContaining(['probed conf/b.json']) } })
+        yield* fs.remove(path.join(fixture.root, 'conf'), { recursive: true })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
     "answers an added module with its folder's loaders too: a folder Vite globs is listed in the main process, which no trace sees",
     () =>
       Effect.gen(function* () {

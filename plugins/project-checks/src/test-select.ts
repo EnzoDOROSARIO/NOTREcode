@@ -5,6 +5,7 @@ import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
+import { MovedLiterals } from './moved-literals.ts'
 import { ProgramReaders } from './program-readers.ts'
 import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
@@ -243,6 +244,7 @@ const coverageIn = Effect.fn('test-select merged coverage')(function* (directory
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const merged = yield* Effect.option(fs.readFileString(path.join(directory, coverageFile)))
+
   return Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
 })
 
@@ -590,6 +592,10 @@ const additive = (manifests: { readonly before: Manifest; readonly after: Manife
  * 2026-12-06's record, requiring it cut the files naming an image from 816 to 13 and a plan folder from 1 195 to 37.
  */
 const readsCheckout = /import\.meta\.(url|dirname|filename)|process\.cwd\(\)/u
+
+/** A script a module names relative to itself is one of the checkout, also when a helper it hands the path to finds the tree. */
+const relativeScript = /['"`]\.{1,2}\/[^'"`\n]+\.(?:sh|bash|zsh|py|pl)['"`]/u
+const namesCheckout = (text: string) => readsCheckout.test(text) || relativeScript.test(text)
 
 const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u')
 
@@ -1018,13 +1024,12 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
       Effect.gen(function* () {
         const text = yield* input.text(source)
         if (untraced.test(text)) spawning.add(source)
-        const starts =
-          Array.isReadonlyArrayNonEmpty(input.programs) && readsCheckout.test(text) && (yield* names({ path: relative(source), code: text })).size > 0
+        const starts = Array.isReadonlyArrayNonEmpty(input.programs) && namesCheckout(text) && (yield* names({ path: relative(source), code: text })).size > 0
         if (!starts && Array.isReadonlyArrayEmpty(markedBy(text))) return
         const code = yield* codeOf({ path: source, text })
         const paths = markedBy(code)
         if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
-        if (starts && readsCheckout.test(code)) naming.set(source, yield* names({ path: relative(source), code }))
+        if (starts && namesCheckout(code)) naming.set(source, yield* names({ path: relative(source), code }))
       }),
     { concurrency: 32, discard: true },
   )
@@ -1333,6 +1338,13 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       for (const file of through.get(change.path) ?? []) readers.add(file)
       for (const file of readers) tracedFiles.add(file)
       because(readers, `traced ${change.path}`)
+      // A child or a copy opens a file past the trace, and only its probe is recorded. The tree guards read every file, so
+      // they say nothing about who else does.
+      if (change.status === 'M' && dataPaths.includes(change.path) && treeGuardsIn([...readers]).length === readers.size) {
+        const probers = traced.value.probed.get(change.path) ?? []
+        for (const file of probers) tracedFiles.add(file)
+        because(probers, `probed ${change.path}`)
+      }
       // A tsconfig's scope edit has no fallback: the trace names its readers and the record who loads what it covers.
       if (readers.size === 0 && dataPaths.includes(change.path) && !scoped.has(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)
     }
@@ -1414,7 +1426,22 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
   because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
-  const selectedAll = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
+  const reached = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
+  // A selected file that spells a string the change moved is run before its neighbours, and never dropped by its imports.
+  const edits = yield* Effect.forEach(
+    changes.filter(change => decides(change) && !testFile(change.path)),
+    change => Effect.map(Effect.all([input.before(change.path), input.after(change.path)]), Option.all),
+    { concurrency: 8 },
+  )
+  const spelled = yield* MovedLiterals.spelledBy({
+    literals: MovedLiterals.of(edits.flatMap(Option.toArray).map(([before, after]) => ({ before, after }))),
+    files: reached.files,
+    text: file => input.text(absolute(root, file)),
+  })
+  const selectedAll = {
+    ...reached,
+    why: new Map([...reached.why].map(([file, why]) => [file, spelled.has(file) ? [...why, `spells '${spelled.get(file)}'`] : why])),
+  }
   // Land's carry at the granularity of functions: a file only an import selected, whose recorded run executed none of
   // the code that moved, keeps its pass.
   // Only beside a read trace: the import record cannot see a file a test opens (a generated file it compares), and the

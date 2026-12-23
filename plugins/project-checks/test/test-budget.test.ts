@@ -150,6 +150,21 @@ describe('a budgeted landing run', () => {
     expect(plan.wallSeconds).toBe(startupSeconds + 6)
   })
 
+  it.effect('runs a file that spells a string the change moved before its nearer neighbours', () =>
+    Effect.gen(function* () {
+      const answer = yield* budgeted({
+        selection: { ...selection, why: { 'apps/web/test/far.test.ts': ['imports plugins/a/src/thing.ts', "spells 'drafts.cursor'"] } },
+        changed: ['plugins/a/src/thing.ts'],
+        durations: { seconds, unknownSeconds: 3 },
+        budgetSeconds: 6,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual(['apps/cli/test/command-table.test.ts', 'apps/web/test/far.test.ts'])
+    }),
+  )
+
   it.effect('says why each deferred file was selected and why it was deferred', () =>
     Effect.gen(function* () {
       const answer = yield* budgeted({

@@ -37,6 +37,9 @@ const sources = {
   'queue/test/python.test.ts': `import { start } from '../runner.ts'\nstart(['python3', new URL('../tool.py', import.meta.url).pathname])\n`,
   // Reads every program in process, as the tree rules do, so the trace does name a reader of each.
   'queue/test/tree.test.ts': `export const folder = process.cwd()\n`,
+  // Hands the program's own path to a helper, which finds the checkout and starts it.
+  'queue/parts.ts': `import { ChildProcess } from 'effect/process'\nexport const stubIn = (name) => ChildProcess.make('bash', [new URL(name, import.meta.url).pathname])\n`,
+  'queue/test/handed.test.ts': `import { stubIn } from '../parts.ts'\nstubIn('./test/note.sh')\n`,
   // Starts something else.
   'queue/test/other.test.ts': `import { start } from '../runner.ts'\nstart(['true', import.meta.dirname])\n`,
 }
@@ -48,6 +51,7 @@ const loaded = {
   'queue/test/named.test.ts': ['queue/clock.ts'],
   'queue/test/note.test.ts': ['queue/runner.ts'],
   'queue/test/python.test.ts': ['queue/runner.ts'],
+  'queue/test/handed.test.ts': ['queue/parts.ts'],
   'queue/test/other.test.ts': ['queue/runner.ts'],
   'queue/test/tree.test.ts': [],
 }
@@ -97,6 +101,12 @@ describe('the unit files a changed program reaches', () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* selected('queue/helper.py'), ['python', 'tree'])
       assert.deepStrictEqual(yield* selected('queue/shared/names.py'), ['python', 'tree'])
+    }),
+  )
+
+  it.effect('follows a path a test names relative to itself and hands to a helper', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* selected('queue/test/note.sh'), ['handed', 'note', 'tree'])
     }),
   )
 
