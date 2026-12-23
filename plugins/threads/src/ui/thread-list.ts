@@ -64,6 +64,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { prefetchThreadPanel } from './thread-prefetch.ts'
 import { agentShortName, modelShortName } from './model-short-name.ts'
 import { CreatorFace, creatorFace, readCreators } from './row-creator.ts'
+import { keepRowFocus } from './row-focus.ts'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -1480,7 +1481,10 @@ export const SelectRenameTitle = Mount.make('ThreadRenameSelectAll', { args: {} 
     }
   }),
 )
-/** Starts the thread panel's chunks after the pointer or focus rests on a row, so the first open comes from cache. */
+/**
+ * What the list does for its rows once it is on the page: it starts the thread panel's chunks after the pointer or focus
+ * rests on a row, so the first open comes from cache, and keeps the focus on a row that moves (`row-focus.ts`).
+ */
 export const RowPrefetch = Mount.make('ThreadRowPrefetch', { args: {} }, (node: Element) =>
   Effect.sync(() => {
     let timer: ReturnType<typeof globalThis.setTimeout> | undefined
@@ -1511,6 +1515,7 @@ export const RowPrefetch = Mount.make('ThreadRowPrefetch', { args: {} }, (node: 
     node.addEventListener('focusin', schedule)
     node.addEventListener('pointerout', leave)
     node.addEventListener('focusout', leave)
+    keepRowFocus(node)
     return Component.noop
   }),
 )

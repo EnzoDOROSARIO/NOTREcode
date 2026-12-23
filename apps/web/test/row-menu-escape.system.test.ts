@@ -32,13 +32,57 @@ const focusIsBack = Effect.fn('row menu focus wait')(function* (page: Page, id: 
   assert.isTrue(back, `the focus is back on the row's ⋯ (#${id}), not ${yield* activeElement(page)}`)
 })
 
+/** The server's answers to `threads.facts`, kept back while `holding`: the page draws a row before it knows its facts. */
+const facts = { holding: false, held: new Array<() => void>() }
+
+const holdsFacts = (page: Page) =>
+  Effect.promise(() =>
+    page.routeWebSocket(
+      () => true,
+      ws => {
+        const server = ws.connectToServer()
+        if (ws.protocols().includes('vite-hmr')) return
+        const asked = new Set<string>()
+        ws.onMessage(message => {
+          const id = typeof message === 'string' && message.includes('"operation":"threads.facts"') ? /"id":"([^"]+)"/u.exec(message)?.[1] : undefined
+          if (facts.holding && id !== undefined) asked.add(id)
+          server.send(message)
+        })
+        server.onMessage(message => {
+          const id = typeof message === 'string' ? [...asked].find(each => message.includes(`"id":"${each}"`)) : undefined
+          if (id === undefined) return ws.send(message)
+          asked.delete(id)
+          facts.held.push(() => ws.send(message))
+        })
+      },
+    ),
+  )
+
+const sectionIs = (page: Page, threadId: string, section: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      expected =>
+        document.querySelector(`#threads [data-thread="${expected.threadId}"]`)?.closest('[data-section]')?.getAttribute('data-section') === expected.section,
+      { threadId, section },
+      { timeout: 5_000 },
+    ),
+  )
+
+/** Opens the focused row's menu with Enter and waits until it takes keys. */
+const opensMenu = Effect.fn('row menu open')(function* (page: Page) {
+  yield* Effect.promise(() => page.keyboard.press('Enter'))
+  yield* waitStep({ page, step: 'the row menu opens', locator: page.locator('#thread-row-menu [data-row-menu-item]').first() })
+  yield* waitStep({ page, step: 'the row menu listens for its shortcuts', locator: page.locator('[data-menu-keys]'), state: 'attached' })
+  yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.closest('#thread-row-menu') !== null, undefined, { timeout: 5_000 }))
+})
+
 describe('a thread row menu and Escape', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      "Escape closes the row's ⋯ menu and gives the focus back to that ⋯",
+      "Escape closes the row's ⋯ menu and gives the focus back to that ⋯, also when the row moves after a pick",
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }]))
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#message-draft').click())
           yield* Effect.promise(() => page.keyboard.type('Ship the login fix'))
@@ -112,9 +156,41 @@ describe('a thread row menu and Escape', () => {
             ),
           )
           yield* focusIsBack(page, id)
+
+          // Rename's own field takes the focus and keeps it: the row's ⋯ does not take it back.
+          yield* opensMenu(page)
+          yield* Effect.promise(() => page.locator('#thread-row-menu [data-row-menu-item="rename"]').click())
+          yield* waitStep({ page, step: 'the row menu closes on Rename', locator: page.locator('[data-menu-keys]'), state: 'detached' })
+          yield* focusIsBack(page, `rename-${threadId}`)
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+
+          // A new row is pinned before its facts arrive: the menu closes and gives the focus back, and only then the row
+          // moves to Pinned. Its ⋯ is drawn again there and keeps the focus.
+          yield* holdsFacts(page)
+          yield* Effect.promise(() => page.reload())
+          yield* seeText(page, '#threads [data-thread]', 'Ship the login fix')
+          facts.holding = true
+          yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
+          yield* Effect.promise(() => page.locator('#message-draft').click())
+          yield* Effect.promise(() => page.keyboard.type('Write the release notes'))
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Send', exact: true }).click())
+          yield* seeText(page, '#messages', 'Second answer.')
+          const late = page.locator('#threads [data-thread]').filter({ hasText: 'Write the release notes' }).first()
+          yield* waitStep({ page, step: 'the new row is drawn without its facts', locator: late })
+          const lateId = (yield* Effect.promise(() => late.getAttribute('data-thread'))) ?? ''
+          yield* Effect.promise(() => late.locator('[data-row-actions]').focus())
+          yield* opensMenu(page)
+          yield* Effect.promise(() => page.keyboard.press('p'))
+          yield* waitStep({ page, step: 'the row menu closes on the pin', locator: page.locator('[data-menu-keys]'), state: 'detached' })
+          yield* focusIsBack(page, `row-actions-${lateId}`)
+          assert.isAbove(facts.held.length, 0, 'the facts of the new row are held back')
+          facts.holding = false
+          for (const answer of facts.held.splice(0)) answer()
+          yield* sectionIs(page, lateId, 'pinned')
+          yield* focusIsBack(page, `row-actions-${lateId}`)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // One dev process, one Chromium page and one scripted turn.
+      // One dev process, one Chromium page and two scripted turns.
       90_000,
     )
   })
