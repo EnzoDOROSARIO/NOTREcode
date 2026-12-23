@@ -70,6 +70,7 @@ import {
   WaitOutcome,
   RunStates,
 } from './contracts.ts'
+import { type EventTail, makeEventTail } from './event-tail.ts'
 import { runsHandover } from './handover.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
@@ -428,6 +429,8 @@ const makeEngine = (options: {
   readonly journal: Journal
   /** Published after every event this process writes: `runs.watch` reads on. */
   readonly wake: PubSub.PubSub<void>
+  /** The newest events, read once for every `runs.watch`. */
+  readonly tail: EventTail
   /** Published after every signal this process records: a live drive looks for its cancel or its answer. */
   readonly signalled: PubSub.PubSub<void>
   readonly timers: PubSub.PubSub<void>
@@ -463,6 +466,7 @@ const makeEngine = (options: {
   const {
     journal,
     wake,
+    tail,
     signalled,
     pollInterval,
     timerPollInterval,
@@ -1655,28 +1659,20 @@ const makeEngine = (options: {
         // Subscribe before the first read, so an event committed in between still wakes the watcher.
         const subscription = yield* PubSub.subscribe(wake)
         const limit = 256
-        // A thread's watch reads up to the journal's head, so the events of other threads move its cursor too.
-        const read = (after: number) =>
-          input.threadId === undefined || input.runId !== undefined
-            ? Effect.map(journal.events({ runId: input.runId, after, limit }), rows => ({ rows, next: rows.at(-1)?.seq ?? after }))
-            : Effect.gen(function* () {
-                const upto = yield* journal.latestSeq
-                const rows = yield* journal.threadEvents({ threadId: input.threadId ?? '', after, upto, limit })
-
-                return { rows, next: rows.length === limit ? (rows.at(-1)?.seq ?? upto) : upto }
-              })
         const page = (after: number) =>
           Effect.gen(function* () {
-            const { rows, next } = yield* read(after)
+            const { rows, next } = yield* tail.read(journal, { runId: input.runId, threadId: input.threadId, after, limit })
             if (rows.length > 0) {
               const events = rows.map(row => ({ cursor: row.seq, runId: row.run_id, at: row.at, event: row.body }))
               return [events, Option.some(next)] as const
             }
             // Writes from this process wake at once; writes from other processes are picked up by the poll.
-            yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
+            yield* Effect.raceFirst(PubSub.take(subscription), Effect.andThen(Effect.sleep(pollInterval), tail.moved))
 
             return [[], Option.some(next)] as const
           })
+        // Another process may have written since the last read: a new watcher starts on what the journal holds now.
+        yield* tail.moved
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
 
         return Stream.paginate(start, page)
@@ -2745,10 +2741,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'runs', migrations })
       const wake = yield* PubSub.sliding<void>(1)
+      const tail = makeEventTail()
       const archive = yield* makeRunArchive()
       const signalled = yield* PubSub.sliding<void>(1)
       const stored = yield* makeJournal({
-        onEvent: Effect.asVoid(PubSub.publish(wake, undefined)),
+        onEvent: Effect.andThen(tail.moved, Effect.asVoid(PubSub.publish(wake, undefined))),
         onSignal: Effect.asVoid(PubSub.publish(signalled, undefined)),
       })
       // Every reader goes through this: a fork, replay or inspect of a run whose step results moved restores them first.
@@ -2899,6 +2896,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const engine = makeEngine({
         journal,
         wake,
+        tail,
         signalled,
         timers,
         pollInterval: options.pollInterval ?? '1 second',
