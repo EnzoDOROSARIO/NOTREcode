@@ -5,6 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runCliIn } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { scratch } from '@notrecode/cli-testing/scratch'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * Dogfood J28 (plans/17 T11): an agent asked to recover a scratch installation into a second scratch home, the way a
@@ -34,17 +35,17 @@ interface Spawned {
   readonly exitCode: number
 }
 
-/** Runs `node apps/cli/src/main.ts …` as a real process: a nested `shell.run` inherits this process's environment. */
+/** Runs the built `notre …` as a real process: a nested `shell.run` inherits this process's environment. */
 const spawnNotre = (options: {
   readonly root: string
+  readonly entry: string
   readonly args: ReadonlyArray<string>
   readonly env: Readonly<Record<string, string>>
-}): Effect.Effect<Spawned, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner | Path.Path | Scope.Scope> =>
+}): Effect.Effect<Spawned, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> =>
   Effect.gen(function* () {
-    const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(
-      ChildProcess.make('node', [path.join(options.root, 'apps/cli/src/main.ts'), ...options.args], {
+      ChildProcess.make('node', [options.entry, ...options.args], {
         cwd: options.root,
         env: options.env,
         extendEnv: true,
@@ -108,7 +109,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
         const path = yield* Path.Path
         const dirs = yield* scratch
         const root = yield* path.fromFileUrl(new URL('../../../', import.meta.url))
-        const entry = path.join(root, 'apps/cli/src/main.ts')
+        const entry = yield* builtCli
         const archive = path.join(dirs.root, 'backup.tar.gz')
         const target = path.join(dirs.root, 'recovered')
         const source = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
@@ -151,6 +152,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
         yield* fs.writeFileString(script, JSON.stringify(turns))
 
         const ran = yield* spawnNotre({
+          entry,
           root,
           args: ['-p', 'Copy my thread and my setting into the second home, check the preview, then apply it', '--yes', '--output-format', 'stream-json'],
           env: {

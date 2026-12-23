@@ -33,6 +33,25 @@ export const spawnNode = Effect.fn('served child spawn')(function* (options: {
 
 class RunShareStillMaking extends Schema.TaggedError<RunShareStillMaking>()('RunShareStillMaking', { directory: Schema.String, hint: Schema.String }) {}
 
+/** Makes a share in its claimed directory and leaves the answer the waiting files read: `ready`, or `failed` with the error. */
+const makeShare = Effect.fn('run share make')(function* <E, R>(options: {
+  readonly directory: string
+  readonly make: (directory: string) => Effect.Effect<string, E, R>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const ready = path.join(options.directory, 'ready')
+  // A failure, a defect or an interruption leaves `failed`, so the files waiting on it stop at once.
+  const made = yield* options
+    .make(options.directory)
+    .pipe(Effect.onError(cause => fs.writeFileString(path.join(options.directory, 'failed'), Cause.pretty(cause)).pipe(Effect.ignore)))
+  // Renamed into place: a waiter never reads half an answer.
+  yield* fs.writeFileString(`${ready}.part`, made)
+  yield* fs.rename(`${ready}.part`, ready)
+
+  return made
+})
+
 /**
  * One thing the whole test run makes once: the first file to claim `<run>/<name>` (`mkdir`) makes it there, the others
  * wait for its `ready`, or its `failed` with the maker's error. The system project's `globalSetup`
@@ -56,15 +75,7 @@ export const sharedByRun = Effect.fn('run share')(function* <E, R>(options: {
       () => Effect.succeed(false),
     ),
   )
-  if (claimed) {
-    // A failure, a defect or an interruption leaves `failed`, so the files waiting on it stop at once.
-    const made = yield* options.make(run).pipe(Effect.onError(cause => fs.writeFileString(failed, Cause.pretty(cause)).pipe(Effect.ignore)))
-    // Renamed into place: a waiter never reads half an answer.
-    yield* fs.writeFileString(`${ready}.part`, made)
-    yield* fs.rename(`${ready}.part`, ready)
-
-    return made
-  }
+  if (claimed) return yield* makeShare({ directory: run, make: options.make })
   const settled = Effect.gen(function* () {
     if (yield* fs.exists(failed))
       return yield* Effect.die(new Error(`the run's shared ${options.name} failed in another test file: ${yield* fs.readFileString(failed)}`))
@@ -110,11 +121,33 @@ const buildInto = (run: string, flags: ReadonlyArray<string>) =>
  */
 export const servedBundle = sharedByRun({ name: 'build', make: run => buildInto(run, []) })
 
+const cliShare = { name: 'build-no-web', make: (run: string) => buildInto(run, ['--no-web']) }
+
 /**
  * The run's `--no-web` bundle, built once in seconds, for a proof that reads no web page. The directory is shared, so a
  * caller that writes beside the bundle, or needs it at a given place, takes a copy (`bundleCopy`).
  */
-export const cliBundle = sharedByRun({ name: 'build-no-web', make: run => buildInto(run, ['--no-web']) })
+export const cliBundle = sharedByRun(cliShare)
+
+/**
+ * Makes `cliBundle` in the run's directory before the first test, for the `globalSetup` of a run whose files start it: a
+ * test case then times its own claim, not the build every file shares. A build that fails leaves its error for those files.
+ */
+export const makeCliBundle = Effect.fn('cli bundle before the run')(function* (run: string) {
+  const fs = yield* FileSystem.FileSystem
+  const directory = (yield* Path.Path).join(run, cliShare.name)
+  yield* fs.makeDirectory(directory)
+
+  return yield* makeShare({ directory, make: cliShare.make })
+})
+
+/**
+ * The `notre.mjs` of the run's `cliBundle`, for a test that starts `notre` as a child and makes no claim about the start
+ * from source: every start of the source entry loads its modules one by one, about three times the CPU of the built one.
+ */
+export const builtCli = Effect.gen(function* () {
+  return (yield* Path.Path).join(yield* cliBundle, 'notre.mjs')
+})
 
 /** `bundle` copied into a directory of this test's own, removed with it: `<parent>/<random>/dist`, and a home beside it. */
 export const bundleCopy = Effect.fn('bundle copy')(function* (options: { readonly bundle: string; readonly parent: string }) {

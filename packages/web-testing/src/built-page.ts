@@ -3,6 +3,9 @@ import { Effect, Option, Path, Record, Stream } from 'effect'
 import { inject } from 'vitest'
 import { checkout } from './checkout.ts'
 
+/** The run's setup makes both shares it can before the first test: the page below, and the CLI bundle. */
+export { makeCliBundle } from '@notrecode/cli-testing/served'
+
 declare module 'vitest' {
   interface ProvidedContext {
     /** The page's build, when the run's `globalSetup` made it before the first test (`served-bundle-global.ts`), and again on a rerun. */

@@ -77,12 +77,28 @@ const pageFor = Effect.fn('built page for the run')(function* (files: ReadonlyAr
   return yield* makePage.pipe(Effect.catchCause(() => Effect.succeed(undefined)))
 })
 
+/** A file that starts the run's `--no-web` bundle of the CLI. */
+const startsCli = /\b(?:builtCli|cliBundle)\b/u
+
+/**
+ * Builds the CLI bundle before the first test when a file of this run starts it: the first case to ask would otherwise
+ * build it inside its own limit, and go red on a loaded machine. A file this misses builds it itself; a build that fails
+ * is told by each file that needs it.
+ */
+const cliFor = Effect.fn('built CLI for the run')(function* (options: { readonly run: string; readonly files: ReadonlyArray<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  const wanted = yield* Effect.findFirst(options.files, file => Effect.map(fs.readFileString(file), text => startsCli.test(text)))
+  if (Option.isNone(wanted)) return
+  const { makeCliBundle } = yield* Effect.promise(() => import('@notrecode/web-testing/built-page'))
+  yield* makeCliBundle(options.run).pipe(Effect.ignoreCause)
+})
+
 /**
  * Gives the system run one empty directory, outside the checkout, for the served web proofs' shared `notre` bundle, and
- * removes it when the run ends; first it removes what interrupted runs left. The build itself stays lazy: the first file
- * that needs the bundle builds it, so a run with no served proof pays nothing. A vitest process that stays up (watch mode)
+ * removes it when the run ends; first it removes what interrupted runs left. The bundle with the web UI stays lazy: the
+ * first file that needs it builds it, so a run with no served proof pays nothing. A vitest process that stays up (watch mode)
  * sets up once and runs many times, so each rerun starts from an empty directory and
- * looks its page up again: an edit in between must reach the bundle and the page.
+ * makes its page and its CLI again: an edit in between must reach both.
  */
 export const setup = async (project: TestProject) => {
   const run = await Effect.runPromise(
@@ -96,14 +112,15 @@ export const setup = async (project: TestProject) => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
   project.provide('servedBundleRun', run)
-  const providePage = async () => {
+  const makeShares = async () => {
     const { testFiles } = await project.globTestFiles(askedFiles())
+    await Effect.runPromise(cliFor({ run, files: testFiles }).pipe(Effect.provide(NodeServices.layer)))
     project.provide('builtPage', await Effect.runPromise(pageFor(testFiles).pipe(Effect.provide(NodeServices.layer))))
   }
-  await providePage()
+  await makeShares()
   project.onTestsRerun(async () => {
     await Effect.runPromise(ServedBundleRuns.empty(run).pipe(Effect.provide(NodeServices.layer)))
-    await providePage()
+    await makeShares()
   })
   return () =>
     Effect.runPromise(

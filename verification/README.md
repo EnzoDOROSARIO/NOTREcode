@@ -115,6 +115,21 @@ recognised by its path (`migratesItself` in that file), so name such a file afte
 `NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
 main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
 
+### A system test starts the built CLI
+
+A system test that starts `notre` as a child, and makes no claim about the start from source, takes its entry from
+`builtCli` (`packages/cli-testing/src/served.ts`): the `notre.mjs` one build per run makes, in the run's setup, when a file
+of the run names it. Starting `apps/cli/src/main.ts` loads about 1,300 modules one by one.
+
+| CPU of one start                    | From source    | Built        |
+| ----------------------------------- | -------------- | ------------ |
+| Server, M1 (measured)               | 2.2 s          | 0.8 s        |
+| Whole test server, Linux (measured) | 12.4 to 12.6 s | 7.4 to 8.2 s |
+
+The build costs 19 to 38 s of CPU on Linux (measured, 4 builds, load 8 to 13), so there it pays from about 4 to 8 server
+starts in a run (calculated). One file alone costs more CPU than from source, but less wall time. A run that already
+holds a file on `cliBundle`, such as `bundle-pty`, pays no second build.
+
 ### Where unit-test time goes
 
 About 60% of unit file-seconds boot the whole application in-process (often the real CLI entry `runCliIn`), about 20%

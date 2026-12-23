@@ -6,10 +6,15 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { runCliIn } from '@notrecode/cli-testing'
 import { checkout } from '@notrecode/cli-testing/checkout'
 import { recordOutput } from '@notrecode/cli-testing/recording'
+import { builtCli, runNotre } from '@notrecode/cli-testing/served'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+/** One command from another process against `home`, as another shell runs it. */
+const notreIn = Effect.fn('notre in home')(function* (home: string, args: ReadonlyArray<string>) {
+  return yield* runNotre({ bundle: yield* builtCli, home, cwd: home, env: { NOTRECODE_PROJECT: home }, args })
+})
 
 /**
  * Proof for live configuration: a running `notre serve` (its own process) applies what a separate one-shot
@@ -32,7 +37,7 @@ describe('notre config against a running notre serve', () => {
           JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [paths.cliMain, 'serve', '--no-hot', '--port', '0'], {
+          ChildProcess.make('node', [yield* builtCli, 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -51,10 +56,11 @@ describe('notre config against a running notre serve', () => {
         const note = (text: string) => transcript.push(`# ${text}`)
         const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result = yield* runCliIn({ home, project: home, args })
+            const result = yield* notreIn(home, args)
+            const output = `${result.stdout}${result.stderr}`
 
-            transcript.push(`$ notre ${args.join(' ')}\n${result.output.trimEnd()}`)
-            assert.isTrue(result.success, result.output)
+            transcript.push(`$ notre ${args.join(' ')}\n${output.trimEnd()}`)
+            assert.strictEqual(result.code, 0, output)
             return result
           })
         /** Waits for the server's next generation (the watcher applied the edit), then reads its info. */
@@ -122,7 +128,7 @@ describe('notre config against a running notre serve', () => {
           ],
         })
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
-    // One CLI server process from source (~1 s to start), four one-shot commands and three watched reloads.
+    // One built CLI server process, four one-shot commands and three watched reloads.
     30_000,
   )
 
@@ -132,7 +138,6 @@ describe('notre config against a running notre serve', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const paths = yield* checkout
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -151,7 +156,7 @@ describe('notre config against a running notre serve', () => {
           }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [paths.cliMain, 'serve', '--no-hot', '--port', '0'], {
+          ChildProcess.make('node', [yield* builtCli, 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -197,7 +202,7 @@ describe('notre config against a running notre serve', () => {
           ],
         })
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
-    // One CLI server process from source (~1 s), one watched profile edit at a real file-system event.
+    // One built CLI server process, one watched profile edit at a real file-system event.
     30_000,
   )
 
@@ -207,7 +212,6 @@ describe('notre config against a running notre serve', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const paths = yield* checkout
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -220,7 +224,7 @@ describe('notre config against a running notre serve', () => {
           JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [paths.cliMain, 'serve', '--no-hot', '--port', '0'], {
+          ChildProcess.make('node', [yield* builtCli, 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -248,8 +252,8 @@ describe('notre config against a running notre serve', () => {
         const written = yield* client.invoke(messagesList, { thread: thread.id })
 
         // The switch is another process writing profile.default, exactly as `notre profile use mine` does.
-        const used = yield* runCliIn({ home, project: home, args: ['profile', 'use', 'mine'] })
-        assert.isTrue(used.success, used.output)
+        const used = yield* notreIn(home, ['profile', 'use', 'mine'])
+        assert.strictEqual(used.code, 0, `${used.stdout}${used.stderr}`)
         transcript.push(`$ notre profile use mine\n${used.stdout.trimEnd()}`)
         assert.include(used.stdout, 'profile.default = mine')
 
@@ -275,8 +279,8 @@ describe('notre config against a running notre serve', () => {
         )
 
         // The same installation now names mine, from either channel.
-        const listed = yield* runCliIn({ home, project: home, args: ['profile', 'list'] })
-        assert.isTrue(listed.success, listed.output)
+        const listed = yield* notreIn(home, ['profile', 'list'])
+        assert.strictEqual(listed.code, 0, `${listed.stdout}${listed.stderr}`)
         assert.include(listed.stdout, 'active: mine (installation, home)')
         transcript.push(`$ notre profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
 
@@ -292,7 +296,7 @@ describe('notre config against a running notre serve', () => {
           ],
         })
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
-    // One CLI server process from source (~1 s), one CLI write, one watched reload.
+    // One built CLI server process, two one-shot commands, one watched reload.
     30_000,
   )
 })
