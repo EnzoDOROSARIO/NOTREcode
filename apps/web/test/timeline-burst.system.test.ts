@@ -50,7 +50,6 @@ describe('web: a burst of commands is one row while it runs', () => {
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-burst'), { recursive: true })
           const { open, paths, pageErrors, invoke } = yield* openLiveSession(script, { devArgs: ['--project', project] })
-          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
           yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)

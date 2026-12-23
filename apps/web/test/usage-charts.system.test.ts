@@ -169,7 +169,7 @@ describe('web: Observe › Usage', () => {
             now = created.createdAt
           }
           yield* invoke('accounts.add', { id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })
-          yield* invoke('accounts.add', { id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })
+          yield* invoke('accounts.add', { id: 'codex-team', kind: 'codex' })
           const resets = now + 3 * 3_600_000
           // The gateway's own reading: no page may write it, so the CLI does.
           yield* notreCli(home, [
