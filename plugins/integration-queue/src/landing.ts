@@ -20,6 +20,7 @@ import {
   landingEntry,
   landingFleetSetup,
   landingHistory,
+  landingInstallScripts,
   landingLanders,
   landingLog,
   landingMain,
@@ -27,6 +28,7 @@ import {
   landingRefused,
   landingReorder,
   landingRequeue,
+  landingScripts,
   landingStats,
   landingUnlock,
   landingWait,
@@ -48,6 +50,7 @@ import { ConsumerLockStatus, output, unpushedBranches } from './landing-host-ste
 import { type SharedLedger, SharedMarkers } from './landing-ledger-shared.ts'
 import { type HostLedger, LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
+import { installScripts, readScripts } from './landing-scripts-read.ts'
 import { detectFleetSetup, findConf, findConfBeside } from './landing-setup.ts'
 import { openSharedLedger, openSharedStore } from './landing-shared-queue.ts'
 import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
@@ -1016,18 +1019,18 @@ const refusedNow = Effect.fn('fleet refused notes')(function* (deps: LandingDeps
   return (yield* notes.list).map(bookmark => ({ bookmark, note: RefusedNote.file({ path: deps.path, directory: config.directory, branch: bookmark }) }))
 })
 
+const onHost = <A, E>(deps: LandingDeps, effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>) =>
+  onFiles(deps, Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, deps.spawner))
+
 /** `landq.sh unlock`: the consumer lock goes only when its owner is gone; a live one is named and kept. */
 const unlockNow = Effect.fn('fleet consumer unlock')(function* (deps: LandingDeps) {
   const { config } = yield* queueConfigOf(deps)
-  const provide = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>) =>
-    effect.pipe(
-      Effect.provideService(FileSystem.FileSystem, deps.fs),
-      Effect.provideService(Path.Path, deps.path),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
-    )
-  const status = yield* provide(Effect.flatMap(output('hostname', ['-s']), hostname => ConsumerLockStatus.of(config, hostname)))
+  const status = yield* onHost(
+    deps,
+    Effect.flatMap(output('hostname', ['-s']), hostname => ConsumerLockStatus.of(config, hostname)),
+  )
 
-  return yield* provide(status.unlock())
+  return yield* onHost(deps, status.unlock())
 })
 
 /**
@@ -1089,5 +1092,13 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     contribute(landingWait).impl({ name: 'fleet-ledger', run: input => on(input, queue => waitNow(queue, input)) }),
     contribute(landingRefused).impl({ name: 'fleet-notes', run: input => on(input, refusedNow) }),
     contribute(landingUnlock).impl({ name: 'fleet-lock', run: input => on(input, unlockNow) }),
+    contribute(landingScripts).impl({
+      name: 'fleet-scripts',
+      run: input => on(input, queue => Effect.flatMap(queueConfigOf(queue), ({ config }) => onHost(queue, readScripts(config)))),
+    }),
+    contribute(landingInstallScripts).impl({
+      name: 'fleet-scripts',
+      run: input => on(input, queue => Effect.flatMap(queueConfigOf(queue), ({ config }) => onHost(queue, installScripts({ config, hosts: input.hosts })))),
+    }),
   ]
 }

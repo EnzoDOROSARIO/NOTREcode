@@ -56,5 +56,5 @@ export class HookRules {
 }
 
 /** A read the consumer's turn may not wait on forever: none once it passes `seconds` (a stuck host or ssh). */
-export const readWithin = <A, E>(input: { readonly seconds: number; readonly effect: Effect.Effect<A, E> }): Effect.Effect<Option.Option<A>, E> =>
+export const readWithin = <A, E, R>(input: { readonly seconds: number; readonly effect: Effect.Effect<A, E, R> }): Effect.Effect<Option.Option<A>, E, R> =>
   Effect.timeoutOption(input.effect, Duration.seconds(input.seconds))

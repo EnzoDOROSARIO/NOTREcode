@@ -1,8 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path } from 'effect'
-import { QueueConfigRules } from '../src/landing-config.ts'
+import { ChildProcessSpawner } from 'effect/process'
+import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
+import { installScripts, readScripts } from '../src/landing-scripts-read.ts'
 import { installLauncher, LandingScripts, readLauncherCopy } from '../src/landing-scripts.ts'
+import { answeredPrograms } from './answered-programs.ts'
+import { deployLanderIn } from './deploy-lander-fake.ts'
 
 /** The scripts a landing queue installs and compares by itself (owner, 2026-12-24: no unversioned script drives anything). */
 
@@ -79,6 +83,95 @@ describe('landing scripts', () => {
       assert.strictEqual(Option.getOrThrow(yield* readLauncherCopy(t.config)).state, 'missing')
       const own = configAt(t.path.join(t.checkout, 'tooling/land-queue/landq.conf'), t.text)
       assert.isTrue(Option.isNone(yield* readLauncherCopy(own)))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** Three landers and a host that never lands, against the fake: m1 is current, spare is not, own runs its own script. */
+const fleet = Effect.gen(function* () {
+  const t = yield* launcher('old\n')
+  const deployLander = t.path.join(t.fleet, 'deploy-lander.mjs')
+  yield* t.fs.writeFileString(deployLander, '')
+  yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
+  const lines = [
+    'never=shard',
+    'host spare,ssh=spare.invalid,config=/s/lander.conf,cmd=bash /s/land-git.sh',
+    'host own,ssh=own.invalid,config=/o/lander.conf,cmd=bash /o/my-land.sh',
+    'host shard,ssh=shard.invalid,config=/x/lander.conf,cmd=bash /x/land-git.sh',
+  ]
+  const config: QueueConfig = { ...configAt(t.path.join(t.fleet, 'landq.conf'), `${t.text}${lines.join('\n')}\n`), deployLander }
+  const spawner = yield* answeredPrograms({ node: deployLanderIn(t.fs, t.path, t.fleet) })
+  /** The effect with Node answered by the fake. */
+  const ask = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, spawner)
+
+  return {
+    ...t,
+    states: ask(Effect.map(readScripts(config), rows => rows.map(row => [row.host, row.script, row.state]))),
+    install: (hosts?: ReadonlyArray<string>) => ask(installScripts({ config, ...(hosts === undefined ? {} : { hosts }) })),
+  }
+})
+
+describe('landing scripts asked for', () => {
+  // Planted fault: comparing only until one lander is current hides the spare one that is out of date.
+  it.effect('names each host that is out of date and updates it, with the launcher, but never a host with its own land command', () =>
+    Effect.gen(function* () {
+      const t = yield* fleet
+      assert.deepStrictEqual(yield* t.states, [
+        ['m1', 'land-git.sh', 'current'],
+        ['spare', 'land-git.sh', 'outdated'],
+        ['own', 'my-land.sh', 'own'],
+        [null, 'landq.sh', 'outdated'],
+      ])
+      const file = t.path.join(t.fleet, 'landq.sh')
+      assert.deepStrictEqual(yield* t.install(), {
+        installed: [
+          { host: 'spare', path: '/s/land-git.sh' },
+          { host: null, path: file },
+        ],
+        skipped: [],
+      })
+      assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.fleet, 'deploys')), 'spare,ssh=spare.invalid,dest=/s/land-git.sh\n')
+      assert.deepStrictEqual(
+        (yield* t.states).map(row => row[2]),
+        ['current', 'current', 'own', 'current'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Planted fault: trusting the install's exit code reports the busy lander as updated.
+  it.effect('leaves a lander with a gate running and says why, and leaves the launcher when only a host was named', () =>
+    Effect.gen(function* () {
+      const t = yield* fleet
+      yield* t.fs.writeFileString(t.path.join(t.fleet, 'busy-spare'), '')
+      assert.deepStrictEqual(yield* t.install(['spare']), {
+        installed: [],
+        skipped: [{ host: 'spare', why: 'its gate is running' }],
+      })
+      assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.fleet, 'landq.sh')), 'old\n')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Planted fault: leaving out the hosts that did not answer reads as "every host is current".
+  it.effect('names a host that does not answer, and still updates the others', () =>
+    Effect.gen(function* () {
+      const t = yield* fleet
+      yield* t.fs.writeFileString(t.path.join(t.fleet, 'gone-m1'), '')
+      assert.deepStrictEqual((yield* t.states)[0], ['m1', 'land-git.sh', 'unreachable'])
+      const done = yield* t.install()
+      assert.deepStrictEqual(done.skipped, [{ host: 'm1', why: 'unreachable' }])
+      assert.deepStrictEqual(
+        done.installed.map(row => row.host),
+        ['spare', null],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('refuses a name landq.conf does not hold, and one that never lands, with the names it takes', () =>
+    Effect.gen(function* () {
+      const t = yield* fleet
+      const error = yield* Effect.flip(t.install(['shard', 'nobody']))
+      assert.strictEqual(error.message, 'no lander is named shard, nobody')
+      assert.include(error.hint, 'm1, spare, own')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -259,6 +259,7 @@ landing.enqueue
 landing.entry
 landing.fleetSetup
 landing.history
+landing.installScripts
 landing.landers
 landing.log
 landing.main
@@ -268,6 +269,7 @@ landing.refused
 landing.renew
 landing.reorder
 landing.requeue
+landing.scripts
 landing.settle
 landing.stats
 landing.unlock

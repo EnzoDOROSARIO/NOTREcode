@@ -1028,6 +1028,53 @@ export const landingUnlock = defineOperation({
   error: LandingError,
 })
 
+/** One script the landing queue runs outside its checkout, and whether it is the versioned one. */
+const LandingScript = Schema.Struct({
+  /** The lander the copy is on; null for the launcher beside landq.conf, on this host. */
+  host: Schema.NullOr(Schema.String),
+  script: Schema.String,
+  path: Schema.String,
+  /** `own`: the host's land command runs a script this repository does not version, so nothing compares it. `unknown`: not read. */
+  state: Schema.Literals(['current', 'outdated', 'missing', 'unreachable', 'unknown', 'own']),
+  detail: Schema.NullOr(Schema.String),
+})
+export type LandingScript = typeof LandingScript.Type
+
+export const landingScripts = defineOperation({
+  id: 'landing.scripts',
+  kind: 'query',
+  description:
+    'Each script the landing queue runs outside its checkout, compared by hash with the versioned one: the land script on every lander that may land, and the copy of `landq.sh` beside `landq.conf`. Says which host is out of date; asks the landers over ssh, so it can take some seconds. Read-only.',
+  input: Schema.Struct(onQueue),
+  output: Schema.Array(LandingScript),
+  error: LandingError,
+})
+
+const LandingScriptsInstalled = Schema.Struct({
+  /** The scripts that were replaced or put in place: `host` is null for the launcher on this host. */
+  installed: Schema.Array(Schema.Struct({ host: Schema.NullOr(Schema.String), path: Schema.String })),
+  /** The out-of-date scripts left as they were, each with the reason. */
+  skipped: Schema.Array(Schema.Struct({ host: Schema.NullOr(Schema.String), why: Schema.String })),
+})
+export type LandingScriptsInstalled = typeof LandingScriptsInstalled.Type
+
+export const landingInstallScripts = defineOperation({
+  id: 'landing.installScripts',
+  kind: 'mutation',
+  description:
+    'Installs the versioned landing scripts wherever `landing.scripts` finds an old or missing copy, keeping each replaced file beside the new one as `.bak-<time>`. A lander with a gate running is left alone and named. The queue does the same by itself before each landing. Runs only when the user asked.',
+  input: Schema.Struct({
+    ...onQueue,
+    hosts: Schema.optionalKey(
+      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))).annotate({
+        description: 'Only these landers, by their name in `landq.conf`. Default: every lander, and the launcher on this host.',
+      }),
+    ),
+  }),
+  output: LandingScriptsInstalled,
+  error: LandingError,
+})
+
 export const landingLanders = defineOperation({
   id: 'landing.landers',
   kind: 'query',
@@ -1136,6 +1183,8 @@ export const operations = [
   landingFleetSetup,
   landingLog,
   landingLanders,
+  landingScripts,
+  landingInstallScripts,
   landingStats,
   landingMain,
   landingWait,

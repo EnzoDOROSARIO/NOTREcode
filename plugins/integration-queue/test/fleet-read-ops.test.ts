@@ -12,7 +12,16 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { landingLanders, landingMain, landingRefused, landingStats, landingUnlock, landingWait } from '../src/contracts.ts'
+import {
+  landingInstallScripts,
+  landingLanders,
+  landingMain,
+  landingRefused,
+  landingScripts,
+  landingStats,
+  landingUnlock,
+  landingWait,
+} from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { landingExposureEntries } from '../src/landing-exposures.ts'
 import { output } from '../src/landing-host-steps.ts'
@@ -153,6 +162,41 @@ describe('landing.refused', () => {
             { bookmark: 'l-beta', note: path.join(notes, 'l-beta.txt') },
             { bookmark: 'l-eta', note: path.join(notes, 'l-eta.txt') },
           ])
+        }),
+      ),
+    20_000,
+  )
+})
+
+describe('landing.scripts and landing.installScripts', () => {
+  // The hosts here run their own land command, so nothing is asked over ssh; landing-scripts.test.ts has the compared ones.
+  it.live(
+    'shows a host with its own land command and the launcher copy, and updates the copy when asked',
+    () =>
+      withScratch(({ kernel, directory }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const checkout = path.join(directory, 'checkout')
+          const launcher = path.join(directory, 'landq.sh')
+          yield* fs.makeDirectory(path.join(checkout, 'tooling/land-queue'), { recursive: true })
+          yield* fs.writeFileString(path.join(checkout, 'tooling/land-queue/landq.sh'), 'new\n')
+          yield* fs.writeFileString(launcher, 'old\n')
+          const conf = [`fleet=${directory}`, `checkout=${checkout}`, 'host own-1,config=/o/lander.conf,cmd=bash /o/my-land.sh', '']
+          yield* fs.writeFileString(path.join(directory, 'landq.conf'), conf.join('\n'))
+          const states = kernel.invoke(landingScripts, {}).pipe(
+            withInvocation(alice),
+            Effect.map(rows => rows.map(row => [row.host, row.script, row.state])),
+          )
+          assert.deepStrictEqual(yield* states, [
+            ['own-1', 'my-land.sh', 'own'],
+            [null, 'landq.sh', 'outdated'],
+          ])
+          assert.deepStrictEqual(yield* kernel.invoke(landingInstallScripts, {}).pipe(withInvocation(alice)), {
+            installed: [{ host: null, path: launcher }],
+            skipped: [],
+          })
+          assert.strictEqual(yield* fs.readFileString(launcher), 'new\n')
         }),
       ),
     20_000,
