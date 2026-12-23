@@ -17,6 +17,8 @@ import { servedKernel } from './served-kernel.ts'
 import { pageRoutes } from './page-routes.gen.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
+import { makePluginContributions } from './shell/plugin-contributions.ts'
+import { retriedPluginUi } from './shell/plugin-ui-retry.ts'
 import { makeShellRoot } from './shell/root.ts'
 import { TabMenu } from './shell/tab-menu.ts'
 import { ThemePart } from './shell/theme-part.ts'
@@ -110,9 +112,24 @@ const signInRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'S
 const detachedRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'Detached' ? [route] : []))
 const connectedRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'Connected' ? [route] : []))
 
+/**
+ * What the plugins contribute to the page, for a connected page that draws no shell: `?setup` draws the folder picker and
+ * the account form other plugins fill its slots with. Read on the route's own connection, again with every generation.
+ */
+const contributed = Layer.effectDiscard(
+  KernelClient.use(client =>
+    client.generations.pipe(
+      Stream.runForEach(generation => Effect.ignore(retriedPluginUi(makePluginContributions(pageRegistry)(generation)))),
+      Effect.ignore,
+      Effect.forkScoped,
+    ),
+  ),
+)
+
 /** The first connected route that takes the page, on its connection and the host's services; none leaves it to the shell. */
-const openConnected = Effect.fn('page route open')(function* (resources: Layer.Layer<KernelClient | PageThemeHost>) {
+const openConnected = Effect.fn('page route open')(function* (host: Layer.Layer<KernelClient | PageThemeHost>) {
   const address = { search: globalThis.location.search, hash: globalThis.location.hash }
+  const resources = Layer.provideMerge(contributed, host)
   for (const route of connectedRoutes) if (yield* route.open({ container, address, resources })) return true
 
   return false

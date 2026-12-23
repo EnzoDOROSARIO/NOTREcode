@@ -19,8 +19,9 @@ import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
-import { Clock, Duration, Effect, Option, Predicate, Queue, Schedule, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
+import { retriedPluginUi } from './plugin-ui-retry.ts'
 import { serveHot } from '@notrecode/runtime-contracts/serve-restart'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
@@ -471,11 +472,6 @@ interface PluginUiLoaded {
   readonly enabled: ReadonlyArray<string>
 }
 
-/** The plugins' UI read again after a failure: from 0.25 s, doubling, six times (about 16 s) before the page draws what it has. */
-const pluginUiRetry = Schedule.exponential('250 millis')
-const pluginUiAttempts = 6
-const isDenied = (error: unknown) => Predicate.isTagged(error, 'OperationDenied')
-
 export interface ShellSubscriptionOptions {
   readonly shell: ShellUpdate
   /** The page's panel kinds: the ones declaring a badge (`PanelKind.badge`) have their count read. */
@@ -663,10 +659,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
               Stream.zipWithIndex,
               Stream.mapEffect(([generation, index]) =>
                 options.loadPluginUi(generation).pipe(
-                  // A read the server failed or the socket cut is asked again: answering "loaded" with nothing registered
-                  // drew every restored panel as gone ("No plugin provides…") and dropped its rail item until the next
-                  // generation. A page whose credential may not list the UI is final at once.
-                  Effect.retry({ while: error => !isDenied(error), schedule: pluginUiRetry, times: pluginUiAttempts }),
+                  // Answering "loaded" with nothing registered drew every restored panel as gone ("No plugin provides…")
+                  // and dropped its rail item until the next generation.
+                  retriedPluginUi,
                   Effect.map(loaded => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled] })),
                   Effect.orElseSucceed(() => ShellMessage.LoadedPluginUi({ entries: 0, enabled: [] })),
                   Effect.tap(() => (index > 0 ? Effect.forkDetach(BuildSkew.afterReconnect) : Effect.void)),
