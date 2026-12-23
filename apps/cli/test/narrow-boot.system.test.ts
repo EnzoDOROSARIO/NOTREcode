@@ -82,8 +82,9 @@ describe('narrowed query boot from the bundle', () => {
 
           // The session archive reads threads by id, outside any plan: a boot narrowed to `sessions` answered "no sessions
           // matched" for this very thread, and stopped an import after it began.
+          // `CODEX_HOME` is named too: a machine that sets it would have its own sessions read instead of the fixture's.
           yield* writeFixtureHome(home)
-          const archive = (args: ReadonlyArray<string>) => notre(['sessions', ...args], { HOME: home })
+          const archive = (args: ReadonlyArray<string>) => notre(['sessions', ...args], { HOME: home, CODEX_HOME: path.join(home, '.codex') })
           assert.match((yield* archive(['search', 'narrowed boot'])).stdout, /^notrecode:\S+\t.*\tNarrowed boot$/m)
           yield* archive(['enable', 'codex'])
           yield* archive(['index', '--source', 'codex'])
