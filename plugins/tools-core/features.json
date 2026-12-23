@@ -268,6 +268,16 @@
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "downloads an archive from a pinned link too, and one no revision holds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
+          "test": "in an anchored answer, offers a file the revision did not hold to an opener that takes unversioned files"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
           "test": "downloads the open file from its bar, and a binary file from where it says it has no text"
         },
         {

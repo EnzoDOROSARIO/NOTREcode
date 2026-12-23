@@ -16,13 +16,14 @@ export interface PathOpening {
 
 /**
  * The facts a link gives: its path, its line when it names one (`src/a.ts:42`), the thread the answer is in, and the
- * revision the answer was written against when it carries one.
+ * revision the answer was written against when it carries one. `unversioned` marks a path that revision did not hold.
  */
 interface PathFacts {
   readonly path: string
   readonly line: number | undefined
   readonly threadId: string
   readonly revision?: string | undefined
+  readonly unversioned?: boolean | undefined
 }
 
 const factOf = (facts: PathFacts, name: string): string | number | undefined => {
@@ -77,6 +78,7 @@ export const pathOpening = (options: { readonly openers: ReadonlyArray<PathOpene
   const extension = extensionOf(options.facts.path)
   const winner = options.openers
     .filter(opener => opener.extensions === undefined || opener.extensions.some(each => each.toLowerCase() === extension))
+    .filter(opener => options.facts.unversioned !== true || opener.unversioned === true)
     .filter(opener => (opener.needs ?? []).every(name => factOf(options.facts, name) !== undefined))
     .toSorted((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || `${left.plugin}:${left.id}`.localeCompare(`${right.plugin}:${right.id}`))[0]
   if (winner === undefined) return undefined

@@ -139,6 +139,27 @@ describe('the Files panel', () => {
     assert.deepInclude(filesMentionSource.chip.actions, { label: 'Download', command: 'page.toolscore.files.download', input: { path: '{target}' } })
   })
 
+  // The code viewer claims every link pinned to a revision (priority 2); an archive has no code to show there.
+  it('downloads an archive from a pinned link too, and one no revision holds', () => {
+    const viewer = {
+      _tag: 'PathOpener',
+      plugin: 'code-viewer',
+      id: 'viewer',
+      title: 'Open in viewer',
+      command: 'page.codeviewer.open',
+      input: { path: '{path}' },
+      needs: ['revision'],
+      priority: 2,
+    } as const
+    const openers = [filesPathOpener, viewer, downloadPathOpener]
+    const command = (path: string, facts: { readonly revision?: string; readonly unversioned?: boolean }) =>
+      pathOpening({ openers, facts: { path, line: undefined, threadId: 't1', ...facts } })?.command
+    assert.strictEqual(command('docs/spec.pdf', { revision: 'c0ffee12' }), filesDownloadCommand.id)
+    assert.strictEqual(command('src/a.ts', { revision: 'c0ffee12' }), viewer.command)
+    assert.strictEqual(command('dist/site.zip', { unversioned: true }), filesDownloadCommand.id)
+    assert.isUndefined(command('src/later.ts', { unversioned: true }))
+  })
+
   it.effect('downloads the open file from its bar, and a binary file from where it says it has no text', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})

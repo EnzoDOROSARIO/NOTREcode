@@ -165,7 +165,9 @@ const dataFiles = ['sqlite', 'db', 'parquet', 'bin', 'wasm']
 /**
  * The files Files cannot show and a person wants on their own machine (an archive, an installer or package, an office
  * document, a recording, a database): a link to one downloads it, above Files (1), which could only say "Binary file".
- * Anything else still opens in Files, whose bar downloads it too.
+ * Anything else still opens in Files, whose bar downloads it too. Above the code viewer (2) as well, which claims every
+ * link pinned to a revision and has no code to show here; the file downloads as it is on disk now, and a build output no
+ * revision holds (`unversioned`) downloads too.
  */
 export const downloadPathOpener = {
   _tag: 'PathOpener',
@@ -175,7 +177,8 @@ export const downloadPathOpener = {
   command: 'page.toolscore.files.download',
   input: { path: '{path}' },
   extensions: [...archives, ...installers, ...documents, ...media, ...dataFiles],
-  priority: 2,
+  priority: 3,
+  unversioned: true,
 } satisfies UiContribution
 
 /** A file reference's Show in Finder, as a typed page command: a person's choice, since a window opens on the server's screen. */

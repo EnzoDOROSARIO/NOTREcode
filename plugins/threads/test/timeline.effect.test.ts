@@ -1167,6 +1167,39 @@ describe('a file an answer links to', () => {
       ).resolve(RunPageCommand, TimelineMessage.SentCommand())
     }).pipe(Effect.scoped),
   )
+
+  // A build output is ignored by version control, so no revision holds it: the archive an answer just made still downloads.
+  it.effect('in an anchored answer, offers a file the revision did not hold to an opener that takes unversioned files', () =>
+    Effect.gen(function* () {
+      const dispose = registerPathOpener({
+        _tag: 'PathOpener',
+        plugin: 'tools-core',
+        id: 'download',
+        title: 'Download',
+        command: 'page.toolscore.files.download',
+        input: { path: '{path}' },
+        extensions: ['zip'],
+        unversioned: true,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const anchored: Item = {
+        ...prose,
+        key: 'm10:0',
+        messageId: 'm10',
+        text: 'Packed `dist/site.zip` from `src/later.ts`.',
+        anchor: { changeId: 'kxqpmzvw', commitId: 'c0ffee12' },
+      }
+      const s = yield* opened('t-path-unversioned', { items: [anchored] })
+      s.subscription('anchored-paths::m10', TimelineMessage.ReadAnchors({ reads: { m10: { commitId: 'c0ffee1234', present: [], failures: 0 } } }))
+      s.expect(Locator.attr('data-path-open', 'src/later.ts')).toBeAbsent()
+      s.expect(Locator.attr('data-path-revision')).toBeAbsent()
+      s.click(Locator.attr('data-path-open', 'dist/site.zip'))
+      s.expectHas(RunPageCommand.make({ command: 'toolscore.files.download', input: { path: 'dist/site.zip' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+    }).pipe(Effect.scoped),
+  )
 })
 
 /** A fenced block's bar draws the buttons plugins declare for its language (additions A6); with none it has Copy only. */

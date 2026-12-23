@@ -493,7 +493,9 @@ const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId', 'rev
  * link names none), `{threadId}` and `{revision}` (the commit an answer was written against, left out for a live link)
  * the page fills. Of the openers whose `extensions` (without the dot; none: any file)
  * claim the path and whose `needs` (facts the link must carry, such as `revision` for a viewer of pinned code) it has,
- * the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
+ * the highest `priority` (default 0) runs; with none the path stays code, as before any opener. A path the answer's
+ * revision did not hold is offered only to an opener that says `unversioned`: a build output version control ignores is
+ * still on disk, so Download takes it, while a source file nobody committed stays code.
  */
 const PathOpener = Schema.TaggedStruct('PathOpener', {
   plugin: Schema.NonEmptyString,
@@ -504,6 +506,7 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
   extensions: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{1,16}$/u)))),
   priority: Schema.optionalKey(Schema.Number),
   needs: Schema.optionalKey(Schema.Array(Schema.Literals(['path', 'line', 'threadId', 'revision']))),
+  unversioned: Schema.optionalKey(Schema.Boolean),
 }).check(
   Schema.makeFilter(opener => {
     const unknown = templateNames(opener.input).filter(name => !pathOpenerFacts.includes(name))

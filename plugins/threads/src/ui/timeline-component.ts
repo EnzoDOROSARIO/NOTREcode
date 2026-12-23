@@ -1753,16 +1753,17 @@ export const Timeline = TimelineDef.make({
       /** What the page loads for a path the text names: the copy its message carries, when there is one. */
       const resolved = (uri: string) => named.media[uri] ?? uri
       /**
-       * Where a file the text names opens: an anchored answer's as the answer saw it (`revision`), `null` (stays code) for
-       * one that was no file then or is still being read; an absolute path, or an anchor whose revision is gone, as now.
+       * Where a file the text names opens: an anchored answer's as the answer saw it (`revision`), `null` (stays code)
+       * while that is being read; an absolute path, or an anchor whose revision is gone, as now. One that was no file then
+       * is `unversioned`: code, unless an opener takes files version control does not hold (a build output to download).
        */
-      const openedAt = (path: string): { readonly path: string; readonly revision?: string } | null => {
+      const openedAt = (path: string): { readonly path: string; readonly revision?: string; readonly unversioned?: boolean } | null => {
         const relative = anchoredTo?.anchored === true ? AnchoredPaths.repoPath(path) : undefined
         if (anchoredTo === undefined || relative === undefined) return { path }
         const read = model.anchors[anchoredTo.messageId]
         if (read === undefined) return null
         if (read.commitId === null) return { path }
-        return read.present.includes(relative) ? { path: relative, revision: read.commitId } : null
+        return read.present.includes(relative) ? { path: relative, revision: read.commitId } : { path, unversioned: true }
       }
       return {
         threadId: facts.threadId,
@@ -1787,7 +1788,13 @@ export const Timeline = TimelineDef.make({
         path: (target, label) => {
           const at = openedAt(target.path)
           if (at === null) return null
-          const opening = pagePathOpeners.opening({ path: at.path, line: target.line, threadId: facts.threadId, revision: at.revision })
+          const opening = pagePathOpeners.opening({
+            path: at.path,
+            line: target.line,
+            threadId: facts.threadId,
+            revision: at.revision,
+            unversioned: at.unversioned,
+          })
           if (opening === undefined) return null
           return [
             h.button

@@ -56,4 +56,12 @@ describe('pathOpening', () => {
       input: { source: { _tag: 'File', revision: 'abc123', path: 'src/a.ts' }, path: 'src/a.ts', line: 3 },
     })
   })
+
+  it('offers a path the revision did not hold only to an opener that takes unversioned files', () => {
+    const files = opener({ plugin: 'tools-core', id: 'files', title: 'Open in Files', command: 'page.files.open' })
+    const download = opener({ plugin: 'tools-core', id: 'download', title: 'Download', command: 'page.files.download', extensions: ['zip'], unversioned: true })
+    const opening = (path: string) => pathOpening({ openers: [files, download], facts: { path, line: undefined, threadId: 't1', unversioned: true } })?.title
+    assert.strictEqual(opening('dist/site.zip'), 'Download')
+    assert.isUndefined(opening('src/later.ts'))
+  })
 })

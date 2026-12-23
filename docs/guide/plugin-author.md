@@ -326,7 +326,8 @@ button {
 10. **A file path an answer links to** (`[add](src/add.ts:42)`) opens through a `PathOpener` (opencode's `LinkHandler`):
     the page command it runs, with `{path}`, `{line}` (a number, left out when the link names none; `:42` and `#L42`
     both read) and `{threadId}` filled, the `extensions` it claims (without the dot; none: any file) and a `priority`.
-    The highest priority opener that claims a path draws it as a button; with none the path stays code.
+    The highest priority opener that claims a path draws it as a button; with none the path stays code. A path the
+    answer's revision did not hold stays code too, unless the opener says `unversioned: true` (Download on a build output).
     `plugins/host-open/src/ui-metadata.ts` (`openPathOpener`) is the worked example.
 11. **A page command can carry a default key**: `keys: ['Mod+Shift+D']` on a `PageCommand` (a chord holding `Mod` or
     `Alt`, or a go-to sequence `G B`, at most two) runs it with `{}` from anywhere on the page, after the page's own keys.

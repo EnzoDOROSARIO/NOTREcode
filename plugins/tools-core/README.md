@@ -161,7 +161,8 @@ outside the workspace.
 
 A file an answer names, or the one open in Files, downloads through the browser's own download (VS Code's explorer
 Download…, GitHub's Download raw file): an archive, installer, document or media link in the conversation downloads on
-click (a path opener above Files), the file bar and a binary file's notice carry a Download button, and a path chip lists
+click (a path opener above Files and the code viewer; `unversioned`, so a build output version control ignores downloads
+from an answer pinned to a revision too, as it is on disk now), the file bar and a binary file's notice carry a Download button, and a path chip lists
 Download. `fs.download` resolves the path by the file tools' read rules, or `fs.open`'s owner-only ones outside the
 workspace, refuses folders (ask for an archive) and `.env*` files, and answers a link that holds 32 random bytes for five
 minutes, kept in memory only. The browser fetches it from `GET /plugins/tools-core/download/<name>?ticket=…`
