@@ -6,9 +6,13 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
  * An open tool disclosure is still the row the person opened after its call is released and the step posts, in the
  * real app.
  *
+ * The thread answers once first, so the page already follows it when the gated turn starts: `agent.events` sends only
+ * what comes after a page subscribed, and a page that joins a parked call late has no row for it to open.
+ *
  * The turn parks on a gated tool call (`demo_write`, approval mode ask). The person opens the row and leaves the focus
- * on its head; releasing the call answers the approval card, the call finishes and the step's answer posts under it.
- * The row must stay one row, open, the node they touched, with the focus still on its head.
+ * on its head; releasing the call answers the approval card, the call finishes and the next step posts under it.
+ * The row must stay one row, open, the node they touched, with the focus still on its head. That next step parks on a
+ * call of its own, so the turn is still running when the row is read: a turn that ends draws its work in one box.
  *
  * The release below is the Approve button's own click event, not a pointer press: a pointer press moves the focus to
  * the card, and the card unmounts with the answer, so the browser would drop the focus whoever owned it. Everything
@@ -24,13 +28,17 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true },
 ]
 
-const toolRow = '#messages [data-part="tool"]'
-const toolHead = '[data-part="tool-head"]'
-const toolBody = '[data-part="tool-body"]'
+const toolRow = '#messages [data-part="tool"][data-call="note"]'
+const toolHead = `${toolRow} [data-part="tool-head"]`
+const toolBody = `${toolRow} [data-part="tool-body"]`
 
-/** Per viewport: one turn that writes a note behind the approval gate, and the answer after it. */
+/** Per viewport: a plain answer, then one turn that writes a note behind the approval gate and waits on the next one. */
 const script = JSON.stringify(
-  viewports.flatMap(() => [{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] }, { text: ['Saved.'] }]),
+  viewports.flatMap(() => [
+    { text: ['Ready.'] },
+    { text: ['Writing.'], toolCalls: [{ id: 'note', name: 'demo_write', params: { text: 'hello' } }] },
+    { text: ['Saved.'], toolCalls: [{ id: 'next', name: 'demo_write', params: { text: 'and again' } }] },
+  ]),
 )
 
 describe('an open tool disclosure keeps its row through the release of its call', () => {
@@ -44,8 +52,14 @@ describe('an open tool disclosure keeps its row through the release of its call'
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `g2-tool-row-handoff/${viewport.name}-${name}.png`)
 
+            yield* fill(page, '#message-draft', 'Hello')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'Ready.')
+            yield* seeAttached(page, '#run-state[data-state="completed"]')
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
+            // A phone keeps its keyboard up while a row is pressed: the person puts it away before they read.
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#message-draft').blur())
             yield* seeText(page, '#approval', 'Demo write')
             yield* seeAttached(page, toolRow)
             assert.strictEqual(yield* Effect.promise(() => page.locator(toolRow).count()), 1, 'one row for the parked call')
@@ -70,7 +84,8 @@ describe('an open tool disclosure keeps its row through the release of its call'
 
             yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).dispatchEvent('click'))
             yield* seeText(page, '#messages', 'Saved.')
-            yield* seeAttached(page, '#messages [data-part="tool"][data-status="done"]')
+            yield* seeAttached(page, `${toolRow}[data-status="done"]`)
+            yield* seeAttached(page, '#messages [data-part="tool"][data-call="next"][data-status="approval"]')
 
             assert.strictEqual(yield* Effect.promise(() => page.locator(toolRow).count()), 1, 'the released call is still one row')
             assert.strictEqual(

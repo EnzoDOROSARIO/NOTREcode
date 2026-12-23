@@ -840,6 +840,22 @@ describe('timeline model changes', () => {
       assert.strictEqual(group?.calls[2]?.status, 'failed')
     })
 
+    // The row left its node and dropped the person's focus: approval → group of one → row again.
+    it('keeps the row a person opened while its call waited for them, from the release to its result', () => {
+      const drawn = (pending: boolean, expanded: ReadonlyArray<string>, toolStatus: TimelineInput['toolStatus'] = {}) =>
+        rows(input({ messages: [asked, step(2, [{ callId: 'a', pending }])], busy: true, live, expanded, toolStatus }))
+      const states = [drawn(true, ['a'], { a: 'approval' }), drawn(true, ['a'], { a: 'running' }), drawn(false, ['a'])]
+      assert.deepStrictEqual(
+        states.flatMap(items => items.flatMap(item => (item._tag === 'Tool' || item._tag === 'Calls' ? [`${item._tag} ${item.key}`] : []))),
+        ['Tool tool:r1:2:a', 'Tool tool:r1:2:a', 'Tool tool:r1:2:a'],
+      )
+      // Opened through its group, it stays a line of that group; a second call joins the two in one.
+      const opened = [CallGroups.key('tool:r1:2:a'), 'a']
+      assert.deepStrictEqual(shape(drawn(true, opened, { a: 'running' })), ['User', 'calls(open):a', 'Working'])
+      const joined = [asked, step(2, [{ callId: 'a' }, { callId: 'b', pending: true }])]
+      assert.deepStrictEqual(shape(rows(input({ messages: joined, busy: true, live, expanded: ['a'] }))), ['User', 'calls(open):a,b', 'Working'])
+    })
+
     // Owner 2026-12-11: a running call drew its own row for half a second, then snapped into the group above it.
     it('takes a running call into its burst, so the burst is one row from its first call to its last', () => {
       const lone = [asked, step(2, [{ callId: 'a', pending: true }])]

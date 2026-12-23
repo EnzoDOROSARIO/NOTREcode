@@ -758,7 +758,8 @@ type ThoughtItem = Extract<Item, { readonly _tag: 'Thought' }>
  * DSH's process groups: tool calls next to each other become one `Calls` row keyed by the first call, two or more, or
  * one still running. A running call joins its burst from the start (owner 2026-12-11: each call drew its own row for
  * half a second, then snapped into "Ran 5 commands"), so the row a burst draws never changes kind while it runs; its
- * head names the running call. A call waiting on a person or carrying a card stays its own row, and so ends a group. The Thought
+ * head names the running call. A call waiting on a person or carrying a card stays its own row, and so ends a group; one the person opened there
+ * stays its own row after they release it, until a second call joins. The Thought
  * rows before and between those calls collapse into the group (owner round 52); one after the last call is not part of
  * the run and keeps its row, and so do the thoughts of a lone call.
  */
@@ -776,8 +777,10 @@ const groupCalls = (input: {
   const flush = () => {
     const calls = run.filter((item): item is typeof ToolItem.Type => item._tag === 'Tool')
     const [first] = calls
-    if (first !== undefined && (calls.length > 1 || first.status === 'running')) {
-      const key = CallGroups.key(first.key)
+    const key = first === undefined ? '' : CallGroups.key(first.key)
+    // The row a person opened while its call waited for them is the row they read on: released, it stays that row.
+    const readAlone = first !== undefined && calls.length === 1 && input.expanded.has(first.callId) && !input.expanded.has(key)
+    if (first !== undefined && (calls.length > 1 || (first.status === 'running' && !readAlone))) {
       let before = 0
       const placed = run.flatMap(item => {
         if (item._tag === 'Tool') {
