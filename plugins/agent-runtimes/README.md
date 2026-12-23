@@ -85,6 +85,14 @@ Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (ext
 CLI session). `resume` is the per-runtime switch; to start one new session without changing the runtime, pass
 `freshSession: true` to `agent.run`.
 
+Documents plugins add to `instructions.resolve` (NOTREui's paragraph, attached references, pinned pages) reach every CLI;
+the instruction files (`AGENTS.md`, `CLAUDE.md`, rules) do not, because each CLI reads those itself
+(`src/contributed-instructions.ts`). A new session gets them in the CLI's own system prompt where it appends to one
+(`appendsInstructions`: Claude Code and pi `--append-system-prompt`, Codex `developer_instructions`), else, or above
+48,000 bytes, at the head of its first message. The session's marker keeps that text and what the session was told: a
+resume launches with the same bytes, so the provider's cached prefix and a warm process stay valid, and a document that
+changed or went away is told once, in the next message. A CLI that compacts its own history can lose what a message told it.
+
 A turn's reasoning effort reaches each CLI as it names one: Claude Code and Antigravity `--effort`, Codex
 `model_reasoning_effort`, OpenCode the model's variant (`--model opencode-go/kimi-k3#max`), Vibe `--thinking` (Vibe 3.2),
 which it takes on a new session only, so a changed level opens one. A level the model does not take runs at the nearest it

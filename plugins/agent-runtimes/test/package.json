@@ -10,6 +10,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/inbox": "workspace:*",
+    "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/runs": "workspace:*",

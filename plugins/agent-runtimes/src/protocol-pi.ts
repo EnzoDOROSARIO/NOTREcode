@@ -143,6 +143,7 @@ const piArgs = (input: ExternalProtocolArgs) => [
   'json',
   ...(input.sessionId === null ? [] : ['--session', input.sessionId]),
   ...(input.model == null ? [] : ['--model', input.model]),
+  ...(input.instructions == null || input.instructions === '' ? [] : ['--append-system-prompt', input.instructions]),
   ...(input.fullAccess ? ['--approve'] : ['--no-approve', '--tools', piReadOnlyTools]),
   '--',
   input.prompt,
@@ -151,12 +152,13 @@ const piArgs = (input: ExternalProtocolArgs) => [
 const piFailureHint =
   'Sign pi in with `pi auth login <provider>` (check it with `pi auth check --provider <provider>`), or set the runtime option { model: "<provider/id>" } to choose another model. A thread that is not full-access runs pi with its read-only tools only (read, grep, find, ls).'
 
-/** `pi --mode json [--session <id>] [--model <m>] (--approve | --no-approve --tools read,grep,find,ls) -- <prompt>`, no stdin. */
+/** `pi --mode json [--session <id>] [--model <m>] [--append-system-prompt <text>] (--approve | --no-approve --tools read,grep,find,ls) -- <prompt>`, no stdin. */
 export const piProtocol: ExternalProtocol = {
   id: piProtocolId,
   binary: 'pi',
   defaultModel: 'pi',
   args: piArgs,
+  appendsInstructions: true,
   stdin: () => null,
   parseLine: piEvents,
   failureHint: piFailureHint,

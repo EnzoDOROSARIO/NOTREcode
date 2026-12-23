@@ -121,7 +121,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
                   path: `notrecode:references/${thread}`,
                   scope: 'project' as const,
                   content: text,
-                  reason: { _tag: 'GlobalRoot' as const, root: 'references' },
+                  reason: { _tag: 'Contributed' as const, plugin: 'references' },
                   hash: ContentHash.short(text),
                 },
               ],

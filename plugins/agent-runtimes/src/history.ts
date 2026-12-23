@@ -4,6 +4,7 @@ import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Effect, Option, Schema } from 'effect'
 import { sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts/ids'
 import { ExternalSpent } from '@notrecode/agent-runtime-contracts/turn'
+import { SessionInstructions } from './contributed-instructions.ts'
 
 const Page = 500
 const FirstNewestPage = 25
@@ -13,7 +14,8 @@ const participantIdOf = (agent: string) => `agent:${agent}`
 
 /**
  * `account` is the ai-accounts account the session was created under (a session lives in that account's CLI profile);
- * `model` and `effort` are what the session was opened with, which a CLI that takes them on a new session only keeps.
+ * `model` and `effort` are what the session was opened with, which a CLI that takes them on a new session only keeps;
+ * `instructions` is what it was told of the documents plugins contribute, absent when nothing was.
  */
 const SessionData = Schema.Struct({
   agent: Schema.String,
@@ -21,6 +23,7 @@ const SessionData = Schema.Struct({
   account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   model: Schema.optionalKey(Schema.NullOr(Schema.String)),
   effort: Schema.optionalKey(ReasoningEffort),
+  instructions: Schema.optionalKey(SessionInstructions),
 })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
@@ -342,12 +345,18 @@ export class ExternalThreadHistory {
 
   /**
    * The CLI session stored by an earlier turn of the same agent: the account it ran as, and the model and the reasoning
-   * effort it was opened with (null when that turn selected none); or null.
+   * effort it was opened with (null when that turn selected none), and the contributed instructions it was told; or null.
    */
   static readonly session = (
     messages: ReadonlyArray<Message>,
     agent: string,
-  ): { readonly sessionId: string; readonly account: string | null; readonly model: string | null; readonly effort: ReasoningEffort | null } | null => {
+  ): {
+    readonly sessionId: string
+    readonly account: string | null
+    readonly model: string | null
+    readonly effort: ReasoningEffort | null
+    readonly instructions: SessionInstructions | null
+  } | null => {
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
       if (message === undefined || message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) continue
@@ -360,6 +369,7 @@ export class ExternalThreadHistory {
             account: decoded.value.account ?? null,
             model: decoded.value.model ?? null,
             effort: decoded.value.effort ?? null,
+            instructions: decoded.value.instructions ?? null,
           }
       }
     }

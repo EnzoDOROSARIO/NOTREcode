@@ -666,7 +666,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                   path: `notrecode:spaces/${thread}`,
                   scope: 'project' as const,
                   content: text,
-                  reason: { _tag: 'GlobalRoot' as const, root: 'spaces' },
+                  reason: { _tag: 'Contributed' as const, plugin: 'spaces' },
                   hash: ContentHash.short(text),
                 },
               ],

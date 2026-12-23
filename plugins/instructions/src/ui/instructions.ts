@@ -233,6 +233,7 @@ const reasonText = (row: { readonly reason: DocumentRow['reason'] }): string =>
     Nested: nested => `in ${nested.directory}, for ${nested.touched}`,
     Imported: imported => `imported by ${imported.by} (depth ${imported.depth})`,
     NativeGlobal: native => `${native.harness}'s global rules, for ${native.model}`,
+    Contributed: contributed => `added by the ${contributed.plugin} plugin`,
   })
 
 /** The `applyTo` rule that selected a document, when it had one; otherwise the patterns it carries. */

@@ -2732,6 +2732,9 @@ importers:
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../inbox
+      '@notrecode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -2771,6 +2774,9 @@ importers:
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
+      '@notrecode/instructions':
+        specifier: workspace:*
+        version: link:../../instructions
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

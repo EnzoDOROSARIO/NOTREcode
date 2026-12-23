@@ -61,6 +61,7 @@ import {
   warmStep,
 } from './external-receipt.ts'
 import { callBound } from './call-bound.ts'
+import { ContributedInstructions, type SessionInstructions } from './contributed-instructions.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
@@ -722,13 +723,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * CLI that refuses `--model` on a resume (Vibe) keeps running. A turn that selected no model leaves the key out, so
      * the next turn reads "unknown" and the marker stays the shape a turn without a model always had.
      */
-    const markerData = (session: string, account: string | null) => ({
+    const markerData = (session: string, account: string | null, instructions: SessionInstructions | null) => ({
       agent: input.agent,
       sessionId: session,
       account,
       ...(runModel === null ? {} : { model: runModel }),
       ...(input.reasoningEffort === undefined ? {} : { effort: input.reasoningEffort }),
+      ...(instructions === null ? {} : { instructions }),
     })
+    /** What the session this attempt runs was told of the documents plugins contribute, and whether its marker says so. */
+    const sessionInstructions = yield* Ref.make<{ readonly state: SessionInstructions | null; readonly marked: boolean }>({ state: null, marked: true })
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const failureCause = yield* Ref.make<string | null>(null)
@@ -1073,9 +1077,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const previous = yield* Ref.get(sessionId)
             const account = yield* Ref.get(currentAccount)
             yield* Ref.set(sessionId, event.sessionId)
-            if (event.sessionId !== previous || account !== (yield* Ref.get(markedAccount)))
-              yield* effect(postKeyed([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, account) }]))
+            const told = yield* Ref.get(sessionInstructions)
+            if (event.sessionId !== previous || !told.marked || account !== (yield* Ref.get(markedAccount)))
+              yield* effect(postKeyed([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, account, told.state) }]))
             yield* Ref.set(markedAccount, account)
+            yield* Ref.set(sessionInstructions, { ...told, marked: true })
             continue
           }
           if (event._tag === 'Model') {
@@ -1538,7 +1544,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly pictures: ReturnType<typeof ExternalThreadHistory.imagesOf>
       readonly images: ReadonlyArray<ExternalImage>
       readonly instructionsDirectory: string | null
-      /** Prefixes the continuation brief a fresh session reads first; the warm session's first line carries it. */
+      /** Prefixes what the session reads before the message (contributed instructions, the continuation brief of a fresh one); the warm session's first line carries it. */
       readonly withContinuation: (text: string) => string
       /** The session whose CLI ended by itself under this turn, and the lines that ask it to go on. */
       readonly cut: { readonly keeper: CutTurn['keeper']; readonly lines: ReturnType<typeof ExternalThreadHistory.linesOf> } | null
@@ -1885,7 +1891,27 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 cause: freshSessionCause({ lost: sessionLost, to: leased.account }),
               })
             : null
-        const withContinuation = (text: string) => (continuation === null ? text : `${continuation}\n\n${text}`)
+        // Read from the thread at each attempt: an earlier attempt of this turn may have told the session already. A wake
+        // sends the session no message to carry a change, so it keeps what the session knows and the next turn tells it.
+        const known =
+          resumable === null && input.wake === undefined
+            ? null
+            : yield* ExternalThreadHistory.latestSession({ threadId: input.threadId, read: [], agent: input.agent })
+        const stored = resumable === null || known?.sessionId === resumable ? (known?.instructions ?? null) : null
+        const contributed = input.wake === undefined ? yield* ContributedInstructions.read({ threadId: input.threadId, cwd: root.root, as }) : null
+        const handedOver =
+          contributed === null
+            ? { system: stored?.system ?? null, message: null, state: stored, changed: false }
+            : ContributedInstructions.plan({
+                documents: contributed,
+                stored,
+                resumed: resumable !== null,
+                appends: deps.protocol.appendsInstructions === true,
+              })
+        yield* Ref.set(sessionInstructions, { state: handedOver.state, marked: !handedOver.changed })
+        const opening = [handedOver.message, continuation].filter(text => text !== null)
+        const withContinuation = (text: string) => [...opening, text].join('\n\n')
+        const appended = [input.instructions ?? '', handedOver.system ?? ''].filter(text => text !== '').join('\n\n---\n\n')
         yield* Ref.set(currentAccount, leased.account)
         yield* Ref.set(currentHost, leased.host ?? 'local')
         yield* Ref.set(sessionId, resumable)
@@ -1929,7 +1955,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     ),
               model: runModel,
               effort: input.reasoningEffort ?? null,
-              instructions: input.instructions ?? null,
+              instructions: appended === '' ? null : appended,
               // Only a local CLI is niced: a worker's turn runs on another machine (`LaunchPriority`).
               launchPriority: local ? deps.launchPriority : null,
               askPermission,

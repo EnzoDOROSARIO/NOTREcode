@@ -18,6 +18,8 @@ export const InstructionReason = Schema.Union([
   Schema.TaggedStruct('Imported', { by: Schema.String, depth: Count }),
   /** The global rules file of the harness whose model a native turn runs on (Claude's `CLAUDE.md`, Codex's or opencode's `AGENTS.md`). */
   Schema.TaggedStruct('NativeGlobal', { harness: Schema.Literals(['claude', 'codex', 'opencode']), model: Schema.String }),
+  /** Added by a plugin through `contribute(instructionsResolve).finalize`, not read from an instruction file. */
+  Schema.TaggedStruct('Contributed', { plugin: Schema.String }),
 ])
 export type InstructionReason = typeof InstructionReason.Type
 

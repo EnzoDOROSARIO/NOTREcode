@@ -672,7 +672,7 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   ...claudeDirectories(input),
   ...claudeGatewayArgs(input.mcpGateway),
   ...(input.effort == null ? [] : ['--effort', input.effort]),
-  // The brief of the role the turn carries (the composer's agent select), after Claude Code's own system prompt.
+  // The brief of the role the turn carries and the documents plugins contribute, after Claude Code's own system prompt.
   ...(input.instructions == null || input.instructions === '' ? [] : ['--append-system-prompt', input.instructions]),
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
@@ -844,6 +844,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   defaultModel: 'claude-code',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: claudeArgs,
+  appendsInstructions: true,
   stdin: claudeStdin,
   images: true,
   parseLine: claudeEvents,
@@ -966,6 +967,7 @@ export const codexProtocol: ExternalProtocol = {
   binary: 'codex',
   defaultModel: 'codex',
   args: codexArgs,
+  appendsInstructions: true,
   stdin: () => null,
   images: true,
   parseLine: codexEvents,

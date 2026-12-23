@@ -81,8 +81,9 @@ export interface ExternalProtocolArgs {
   /** The reasoning effort the turn asks for; absent or null leaves the CLI's own default. */
   readonly effort?: ReasoningEffort | null
   /**
-   * The brief of the agent profile the turn carries (`ExternalTurnInput.instructions`), appended to the CLI's own system
-   * prompt; absent or null adds nothing. A protocol whose CLI has no such option ignores it.
+   * What the turn appends to the CLI's own system prompt: the brief of the agent profile it carries
+   * (`ExternalTurnInput.instructions`), then the documents plugins contribute, when the protocol sets
+   * `appendsInstructions`. Absent or null adds nothing; a protocol whose CLI has no such option ignores it.
    */
   readonly instructions?: string | null
   /**
@@ -244,6 +245,11 @@ export interface ExternalProtocol {
    * in neither `args` nor `stdin` and the runtime drives the turn through that protocol's own session runner.
    */
   readonly promptOnSession?: true
+  /**
+   * The CLI has an option that appends to its own system prompt and `args` (or the session runner) passes `instructions`
+   * through it. Absent: the documents plugins contribute open the session's first message instead.
+   */
+  readonly appendsInstructions?: true
   /** A model label for usage when the CLI reports none. */
   readonly defaultModel: string
   /**

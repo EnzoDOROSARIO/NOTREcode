@@ -398,6 +398,7 @@ export const codexAppServerProtocol: ExternalProtocol = {
   binary: 'codex',
   defaultModel: 'codex',
   args: () => ['app-server'],
+  appendsInstructions: true,
   stdin: () => null,
   images: true,
   promptOnSession: true,

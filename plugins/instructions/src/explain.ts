@@ -10,6 +10,7 @@ const baseOf = (reason: InstructionReason): string =>
     Nested: nested => `directory instructions in ${nested.directory}, for touched path ${nested.touched}`,
     Imported: imported => `imported by ${imported.by} (${TextKit.plural({ count: imported.depth, one: 'hop' })})`,
     NativeGlobal: native => `${native.harness}'s global rules, for ${native.model}`,
+    Contributed: contributed => `added by the ${contributed.plugin} plugin`,
   })
 
 /** One line saying why a document loaded, for `explain`-style views and agent-facing context headers. */
