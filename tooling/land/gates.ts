@@ -103,6 +103,7 @@ const regeneratedFrom = [
   'tooling/plugin-islands',
   'tooling/plugin-surfaces',
   'tooling/regen',
+  'tooling/test-boot',
   'tooling/tree-rules',
   'tooling/workspace-cycles',
   'research',
