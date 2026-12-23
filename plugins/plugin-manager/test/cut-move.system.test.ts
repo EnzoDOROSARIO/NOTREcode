@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { SourcePin } from '@notrecode/host/source-revision'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { CheckoutUpdate } from '../src/checkout-update.ts'
@@ -86,6 +87,10 @@ const killGitAt = Effect.fn('cut git move')(function* (checkout: string) {
 })
 
 describe('an update cut in the middle of its move', () => {
+  it('leaves its marker where a pinned server looks for it before it loads the checkout', () => {
+    assert.strictEqual(CutMove.file, SourcePin.cutMoveFile)
+  })
+
   it.effect(
     'git: leaves a marker that finishes the move and the install, and keeps an edit made after the cut',
     () =>

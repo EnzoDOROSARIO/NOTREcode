@@ -95,6 +95,25 @@ connection. `notre serve --restart`, the web Update panel's restart and `serve.r
 build, or an installation running a bundle. A remote or fleet server started with `notre serve --profile <name>` follows
 the same default and keeps its explicit `--hot`/`--no-hot` through its successor.
 
+## A server that follows its checkout's updates (`notre serve --pinned`)
+
+`--hot` serves whatever is saved; `--pinned`, off by default, is for an installation that runs a source checkout and moves
+it by updates. The process fixes the revision it starts from: a file whose bytes on disk differ from that revision is read
+from Git, so a checkout that is half moved, or already moved, never mixes into a running server
+(`packages/host/src/source-revision.ts`). An update cut off halfway is finished before the server loads, or the start is
+refused with what to fix. No file is watched.
+
+After an update the server compares the two revisions:
+
+1. Only plugin sources changed: those plugins are loaded in place from the new revision.
+2. The kernel, the runtime, a shared package or a dependency changed: nothing is loaded in place until the restart, which
+   later updates wait for too. Old dependency packages stay on disk until the next `pnpm install`.
+3. Something the page is made of changed: the page is built once, into a folder of its own, and published when the checkout
+   still holds the revision this server runs. A build that fails, or a machine short of memory, leaves the page as it was and
+   shows in `notre health list`. An open page then offers Reload.
+
+Not covered: a child process started from a source file, and a file a plugin reads by path, see the checkout as it is now.
+
 ## Multi-file local plugins
 
 `plugins.imports: 'closure'` (opt-in) reloads a local plugin together with the helper files it imports, wherever they

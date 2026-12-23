@@ -1,9 +1,9 @@
 import { Host } from '@notrecode/host'
-import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
-import { openHealth } from '@notrecode/runtime-contracts/health'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import type { HotUpdatePatch } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { makeWebBuildNews } from './web-build-news.ts'
 
 /**
  * `notre serve --hot`, the web half (docs/guide/hot-reload.md): the web UI rebuilt on every save and swapped into the
@@ -53,49 +53,7 @@ export const watchHotWeb = (options: {
     const webSources = path.join(root, 'apps', 'web', 'src')
     if (yield* fs.exists(webSources)) yield* options.cover({ directories: [webSources], sourceFiles: false })
     yield* options.report(`hot: rebuilding the web UI into ${outDir} on every save`)
-    // By id: the health plugin may be off, and the CLI imports no plugin's runtime (a missing one is only not recorded).
-    const health = (input: {
-      readonly source: string
-      readonly problem: string
-      readonly hint: string
-      readonly error?: string
-      readonly status?: 'recovered'
-    }) => options.kernel.invokeEncoded('health.report', input).pipe(Effect.ignore)
-    // An earlier server's failure is this one's to answer: its watch child builds the same files afresh when it starts.
-    const [inherited, ...older] = yield* openHealth(source => source === 'hot:web build').pipe(Effect.provideService(Kernel, options.kernel))
-    /** The failure `notre health list` shows now, answered by the next build that completes. */
-    let failing = inherited?.problem
-    yield* Effect.forEach(
-      older,
-      entry => health({ source: entry.source, problem: entry.problem, hint: 'A later build failed differently.', status: 'recovered' }),
-      {
-        discard: true,
-      },
-    )
-    /** The file a build error names at the start of its line, when it names one. */
-    const errorFileOf = (text: string): string | null => {
-      const file = (text.split(' ')[0] ?? '').replace(/:\d+:\d+$/u, '')
-      return /\.(?:[cm]?[jt]sx?|css|json|html|md)$/u.test(file) ? file : null
-    }
-    const fail = (input: { readonly problem: string; readonly shown: string; readonly hint: string }) =>
-      Effect.gen(function* () {
-        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `failing` is replaced on the next line
-        const previous = failing
-        failing = input.problem
-        const at = yield* Clock.currentTimeMillis
-        yield* Effect.all([
-          options.report(`hot: ${input.problem}`),
-          options.update({
-            phase: 'failed',
-            problem: input.shown,
-            last: { at, kind: 'web', what: 'Web UI', file: errorFileOf(input.shown), result: 'failed', detail: input.shown },
-          }),
-          previous === undefined || previous === input.problem
-            ? Effect.void
-            : health({ source: 'hot:web build', problem: previous, hint: 'A later save failed differently.', status: 'recovered' }),
-          health({ source: 'hot:web build', problem: input.problem, hint: input.hint }),
-        ])
-      })
+    const news = yield* makeWebBuildNews(options)
     /** One watch child, from its spawn until it exits: says how it ended. */
     const watchOnce = Effect.gen(function* () {
       const child = yield* spawner.spawn(
@@ -118,44 +76,16 @@ export const watchHotWeb = (options: {
         Stream.decodeText,
         Stream.splitLines,
         Stream.runForEach(line => {
-          if (line === 'web build started') return options.update({ phase: 'updating', problem: null })
+          if (line === 'web build started') return news.started
           if (line.startsWith('web build failed:'))
-            return fail({
+            return news.failed({
               problem: `${line}; the open pages keep the build they have`,
               shown: line.slice('web build failed: '.length),
               hint: 'Fix the file the line names and save it: the next build that completes is swapped into the open pages.',
             })
           if (!line.startsWith('web build ready')) return Effect.void
-          // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `failing` is cleared on the next line
-          const answered = failing
-          failing = undefined
-          const recovered =
-            answered === undefined ? Effect.void : health({ source: 'hot:web build', problem: answered, hint: 'A later save built.', status: 'recovered' })
-          const millis = line.slice('web build ready '.length).trim()
-          return Effect.andThen(recovered, options.kernel.refresh()).pipe(
-            Effect.flatMap(() =>
-              Effect.gen(function* () {
-                const at = yield* Clock.currentTimeMillis
-                yield* options.update({
-                  phase: 'idle',
-                  problem: null,
-                  last: { at, kind: 'web', what: 'Web UI', file: null, result: 'built', detail: `${millis} ms` },
-                })
-                yield* options.report(`hot: ${line} ms, the open pages swap the views that changed`)
-              }),
-            ),
-            Effect.catch(error =>
-              Effect.gen(function* () {
-                const at = yield* Clock.currentTimeMillis
-                yield* options.update({
-                  phase: 'failed',
-                  problem: `the new build was not served: ${error.message}`,
-                  last: { at, kind: 'web', what: 'Web UI', file: null, result: 'failed', detail: error.message },
-                })
-                yield* options.report(`hot: the new web build was not served: ${error.message}`)
-              }),
-            ),
-          )
+
+          return news.ready({ line: `${line} ms, the open pages swap the views that changed`, millis: line.slice('web build ready '.length).trim() })
         }),
         Effect.withSpan('web build watch'),
       )
@@ -172,7 +102,7 @@ export const watchHotWeb = (options: {
       const ended = yield* watchOnce
       quickDeaths = (yield* Clock.currentTimeMillis) - started < 60_000 ? quickDeaths + 1 : 0
       const waitSeconds = Math.min(60, 2 ** quickDeaths)
-      yield* fail({
+      yield* news.failed({
         problem: `the web watch exited (${ended}); it restarts in ${waitSeconds} s and builds the saves it missed`,
         shown: `the web watch exited (${ended}); it restarts in ${waitSeconds} s`,
         hint: 'Nothing to do unless it keeps exiting: then read the server log for the watch child, and restart notre serve --hot.',

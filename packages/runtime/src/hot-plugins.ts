@@ -1,11 +1,13 @@
 import { Host } from '@notrecode/host'
+import { readSourceRevision, SourcePin, type SourceRevision } from '@notrecode/host/source-revision'
 import { importClosure, makeModuleGraph, watchTree, type ModuleGraph } from '@notrecode/plugin-host'
 import type { HotChange } from '@notrecode/runtime-contracts/serve-restart'
-import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
 import type { HotGate } from './hot-gate.ts'
 import { otherHolders, readWorkspacePackage } from './hot-holders.ts'
+import { makeUpdateFollower } from './hot-updates.ts'
 import { isHotSourceFile, startHotTypecheck, typecheckSavedFile, typesSourcePrefix, watchHotTypecheck, type TypecheckedPackage } from './hot-typecheck.ts'
 import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
@@ -230,6 +232,10 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     /** The hash of the server code each package runs, where it is known: what a save is compared with (`effectOf`). */
     const running = yield* Ref.make(new Map<string, string>())
     const scope = yield* Effect.scope
+    /** Set when this process stays on one revision (`notre serve --pinned`): it follows updates and watches no file. */
+    const booted = SourcePin.revision()
+    /** The revision each package's graph loads from, under `booted`; a package with none was never reloaded. */
+    const revisions = new Map<string, SourceRevision>()
 
     const graphOf = (hot: HotPackage) =>
       Effect.gen(function* () {
@@ -240,6 +246,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
             root: hot.root,
             cacheDir: path.join(options.cacheDir, hot.name.replace(/[@/]/gu, '_')),
             externalPackages: true,
+            revision: booted === undefined ? undefined : () => revisions.get(hot.name),
           }),
           scope,
         )
@@ -323,7 +330,10 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         yield* options.reportHealth({
           source: `hot:${hot.name}`,
           problem,
-          hint: `Fix ${filesOf(hot, files).join(', ')} and save it again: the next save that loads replaces the version serving now.`,
+          hint:
+            booted === undefined
+              ? `Fix ${filesOf(hot, files).join(', ')} and save it again: the next save that loads replaces the version serving now.`
+              : 'The next update tries it again; notre serve --restart loads it in a new server.',
           error: reason,
         })
       })
@@ -437,12 +447,13 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       const verdict = yield* memoryVerdict
       if (Option.isNone(verdict)) return
       yield* Ref.set(memoryHandedOver, true)
-      yield* leaveRecord({ since: yield* Clock.currentTimeMillis, paths: yield* listCore })
+      // A server on one revision watches no save and checks no types: its successor has nothing to take over.
+      if (booted === undefined) yield* leaveRecord({ since: yield* Clock.currentTimeMillis, paths: yield* listCore })
       yield* options.report(`hot: ${verdict.value}; handing it over to a fresh one on the same code`)
       const outcome = yield* Effect.result(options.onCoreEdit('the memory bound'))
       if (outcome._tag === 'Success') return yield* options.report(`hot: ${outcome.success}`)
       yield* Ref.set(memoryHandedOver, false)
-      yield* servesOn
+      if (booted === undefined) yield* servesOn
       yield* options.report(`hot: the server was not handed over (${outcome.failure.message}); it keeps serving the code it booted with`)
     })
 
@@ -464,28 +475,39 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
      * each is tried alone, so a good edit is served even when another package saved with it is broken, and only the
      * broken ones are kept out, each under its own health entry.
      */
-    const reload = (changed: ReadonlyArray<HotPackage>, files: ReadonlyArray<string>) =>
+    const reload = (changed: ReadonlyArray<HotPackage>, files: ReadonlyArray<string>, revision?: SourceRevision) =>
       Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis
+        const before = new Map(revisions)
+        if (revision !== undefined) for (const hot of changed) revisions.set(hot.name, revision)
+        /** A package kept out still serves its earlier modules: what those load later comes from their revision again. */
+        const keptOut = (hot: HotPackage, reason: string) =>
+          Effect.gen(function* () {
+            yield* kept(hot, files, reason)
+            const earlier = before.get(hot.name)
+            if (revision === undefined || earlier === undefined) return
+            revisions.set(hot.name, earlier)
+            yield* Effect.flatMap(graphOf(hot), graph => graph.invalidate).pipe(Effect.ignore)
+          })
         const attempts = yield* Effect.forEach(changed, hot => Effect.result(prepare(hot)))
         const ready: Array<Prepared> = []
         for (const [index, attempt] of attempts.entries()) {
           const hot = changed[index]
           if (hot === undefined) continue
           if (attempt._tag === 'Success') ready.push(attempt.success)
-          else yield* kept(hot, files, attempt.failure)
+          else yield* keptOut(hot, attempt.failure)
         }
         if (ready.length === 0) return
         const together = yield* Effect.result(swap(ready))
         const served: Array<Prepared> = []
         if (together._tag === 'Success') served.push(...ready)
-        else if (ready.length === 1 && ready[0] !== undefined) yield* kept(ready[0].hot, files, together.failure)
+        else if (ready.length === 1 && ready[0] !== undefined) yield* keptOut(ready[0].hot, together.failure)
         else
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each try swaps the kernel; one at a time
           for (const each of ready) {
             const alone = yield* Effect.result(swap([each]))
             if (alone._tag === 'Success') served.push(each)
-            else yield* kept(each.hot, files, alone.failure)
+            else yield* keptOut(each.hot, alone.failure)
           }
         if (served.length === 0) return
         yield* Ref.update(running, all => new Map([...all, ...served.map(each => [each.hot.name, each.hash] as const)]))
@@ -529,7 +551,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
      * fixture), or one saved with the bytes that run already, leaves it be. Answers the saves that may have changed what
      * runs, for `tellHeld`. Its caller holds the turn (`serving`).
      */
-    const serveSaves = (batch: ReadonlyArray<Save>) =>
+    const serveSaves = (batch: ReadonlyArray<Save>, revision?: SourceRevision) =>
       Effect.gen(function* () {
         const touched = [...new Set(batch.map(event => event.hot))]
         const effects = new Map(yield* Effect.forEach(touched, hot => Effect.map(effectOf(hot, batch), effect => [hot, effect] as const)))
@@ -540,7 +562,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           discard: true,
         })
         const changed = packagesWith('edited')
-        if (changed.length > 0) yield* reload(changed, [...new Set(batch.filter(event => changed.includes(event.hot)).map(nameOf))])
+        if (changed.length > 0) yield* reload(changed, [...new Set(batch.filter(event => changed.includes(event.hot)).map(nameOf))], revision)
 
         return batch.filter(event => effects.get(event.hot) !== 'unchanged')
       })
@@ -587,6 +609,60 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
 
       return saved.flat()
     })
+
+    if (booted !== undefined) {
+      const follow = yield* makeUpdateFollower({ booted, read: () => readSourceRevision({ root: booted.root }) })
+      const serves = Effect.fn('hot update served')(function* (commit: string) {
+        // Held again already: the next update answers when it lets go.
+        if (options.gate !== undefined && !(yield* options.gate.held)) yield* SubscriptionRef.set(options.gate.serves, commit)
+      })
+      const update = Effect.fn('hot update serve')(function* (input: { readonly reload: boolean }) {
+        const answer = yield* follow(input)
+        if (answer.kind === 'nothing') return yield* serves(answer.commit)
+        if (answer.kind === 'restart-due') return
+        if (answer.kind === 'restart-owed')
+          return yield* options.report(
+            `hot: ${answer.files.length} updated files wait for the restart an earlier update needs; notre serve --restart does it now`,
+          )
+        const files = answer.files.map(file => path.join(booted.root, file))
+        const held = yield* Ref.get(failing)
+        const batch = packages.flatMap(hot => {
+          const own = files.filter(file => file.startsWith(`${hot.source}${path.sep}`) && isHotSourceFile(path.relative(hot.source, file)))
+
+          // A package an earlier update could not load is tried again with this one.
+          return (own.length === 0 && held.has(hot.name) ? [hot.entry] : own).map(file => ({ hot, file }))
+        })
+        if (batch.length > 0) yield* serveSaves(batch, answer.revision)
+        yield* serves(answer.revision.commit)
+      })
+      if (options.gate !== undefined) {
+        yield* options.gate.onRelease(input =>
+          serving(update(input)).pipe(
+            // An update that breaks in an unforeseen way must not fail the operation that moved the checkout.
+            Effect.catchCause(cause => options.report(`hot: the update was not loaded in place, notre serve --restart loads it: ${Cause.pretty(cause)}`)),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(FileSystem.FileSystem, fs),
+          ),
+        )
+        yield* options.gate.watch({ directories: packages.map(hot => hot.source), sourceFiles: true })
+        yield* serves(booted.commit)
+      }
+      // A server that watches saves may have left these: this one read every file when it started.
+      yield* fs.remove(path.join(options.cacheDir, 'handed-over.json'), { force: true }).pipe(Effect.ignore)
+      yield* Effect.forEach(
+        options.openHealth === undefined ? [] : yield* options.openHealth,
+        ({ source, problem }) => options.reportHealth({ source, problem, hint: 'A server started since on the files as they are now.', status: 'recovered' }),
+        { discard: true },
+      )
+      yield* Effect.forkScoped(recordBooted)
+      if (options.servingAgain !== undefined)
+        yield* options.servingAgain.pipe(
+          Stream.runForEach(() => Ref.set(memoryHandedOver, false)),
+          Effect.forkScoped,
+        )
+
+      return yield* options.report(`hot: this server stays on revision ${booted.commit.slice(0, 12)} and loads the plugin changes of each update`)
+    }
 
     const gateHeld = options.gate?.held ?? Effect.succeed(false)
     /** The built-in saves heard while an update held the watcher, served or dropped when it lets go. */

@@ -231,8 +231,23 @@ const boot = () => {
   // It ends within seconds, so it leases no build.
   else if (args[0] === '__grep') startGrep().catch(bootFailed)
   else if (args[0] === '__browser-sidecar') startBrowserSidecar().then(leaseDaemonBuild, bootFailed)
-  else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
+  else if (args[0] === 'serve' && args.includes('--pinned') && globalThis.NOTRE_BUILD_ID === undefined) startPinned()
+  else start()
 }
+
+const start = () => import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
+
+/**
+ * `notre serve --pinned`: nothing else loads before the checkout is known to be whole and this process is fixed on its
+ * revision. A refusal is printed and ends here: the last-known-good build is another program, not a way to finish an update.
+ */
+const startPinned = () =>
+  import('@notrecode/host/source-revision')
+    .then(module => module.SourcePin.start({ root: decodeURIComponent(new URL('../../..', import.meta.url).pathname) }))
+    .then(start, (error: Error) => {
+      console.error(`notre serve --pinned: ${error.message}`)
+      process.exitCode = 1
+    })
 
 // No top-level await: the bundler would then split every module the entry shares with a lazy chunk into chunks of their
 // own, and `notre --version` would parse them (apps/cli/test/entry-chunk.test.ts).

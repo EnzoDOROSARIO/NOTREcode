@@ -11,6 +11,7 @@ import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel
 import { processState } from '@notrecode/kernel/process-state'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { HeavyRuns, Host } from '@notrecode/host'
+import { SourcePin } from '@notrecode/host/source-revision'
 import { reportHealth } from '@notrecode/runtime-contracts/health'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
 import {
@@ -660,6 +661,7 @@ export const makePluginManagerPlugin = (options: {
         remote: options.updates.remote ?? 'origin',
         branch: followedBranch,
         buildLater,
+        keepOldPackages: SourcePin.revision() !== undefined,
         restartPlan: Effect.map(SubscriptionRef.get(pendingLands), pending =>
           LandPolicy.restartPlan({ mode: autoRestart, updates: options.updates, startedAt, pending }),
         ),

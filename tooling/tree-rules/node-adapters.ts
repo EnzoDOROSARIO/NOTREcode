@@ -9,6 +9,10 @@ export const adapters: ReadonlyArray<string> = [
   // The rollback proof's preload: a CJS file the test writes and every `notre serve` of the scratch home loads, which kills
   // the successor once the lock or the record names it. `require('fs')` is that child's import, not this file's.
   "apps/cli/test/serve-takeover.system.test.ts: require('fs",
+  // The stand-in for the web build the test writes into its scratch checkout: a plain child script that writes a page in
+  // milliseconds. The imports are that child's, not this file's.
+  "apps/cli/test/web-updates.system.test.ts: from 'node:child_process",
+  "apps/cli/test/web-updates.system.test.ts: from 'node:fs",
   // The conformance test's `bare.ts` fixture: this string *is* the plugin source the rule has to reject, so the bare
   // specifier is the subject of the test, not an import this process makes.
   "packages/conformance/test/plugin-checks.test.ts: import('child_process",
@@ -206,6 +210,8 @@ export const adapters: ReadonlyArray<string> = [
  * for; everything else is `Stdio`, `Config` or `effect/process`. Tests and the child scripts they spawn may use it.
  */
 export const processReaders: ReadonlyArray<string> = [
+  // `SourcePin.start`: before any Effect runtime loads, a checkout made whole again starts the same process in place (`process.execve`).
+  'packages/host/src/source-revision.ts',
   // `capHeapGrowth` runs before any Effect runtime and skips Bun, whose engine has no V8 flags.
   'packages/host/src/heap-growth.ts',
   // The Host adapter itself.

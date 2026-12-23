@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Ref, Semaphore } from 'effect'
+import { Effect, FileSystem, Path, Ref, Semaphore, SubscriptionRef } from 'effect'
 import type { HotSources } from '@notrecode/runtime-contracts/services'
 
 /**
@@ -8,6 +8,11 @@ import type { HotSources } from '@notrecode/runtime-contracts/services'
  */
 export interface HotGate extends HotSources {
   readonly held: Effect.Effect<boolean>
+  /**
+   * The commit the checkout holds and this process runs, for a server that follows updates: null while an update moves the
+   * checkout, and after one that waits for its restart. A page built from the checkout may be served only while it is set.
+   */
+  readonly serves: SubscriptionRef.SubscriptionRef<string | null>
   /**
    * Runs one reload of the watcher: one at a time, and `hold` waits for the one that runs. It covers the reload itself,
    * never the close of the generation it replaced: that waits for the calls still running in it, and the update that
@@ -26,6 +31,7 @@ export const makeHotGate = Effect.gen(function* () {
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
   const held = yield* Ref.make(false)
+  const serves = yield* SubscriptionRef.make<string | null>(null)
   const turn = yield* Semaphore.make(1)
   const resume = yield* Ref.make<(input: { readonly reload: boolean }) => Effect.Effect<void>>(() => Effect.void)
   const watched = yield* Ref.make<ReadonlyArray<{ readonly directory: string; readonly sourceFiles: boolean }>>([])
@@ -38,7 +44,9 @@ export const makeHotGate = Effect.gen(function* () {
     })
   const gate: HotGate = {
     held: Ref.get(held),
+    serves,
     hold: Ref.set(held, true).pipe(
+      Effect.andThen(SubscriptionRef.set(serves, null)),
       Effect.andThen(turn.withPermit(Effect.void)),
       Effect.timeoutOption(holdPatience),
       Effect.asVoid,

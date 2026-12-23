@@ -274,6 +274,12 @@ const serve = Command.make(
         'Default on from a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in notre health list. --no-hot turns it off.',
       ),
     ),
+    pinned: Flag.Boolean('pinned').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        'From a source checkout that updates itself: this server keeps running the revision it started from while an update changes the files, and an update that only changes plugins is loaded without a restart. Saved files are not watched.',
+      ),
+    ),
     profile: Flag.optional(Flag.String('profile')).pipe(
       Flag.withDescription(
         'User profile the server boots with (`--profile <name>`), as the installed unit passes it; refused when nothing declares that name. `notre --profile <name> serve` works too.',
@@ -292,6 +298,7 @@ const serve = Command.make(
           successor: config.successor,
           open: config.open,
           hot: Option.getOrUndefined(config.hot),
+          pinned: config.pinned,
           profile: Option.getOrUndefined(config.profile),
         }),
     ),

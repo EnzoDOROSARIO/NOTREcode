@@ -152,6 +152,14 @@ const nameSome = (items: ReadonlyArray<string>) =>
 
 const restart = 'notre serve   # the new build takes the port over; turns in progress finish first'
 
+/** pnpm counts `modulesCacheMaxAge` in minutes: a hundred years is never. */
+const installOf = (keepOldPackages: boolean): ReadonlyArray<string> => [
+  'pnpm',
+  'install',
+  '--frozen-lockfile',
+  ...(keepOldPackages ? ['--config.modulesCacheMaxAge=52560000'] : []),
+]
+
 /**
  * The checkout reader and updater. `checkout` is the directory notrecode runs from (`null`: not a checkout); `remote` and
  * `branch` are what it follows (`origin`, `main`).
@@ -162,6 +170,11 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   readonly branch: string
   /** The install that runs when the update changes the lockfile. */
   readonly install?: ReadonlyArray<string>
+  /**
+   * Keeps the package folders the new lockfile no longer names: a server that stays on its revision still loads from them.
+   * pnpm otherwise clears them on an install a week after its last clean-up; the next install by hand does it then.
+   */
+  readonly keepOldPackages?: boolean | undefined
   /** The build that runs after every update of a checkout that holds the CLI's build script: what `notre-update` builds. */
   readonly build?: ReadonlyArray<string>
   /** Leaves that build for later (`buildCommand`), unless the change alters what the command and the server say to each other. */
@@ -173,7 +186,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   /** Seconds the repair of a cut move watches a lock before it looks for the holder (`./cut-move.ts`). */
   readonly lockWait?: number | undefined
 }) {
-  const install = options.install ?? ['pnpm', 'install', '--frozen-lockfile']
+  const install = options.install ?? installOf(options.keepOldPackages === true)
   const build = options.build ?? ['node', buildScript, '--no-binaries']
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

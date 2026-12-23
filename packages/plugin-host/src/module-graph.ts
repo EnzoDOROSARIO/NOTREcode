@@ -45,7 +45,35 @@ export interface ModuleGraphOptions {
    * package's TypeScript, the package under `root` imported by its own name included, is a copy of this graph's.
    */
   readonly externalPackages?: boolean
+  /**
+   * The revision these modules come from, asked at each load; none reads the disk. A plugin imports part of its code long
+   * after it was loaded, when an update may have changed or removed those files.
+   */
+  readonly revision?: (() => ModuleRevision | undefined) | undefined
 }
+
+/** One revision of the files a graph loads (`SourceRevision` in `@notrecode/host/source-revision`). */
+export interface ModuleRevision {
+  readonly has: (file: string) => boolean
+  readonly textOf: (file: string) => string
+}
+
+/** Vite's own resolver and loader ask the disk; this one answers first for every file the revision holds. */
+const fromRevision = (revision: () => ModuleRevision | undefined) => ({
+  name: 'notrecode:revision',
+  enforce: 'pre' as const,
+  resolveId: (specifier: string, importer: string | undefined) => {
+    if (importer === undefined || !/^\.{1,2}\//u.test(specifier)) return null
+    const file = decodeURIComponent(new URL(specifier, `file://${encodeURI(importer)}`).pathname)
+
+    return revision()?.has(file) === true ? file : null
+  },
+  load: (id: string) => {
+    const from = revision()
+
+    return from?.has(id) === true ? from.textOf(id) : null
+  },
+})
 
 /**
  * `plugins.imports: 'closure'`: plugin files loaded through Vite's server-side module runner, so a plugin's relative
@@ -69,7 +97,9 @@ export const makeModuleGraph = Effect.fn('module graph make')(function* (
     // The host already watches every source, and its hash decides what reloads: a second watcher would only race it.
     server: { middlewareMode: true, watch: null },
   }
-  const configuration = options.externalPackages === true ? { ...shared, configFile: false as const, ssr: { external: true as const } } : shared
+  const plugins = options.revision === undefined ? [] : [fromRevision(options.revision)]
+  const configuration =
+    options.externalPackages === true ? { ...shared, plugins, configFile: false as const, ssr: { external: true as const } } : { ...shared, plugins }
   const vite = yield* Effect.tryPromise({
     try: () => import('vite'),
     catch: failure =>

@@ -3,7 +3,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Host, testOwnerLoss, titleProcess } from '@notrecode/host'
+import { HeavyRuns, Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import {
   ConfigStores,
   LocalSignIn,
@@ -54,6 +54,8 @@ export interface ServeOptions {
   readonly opener?: BrowserOpener
   /** `--hot` / `--no-hot`: a built-in plugin's source saved in this checkout reloads in this server. Default: a source checkout has it on (`hot-plugins.ts`). */
   readonly hot?: boolean | undefined
+  /** `--pinned`: this process stays on the revision it started from (`../main.ts` fixed it before anything loaded), and its updates tell it what changed. */
+  readonly pinned?: boolean | undefined
   /** `--profile`: the user profile this server boots with (`serve install` writes it into the unit). */
   readonly profile?: string | undefined
 }
@@ -434,7 +436,15 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  */
 const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   const opener = options.opener ?? browserOpen.open
-  const hot = hotEnabled({ flag: options.hot, source: globalThis.NOTRE_BUILD_ID === undefined })
+  const source = globalThis.NOTRE_BUILD_ID === undefined
+  const hot = hotEnabled({ flag: options.hot, source })
+  const pinned = options.pinned === true
+  if (pinned && !source)
+    return yield* cliErrors.failure(
+      'notre serve --pinned runs a source checkout, and this is a built command, which no update changes while it runs',
+      'Leave --pinned out, or start the server from the checkout: node apps/cli/src/main.ts serve --pinned',
+      'config_invalid',
+    )
   const profile = Option.getOrElse(
     yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>())),
     () => options.profile,
@@ -530,7 +540,34 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           yield* Effect.forkChild(exposedManifest.follow(kernel))
           // Under --hot the web UI is rebuilt on save, by the server holding the address only: a handed-off one stops its
           // watcher, so two builds never write the served directory at once.
-          if (hot)
+          // A pinned server follows updates, not saves: it builds the page once per update.
+          const handedOff = Ref.get(draining).pipe(Effect.repeat({ until: gone => gone, schedule: Schedule.spaced('200 millis') }))
+          if (pinned)
+            yield* Effect.forkChild(
+              Effect.gen(function* () {
+                const { hotCover, hotServes, hotUpdate } = yield* Runtime
+                const { env } = yield* Host
+                const { watchWebUpdates } = yield* Effect.promise(() => import('../web-updates.ts'))
+                const { makeWebBuildNews } = yield* Effect.promise(() => import('../web-build-news.ts'))
+                const report = (line: string) => Effect.logWarning(line)
+                yield* Effect.raceFirst(
+                  watchWebUpdates({
+                    news: yield* makeWebBuildNews({ kernel, report, update: hotUpdate }),
+                    report,
+                    cover: hotCover,
+                    serves: hotServes,
+                    home: prepared.home,
+                    memoryShort: Effect.flatMap(env, current => HeavyRuns.read({ env: current })).pipe(
+                      Effect.map(read => read.machine.pressure),
+                      // Unknown is not short: the build still waits its turn among the heavy runs.
+                      Effect.orElseSucceed(() => false),
+                    ),
+                  }),
+                  handedOff,
+                )
+              }).pipe(Effect.catchCause(cause => Effect.logWarning('hot: the web page does not follow updates; restart notre serve', cause))),
+            )
+          if (hot && !pinned)
             yield* Effect.forkChild(
               Effect.raceFirst(
                 (yield* Effect.promise(() => import('../hot-web.ts'))).watchHotWeb({
@@ -539,7 +576,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
                   update: (yield* Runtime).hotUpdate,
                   cover: (yield* Runtime).hotCover,
                 }),
-                Ref.get(draining).pipe(Effect.repeat({ until: handedOff => handedOff, schedule: Schedule.spaced('200 millis') })),
+                handedOff,
               ),
             )
           const out = yield* Output
@@ -591,7 +628,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           const shownUrl = reachableUrl({ url: running.url, lanOrigins })
           yield* announceEndpoints({ out, url: shownUrl, wsUrl: reachableUrl({ url: running.wsUrl, lanOrigins }) })
           if (!(yield* CliSettings).json) for (const origin of lanOrigins) yield* out.line(`lan     ${origin}`)
-          // `--hot` rebuilds the page on save, so its stamp is the last full build's and says nothing.
+          // A hot server builds the page itself, on each save or each update.
           if (!hot) yield* staleWebBuild({ out, version: servedVersion })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
           titleProcess(serveTitle(running.url))
