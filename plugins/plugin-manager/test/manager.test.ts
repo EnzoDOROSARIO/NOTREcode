@@ -271,6 +271,39 @@ export default definePlugin({
   )
 
   it.live(
+    'plugins configured and switched at the same moment all stay saved',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* installFixture(source)
+            yield* Effect.all(
+              [
+                kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: 'hey' } }),
+                kernel.invoke(pluginsConfigure, { id: 'runs', config: { pollIntervalMillis: 750 } }),
+                kernel.invoke(pluginsConfigure, { id: 'budgets', config: { operations: [], budgets: [] } }),
+                kernel.invoke(pluginsDisable, { id: 'tracing' }),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            const { plugins } = yield* readJson(path.join(dirs.home, 'config.json'))
+            assert.deepInclude(plugins.installed.greeter, { config: { greeting: 'hey' } })
+            assert.deepInclude(plugins.builtin.runs, { config: { pollIntervalMillis: 750 } })
+            assert.deepInclude(plugins.builtin.budgets, { config: { operations: [], budgets: [] } })
+            assert.deepInclude(plugins.builtin.tracing, { enabled: false })
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'configure validates against the plugin Schema with paths and hints, then applies live',
     () =>
       Effect.gen(function* () {
