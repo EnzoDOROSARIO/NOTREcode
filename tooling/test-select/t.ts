@@ -1,16 +1,22 @@
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { Array, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Array, Config, Console, Effect, FileSystem, Layer, Option, Path, Ref, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Selection } from '@notrecode/project-checks/contracts'
 import { budgeted, TestShards } from '@notrecode/project-checks/test-budget'
-import { type FileTrace, select, TestSelectCore, TestSelectFailed, traceOf } from '@notrecode/project-checks/test-select'
+import { type FileTrace, select, TestSelectCore, traceOf } from '@notrecode/project-checks/test-select'
 import { FanInGraph, type ImportGraph } from '../fan-in/graph.ts'
+import { configuredWorkers } from '../test-remote/configured.ts'
+import { detached } from '../test-remote/detached-main.ts'
+import { newestParts, type PartReport } from '../test-remote/detached.ts'
+import { allowLocalFrom, queuedRuns } from '../test-remote/route.ts'
 import { FleetMap } from './fleet-map.ts'
 
 /**
- * `node --run t [-- files]`: the tests of the edit in hand, in one plain Vitest run. With files it runs those; without, it
+ * `node --run t [-- files]`: the tests of the edit in hand, on the fleet's hosts when this machine has some configured and
+ * in one plain Vitest run here when it has none, with the same last line either way. With files it runs those; without, it
  * asks the selector (`plugins/project-checks/src/test-select.ts`) which unit files the edit affects, from the fleet's test
  * map (`fleet-map.ts`). It differs from `node --run test:select -- --run`, which answers for a landing: the tree guards
  * stay with the gate, a large answer is cut to the closest files instead of run whole, and the last line and the exit
@@ -19,14 +25,18 @@ import { FleetMap } from './fleet-map.ts'
 
 /** Exit codes beside Vitest's own: `partial` is green so far, but something affected did not run, or nothing ran. */
 const exits = { usage: 2, partial: 3, queued: 75 } as const
+/** `test:remote`'s code for hosts that stopped answering before they gave a verdict. */
+const unheard = 75
 
 const usage = [
-  'node --run t [-- <test file or folder>...] [--base <rev>] [--budget <seconds>]',
+  'node --run t [-- <test file or folder>...] [--base <rev>] [--budget <seconds>] [--allow-local]',
   '',
   'Runs the named unit test files, or the ones your edit affects when none is named.',
+  'They run on the fleet workers this machine has configured, on whichever starts them first; with none configured, here.',
   '',
   '--base <rev>   read the edit against <rev> (default: `@-` in a jj workspace, `HEAD` in a git checkout)',
   '--budget <s>   how much recorded test time to run, closest files first (default 20; each file counts 1 s more)',
+  '--allow-local  run them on this machine although it has fleet workers (or NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
   '',
   'Exit codes: 0 everything asked for ran and passed; 1 a test failed; 2 bad usage; 3 what ran passed, but not',
   'everything affected ran (or nothing did): never a full pass; 75 queued behind other heavy work, nothing ran.',
@@ -38,10 +48,16 @@ class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { messag
   override readonly [Runtime.errorReported] = false
 }
 
+/** No host ran the files; the hint says what to do. */
+class FleetUnavailable extends Schema.TaggedError<FleetUnavailable>()('FleetUnavailable', { message: Schema.String, hint: Schema.String }) {
+  override readonly [Runtime.errorReported] = false
+}
+
 interface Request {
   readonly files: ReadonlyArray<string>
   readonly base: string | undefined
   readonly budgetSeconds: number
+  readonly allowLocal: boolean
   readonly help: boolean
 }
 
@@ -49,12 +65,14 @@ const parse = Effect.fn('t arguments')(function* (args: ReadonlyArray<string>) {
   const files: Array<string> = []
   let base: string | undefined
   let budgetSeconds = 20
+  let allowLocal = false
   let help = false
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? ''
     const value = args[index + 1]
     const refused = (message: string) => new UsageError({ message: `t: ${message}`, hint: 'Run `node --run t -- --help` for what it takes.' })
     if (arg === '--help') help = true
+    else if (arg === '--allow-local') allowLocal = true
     else if (arg === '--base') {
       if (value === undefined) return yield* refused('--base needs a revision')
       base = value
@@ -68,7 +86,7 @@ const parse = Effect.fn('t arguments')(function* (args: ReadonlyArray<string>) {
     else files.push(arg)
   }
 
-  return { files, base, budgetSeconds, help } satisfies Request
+  return { files, base, budgetSeconds, allowLocal, help } satisfies Request
 })
 
 const isSystem = (file: string) => file.endsWith('.system.test.ts')
@@ -294,6 +312,32 @@ const vitest = Effect.fn('t run')(function* (input: { readonly root: string; rea
   )
 })
 
+/** What the hosts reported, as the one Vitest run it stands for: a file counts once, from the newest time it was sent. */
+const ranOn = (exit: number, reports: ReadonlyArray<PartReport>): Ran => {
+  const finished = new Map(
+    newestParts(reports).flatMap(part => part.results.flatMap(result => (result.state === 'started' ? [] : [[result.file, result] as const]))),
+  )
+  const sum = (of: 'passed' | 'failed' | 'skipped') => [...finished.values()].reduce((total, result) => total + (result[of] ?? 0), 0)
+  const [passed, failed] = [sum('passed'), sum('failed')]
+
+  return { exit, files: [...finished.keys()], passed, failed, total: passed + failed + sum('skipped') }
+}
+
+/** The same files on the hosts' queue: the working copy travels, the output comes back while they run. */
+const fleet = Effect.fn('t fleet run')(function* (input: { readonly root: string; readonly files: ReadonlyArray<string> }) {
+  const heard = yield* Ref.make<ReadonlyArray<Ran>>([])
+  const seconds = Object.fromEntries(yield* recordedSeconds(input.root))
+  const code = yield* detached({
+    runs: queuedRuns({ project: 'unit', typecheck: false, files: input.files }, seconds),
+    // Each run has its own attempts, so the newest is picked inside one run and never across two.
+    heard: reports => Ref.update(heard, all => [...all, ranOn(0, reports)]),
+  }).pipe(Effect.scoped)
+  const all = yield* Ref.get(heard)
+  const sum = (of: 'passed' | 'failed' | 'total') => all.reduce((total, ran) => total + ran[of], 0)
+
+  return { exit: code, files: all.flatMap(ran => ran.files), passed: sum('passed'), failed: sum('failed'), total: sum('total') } satisfies Ran
+})
+
 const some = (files: ReadonlyArray<string>) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${String(files.length - 5)} more` : ''}`
 const count = (amount: number, noun: string) => `${amount.toLocaleString('en-US')} ${noun}${amount === 1 ? '' : 's'}`
 
@@ -343,6 +387,7 @@ export class AffectedTests {
   static readonly readersOf = readersOf
   static readonly gateFilesIn = gateFilesIn
   static readonly verdictOf = verdictOf
+  static readonly ranOn = ranOn
 }
 
 const program = Effect.gen(function* () {
@@ -351,6 +396,10 @@ const program = Effect.gen(function* () {
   if (request.help) return yield* Console.log(usage)
   const root = path.resolve(import.meta.dirname, '../..')
   const host = yield* Host
+  const allowed = yield* Config.String('NOTRECODE_TEST_REMOTE_ALLOW_LOCAL').pipe(Config.withDefault(''))
+  const { parsed } = yield* configuredWorkers(root)
+  // A worker list nobody can read is refused by the fleet run, with what to change: it is never a reason to run here.
+  const onFleet = parsed._tag !== 'Unconfigured' && !allowLocalFrom({ flag: request.allowLocal, env: allowed })
   const finish = (verdict: Verdict) => Effect.andThen(Console.log(verdict.line), host.setExitCode(verdict.exit))
   const named = Array.isReadonlyArrayNonEmpty(request.files)
   if (!named) {
@@ -364,13 +413,13 @@ const program = Effect.gen(function* () {
       })
 
     yield* Console.log(`t: ${guardsLine(plan.tree ?? [])}`)
-    return yield* finish(yield* execute(root, plan))
+    return yield* finish(yield* execute(root, plan, onFleet))
   }
 
-  return yield* finish(yield* execute(root, yield* planNamed({ root, files: request.files })))
+  return yield* finish(yield* execute(root, yield* planNamed({ root, files: request.files }), onFleet))
 })
 
-const execute = Effect.fn('t execute')(function* (root: string, plan: Plan) {
+const execute = Effect.fn('t execute')(function* (root: string, plan: Plan, onFleet: boolean) {
   if (Array.isReadonlyArrayEmpty(plan.files)) {
     const affected = plan.left.length === 0 && plan.system.length === 0 && plan.unsure === undefined
     // An answer from the whole map that names no test is an answer; every other empty run left something open.
@@ -381,17 +430,27 @@ const execute = Effect.fn('t execute')(function* (root: string, plan: Plan) {
     `t: running ${count(plan.files.length, 'unit file')}${plan.left.length > 0 ? `, the closest of ${String(plan.files.length + plan.left.length)} affected` : ''}`,
   )
 
-  return verdictOf(plan, yield* FleetMap.keepingRows(root, vitest({ root, files: plan.files })))
+  if (!onFleet) return verdictOf(plan, yield* FleetMap.keepingRows(root, vitest({ root, files: plan.files })))
+  const ran = yield* fleet({ root, files: plan.files })
+  if (ran.exit === unheard)
+    return { exit: exits.partial, line: 't: NOT KNOWN: the hosts stopped answering before the run ended. The same command again joins it' }
+
+  return verdictOf(plan, ran)
 })
 
-/** One line naming what went wrong, one naming the recovery; both errors report themselves, so the runtime prints once. */
-const reported = (error: TestSelectFailed | UsageError) => Effect.andThen(Console.error(`${error.message}\n${error.hint}`), Effect.fail(error))
+/** One line naming what went wrong, one naming the recovery; the errors report themselves, so the runtime prints once. */
+const reported = <E extends { readonly message: string; readonly hint: string }>(error: E) =>
+  Effect.andThen(Console.error(`${error.message}\n${error.hint}`), Effect.fail(error))
 
 if (import.meta.main)
   NodeRuntime.runMain(
     program.pipe(
       Effect.catchTag('TestSelectFailed', reported),
       Effect.catchTag('UsageError', reported),
-      Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode)),
+      Effect.catchTag('DetachedFailure', error => reported(new FleetUnavailable({ message: `t: ${error.message}`, hint: error.hint }))),
+      Effect.catchTag('NoHostTakesIt', error =>
+        reported(new FleetUnavailable({ message: `t: ${error.message}`, hint: `${error.hint}\nTo run them on this machine: node --run t -- --allow-local` })),
+      ),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode, NodeCrypto.layerDigest)),
     ),
   )

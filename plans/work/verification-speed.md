@@ -207,6 +207,42 @@ refused landing does run again**: line 3242 had one red step, `regen`, and its r
 cache; 3255 → 3256, a one-file fix, ran about 140 unit files (340 s) and 30 system files (286 s) again. Open: passes made on another host than the one that asks, and
 system files, which are never stored.
 
+### An agent's own run on the fleet (2026-12-23)
+
+The owner's bar: a fleet command feels like a local one, first output under 1 s, verdict within 1 s of a local run. Where the time went, _measured_ from
+93 client logs and the hosts' own run records (cachyos / m1 / emi-wsl, unit runs of one file, n = 98 / 68 / 33):
+
+| Phase | p50 | p90 |
+| --- | --- | --- |
+| Snapshot of the working copy (git) | 1.1 s | 5.7 s |
+| Asking the hosts | 0.67 s | 0.98 s |
+| Sending the run | 0.51 s | 0.76 s |
+| **Waiting in the host's queue** | **48 / 34 / 6 s** | **496 / 424 / 152 s** |
+| Checkout and packages | 1.3 / 1.1 / 0.5 s | 5.8 / 2.2 / 1.8 s |
+| Vitest start to the first file | 5.3 / 1.9 / 3.8 s | 11.5 / 4.2 / 9.4 s |
+| The tests | 31 / 14 / 10 s | 110 / 39 / 32 s |
+
+The calling side, _measured_ on the M4 at load 19 to 23 on 2026-12-24: the client's own start is 0.7 to 4 s (`t --help`, 16 runs), most of it
+loading Effect's modules; Node's compile cache made it slower in 5 pairs (2.1 to 2.4 s against 1.6 to 2.6 s). A call on the kept ssh connection takes
+170 to 204 ms, no more than a local `ssh -O check`, so what is left is starting `ssh` here; a round trip inside an open session takes 12 to 36 ms.
+The bench read a new connection against the kept one as
+348 / 120 ms on cachyos, 389 / 120 ms on emi-wsl and 470 / 143 ms on m1 (median of 5). An earlier run of 7 that alternated the two while the Mac
+was busier read 292 / 399, 415 / 299 and 645 / 526 ms, so the gain shrinks under load. One real `t` of two files: first line after 4.4 s, first test output after 11.2 s, verdict after 27.2 s, of which 14.4 s are the tests.
+**The 1 s target is not met.** `verification/bench/fleet-command` measures both ends.
+
+| Change | Status | Result |
+| --- | --- | --- |
+| A host says how long a run would wait there; the client compares those seconds instead of 20 s per queued run | built, 2026-12-23 | not measured yet |
+| A run that still waits moves to a host that would start it at least 5 s sooner | built, 2026-12-23 | not measured yet |
+| One shared ssh connection per host | built, 2026-12-23 | 0.2 to 0.3 s a call in the bench, less or none under heavier load |
+| Output while the run runs; Ctrl-C at a terminal stops the hosts | built, 2026-12-23 | the first test line no longer waits for the end |
+| `node --run t` uses the fleet where workers are configured | built, 2026-12-23 | not measured yet |
+| The client as one bundled file | `OPEN` | loading fell from about 0.8 s to 0.2 to 0.4 s, but that bundle ran the wrong entry (`import.meta.main`), so this is a hint, _estimate_ |
+| One open ssh session per command instead of one `ssh` per call | `OPEN` | about 0.2 s per call after the first, three calls a run, _estimate_ |
+| A warm Vitest per lane | `OPEN` | at most the 1.9 to 5.3 s start; state can leak between runs, so it needs a fresh module graph per file first |
+| A faster snapshot | `OPEN` | 1.1 s p50, 5.7 s p90; `git add -A` over the whole tree is the likely part, _estimate_ |
+| Emilie's M2 as a worker in its allowed hours | `OPEN` | waits for the roster's allowed hours; the client then leaves it out as it does a paused host |
+
 ## 7. Where to attack it
 
 | Attack | Our answer today | What would prove us wrong |

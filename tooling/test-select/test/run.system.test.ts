@@ -221,7 +221,8 @@ const build = Effect.gen(function* () {
       command: 'node',
       args: [path.join(root, 'tooling/test-select/t.ts'), ...args],
       cwd: root,
-      env: { CI: '1', NO_COLOR: '1', NOTRECODE_TEST_MAP: from },
+      // Vitest here is the claim: a machine with fleet workers would send the fixture to them.
+      env: { CI: '1', NO_COLOR: '1', NOTRECODE_TEST_MAP: from, NOTRECODE_TEST_REMOTE_ALLOW_LOCAL: '1' },
       timeout: '120 seconds',
     })
   return { root, path: (relative: string) => path.join(root, relative), write, record, entry, marker, publish, forget, t }

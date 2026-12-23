@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { FanInGraph } from '../../fan-in/graph.ts'
+import { parseReport } from '../../test-remote/detached.ts'
 import { FleetMap } from '../fleet-map.ts'
 import { AffectedTests, type Plan, type Ran } from '../t.ts'
 
-const { gateFilesIn, readersOf, verdictOf } = AffectedTests
+const { gateFilesIn, ranOn, readersOf, verdictOf } = AffectedTests
 
 const plan = (over: Partial<Plan> = {}): Plan => ({ files: ['a.test.ts', 'b.test.ts'], left: [], system: [], ...over })
 const ran = (over: Partial<Ran> = {}): Ran => ({ exit: 0, files: ['a.test.ts', 'b.test.ts'], passed: 5, failed: 0, total: 5, ...over })
@@ -52,6 +53,31 @@ describe('the verdict of node --run t', () => {
 
   it('passes the queue answer on: 75, nothing ran', () => {
     expect(verdictOf(plan(), ran({ exit: 75, files: [], passed: 0, total: 0 })).exit).toBe(75)
+  })
+})
+
+describe('a run on the hosts', () => {
+  const file = (name: string, counts: { readonly state?: string; readonly passed?: number; readonly skipped?: number }) =>
+    `@@notre-file ${JSON.stringify({ file: name, state: 'passed', at: 1, ...counts })}`
+  const part = (host: string, attempt: number, lines: ReadonlyArray<string>) =>
+    parseReport(host, ['state done', 'rc 0', `attempt ${String(attempt)}`, ...lines].join('\n'))
+
+  it('reads as the one Vitest run it stands for, over every host', () => {
+    const reports = [
+      part('one', 1, [file('a.test.ts', { passed: 3, skipped: 1 })]),
+      part('two', 1, [file('b.test.ts', { state: 'started' }), file('b.test.ts', { passed: 2 })]),
+    ]
+    expect(verdictOf(plan(), ranOn(0, reports)).line).toBe('t: PASS: 2 files, 5 tests passed, 1 skipped')
+  })
+
+  it('does not pass for a file that only started, and counts no earlier attempt', () => {
+    const reports = [
+      part('old', 1, [file('b.test.ts', { passed: 2 })]),
+      part('one', 2, [file('a.test.ts', { passed: 3 }), file('b.test.ts', { state: 'started' })]),
+    ]
+    const verdict = verdictOf(plan(), ranOn(0, reports))
+    expect(verdict.exit).toBe(3)
+    expect(verdict.line).toContain('b.test.ts')
   })
 })
 

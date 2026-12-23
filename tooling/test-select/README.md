@@ -220,8 +220,12 @@ node --run t -- plugins/usage/test/usage-sort.test.ts   # these files or folders
 node --run t -- --base 'fork_point(@ | main@origin)'    # your whole stack instead of the last revision
 ```
 
-`t.ts` asks the same selector as everything below, and differs from a landing's run in three ways:
+`t.ts` asks the same selector as everything below, and differs from a landing's run in four ways:
 
+- **It runs on the fleet** when this machine has fleet workers configured: the working copy travels as in
+  [`test:remote`](../test-remote/README.md#a-run-that-outlives-its-caller), the output comes back while the tests run, and the last line is the same as
+  here. The same files on the same tree take the answer they already have. `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`
+  runs them here. With no worker configured (CI, a fleet host) they run here. Only a run here adds to this checkout's own record.
 - **It brings the map.** `fleet-map.ts` copies the map main-check keeps on the landers (`~/fleet/test-map`) from the first
   configured fleet worker that answers, asks again after an hour, and prints which commit it is from and how old it is.
   `NOTRECODE_TEST_MAP` names another place: a folder, or `<ssh target>:<folder>`. With no map it says why and follows the

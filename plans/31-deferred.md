@@ -1192,3 +1192,10 @@ From [research/chord-comparison-2026-12-22.md](../research/chord-comparison-2026
 | A cap on how many workers one test shard may lose | DEFERRED | It ends on the coordinator's own machine today. The scheduler cannot tell a shard that killed its worker from a worker that was drained, so a plain cap would fail runs that pass now.                            |
 | `shell.run` says when a command only reads        | DEFERRED | After a crash a harmless command is reported as cut off instead of run again, which costs one model step. Needs a reliable way to know.                                                                           |
 | Rehearsing a plugin edit on recent real inputs    | DEFERRED | Two models proposed it unprompted: run the candidate on the last inputs from the journal, record its writes instead of doing them, and show the agent the difference. Needs recorded inputs with secrets removed. |
+## Fleet runs that feel local (2026-12-23)
+
+| Item                                           | Status   | Why                                                                                                                                                | Date       |
+| ---------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| A warm Vitest kept in each lane                | DEFERRED | It saves at most the 1.9 to 5.3 s a run needs to its first file, and state may leak between runs. The queue wait was ten times that and went first | 2026-12-23 |
+| Emilie's M2 as a test host                     | DEFERRED | It may work only from 00:00 to 08:00, and the roster's allowed hours have not landed. Without them a run could start there in the day              | 2026-12-23 |
+| A run sent with `submit` moves to a freer host | DEFERRED | No client is left to look, and the hosts do not know each other                                                                                    | 2026-12-23 |
