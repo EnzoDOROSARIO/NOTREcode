@@ -970,6 +970,7 @@ export const runExternalProcess = <E>(
               cwd: request.cwd,
               env: { ...environment, PWD: request.cwd },
               owner: { home: keeper.home, pid: host.pid },
+              ...(request.mcpGateway?.http === undefined ? {} : { mcp: request.mcpGateway.http.url }),
               attachTimeoutMs: keeper.attachTimeoutMs,
               listenTimeoutMs: keeper.attachTimeoutMs,
               cleanup: [...keeper.cleanup],

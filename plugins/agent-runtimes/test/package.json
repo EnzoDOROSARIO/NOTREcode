@@ -12,6 +12,7 @@
     "@notrecode/inbox": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",

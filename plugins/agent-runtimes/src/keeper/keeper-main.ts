@@ -10,6 +10,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Layer,
   Option,
   Path,
   PlatformError,
@@ -23,6 +24,7 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
+import { HttpServer } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import type { Socket } from 'effect/socket'
 import {
@@ -90,6 +92,28 @@ interface Ended {
   readonly signal: string | null
 }
 
+/**
+ * The CLI's own NOTREcode address (`KeeperSpec.mcp`), open until the keeper leaves. Loaded only by a keeper whose CLI
+ * speaks to the server over HTTP. One that cannot open it leaves the CLI the server's address, as before.
+ */
+const serveMcpAddress = Effect.fn('keeper mcp address')(
+  function* (options: { readonly home: string; readonly launched: string }) {
+    const [{ forwardHttp }, { makeNodeHttpServer }, NodeHttpClient] = yield* Effect.promise(() =>
+      Promise.all([import('@notrecode/mcp/forward-http'), import('@notrecode/transport/node-server'), import('@effect/platform-node/NodeHttpClient')]),
+    )
+    // A connection per request: one kept from the last server would fail after the request left, when nobody can tell
+    // whether it ran.
+    const client = yield* Layer.build(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false }))
+    const app = yield* forwardHttp(options).pipe(Effect.provideContext(client))
+    const server = yield* makeNodeHttpServer({ host: '127.0.0.1', port: 0 })
+    yield* server.serve(app)
+
+    return `${HttpServer.formatAddress(server.address)}/mcp`
+  },
+  Effect.catchCause(cause => Effect.as(Effect.logWarning('the keeper could not open its MCP address', { cause: String(cause) }), undefined)),
+  Effect.map(Option.fromUndefinedOr),
+)
+
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -138,11 +162,12 @@ const program = Effect.gen(function* () {
       )
 
   const spawnCli = Effect.gen(function* () {
+    const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home, launched: spec.mcp })
     const child = yield* spawner.spawn(
       yield* LaunchPriority.launch({
         priority: spec.launchPriority,
         binary: spec.binary,
-        args: spec.args,
+        args: Option.match(ownAddress, { onNone: () => spec.args, onSome: url => spec.args.map(arg => arg.replaceAll(spec.mcp ?? url, url)) }),
         options: {
           cwd: spec.cwd,
           env: spec.env,

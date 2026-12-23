@@ -1,0 +1,287 @@
+import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Queue, Schema, Scope, Stream } from 'effect'
+import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
+import { forwardHttp, type ForwardHttpOptions } from '../src/forward-http.ts'
+import { forwardedCallerHeader } from '../src/forward.ts'
+import { makeHttpApp, mcpPlugin } from '../src/index.ts'
+import { journalPlugin } from './fixtures/journal.ts'
+import { services } from './harness.ts'
+
+/**
+ * The address a session keeps, in front of real MCP endpoints that stop and come back on another port. Every wait is on
+ * a signal: a call "waits for the server" once the forwarder read the home's record again after its connection was refused.
+ */
+
+const token = 'test-token-owner'
+const guest = 'test-token-guest'
+const owner = { id: 'owner', kind: 'human' as const }
+const tokens = layerStaticTokens(
+  new Map([
+    [token, { participant: owner, scope: {}, owner: true }],
+    [guest, { participant: { id: 'guest', kind: 'human' as const }, scope: {} }],
+  ]),
+)
+
+const Message = Schema.Struct({
+  id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String, Schema.Null])),
+  method: Schema.optionalKey(Schema.String),
+  result: Schema.optionalKey(
+    Schema.Struct({
+      isError: Schema.optionalKey(Schema.Boolean),
+      content: Schema.optionalKey(Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) }))),
+      tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
+    }),
+  ),
+  error: Schema.optionalKey(Schema.Struct({ message: Schema.String })),
+})
+type Message = typeof Message.Type
+const decodeMessage = Schema.decodeUnknownSync(Schema.fromJsonString(Message))
+const messagesIn = (text: string): ReadonlyArray<Message> =>
+  text.trimStart().startsWith('{')
+    ? [decodeMessage(text)]
+    : text
+        .split('\n')
+        .filter(line => line.startsWith('data:') && line.length > 6)
+        .map(line => decodeMessage(line.slice(5)))
+
+const textOf = (message: Message | undefined) => message?.result?.content?.map(part => part.text).join('') ?? ''
+
+/** One home, the forwarder in front of it, and servers that come and go. */
+const installation = (options: Partial<ForwardHttpOptions> = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'forward-http-' })
+    const served = path.join(home, 'servers', 'served.json')
+    yield* fs.makeDirectory(path.dirname(served))
+    yield* fs.makeDirectory(path.join(home, 'secrets'))
+    yield* fs.writeFileString(path.join(home, 'secrets', 'SERVER_OWNER'), token)
+
+    /** Offered on every read of the home's record: one read per attempt to reach the server. */
+    const looked = yield* Queue.sliding<void>(1)
+    const watched: FileSystem.FileSystem = {
+      ...fs,
+      readFileString: (file, encoding) => Effect.andThen(file === served ? Queue.offer(looked, undefined) : Effect.void, fs.readFileString(file, encoding)),
+    }
+    /** Two more attempts were made, so the one before the last was refused. */
+    const waiting = Queue.clear(looked).pipe(Effect.andThen(Queue.take(looked)), Effect.andThen(Queue.take(looked)))
+
+    const start = (plugin: ReturnType<typeof journalPlugin>) =>
+      Effect.gen(function* () {
+        const scope = yield* Effect.acquireRelease(Scope.make(), each => Scope.close(each, Exit.void))
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false, callerWrites: 'guards' }), plugin])
+          const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
+          const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: '1 millis' })
+          yield* server.serve(app)
+          yield* fs.writeFileString(served, JSON.stringify({ url: HttpServer.formatAddress(server.address) }))
+        }).pipe(Scope.provide(scope))
+
+        return { stop: Scope.close(scope, Exit.void) }
+      })
+
+    /** Another session's forwarder on the same home. */
+    const session = Effect.gen(function* () {
+      const app = yield* forwardHttp({ home, launched: 'http://127.0.0.1:1/mcp', keptAfter: '1 millis', ...options }).pipe(
+        Effect.provideService(FileSystem.FileSystem, watched),
+      )
+      const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: '1 millis' })
+      yield* server.serve(app)
+      const url = `${HttpServer.formatAddress(server.address)}/mcp`
+      const client = yield* HttpClient.HttpClient
+
+      const send = (id: number, method: string, params: Record<string, Schema.Json> = {}, bearer = token, claim?: string) =>
+        client.execute(
+          HttpClientRequest.post(url).pipe(
+            HttpClientRequest.setHeaders({
+              authorization: `Bearer ${bearer}`,
+              accept: 'application/json, text/event-stream',
+              'mcp-protocol-version': '2026-07-28',
+              'mcp-method': method,
+              ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}),
+              ...(claim === undefined ? {} : { [forwardedCallerHeader]: claim }),
+            }),
+            HttpClientRequest.bodyText(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id,
+                method,
+                params: {
+                  ...params,
+                  _meta: {
+                    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                    'io.modelcontextprotocol/clientInfo': { name: 'claude-code', version: '0' },
+                    'io.modelcontextprotocol/clientCapabilities': {},
+                  },
+                },
+              }),
+              'application/json',
+            ),
+          ),
+        )
+      const ask = (id: number, method: string, params: Record<string, Schema.Json> = {}, bearer = token, claim?: string) =>
+        Effect.gen(function* () {
+          const response = yield* send(id, method, params, bearer, claim)
+          const messages = messagesIn(yield* response.text)
+
+          return { status: response.status, message: messages.find(each => each.method === undefined) }
+        })
+      return { send, ask, call: (id: number, name: string) => Effect.map(ask(id, 'tools/call', { name, arguments: {} }), each => each.message) }
+    })
+
+    return { fs, answers: path.join(home, 'cache', 'mcp-answers.json'), waiting, start, session }
+  })
+
+const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>> | HttpClient.HttpClient | Scope.Scope>) =>
+  effect.pipe(Effect.scoped, Effect.provide(Layer.merge(services(), NodeHttpClient.layerNodeHttpOptions({ keepAlive: false }))))
+
+const says = (text: string) => journalPlugin({ read: Effect.succeed(text), write: Effect.succeed(text) })
+
+describe('the MCP address a session keeps', () => {
+  it.live('a call made while no server runs waits, and the next server runs it once at its new address', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        const first = yield* home.start(says('first'))
+        assert.strictEqual(textOf(yield* session.call(1, 'journal.read')), '"first"')
+        yield* first.stop
+        let written = 0
+        const pending = yield* Effect.forkChild(session.call(2, 'journal.write'))
+        yield* home.waiting
+        yield* home.start(journalPlugin({ read: Effect.succeed('second'), write: Effect.sync(() => `write ${++written}`) }))
+        assert.strictEqual(textOf(yield* Fiber.join(pending)), '"write 1"')
+        assert.strictEqual(written, 1)
+      }),
+    ),
+  )
+
+  it.live('a write whose server stopped under it is never sent again, and says that it may have happened', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        let written = 0
+        const running = yield* Deferred.make<void>()
+        const write = Effect.suspend(() => {
+          written += 1
+          return Effect.andThen(Deferred.succeed(running, undefined), Effect.never)
+        })
+        const first = yield* home.start(journalPlugin({ read: Effect.succeed('first'), write }))
+        yield* session.ask(1, 'tools/list')
+        const pending = yield* Effect.forkChild(session.call(2, 'journal.write'))
+        yield* Deferred.await(running)
+        yield* first.stop
+        yield* home.start(journalPlugin({ read: Effect.succeed('second'), write: Effect.sync(() => `write ${++written}`) }))
+        const answer = yield* Fiber.join(pending)
+        assert.isTrue(answer?.result?.isError)
+        assert.include(textOf(answer), 'It was not sent again')
+        assert.strictEqual(textOf(yield* session.call(3, 'journal.read')), '"second"')
+        assert.strictEqual(written, 1)
+      }),
+    ),
+  )
+
+  it.live('a read whose server stopped under it is asked again of the next one', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        const running = yield* Deferred.make<void>()
+        const read = Effect.andThen(Deferred.succeed(running, undefined), Effect.never)
+        const first = yield* home.start(journalPlugin({ read, write: Effect.succeed('') }))
+        yield* session.ask(1, 'tools/list')
+        const pending = yield* Effect.forkChild(session.call(2, 'journal.read'))
+        yield* Deferred.await(running)
+        yield* first.stop
+        yield* home.start(says('second'))
+        assert.strictEqual(textOf(yield* Fiber.join(pending)), '"second"')
+      }),
+    ),
+  )
+
+  it.live('a call no server takes in time says that it changed nothing and to call again', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation({ callWait: '300 millis' })
+        const session = yield* home.session
+        const answer = yield* session.call(1, 'journal.write')
+        assert.isTrue(answer?.result?.isError)
+        assert.include(textOf(answer), 'never sent and changed nothing')
+        assert.include(textOf(answer), 'call it again')
+      }),
+    ),
+  )
+
+  it.live("a session that starts while no server runs lists the last server's tools, on the owner's token only", () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation({ wait: '300 millis' })
+        const earlier = yield* home.session
+        const claim = (thread: string, include?: string) =>
+          encodeURIComponent(JSON.stringify({ scope: { thread }, ...(include === undefined ? {} : { include: [include] }) }))
+        const first = yield* home.start(says('first'))
+        const listed = yield* earlier.ask(1, 'tools/list', {}, token, claim('one'))
+        const names = listed.message?.result?.tools?.map(tool => tool.name) ?? []
+        assert.includeMembers([...names], ['journal.read', 'journal.write'])
+        yield* first.stop
+        assert.notInclude(yield* home.fs.readFileString(home.answers), token)
+
+        const born = yield* home.session
+        const kept = yield* born.ask(7, 'tools/list', {}, token, claim('two'))
+        assert.strictEqual(kept.message?.id, 7)
+        assert.deepStrictEqual(
+          kept.message?.result?.tools?.map(tool => tool.name),
+          names,
+        )
+        assert.strictEqual((yield* born.ask(8, 'tools/list', {}, guest, claim('two'))).status, 503)
+        assert.strictEqual((yield* born.ask(9, 'tools/list', {}, token, claim('two', 'journal.read'))).status, 503)
+      }),
+    ),
+  )
+
+  it.live('the notification stream stays open across restarts and says that the tools may have changed', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation({ keepAlive: '50 millis' })
+        const session = yield* home.session
+        const first = yield* home.start(says('first'))
+        const seen = yield* Queue.unbounded<string>()
+        const response = yield* session.send(1, 'subscriptions/listen', { notifications: { toolsListChanged: true } })
+        yield* response.stream.pipe(
+          Stream.decodeText(),
+          Stream.runForEach(chunk =>
+            Queue.offerAll(
+              seen,
+              messagesIn(chunk).map(each => each.method ?? 'answer'),
+            ),
+          ),
+          Effect.ensuring(Queue.offer(seen, 'closed')),
+          Effect.forkScoped,
+        )
+        assert.strictEqual(yield* Queue.take(seen), 'notifications/subscriptions/acknowledged')
+        yield* first.stop
+        const second = yield* home.start(says('second'))
+        assert.strictEqual(yield* Queue.take(seen), 'notifications/tools/list_changed')
+        yield* second.stop
+        yield* home.start(says('third'))
+        assert.strictEqual(yield* Queue.take(seen), 'notifications/tools/list_changed')
+        assert.strictEqual(yield* Queue.size(seen), 0)
+      }),
+    ),
+  )
+
+  it.live('a server that refuses the token is believed at once', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        yield* home.start(says('first'))
+        assert.strictEqual((yield* session.ask(1, 'tools/list', {}, 'test-token-unknown')).status, 401)
+      }),
+    ),
+  )
+})

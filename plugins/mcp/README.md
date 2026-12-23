@@ -128,6 +128,11 @@ Runtime built-in `mcp` (on by default), configured under `plugins.builtin.mcp.co
 leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Streamable HTTP endpoint
 `notre serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens.
 
+Two pipes stand between an agent CLI and that endpoint, and both outlive a server: `notre mcp serve` on stdio
+([src/forward.ts](src/forward.ts)) and the address a keeper gives a Claude Code session
+([src/forward-http.ts](src/forward-http.ts)). They share one rule ([src/resend.ts](src/resend.ts)): a request that never
+reached a server is sent to the next one; one whose answer was lost is sent again only when it changes nothing.
+
 ## Tool surface: what a client's context pays
 
 Measured 2026-11-25 (`o200k_base` via js-tiktoken, fresh `NOTRECODE_HOME`): the flat `tools/list` was 259 tools,

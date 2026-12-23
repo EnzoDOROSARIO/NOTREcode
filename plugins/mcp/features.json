@@ -187,6 +187,51 @@
           "test": "another installation registers the served tools through its MCP client, with the token from a secret reference"
         }
       ]
+    },
+    {
+      "id": "tools-survive-restart",
+      "title": "An agent keeps its NOTREcode tools while the server restarts",
+      "summary": "A Claude Code session on the http gateway talks to an address its own keeper serves, which passes each call to whichever server runs now. A call made while none runs waits for the next one, then says that it was never sent. A call whose server died while it ran is repeated only when its tool only reads.",
+      "surfaces": ["agent", "mcp"],
+      "operations": [],
+      "settings": ["agent-runtimes.mcpGatewayTransport"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a call made while no server runs waits, and the next server runs it once at its new address"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a write whose server stopped under it is never sent again, and says that it may have happened"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a read whose server stopped under it is asked again of the next one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a call no server takes in time says that it changed nothing and to call again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a session that starts while no server runs lists the last server's tools, on the owner's token only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "the notification stream stays open across restarts and says that the tools may have changed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a server that refuses the token is believed at once"
+        }
+      ]
     }
   ]
 }

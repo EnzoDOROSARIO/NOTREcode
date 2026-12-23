@@ -32,6 +32,12 @@ export const KeeperSpec = Schema.Struct({
    */
   spool: Schema.String,
   owner: Owner,
+  /**
+   * The server's `/mcp` address in `args`. The keeper hands its CLI an address of its own instead, which passes on to
+   * whatever server the home runs and holds a request while none does (`@notrecode/mcp/forward-http`): the CLI keeps its tools
+   * across restarts, and has them when it starts during one.
+   */
+  mcp: Schema.optionalKey(Schema.String),
   /** How long the keeper waits for a server with nobody attached: then it stops the CLI and exits (golden rule 13). */
   attachTimeoutMs: Schema.Int,
   /** Directories the turn made for this CLI (pictures, an instructions scope); the keeper removes them when it exits. */

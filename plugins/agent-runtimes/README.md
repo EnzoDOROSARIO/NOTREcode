@@ -532,6 +532,15 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     `headersHelper` sends the owner token and the forwarder's claim (scope, include, exclude, core) when Claude Code
     connects. A session kept its tools across a full serve stop and start (throwaway home, 2026-12-20). With no serve
     record the turn stays on stdio. Codex and OpenCode stay on stdio.
+13. **That session keeps its tools whatever the server does.** Claude Code tries a server four times in about 7 s when it
+    starts and never again (measured on 2.1.354, 2026-12-23), so a session born during a restart had no NOTREcode tools
+    for its whole life. The turn's keeper therefore serves the address the CLI is given (127.0.0.1, a free port, for as
+    long as the keeper lives) and passes each request to the server `servers/served.json` names at that moment
+    ([forward-http.ts](../mcp/src/forward-http.ts)). While no server answers, a call waits up to 45 s for the next one
+    and then says that it was never sent; a session that starts then gets the last server's tool list. A call whose
+    server died while it ran is sent again only when its tool is marked read-only: any other answers that its result is
+    lost and that the agent should check first. A keeper that cannot listen leaves the server's own address in place.
+    Sessions started by an older build keep the server's address until they end.
 
 ## Tests
 

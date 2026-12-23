@@ -4,7 +4,7 @@
     {
       "id": "external-turn",
       "title": "A turn that runs through Claude Code or Codex",
-      "summary": "claude-code and codex are agents like any other: agent.run starts a durable agent.external.<id> run in the thread's workspace, the CLI's output becomes thread messages, and the CLI session id is stored so the next turn resumes it instead of resending the history. Several runtimes load side by side, each with its own run kind, and resume: false always starts a fresh CLI session.",
+      "summary": "claude-code and codex are agents like any other: agent.run starts a durable agent.external.<id> run in the thread's workspace, the CLI's output becomes thread messages, and the CLI session id is stored so the next turn resumes it instead of resending the history. Several runtimes load side by side, each with its own run kind, and resume: false always starts a fresh CLI session. On the http gateway the turn's keeper serves its NOTREcode tools' address, so they keep working after a restart.",
       "surfaces": ["agent", "server"],
       "operations": ["agent.run", "runs.body", "runs.kinds", "agents.list", "agents.get"],
       "settings": [],
@@ -33,6 +33,11 @@
           "kind": "system",
           "file": "plugins/agent-runtimes/test/external.system.test.ts",
           "test": "resume: false always starts a fresh CLI session"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/keeper-mcp.system.test.ts",
+          "test": "calls wait for the next server, a write in flight happens once, and a session born in between has its tools"
         }
       ]
     },

@@ -3,6 +3,7 @@ import type { ScopeChain } from '@notrecode/kernel/invocation'
 import { type Duration, Effect, Option, Queue, Redacted, Result, Schedule, Schema, Semaphore, type Sink, Stream } from 'effect'
 import { Sse } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
+import { decodeRpc, ReadOnlyTools, Unanswered } from './resend.ts'
 
 /**
  * What a forwarding `notre mcp serve` says about the client it pipes for: the scope its turn runs in and the tools it was
@@ -43,12 +44,6 @@ export const forwardedClaimFor = (caller: {
   if (widened !== undefined) return Result.fail(`the forwarded caller leaves the token's ${widened[0]} scope`)
   return Result.succeedSome(claim.value)
 }
-
-const Message = Schema.Struct({
-  method: Schema.optionalKey(Schema.String),
-  id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Null])),
-})
-const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Message))
 
 /** One POST to the serve's endpoint: the JSON-RPC body, the session it belongs to, the endpoint and its token. */
 export type ForwardPost = (request: {
@@ -95,6 +90,9 @@ const messagesOf = (response: HttpClientResponse.HttpClientResponse): Stream.Str
   return Stream.empty
 }
 
+/** A request the serve took and never answered, which would change something twice if it were sent again. */
+class AnswerLost extends Schema.TaggedError<AnswerLost>()('AnswerLost', { hint: Schema.String }) {}
+
 class ServeSilent extends Schema.TaggedError<ServeSilent>()('ServeSilent', { waited: Schema.String, hint: Schema.String }) {}
 
 const rpcError = (id: string | number | null, message: string) => JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message } })
@@ -109,7 +107,9 @@ const rpcError = (id: string | number | null, message: string) => JSON.stringify
  * new session and the client told the tool list changed. A serve that moved is found again through `reconnect`.
  *
  * A child born while the serve restarts has no `connection` yet: its first message, and any message whose POST fails,
- * waits up to `wait` for `reconnect` to find the serve, and is refused with the next step when none answers by then.
+ * waits up to `wait` for `reconnect` to find the serve, and is refused with the next step when none answers by then. A
+ * message the serve took and lost is sent again only when that changes nothing (`resend.ts`): a tool call that may have
+ * run answers so instead.
  */
 export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   readonly connection: ServeConnection | undefined
@@ -130,6 +130,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   let session: string | undefined
   let initialize: string | undefined
   let initialized: string | undefined
+  const readOnly = new ReadOnlyTools()
 
   const awaitServe = options.reconnect.pipe(
     Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced('250 millis') }),
@@ -148,9 +149,22 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
     Effect.flatMap(connection === undefined ? awaitServe : Effect.succeed(connection), found =>
       options.post({ connection: found, body, session: using, claim }),
     )
-  /** A connection failure (the serve is restarting) is retried against wherever the serve answers next. */
-  const send = (body: string, using: string | undefined) =>
-    post(body, using).pipe(Effect.catch(() => awaitServe.pipe(Effect.flatMap(found => options.post({ connection: found, body, session: using, claim })))))
+  const mayResend = (body: string) => Option.exists(decodeRpc(body), message => readOnly.mayResend(message))
+  const answerLost = new AnswerLost({ hint: 'Check whether the call took effect before asking again.' })
+  /**
+   * A connection nobody took (the serve is restarting) is retried against wherever the serve answers next, for as long
+   * as `wait` allows; one that broke after the serve took the message is retried once, and only when that is safe.
+   */
+  const send = (body: string, using: string | undefined) => {
+    const again = Effect.flatMap(awaitServe, found => options.post({ connection: found, body, session: using, claim }))
+    return post(body, using).pipe(
+      Effect.catch(error => {
+        if (Schema.is(ServeSilent)(error)) return Effect.fail(error)
+        return Unanswered.neverArrived(error) || mayResend(body) ? again : Effect.fail(answerLost)
+      }),
+      Effect.catch(error => (Unanswered.neverArrived(error) ? again : Effect.fail(error))),
+    )
+  }
   const where = () => (connection === undefined ? 'notre serve' : `notre serve at ${connection.url}`)
 
   /** Replays the client's handshake on a new session; a second request that saw the same stale session waits and reuses it. */
@@ -176,7 +190,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
 
   const relay = (line: string) =>
     Effect.gen(function* () {
-      const message = Option.getOrElse(decodeMessage(line), () => ({ method: undefined, id: undefined }))
+      const message = Option.getOrElse(decodeRpc(line), () => ({ method: undefined, id: undefined }))
       if (message.method === 'initialize') {
         initialize = line
         session = undefined
@@ -189,15 +203,33 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
         if (message.id !== undefined) yield* Queue.offer(out, rpcError(message.id, `${where()} answered ${reply.status}; next: notre serve status`))
         return
       }
-      yield* messagesOf(reply).pipe(Stream.runForEach(text => Queue.offer(out, text)))
+      let answered = false
+      const readReply = (from: HttpClientResponse.HttpClientResponse) =>
+        messagesOf(from).pipe(
+          Stream.runForEach(text => {
+            const each = Option.getOrUndefined(decodeRpc(text))
+            if (each !== undefined && each.method === undefined && each.id === message.id) answered = true
+            if (each !== undefined) readOnly.learn(each)
+            return Queue.offer(out, text)
+          }),
+          // A serve that stops cuts its open answers: whether this one is missing is read from what arrived.
+          // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- the check of `answered` below is the recovery
+          Effect.catch(() => Effect.void),
+        )
+      yield* readReply(reply)
+      if (answered || message.id === undefined || message.method === undefined) return
+      if (!mayResend(line)) return yield* answerLost
+      yield* sendOnSession(line, session).pipe(Effect.flatMap(readReply))
+      if (!answered) yield* answerLost
     }).pipe(
       Effect.catch(error =>
-        Option.match(decodeMessage(line), {
+        Option.match(decodeRpc(line), {
           onNone: () => Effect.void,
-          onSome: message =>
-            message.id === undefined
-              ? Effect.logWarning('an MCP notification did not reach notre serve', error)
-              : Queue.offer(out, rpcError(message.id, `${where()} did not answer; next: notre serve status`)),
+          onSome: message => {
+            if (message.id === undefined) return Effect.logWarning('an MCP notification did not reach notre serve', error)
+            if (message.method === 'tools/call' && Schema.is(AnswerLost)(error)) return Queue.offer(out, Unanswered.lost(message.id))
+            return Queue.offer(out, rpcError(message.id, `${where()} did not answer; next: notre serve status`))
+          },
         }),
       ),
     )
@@ -211,7 +243,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   // other than `initialize` runs on its own, so an elicitation answer reaches the serve while the tool call that asked for
   // it is still open.
   const concurrent = (line: string) =>
-    Option.exists(decodeMessage(line), message => message.method !== undefined && message.method !== 'initialize' && message.id !== undefined)
+    Option.exists(decodeRpc(line), message => message.method !== undefined && message.method !== 'initialize' && message.id !== undefined)
   yield* options.input.pipe(
     Stream.filter(line => line.trim() !== ''),
     Stream.runForEach(line => (concurrent(line) ? Effect.asVoid(Effect.forkScoped(relay(line))) : relay(line))),

@@ -17,6 +17,7 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./http-mount": "./src/http-mount.ts",
     "./plugin": "./src/plugin.ts",
+    "./forward-http": "./src/forward-http.ts",
     "./cli/mcp": "./src/cli/mcp.ts",
     "./ui/servers": "./src/ui/servers.ts",
     "./exposures": "./src/exposures.ts"
@@ -36,6 +37,9 @@
   },
   "notrecode": {
     "id": "mcp",
+    "extends": [
+      "./forward-http"
+    ],
     "mounts": [
       {
         "prefix": "/mcp",
