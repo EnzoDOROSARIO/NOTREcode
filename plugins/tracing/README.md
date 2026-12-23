@@ -19,7 +19,8 @@ bench); when tracing is on it installs its own exporting tracer around each call
 1. `traces.list` `{ runId?, thread?, operation?, correlationId?, errors?, since?, limit? }` → `{ traces: [{ traceId, name, operationId, startedAt, durationMs, spans, errors, correlationId, thread, runId, planIdentity }] }`, newest first.
 2. `traces.get` `{ traceId }` → the summary plus `tree`: spans depth first with `depth`, `indent`, `offsetMs`, `durationMs`, `status` and bounded identity attributes.
 3. `runs.inspect` `{ runId }` → `{ run, duration, timeline, traces, decisions, usage, missing }`: `runs.get` + `runs.timeline` + every stored trace with a span carrying `run.id` + the verdicts recorded under those traces' correlation ids + `usage.report` by model in the run's thread over its lifetime.
-4. `analytics.operations` and `analytics.skills`: per-operation and per-skill totals over the stored hourly summaries, bounded to the busiest rows, never a payload.
+4. `analytics.operations` `{ last?, since?, until?, sort?, operation?, plugin?, limit?, idle? }`: what this installation does most. One row per operation: calls, failures, failure rate, the errors behind it, callers by kind and by name (`topCallers`: the participant and the work it called from), total, p50, p95 and slowest duration, answer size; plus the 5 slowest calls. `sort` ranks by `calls` (default), `failures`, `time` or `slowest`; `idle: true` lists the operations nobody called. Counts are kept 400 days, durations 30, named callers 14 (`callersSince` says from when); ids inside a caller's name are replaced by `*`. Answer sizes come from the stored spans alone, so they describe about the last hour of a longer period.
+5. `analytics.skills`: per-skill loads over the same hourly totals. Neither ever reads a payload.
 
 ## Design
 

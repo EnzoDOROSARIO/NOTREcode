@@ -6,6 +6,8 @@ export interface FinishedSpan {
   readonly traceId: string
   readonly spanId: string
   readonly parentSpanId: string | undefined
+  /** The name of the work that made it (`op runs.get`, `delegation stalled sweep`): known here even when that span never ends. */
+  readonly parentName?: string | undefined
   readonly startTimeNanos: bigint
   readonly endTimeNanos: bigint
   readonly attributes: ReadonlyMap<string, unknown>
@@ -38,6 +40,7 @@ class ExportingSpan extends Tracer.NativeSpan {
       traceId: this.traceId,
       spanId: this.spanId,
       parentSpanId: Option.getOrUndefined(Option.map(this.parent, parent => parent.spanId)),
+      parentName: Option.getOrUndefined(Option.flatMap(this.parent, parent => (parent._tag === 'Span' ? Option.some(parent.name) : Option.none()))),
       startTimeNanos: this.startTime,
       endTimeNanos: endTime,
       // Marked, so durations leave out a call its caller stopped waiting for (a card's timeout) instead of timing the wait.

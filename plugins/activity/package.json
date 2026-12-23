@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
+    "./since": "./src/since.ts",
     "./tui/activity": "./src/tui/activity.ts",
     "./cli/activity": "./src/cli/activity.ts"
   },
@@ -21,6 +22,7 @@
   },
   "notrecode": {
     "id": "activity",
+    "extends": ["./since"],
     "tui": [
       {
         "screen": "activity",

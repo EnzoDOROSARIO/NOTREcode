@@ -20,7 +20,10 @@ At most **3 signals investigated, 1 change implemented**, unless the user asks f
 ```sh
 notre ops run improve.signals '{"recurring":true,"limit":10}'   # or the improve_signals tool
 notre ops run improve.proposals                                     # open ones: work those first
+notre analytics operations --last 24h --sort failures               # also: time, slowest, calls; --operation <id> for its callers
 ```
+
+Never query the database for call counts, callers, failure rates or slow calls: `analytics.operations` answers them.
 
 `recurring` means ≥2 threads or ≥3 hits (the plugin defaults, `plugins.builtin.self-improve.config.recurring`). An open proposal for a key is the backlog entry: refresh and work it, do not
 open a second one. A dismissed key comes back only after new evidence (the plugin enforces it).

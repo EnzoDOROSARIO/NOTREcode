@@ -1,12 +1,36 @@
+import { Since, sinceMillis } from '@notrecode/activity/since'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { DurationBuckets } from './duration-buckets.ts'
 import { TraceStoreError } from './traces-contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/**
+ * One named caller of an operation: the participant (`automation:delegation-stalled`, `agent:claude-code`, `local` for
+ * the process itself) and the work it called from, `null` when nothing traced made the call.
+ */
+const OperationCaller = Schema.Struct({
+  caller: Schema.String,
+  via: Schema.NullOr(Schema.String),
+  calls: Count,
+  failures: Count,
+  totalMs: Schema.Number,
+})
+
+/** The slowest call one caller made of one operation in one hour: a call that lasts as long as its work is never one. */
+const SlowCall = Schema.Struct({
+  operationId: Schema.String,
+  caller: Schema.String,
+  via: Schema.NullOr(Schema.String),
+  durationMs: Schema.Number,
+  /** Epoch milliseconds. */
+  startedAt: Count,
+  thread: Schema.NullOr(Schema.String),
+})
 
 /**
  * One operation's row: how many times it ran in the window, how many of those runs failed with it, and how long it
@@ -27,10 +51,20 @@ const OperationStats = Schema.Struct({
   failureRate: Schema.Number,
   /** Calls per caller kind (`agent`, `human`, `service`, …): who drives the operation. */
   callers: Schema.Record(Schema.String, Count),
+  /** Who calls it, by name, the first by the ranking asked for: 3, or 20 when `operation` names one. Empty before `callersSince`. */
+  topCallers: Schema.Array(OperationCaller),
+  /** Failures per error the calls ended with, most frequent first. */
+  errors: Schema.Record(Schema.String, Count),
+  /** Time its calls took together and its slowest call, since `callersSince`; `null` for an open-ended operation or before it. */
+  totalMs: Schema.NullOr(Schema.Number),
+  maxMs: Schema.NullOr(Schema.Number),
   /** `null` when none of the window's calls is still among the stored spans: the totals outlive them. */
   p50Ms: Schema.NullOr(Schema.Number),
   p95Ms: Schema.NullOr(Schema.Number),
-  /** JSON bytes its answers sent in the window, nearest rank per call; `null` when no call in it was measured. */
+  /**
+   * JSON bytes of its answers, nearest rank per call, over the window's calls whose spans are still stored (the last hour,
+   * or the newest spans): a longer window counts more calls than it sizes. `null` when none of them was measured.
+   */
   bytesOut: Schema.NullOr(Count),
   p50Bytes: Schema.NullOr(Count),
   p95Bytes: Schema.NullOr(Count),
@@ -44,7 +78,17 @@ const OperationStats = Schema.Struct({
 /** An operation the current generation declares that no call reached in the window. */
 const IdleOperation = Schema.Struct({ operationId: Schema.String, plugin: Schema.NullOr(Schema.String) })
 
+const Ranking = Schema.Literals(['calls', 'failures', 'time', 'slowest'])
+type Ranking = typeof Ranking.Type
+
 const AnalyticsQuery = Schema.Struct({
+  /** A period that ends now, instead of `since`. */
+  last: Schema.optionalKey(Since).annotate({ description: 'Only the last 24h, 7d…, rounded down to the hour. `since` wins when both are set.' }),
+  sort: Schema.optionalKey(Ranking).annotate({
+    description: 'What ranks first: calls (default), failures, time (all calls together) or slowest (one call).',
+  }),
+  operation: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Only this operation id, with up to 20 of its callers.' }),
+  idle: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Also list the declared operations nobody called. Default false: only their count.' }),
   /** Epoch milliseconds, inclusive, rounded down to the hour: only calls that started since. */
   since: Schema.optionalKey(Count),
   /** Epoch milliseconds, exclusive: only calls that started before. */
@@ -58,10 +102,16 @@ type AnalyticsQuery = typeof AnalyticsQuery.Type
 
 const AnalyticsAnswer = Schema.Struct({
   operations: Schema.Array(OperationStats),
-  /** Declared operations no call reached in the window: prune candidates, read next to `countedSince`. */
-  idle: Schema.Array(IdleOperation),
+  /** The slowest calls of the window over every operation asked for, at most 5. */
+  slowest: Schema.Array(SlowCall),
+  /** How many declared operations no call reached in the window: prune candidates, read next to `countedSince`. */
+  idleCount: Count,
+  /** Those operations, when `idle` asks for them. */
+  idle: Schema.optionalKey(Schema.Array(IdleOperation)),
   /** Epoch milliseconds of the oldest hour the totals hold, `null` before the first call: an older window is unknown. */
   countedSince: Schema.NullOr(Count),
+  /** The same for named callers, times and slowest calls, which are kept 14 days. */
+  callersSince: Schema.NullOr(Count),
 })
 
 export const analyticsOperations = defineOperation({
@@ -69,13 +119,13 @@ export const analyticsOperations = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Usage per operation from the local trace store, busiest first: calls, failures, failure rate, calls per caller kind (agent, human, service…), p50 and p95 duration and JSON bytes out while the spans are kept, and the plugin that serves each one today. Also lists the declared operations no call reached in the window (`idle`) and since when calls are counted (`countedSince`). Bounded to the 200 busiest operations and never reads a payload. Needs the tracing plugin with its store.',
+    'What this installation does most, over a period (`last: "24h"`): one row per operation with calls, failures, failure rate and the errors behind it, who calls it by name and from which work (`topCallers`), total, p50, p95 and slowest duration, answer size (stored spans only, about the last hour) and the plugin that serves it; plus the slowest single calls. Rank with `sort`: calls, failures, time or slowest; `operation` opens one operation. Use it instead of querying the database when something is called too often, fails or is slow. Never reads a payload. Needs the tracing plugin with its store.',
   input: AnalyticsQuery,
   output: AnalyticsAnswer,
   error: TraceStoreError,
 })
 
-/** The busiest operations one query totals, before `plugin` narrows and `limit` cuts: bounded, never the whole store. */
+/** The first operations one query totals, before `plugin` narrows and `limit` cuts: bounded, never the whole store. */
 const maxOperations = 200
 
 const hourMillis = 3_600_000
@@ -102,7 +152,15 @@ const pluginFor = (kernel: KernelShape, invocation: Invocation, operationId: str
     Effect.orElseSucceed((): string | null => null),
   )
 
+const callersShown = 3
+const callersShownForOne = 20
+const slowestShown = 5
+/** Slow calls read before `plugin` narrows them. */
+const slowestRead = 100
+
 const TotalsRequest = Schema.Struct({
+  sort: Ranking,
+  operation: Schema.NullOr(Schema.String),
   sinceHour: Schema.NullOr(Schema.Number),
   untilHour: Schema.NullOr(Schema.Number),
   sinceUs: Schema.NullOr(Schema.Number),
@@ -119,12 +177,43 @@ const TotalsRow = Schema.Struct({
   calls: Schema.Number,
   failures: Schema.Number,
   callers: Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number)),
+  totalUs: Schema.NullOr(Schema.Number),
+  maxUs: Schema.NullOr(Schema.Number),
   p50Us: Schema.NullOr(Schema.Number),
   p95Us: Schema.NullOr(Schema.Number),
   bytesOut: Schema.NullOr(Schema.Number),
   p50Bytes: Schema.NullOr(Schema.Number),
   p95Bytes: Schema.NullOr(Schema.Number),
 })
+
+const WindowRequest = Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number) })
+
+const CallerRow = Schema.Struct({
+  operationId: Schema.String,
+  caller: Schema.String,
+  via: Schema.String,
+  calls: Schema.Number,
+  failures: Schema.Number,
+  timedUs: Schema.Number,
+  slowestUs: Schema.Number,
+})
+
+const SlowRow = Schema.Struct({
+  operationId: Schema.String,
+  caller: Schema.String,
+  via: Schema.String,
+  slowestUs: Schema.Number,
+  startUs: Schema.Number,
+  thread: Schema.NullOr(Schema.String),
+})
+
+const ErrorRow = Schema.Struct({ operationId: Schema.String, errorTag: Schema.String, failures: Schema.Number })
+
+/** What a caller weighs in the ranking asked for, so the first caller is the one behind the operation's place. */
+const weightOf = (sort: Ranking, row: typeof CallerRow.Type) =>
+  ({ calls: row.calls, failures: row.failures, time: row.timedUs, slowest: row.slowestUs })[sort]
+
+const viaOf = (via: string) => (via === '' ? null : via)
 
 const BucketRow = Schema.Struct({ operationId: Schema.String, bucket: Schema.Number, calls: Schema.Number })
 
@@ -143,6 +232,13 @@ const OldestRow = Schema.Struct({ hour: Schema.NullOr(Schema.Number) })
 
 const storeError = (error: { readonly message: string }) => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })
 
+/** The oldest hour the named callers hold, as epoch milliseconds: what `callersSince` answers. */
+const callersSinceOf = (sql: SqlClient.SqlClient) =>
+  SqlSchema.findOne({ Request: Schema.Void, Result: OldestRow, execute: () => sql`SELECT MIN(hour) AS hour FROM trace_callers` })(undefined).pipe(
+    Effect.map(row => (row.hour === null ? null : row.hour * hourMillis)),
+    Effect.mapError(storeError),
+  )
+
 /** The oldest hour the totals hold, as epoch milliseconds: what `countedSince` answers. */
 const countedSinceOf = (sql: SqlClient.SqlClient) =>
   SqlSchema.findOne({ Request: Schema.Void, Result: OldestRow, execute: () => sql`SELECT MIN(hour) AS hour FROM trace_hourly` })(undefined).pipe(
@@ -152,8 +248,8 @@ const countedSinceOf = (sql: SqlClient.SqlClient) =>
 
 /**
  * `analytics.operations`: the trace store read as statistics. Calls, failures and callers come from the hourly totals,
- * which outlive the spans; durations and sizes come from the spans still stored (nearest rank, so the numbers are the
- * calls' own and never an interpolation). The live generation names the plugin behind each one and the operations
+ * which outlive the spans; named callers, total time and the slowest calls from the hourly rows per caller; p50 and p95 from
+ * the hourly duration buckets, or from the spans when they still hold every call; sizes only from the spans still stored. The live generation names the plugin behind each one and the operations
  * nothing called. `sql` is the store's own client, captured by the plugin's setup.
  */
 export const operationAnalytics =
@@ -166,11 +262,25 @@ export const operationAnalytics =
           SELECT operation_id, caller, SUM(calls) AS calls, SUM(failures) AS failures
           FROM trace_hourly WHERE (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
             AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+            AND (${query.operation} IS NULL OR operation_id = ${query.operation})
           GROUP BY operation_id, caller
         ),
-        tallies AS (
+        spent AS (
+          SELECT operation_id, SUM(timed_us) AS total_us, MAX(slowest_us) AS max_us
+          FROM trace_callers WHERE (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
+            AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+            AND operation_id NOT IN ${sql.in(query.openEnded)}
+          GROUP BY operation_id
+        ),
+        grouped AS (
           SELECT operation_id, SUM(calls) AS calls, SUM(failures) AS failures, json_group_object(caller, calls) AS callers
-          FROM counted GROUP BY operation_id ORDER BY calls DESC, operation_id ASC LIMIT ${query.rows}
+          FROM counted GROUP BY operation_id
+        ),
+        tallies AS (
+          SELECT grouped.*, spent.total_us, spent.max_us,
+            CASE ${query.sort} WHEN 'failures' THEN grouped.failures WHEN 'time' THEN spent.total_us WHEN 'slowest' THEN spent.max_us ELSE grouped.calls END AS weight
+          FROM grouped LEFT JOIN spent ON spent.operation_id = grouped.operation_id
+          ORDER BY weight DESC, grouped.calls DESC, grouped.operation_id ASC LIMIT ${query.rows}
         ),
         spans AS (
           SELECT operation_id, MAX(0, end_us - start_us) AS duration_us,
@@ -194,13 +304,48 @@ export const operationAnalytics =
           FROM spans WHERE bytes IS NOT NULL
         )
         SELECT tallies.operation_id AS "operationId", tallies.calls, tallies.failures, tallies.callers,
+          tallies.total_us AS "totalUs", tallies.max_us AS "maxUs",
           (SELECT bytes_out FROM measured WHERE measured.operation_id = tallies.operation_id) AS "bytesOut",
           (SELECT bytes FROM sized WHERE sized.operation_id = tallies.operation_id AND sized.position = (sized.total + 1) / 2) AS "p50Bytes",
           (SELECT bytes FROM sized WHERE sized.operation_id = tallies.operation_id AND sized.position = (95 * sized.total + 99) / 100) AS "p95Bytes",
           (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (ranked.total + 1) / 2) AS "p50Us",
           (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (95 * ranked.total + 99) / 100) AS "p95Us",
           (SELECT COUNT(*) FROM ranked WHERE ranked.operation_id = tallies.operation_id) AS timed
-        FROM tallies ORDER BY calls DESC, operation_id ASC`,
+        FROM tallies ORDER BY tallies.weight DESC, tallies.calls DESC, tallies.operation_id ASC`,
+    })
+    const callersOf = SqlSchema.findAll({
+      Request: Schema.Struct({ ...WindowRequest.fields, operations: Schema.Array(Schema.String) }),
+      Result: CallerRow,
+      execute: query => sql`SELECT operation_id AS "operationId", participant AS caller, via, SUM(calls) AS calls, SUM(failures) AS failures,
+          SUM(timed_us) AS "timedUs", MAX(slowest_us) AS "slowestUs"
+        FROM trace_callers
+        WHERE operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
+          AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+        GROUP BY operation_id, participant, via ORDER BY calls DESC, participant ASC, via ASC`,
+    })
+    const errorsOf = SqlSchema.findAll({
+      Request: Schema.Struct({ ...WindowRequest.fields, operations: Schema.Array(Schema.String) }),
+      Result: ErrorRow,
+      execute: query => sql`SELECT operation_id AS "operationId", CASE error_tag WHEN '' THEN 'unknown' ELSE error_tag END AS "errorTag", SUM(failures) AS failures
+        FROM trace_hourly
+        WHERE failures > 0 AND operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
+          AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+        GROUP BY 1, 2 ORDER BY 3 DESC, 2 ASC`,
+    })
+    const slowCalls = SqlSchema.findAll({
+      Request: Schema.Struct({
+        ...WindowRequest.fields,
+        operation: Schema.NullOr(Schema.String),
+        openEnded: Schema.Array(Schema.String),
+        rows: Schema.Int,
+      }),
+      Result: SlowRow,
+      execute: query => sql`SELECT operation_id AS "operationId", participant AS caller, via, slowest_us AS "slowestUs", slowest_at_us AS "startUs",
+          slowest_thread AS thread
+        FROM trace_callers
+        WHERE slowest_us > 0 AND (${query.operation} IS NULL OR operation_id = ${query.operation}) AND operation_id NOT IN ${sql.in(query.openEnded)}
+          AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour}) AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+        ORDER BY slowest_us DESC, slowest_at_us DESC LIMIT ${query.rows}`,
     })
     const durations = SqlSchema.findAll({
       Request: Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number), operations: Schema.Array(Schema.String) }),
@@ -220,61 +365,110 @@ export const operationAnalytics =
     return Effect.gen(function* () {
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
-      const sinceHour = hourOf(input.since)
+      const now = yield* Clock.currentTimeMillis
+      const lastMillis = input.last === undefined ? undefined : Option.getOrUndefined(sinceMillis(input.last))
+      const since = input.since ?? (lastMillis === undefined ? undefined : Math.max(0, now - lastMillis))
+      const sort = input.sort ?? 'calls'
+      const sinceHour = hourOf(since)
       const untilHour = untilHourOf(input.until)
+      const window = { sinceHour, untilHour }
       const declaredOperations = yield* kernel.operations
       const openEnded = new Set(
         declaredOperations
           .filter(operation => operation.kind === 'stream' || operation.kind === 'subscription' || operation.openEnded === true)
           .map(operation => operation.id),
       )
-      const [rows, called, countedSince] = yield* Effect.all([
+      const operation = input.operation ?? null
+      const [totalled, slow, called, countedSince, callersSince] = yield* Effect.all([
         totals({
+          sort,
+          operation,
           openEnded: [...openEnded],
           sinceHour,
           untilHour,
-          sinceUs: input.since === undefined ? null : input.since * 1_000,
+          sinceUs: since === undefined ? null : since * 1_000,
           untilUs: input.until === undefined ? null : input.until * 1_000,
           rows: maxOperations,
         }).pipe(Effect.mapError(storeError)),
-        seen({ sinceHour, untilHour }).pipe(Effect.mapError(storeError)),
+        slowCalls({ ...window, operation, openEnded: [...openEnded], rows: slowestRead }).pipe(Effect.mapError(storeError)),
+        seen(window).pipe(Effect.mapError(storeError)),
         countedSinceOf(sql),
+        callersSinceOf(sql),
       ])
-      const bucketRows =
-        rows.length === 0 ? [] : yield* durations({ sinceHour, untilHour, operations: rows.map(row => row.operationId) }).pipe(Effect.mapError(storeError))
+
+      // Naming the plugin behind an operation compiles its plan, so only the rows answered are named unless `plugin` filters.
+      const servedBy = <Row extends { readonly operationId: string }>(list: ReadonlyArray<Row>, limit: number) =>
+        Effect.gen(function* () {
+          const named = yield* Effect.forEach(input.plugin === undefined ? list.slice(0, limit) : list, row =>
+            Effect.map(pluginFor(kernel, invocation, row.operationId), plugin => ({ row, plugin })),
+          )
+
+          return (input.plugin === undefined ? named : named.filter(entry => entry.plugin === input.plugin)).slice(0, limit)
+        })
+
+      const rows = yield* servedBy(totalled, input.limit ?? 20)
+      const operations = rows.map(entry => entry.row.operationId)
+      const [bucketRows, callerRows, errorRows] =
+        operations.length === 0
+          ? [[], [], []]
+          : yield* Effect.all([durations({ ...window, operations }), callersOf({ ...window, operations }), errorsOf({ ...window, operations })]).pipe(
+              Effect.mapError(storeError),
+            )
       const bucketsOf = Map.groupBy(bucketRows, row => row.operationId)
+      const callersByOperation = Map.groupBy(callerRows, row => row.operationId)
+      const errorsByOperation = Map.groupBy(errorRows, row => row.operationId)
       const ranksOf = (row: typeof TotalsRow.Type) => {
         const summarized = bucketRanks((bucketsOf.get(row.operationId) ?? []).map((bucket): readonly [number, number] => [bucket.bucket, bucket.calls]))
         return summarized.timed > row.timed ? summarized : row
       }
-      const named = yield* Effect.forEach(rows, row =>
-        Effect.map(pluginFor(kernel, invocation, row.operationId), plugin => ({
-          operationId: row.operationId,
-          plugin,
-          calls: row.calls,
-          failures: row.failures,
-          failureRate: row.calls === 0 ? 0 : row.failures / row.calls,
-          callers: row.callers,
-          p50Ms: toMs(ranksOf(row).p50Us),
-          p95Ms: toMs(ranksOf(row).p95Us),
-          bytesOut: row.bytesOut,
-          p50Bytes: row.p50Bytes,
-          p95Bytes: row.p95Bytes,
-          openEnded: openEnded.has(row.operationId),
-        })),
-      )
+      const topCallersOf = (operationId: string) =>
+        (callersByOperation.get(operationId) ?? [])
+          .toSorted((left, right) => weightOf(sort, right) - weightOf(sort, left))
+          .slice(0, operation === null ? callersShown : callersShownForOne)
+          .map(row => ({ caller: row.caller, via: viaOf(row.via), calls: row.calls, failures: row.failures, totalMs: row.timedUs / 1_000 }))
+
       const reached = new Set(called.map(row => row.operationId))
-      const declared = declaredOperations.filter(operation => !reached.has(operation.id))
-      const idle = yield* Effect.forEach(declared, operation =>
-        Effect.map(pluginFor(kernel, invocation, operation.id), plugin => ({ operationId: operation.id, plugin })),
-      )
-      const inPlugin = <Row extends { readonly plugin: string | null }>(list: ReadonlyArray<Row>) =>
-        input.plugin === undefined ? list : list.filter(row => row.plugin === input.plugin)
+      const unreached = declaredOperations
+        .filter(declared => !reached.has(declared.id))
+        .map(declared => ({ operationId: declared.id }))
+        .toSorted((left, right) => left.operationId.localeCompare(right.operationId))
+      const idle = input.idle === true || input.plugin !== undefined ? yield* servedBy(unreached, unreached.length) : undefined
+      const slowest = yield* servedBy(slow, slowestShown)
 
       return {
-        operations: inPlugin(named).slice(0, input.limit ?? 20),
-        idle: [...inPlugin(idle)].sort((left, right) => left.operationId.localeCompare(right.operationId)),
+        operations: rows.map(({ row, plugin }) => {
+          const ranks = ranksOf(row)
+          return {
+            operationId: row.operationId,
+            plugin,
+            calls: row.calls,
+            failures: row.failures,
+            failureRate: row.calls === 0 ? 0 : row.failures / row.calls,
+            callers: row.callers,
+            topCallers: topCallersOf(row.operationId),
+            errors: Object.fromEntries((errorsByOperation.get(row.operationId) ?? []).map(error => [error.errorTag, error.failures])),
+            totalMs: toMs(row.totalUs),
+            maxMs: toMs(row.maxUs),
+            p50Ms: toMs(ranks.p50Us),
+            p95Ms: toMs(ranks.p95Us),
+            bytesOut: row.bytesOut,
+            p50Bytes: row.p50Bytes,
+            p95Bytes: row.p95Bytes,
+            openEnded: openEnded.has(row.operationId),
+          }
+        }),
+        slowest: slowest.map(({ row }) => ({
+          operationId: row.operationId,
+          caller: row.caller,
+          via: viaOf(row.via),
+          durationMs: row.slowestUs / 1_000,
+          startedAt: Math.floor(row.startUs / 1_000),
+          thread: row.thread,
+        })),
+        idleCount: idle?.length ?? unreached.length,
+        ...(input.idle === true && idle !== undefined ? { idle: idle.map(({ row, plugin }) => ({ operationId: row.operationId, plugin })) } : {}),
         countedSince,
+        callersSince,
       }
     })
   }

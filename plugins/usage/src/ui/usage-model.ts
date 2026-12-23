@@ -595,7 +595,7 @@ export class LoadTools extends Command.Service<LoadTools>()('usage/LoadTools', {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const window = windowOf(filters, now)
-          const answer = yield* client.invokeById('analytics.operations', { since: window.from, until: window.to, limit: 100 })
+          const answer = yield* client.invokeById('analytics.operations', { since: window.from, until: window.to, limit: 100, idle: true })
           const decoded = yield* decodeOperations(answer)
 
           const idle = decoded.idle.map(row => ({

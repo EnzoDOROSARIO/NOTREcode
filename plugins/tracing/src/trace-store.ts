@@ -146,6 +146,27 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE trace_spans_appended RENAME TO trace_spans`
     }),
   },
+  {
+    id: '007_trace_callers',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Who calls each operation, by name: the participant and the work that made the call, with the time the calls took
+      // and the slowest one. The spans that would tell are kept for an hour.
+      yield* sql`CREATE TABLE trace_callers (
+        hour INTEGER NOT NULL,
+        operation_id TEXT NOT NULL,
+        participant TEXT NOT NULL,
+        via TEXT NOT NULL,
+        calls INTEGER NOT NULL,
+        failures INTEGER NOT NULL,
+        timed_us INTEGER NOT NULL,
+        slowest_us INTEGER NOT NULL,
+        slowest_at_us INTEGER NOT NULL,
+        slowest_thread TEXT,
+        PRIMARY KEY (hour, operation_id, participant, via)
+      ) WITHOUT ROWID`
+    }),
+  },
 ]
 
 export interface TraceStoreOptions {
@@ -165,6 +186,11 @@ export interface TraceStoreOptions {
    * 30 days: one row per operation and hour.
    */
   readonly maxDurationsAgeMillis?: number
+  /**
+   * Hourly totals per named caller (participant and calling work), with their time and slowest call. Default 14 days:
+   * they hold several rows per operation and hour, so they are kept for less time than the totals.
+   */
+  readonly maxCallersAgeMillis?: number
   /** Spans waiting for their write; beyond it new spans are dropped and counted. Default 4096. */
   readonly maxQueue?: number
   /** How long ended spans wait for a fuller batch; a read writes what waits first. Default 1000, 0 writes at once. */
@@ -286,6 +312,60 @@ const hourlyDurations = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<Hour
   return [...summaries.values()]
 }
 
+interface HourlyCaller {
+  readonly hour: number
+  readonly operationId: string
+  readonly participant: string
+  readonly via: string
+  readonly calls: number
+  readonly failures: number
+  readonly timedUs: number
+  readonly slowestUs: number
+  readonly slowestAtUs: number
+  readonly slowestThread: string | null
+}
+
+const maxCallerName = 80
+
+/** An id inside a caller's name (a UUID, a hash, a long number): each would be its own row, and none says who called. */
+const idInName = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{12,}|\d{5,}/gi
+
+const callerName = (text: string) => text.replace(idInName, '*').slice(0, maxCallerName)
+
+/**
+ * Each operation's calls of a batch per named caller: the participant, and the work the call was made from (`via`, `''`
+ * when nothing traced made it). A call cut short is counted but adds no time, as in the duration summaries.
+ */
+const hourlyCallers = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyCaller> => {
+  const callers = new Map<string, HourlyCaller>()
+  for (const span of spans) {
+    const operationId = attributeOf(span.attributes, 'operation.id')
+    if (operationId === null) continue
+    const startUs = Number(span.startTimeNanos / 1_000n)
+    const hour = Math.floor(startUs / 1_000 / hourMillis)
+    const participant = callerName(attributeOf(span.attributes, 'participant.id') ?? 'unknown')
+    const via = callerName(span.parentName ?? '')
+    const tookUs = span.attributes.has('exit.interrupted') ? 0 : Math.max(0, Number((span.endTimeNanos - span.startTimeNanos) / 1_000n))
+    const key = JSON.stringify([hour, operationId, participant, via])
+    const before = callers.get(key)
+    const slowest =
+      before === undefined || tookUs > before.slowestUs
+        ? { slowestUs: tookUs, slowestAtUs: startUs, slowestThread: attributeOf(span.attributes, 'scope.thread') }
+        : { slowestUs: before.slowestUs, slowestAtUs: before.slowestAtUs, slowestThread: before.slowestThread }
+    callers.set(key, {
+      hour,
+      operationId,
+      participant,
+      via,
+      calls: (before?.calls ?? 0) + 1,
+      failures: (before?.failures ?? 0) + (span.status === 'error' ? 1 : 0),
+      timedUs: (before?.timedUs ?? 0) + tookUs,
+      ...slowest,
+    })
+  }
+  return [...callers.values()]
+}
+
 const SpanRow = Schema.Struct({
   spanId: Schema.String,
   traceId: Schema.String,
@@ -401,6 +481,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 3_600_000)
   const maxTotalsAgeMillis = Math.max(1, options.maxTotalsAgeMillis ?? 400 * 24 * 3_600_000)
   const maxDurationsAgeMillis = Math.max(1, options.maxDurationsAgeMillis ?? 30 * 24 * 3_600_000)
+  const maxCallersAgeMillis = Math.max(1, options.maxCallersAgeMillis ?? 14 * 24 * 3_600_000)
   const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
   const report = options.onOutcome ?? (() => Effect.void)
   const interval = Duration.millis(Math.max(0, options.writeIntervalMillis ?? 1_000))
@@ -431,6 +512,15 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
           )
         )`
 
+  const countCaller = (row: HourlyCaller) =>
+    sql`INSERT INTO trace_callers (hour, operation_id, participant, via, calls, failures, timed_us, slowest_us, slowest_at_us, slowest_thread)
+        VALUES (${row.hour}, ${row.operationId}, ${row.participant}, ${row.via}, ${row.calls}, ${row.failures}, ${row.timedUs}, ${row.slowestUs}, ${row.slowestAtUs}, ${row.slowestThread})
+        ON CONFLICT (hour, operation_id, participant, via) DO UPDATE SET calls = calls + excluded.calls, failures = failures + excluded.failures,
+          timed_us = timed_us + excluded.timed_us,
+          slowest_at_us = CASE WHEN excluded.slowest_us > slowest_us THEN excluded.slowest_at_us ELSE slowest_at_us END,
+          slowest_thread = CASE WHEN excluded.slowest_us > slowest_us THEN excluded.slowest_thread ELSE slowest_thread END,
+          slowest_us = MAX(slowest_us, excluded.slowest_us)`
+
   const retain = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     // Two subqueries: SQLite answers each from an end of the table, and MIN with MAX in one SELECT by reading it all.
@@ -448,6 +538,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     yield* sql`DELETE FROM trace_spans WHERE id <= ${Math.min(first + deleteBatch - 1, last - maxSpans)}`
     yield* sql`DELETE FROM trace_hourly WHERE hour < ${Math.floor((now - maxTotalsAgeMillis) / hourMillis)}`
     yield* sql`DELETE FROM trace_durations WHERE hour < ${Math.floor((now - maxDurationsAgeMillis) / hourMillis)}`
+    yield* sql`DELETE FROM trace_callers WHERE hour < ${Math.floor((now - maxCallersAgeMillis) / hourMillis)}`
   })
 
   const write = (spans: ReadonlyArray<FinishedSpan>) =>
@@ -456,6 +547,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
         Effect.forEach(spans, insert, { discard: true }),
         Effect.forEach(hourlyTotals(spans), total, { discard: true }),
         Effect.forEach(hourlyDurations(spans), summarize, { discard: true }),
+        Effect.forEach(hourlyCallers(spans), countCaller, { discard: true }),
         retain,
       ],
       { discard: true },
