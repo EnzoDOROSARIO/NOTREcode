@@ -1,9 +1,10 @@
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { ExternalProtocolId } from './ids.ts'
 
 /** A comparison of compaction windows: each new session on `model` is given one of `windows` (tokens), each as likely. */
 export const CompactWindowTrial = Schema.Struct({
-  model: Schema.String,
+  model: Schema.String.annotate({ [settingKindKey]: 'model' }),
   windows: Schema.NonEmptyArray(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000))),
 })
 export type CompactWindowTrial = typeof CompactWindowTrial.Type
