@@ -12,7 +12,7 @@ import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
-import { approvalDigest } from './approval-digest.ts'
+import { approvalRequestOf } from './approval-digest.ts'
 import {
   type BatchDecision,
   ApprovalChanged,
@@ -898,10 +898,7 @@ const makeEngine = (options: {
               key,
               reason,
               onReject: onReject === 'return' ? 'return' : null,
-              request:
-                request === undefined
-                  ? null
-                  : { tool: request.tool, agent: request.agent, cwd: request.cwd, account: request.account ?? null, digest: approvalDigest(request) },
+              request: request === undefined ? null : approvalRequestOf(request),
               live: null,
             })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
@@ -923,7 +920,7 @@ const makeEngine = (options: {
               key,
               reason,
               onReject: 'return',
-              request: { tool: request.tool, agent: request.agent, cwd: request.cwd, account: request.account ?? null, digest: approvalDigest(request) },
+              request: approvalRequestOf(request),
               live: true,
             })
             yield* tellAsked

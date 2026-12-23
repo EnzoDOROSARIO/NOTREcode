@@ -529,10 +529,15 @@ const onThreadViewOut = (model: ThreadPanelModel, out: ThreadViewOut): ThreadPan
 }
 
 /**
+ * The call the run waits on, as the run itself stores it: `agent.events` sends only what comes after a page subscribed, so
+ * a page that opens the thread during the wait never hears that the call asked. Without this it drew the call as running.
  * An approval answered sets the run going again before the call's own result arrives: the parked call is running from
  * then, so the Working signals come back while it runs instead of after.
  */
-const answeredApproval = (view: ThreadPanelModel['threadView'], before: RunControlModel, after: RunControlModel): ThreadPanelModel['threadView'] => {
+const approvalFollowed = (view: ThreadPanelModel['threadView'], before: RunControlModel, after: RunControlModel): ThreadPanelModel['threadView'] => {
+  const asked = after.pendingApproval?.request?.callId
+  if (asked !== undefined && after.pendingApproval?.key !== before.pendingApproval?.key)
+    return { ...view, toolStatus: { ...view.toolStatus, [asked]: 'approval' }, approvalCallId: asked }
   const resumed = before.state === 'waitingApproval' && after.state === 'running' && after.pendingApproval === null
   if (!resumed || !Object.values(view.toolStatus).includes('approval')) return view
   return {
@@ -553,7 +558,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     HeaderAsked: (message): ThreadPanelStep => ({ model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }),
     GotRunControlMessage: (message): ThreadPanelStep => {
       const step = RunControlPart.update(model.runControl, message.message)
-      const answered = answeredApproval(model.threadView, model.runControl, step.model)
+      const answered = approvalFollowed(model.threadView, model.runControl, step.model)
       // A rate limit's countdown, or a question the run asked: the turn does no work, so the timeline draws no Working clock.
       const answerWait = RunControlPart.waitsOnAnswer(step.model)
       const waitingOut = (step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined) || answerWait

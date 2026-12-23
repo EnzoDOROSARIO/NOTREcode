@@ -333,6 +333,8 @@ export interface ApprovalRequestInput {
   readonly agent: string | null
   /** The AI account the run spends, when known (`notre accounts list`); absent or null: no named account. */
   readonly account?: string | null | undefined
+  /** The call's id in the thread, when it has one; no part of the digest. */
+  readonly callId?: string | undefined
 }
 
 export function awaitApproval(

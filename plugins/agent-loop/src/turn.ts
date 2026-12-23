@@ -833,6 +833,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           cwd: yield* callDirectory(call.input, as),
           agent: agent.id,
           account: (yield* Ref.get(accountUsed)) ?? accountIdOf(input.route?.account) ?? accountIdOf(agent.account),
+          callId: call.callId,
         }
         // A remembered approval is journaled under its own name, so a replay reads who allowed it instead of asking.
         const approval =

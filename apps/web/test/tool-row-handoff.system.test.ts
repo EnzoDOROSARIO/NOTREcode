@@ -9,7 +9,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
  * real app.
  *
  * The thread answers once first, so the page already follows it when the gated turn starts: `agent.events` sends only
- * what comes after a page subscribed, and a page that joins a parked call late has no row for it to open.
+ * what comes after a page subscribed. A page that joins during the wait reads it from the run instead.
  *
  * The turn parks on a gated tool call (`demo_write`, approval mode ask). The person opens the row and leaves the focus
  * on its head; releasing the call answers the approval card, the call finishes and the next step posts under it.
@@ -65,6 +65,15 @@ describe('an open tool disclosure keeps its row through the release of its call'
             yield* seeText(page, '#approval', 'Demo write')
             yield* seeAttached(page, toolRow)
             assert.strictEqual(yield* Effect.promise(() => page.locator(toolRow).count()), 1, 'one row for the parked call')
+
+            // The dark pages load again during the wait: the run says which call it waits on, so the call still reads as
+            // waiting, with no Working clock, and the rest of the case holds for a page that joined late too.
+            if (viewport.colorScheme === 'dark') {
+              yield* Effect.promise(() => page.reload())
+              yield* seeText(page, '#approval', 'Demo write')
+              yield* seeAttached(page, `${toolRow}[data-status="approval"]`)
+              assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-working').count()), 0, 'a parked turn does no work')
+            }
 
             yield* Effect.promise(() => page.locator(toolHead).first().click())
             // The press redraws the row on the next frame: wait for it rather than read the attribute in the same tick.

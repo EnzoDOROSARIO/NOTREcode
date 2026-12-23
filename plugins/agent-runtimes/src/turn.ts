@@ -567,7 +567,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               announce,
               awaitApproval(reason, {
                 key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
-                request: asked,
+                request: { ...asked, callId: request.callId },
                 live: true,
                 // The CLI that asked died (its keeper was killed): the card is withdrawn instead of waiting for an answer that
                 // can reach nobody, and the turn reports the cut.
