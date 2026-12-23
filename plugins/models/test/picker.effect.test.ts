@@ -57,7 +57,10 @@ const claude: PickerAgent = {
   external: true,
 }
 const claudeWork: PickerAccount = { id: 'claude-work', name: 'Claude Work', kind: 'claude', provider: null, left: 73, unavailable: '', reset: null }
-const reserve: PickerAccount = { ...claudeWork, id: 'claude-reserve', name: 'Claude Reserve', left: 0, unavailable: 'Spent', reset: Date.UTC(2026, 11, 12, 14) }
+const reserveReset = Date.UTC(2026, 11, 12, 14)
+const reserve: PickerAccount = { ...claudeWork, id: 'claude-reserve', name: 'Claude Reserve', left: 0, unavailable: 'Spent', reset: reserveReset }
+/** The picker writes the day in the host's own language, so a Mac set to French reads `12 déc.`. */
+const reserveDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(reserveReset)
 const both: PickerAgent = {
   ...claude,
   modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work', 'claude-reserve'], available: true, efforts: claudeEfforts }],
@@ -317,7 +320,7 @@ describe('the models picker', () => {
       s.expect(Locator.attr('data-account', 'claude-work')).toHaveText('Claude Work73% left')
       // A spent account stays pickable, behind one more press.
       s.click(Locator.attr('data-account', 'claude-reserve'))
-      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText('Claude ReserveUse anyway? · resets Dec 12')
+      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText(`Claude ReserveUse anyway? · resets ${reserveDay}`)
       s.click(Locator.attr('data-account', 'claude-reserve'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }))
         .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
@@ -425,7 +428,7 @@ describe('the models picker', () => {
       // The first Enter asks, as the spent chip's first press does; the second runs on that account.
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter')
       s.expectNone()
-      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText('Claude ReserveUse anyway? · resets Dec 12')
+      s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText(`Claude ReserveUse anyway? · resets ${reserveDay}`)
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter')
         .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }))
         .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
