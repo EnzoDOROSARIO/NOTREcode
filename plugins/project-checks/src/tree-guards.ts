@@ -52,6 +52,9 @@ export const treeGuards: ReadonlyArray<string> = [
   // The shipped default profile and every committed profile's plugin switches decode against their built-in Schemas
   // (2026-12-08: a stale key refused the boot).
   'plugins/config/test/committed-profiles.test.ts',
+  // The modules the unit project's config loads are named one by one: a new import in one of them reaches the test by
+  // path only (2026-12-23: heavy-runs.ts gained parsed-command.ts and main went red).
+  'tooling/vitest/test/config-inputs.test.ts',
   // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
   'plugins/project-checks/test/no-docs-research.test.ts',
   // What the build imports from `tooling/` restarts an updated server: a new import there reaches the test by path only.

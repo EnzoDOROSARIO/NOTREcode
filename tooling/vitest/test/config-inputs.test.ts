@@ -15,6 +15,7 @@ const expected = [
   'packages/host/src/heavy-runs.ts',
   'packages/host/src/host.ts',
   'packages/host/src/node.ts',
+  'packages/host/src/parsed-command.ts',
   'packages/host/src/test-owner.ts',
   'packages/runtime-contracts/src/wall-clock.ts',
 ]
