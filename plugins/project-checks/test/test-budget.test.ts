@@ -37,11 +37,13 @@ const cut = (input: {
   readonly budgetSeconds: number
   readonly changed?: ReadonlyArray<string>
   readonly fileOverheadSeconds?: number
+  readonly redBefore?: ReadonlySet<string>
   readonly wall?: Parameters<typeof budgeted>[0]['wall']
 }) =>
   budgeted({
     selection,
     wall: input.wall,
+    redBefore: input.redBefore,
     changed: input.changed ?? ['plugins/a/src/thing.ts', 'plugins/a/test/a.test.ts'],
     durations: { seconds, unknownSeconds: 3 },
     budgetSeconds: input.budgetSeconds,
@@ -66,6 +68,21 @@ describe('a budgeted landing run', () => {
         slow: ['docs/test/catalog-projection.test.ts'],
         budgetSeconds: 10,
       })
+    }),
+  )
+
+  it.effect('spends the budget first on what an earlier gate saw red, and never runs a file the change did not select for it', () =>
+    Effect.gen(function* () {
+      const redBefore = new Set(['apps/web/test/far.test.ts', 'docs/test/catalog-projection.test.ts', 'plugins/z/test/not-selected.test.ts'])
+      const answer = yield* cut({ budgetSeconds: 10, redBefore })
+      // The far file (6 s) goes before the package's (5 s) and the importer (4 s): the first fits no more, the second does.
+      expect(answer.files).toEqual([
+        'apps/cli/test/contract.test.ts',
+        'apps/web/test/far.test.ts',
+        'apps/web/test/imports-thing.test.ts',
+        'plugins/a/test/a.test.ts',
+      ])
+      expect(answer.deferred?.files).toEqual(['docs/test/catalog-projection.test.ts', 'plugins/a/test/b.test.ts'])
     }),
   )
 

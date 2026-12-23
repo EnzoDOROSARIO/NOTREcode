@@ -242,6 +242,7 @@ node --run test:select -- --json            # the `Selection` as JSON
 node --run test:select -- --run             # run them, and record the map again
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
+node --run test:select -- --json --budget 900 --related --durations results.json   # without what no moved name reaches
 node --run test:select -- --why --hosts shard-hosts.tsv --wall 600 --durations results.json   # bounded by wall time
 node --run test:select -- --help
 notre checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
@@ -253,6 +254,23 @@ source imports a changed module, then the rest, each tier shortest first, until 
 Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
 transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
 whole unit project main-check runs after the push covers.
+
+`--red-before <file>` names the test files an earlier gate refused a line for, one a line: they spend the budget right after
+the tree guards, before the package's own tests. It is an order: a file the change did not select is not added. The lander
+passes it with `LAND_RED_BEFORE=on` (off by default), from the `tests.new` of the gate folders it keeps, which leaves out
+main's own reds and files that passed on a second try. The history is per host: a fresh host has none and uses
+the order without it until its first refusals.
+
+`--related` then takes out the files no name of the change reaches (`plugins/project-checks/src/related.ts`). Most of a
+landing's files loaded the changed module only because they boot the runtime: this follows the statements that moved
+through the statements, imports and re-exports that read them. It judges only a file whose every reason is `imports …`,
+and keeps the file whenever the names cannot answer: a statement that runs at load, a computed `import()`, a module that
+does not parse, a changed `.css` or `.json`, a refused selection. They are listed in `Selected.unrelated`, apart from
+`deferred`, and main-check runs them after the push. The filter runs after the budget cut: the seconds it frees are not
+refilled with deferred files, so the gate gets shorter instead of wider. It also judges the `--red-before` files, so a file
+that was red in an earlier gate can be left out as not related. The lander passes it with
+`LAND_RELATED=on` (off by default), under `node --expose-gc`: without a collection the parser's memory stays until the end
+(1.3 to 1.5 GB on a kernel edit, 0.5 to 0.8 GB with it).
 
 `--hosts <shard-hosts.tsv> --wall <s>` (600 by default, owner 2026-12-13: a gate takes 5–10 minutes) bounds the whole run
 by wall time: the hosts' `max-workers × speed`, at the two thirds of it a gate measured (the sharded whole project ran at
@@ -280,7 +298,8 @@ The answer is a Schema (`plugins/project-checks/src/test-select.ts`):
 ```ts
 Selection =
   | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: Addition[]; fallbacks?: string[]
-      why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths } }
+      why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths }
+      unrelated?: { files; seconds } }
   | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[] }
 ```
 

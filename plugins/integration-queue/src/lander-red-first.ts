@@ -67,4 +67,8 @@ const head = (input: {
     .map(entry => entry.file)
 }
 
-export const LanderRedFirst = { head }
+/** Every file that was a new red in one of these gates, a broken gate left out. */
+const before = (gates: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
+  [...new Set(gates.map(red => new Set(red)).flatMap(red => (red.size >= brokenGate ? [] : [...red])))].toSorted()
+
+export const LanderRedFirst = { before, head }

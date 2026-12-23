@@ -35,6 +35,11 @@ describe('LanderRedFirst', () => {
     assert.deepStrictEqual(head({ history: broken }), head({}))
   })
 
+  it('names each new red of the earlier gates once, and nothing a broken gate saw', () => {
+    const broken = Array.from({ length: 15 }, (_, index) => `plugins/d/test/${String(index)}.test.ts`)
+    assert.deepStrictEqual(LanderRedFirst.before([['b.test.ts', 'a.test.ts', 'a.test.ts'], [], ['a.test.ts'], broken]), ['a.test.ts', 'b.test.ts'])
+  })
+
   it.effect('the command moves the scored files to the front of the floor and loses none', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

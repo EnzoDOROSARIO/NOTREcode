@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# floor-early-stub.sh [<land-git.sh>]: the floor (the tree guards and the line's own test files) starts beside the selection
+# floor-early-stub.sh [<land-git.sh>] [order|settings]: the floor (the tree guards and the line's own test files) starts beside the selection
 # and the other hosts' shards start beside the floor (2026-12-23: the floor waited 69 and 74 s for the selection and the
 # cache plan, and the shards waited for the floor). Runs the real unit_tests against a fake selector, cache, shard and
 # vitest that wait for each other through files, never for a time: against a lander that runs them one after the other,
-# each wait ends at its bound and its case fails.
+# each wait ends at its bound and its case fails. The two parts run apart in floor-early.test.ts; neither named runs both.
 set -u
+PART=${2:-all}
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
@@ -19,6 +20,10 @@ mkdir -p tooling/land-queue tooling/land-shard tooling/land-line tooling/cache
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 for f in guard changed slow extra1 extra2; do echo "// $f" >"$f.test.ts"; done
 echo '//' >own.system.test.ts
+# A module with two names, the tests that read one of them, and the line's own test, which reads the other.
+printf 'export const one = 1\nexport const two = 2\n' >lib.ts
+for f in extra1 extra2; do printf "import { one } from './lib.ts'\nconsole.log(one)\n" >"$f.test.ts"; done
+for f in changed two; do printf "import { two } from './lib.ts'\nconsole.log(two)\n" >"$f.test.ts"; done
 # The shard: says it started, then passes. It names SHARD_LOCAL_AFTER, as a shard-unit.ts that can wait does.
 cat >tooling/land-shard/shard-unit.ts <<EOF
 import fs from 'node:fs'
@@ -48,6 +53,9 @@ for _ in $(seq 1 100); do [ -e "$1" ] && exit 0; sleep 0.05; done; exit 1
 EOF
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
+if [ "\$1" = --expose-gc ] && [ -e "$T/case.json" ]; then
+  shift 2; "$T/until" "$T/floor-started"; exec "$REAL_NODE" --expose-gc "$SETUPDIR/test/select-stub.ts" "$W" "$T/case.json" "\$@"
+fi
 case "\$1" in
   tooling/test-select/main.ts) "$T/until" "$T/floor-started" && : >"$T/floor-was-first"
     [ -e "$T/floor-writes" ] && "$T/until" "$T/floor-wrote"
@@ -90,6 +98,7 @@ ran() { grep -c "[ ]$1\( \|\$\)" "$T/runs" 2>/dev/null; }
 # A red needs an answer: a step that died without one must not pass for a refusal.
 red() { [ -n "$RC" ] && [ "$RC" != 0 ]; }
 
+if [ "$PART" != settings ]; then
 touch "$T/hold-floor"; run guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts; rm "$T/hold-floor"
 check "the floor starts before the selection answers" '[ -e "$T/floor-was-first" ]'
 check "the shards start while the floor runs, and this host's own waits for the floor's answer" '[ -e "$T/shard-was-beside" ] && [ "$(cat "$T/shard-started")" = "$G/floor.done" ]'
@@ -131,6 +140,33 @@ touch "$T/floor-writes"; run guard.test.ts changed.test.ts extra1.test.ts; rm "$
 check "the selection reads the whole record after the floor wrote its own" '[ -e "$T/floor-wrote" ] && [ "$(cat "$T/selection-read")" = "$(printf "whole-record\nwhole-reads")" ]'
 check "so does the cache plan" '[ "$(cat "$T/plan-read")" = whole-record ]'
 check "the floor's own record stays where Vitest keeps it" 'grep -qx floor-only node_modules/.vitest/vitest/*/dependencies.json'
+fi
+
+if [ "$PART" != order ]; then
+# LAND_RELATED and LAND_RED_BEFORE change what the selection answers, never what the early floor holds: with the real
+# budget and filter, every selected file still runs exactly once, here or on a shard. two.test.ts reads only the name that
+# did not move, and was red before; changed.test.ts reads the same name, but the line touched it.
+mkdir -p tooling/test-select "$T/x/logs/20261222-101500-one"
+printf "'--budget' '--related' '--red-before'\n" >tooling/test-select/main.ts
+printf 'export const one = 10\nexport const two = 2\n' >lib.ts
+echo lib.ts >"$T/x/logs/20261222-101500-one/changed.files"
+printf '%s > it > holds\n' extra2.test.ts guard.test.ts two.test.ts | tee "$T/x/logs/20261222-101500-one/tests.new" >"$T/x/logs/20261222-101500-one/tests.failing"
+cat >"$T/case.json" <<'EOF'
+{"changed":["lib.ts","changed.test.ts"],
+ "why":{"guard.test.ts":["tree guard"],"changed.test.ts":["changed","imports lib.ts"],"extra1.test.ts":["imports lib.ts"],
+  "extra2.test.ts":["imports lib.ts"],"two.test.ts":["imports lib.ts"],"slow.test.ts":["imports lib.ts"]},
+ "loaded":{"changed.test.ts":["lib.ts"],"extra1.test.ts":["lib.ts"],"extra2.test.ts":["lib.ts"],"two.test.ts":["lib.ts"],"slow.test.ts":["lib.ts"]},
+ "seconds":{"extra1.test.ts":80,"extra2.test.ts":80,"slow.test.ts":200}}
+EOF
+LAND_RELATED=on LAND_RED_BEFORE=on run
+everywhere() { { grep -o '[a-z0-9]*\.test\.ts' "$T/runs"; tr ' ' '\n' <"$T/shard-files"; } | sort; }
+check "the selection got both settings and the reds of the kept gate" '[ "$(cat "$G/red-before.files")" = "$(printf "extra2.test.ts\nguard.test.ts\ntwo.test.ts")" ] && grep -q "\"unrelated\":{\"files\":\[\"two.test.ts\"\]" "$G/select.json" && grep -q "\"slow\":\[\"slow.test.ts\"\]" "$G/select.json"'
+check "early floor, floor and shards together run every selected file once, and nothing else" '[ "$RC" = 0 ] && [ "$(everywhere)" = "$(printf "%s.test.ts\n" changed extra1 extra2 guard)" ] && [ "$(cat "$G/tests.ran")" = 4 ]'
+check "a file that was red before runs here, not on a shard as well" '[ "$(ran extra2.test.ts)" = 1 ] && [ "$(cat "$T/shard-files")" = extra1.test.ts ]'
+SINGLE=1 LAND_RELATED=on LAND_RED_BEFORE=on run
+check "so does an unsharded gate" '[ "$RC" = 0 ] && [ "$(grep -o "[a-z0-9]*\.test\.ts" "$T/runs" | sort)" = "$(printf "%s.test.ts\n" changed extra1 extra2 guard)" ]'
+rm "$T/case.json"
+fi
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

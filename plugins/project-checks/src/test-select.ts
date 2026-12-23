@@ -1441,6 +1441,20 @@ const checkoutOf = Effect.fn('checkout of')(function* (directory: string) {
   return root
 })
 
+/** A file's text at `base`, or `none` when the base has no such file. */
+const textAt = (at: { readonly root: string; readonly base: string; readonly jj: boolean }) => (file: string) =>
+  Effect.map(
+    Effect.option(
+      runCommand({
+        command: at.jj ? 'jj' : 'git',
+        args: at.jj ? ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', '-r', at.base, file] : ['show', `${at.base}:${file}`],
+        cwd: at.root,
+        timeout: '30 seconds',
+      }),
+    ),
+    result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
+  )
+
 /**
  * The files a change has to run, or the reason the whole `unit` project runs instead.
  *
@@ -1478,18 +1492,7 @@ export const select = (input: {
       universe: unitFiles(root),
       text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
       after: file => Effect.option(fs.readFileString(path.join(root, file))),
-      before: file =>
-        Effect.map(
-          Effect.option(
-            runCommand({
-              command: jj ? 'jj' : 'git',
-              args: jj ? ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', '-r', base, file] : ['show', `${base}:${file}`],
-              cwd: root,
-              timeout: '30 seconds',
-            }),
-          ),
-          result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
-        ),
+      before: textAt({ root, base, jj }),
     })
 
     return { root, base, changed: changes.map(change => change.path), selection }
@@ -1515,6 +1518,7 @@ export class QuarantineSelect {
 
 /** The selector's pure core and its readers, for a caller that brings its own change and record (verification/bench/test-select). */
 export class TestSelectCore {
+  static readonly textAt = textAt
   /** Every `unit` file Vitest collects in a checkout: what a bounded answer to a refusal is cut from. */
   static readonly unitFiles = unitFiles
   /** The tree guards among a list of unit files: what the preflight adds to a selection that carries none. */
@@ -1554,6 +1558,9 @@ export const whyLines = (selection: Selection): ReadonlyArray<string> => {
     ...(selection.added ?? []).map(reason => `added: ${reason}`),
     ...(Array.isReadonlyArrayNonEmpty(selection.files) && selection.why !== undefined ? [`selected by: ${ruleCounts(selection.files, why)}`] : []),
     ...(selection.inert ?? []).map(each => `${each.path}: ${each.why} — ${inertWords[each.why]}`),
+    ...(selection.unrelated?.files ?? []).map(
+      file => `not related ${file}: it loads what moved and reads none of it (selected by ${(why[file] ?? ['?']).join('; ')})`,
+    ),
     ...(selection.carried ?? []).map(file => `carried ${file}: its recorded run executed none of the code that moved`),
     ...(selection.deferred?.files ?? []).map(
       file =>

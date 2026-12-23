@@ -86,6 +86,8 @@
         // `node tooling/land-queue/static-steps.ts` runs the six static steps on main-check's tree; main-check launches it
         // by path from its worktree, and it imports the shared land-shard runner and config.
         "tooling/land-queue/static-steps.ts",
+        // `floor-early-stub.sh` runs the real budget and `--related` filter over a fixed selection through this script, by path.
+        "tooling/land-queue/test/select-stub.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
         // `node tooling/plugin-surfaces/main.ts` regenerates the CLI command surface tables the CLI ships.

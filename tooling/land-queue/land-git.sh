@@ -250,6 +250,12 @@ TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
 # l-main-reds). Fitted on today's 2+2-worker gates, tests wall ≈ 0.06 s per recorded s + 0.18 s per file: at 1 s per file
 # the same budget keeps about 700 files and about 140 s.
 FILE_OVERHEAD=${LAND_FILE_OVERHEAD:-1}
+# LAND_RELATED=on leaves out the files that load a changed module and read nothing that moved in it (test-select
+# --related); the verdict counts them as "not related", apart from what the budget deferred. Nothing takes their place.
+RELATED=${LAND_RELATED:-off}
+# LAND_RED_BEFORE=on spends the budget first on the files an earlier gate on this host refused a line for (`tests.new` under
+# LANDER_GATE_LOGS), then in today's order (test-select --red-before).
+RED_BEFORE=${LAND_RED_BEFORE:-off}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.ts measures
@@ -538,18 +544,23 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json; [ -f "$COVERAGE" ] && cp "$COVERAGE" node_modules/.vitest/coverage.json
   record_copy
   : >"$G/phases.tsv"; phase start; floor_early
-  local budget=()
+  local budget=() selector=(node)
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
     && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$LANDER_TEST_MAP/results.json")
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--file-overhead'" tooling/test-select/main.ts 2>/dev/null && budget+=(--file-overhead "$FILE_OVERHEAD")
+  [ "$RELATED" = on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--related'" tooling/test-select/main.ts 2>/dev/null \
+    && { budget+=(--related); selector=(node --expose-gc); }  # the filter frees the parser's memory only with a collection
+  if [ "$RED_BEFORE" = on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--red-before'" tooling/test-select/main.ts 2>/dev/null; then
+    lander red-before "$LANDER_GATE_LOGS" >"$G/red-before.files" 2>"$G/red-before.err" && budget+=(--red-before "$G/red-before.files")
+  fi
   # 2026-12-13 (owner: a gate takes 5-10 min; nothing ever selects the whole project): the whole run is bounded to
   # LAND_TEST_WALL seconds (600) over the shard hosts, split by recorded duration, and a change the record cannot carry
   # answers a bounded selection (touched files and tree guards first) instead of `Full`; the rest is deferred, named.
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--hosts'" tooling/test-select/main.ts 2>/dev/null && [ -f "${LANDER_SHARD_HOSTS:-}" ] \
     && budget+=(--hosts "$LANDER_SHARD_HOSTS" --wall "${LAND_TEST_WALL:-600}")
   local selbase=$BASE; [ "${REGATE_MODE:-full}" != full ] && [ -n "${REGATE_BASE:-}" ] && selbase=$REGATE_BASE
-  sel=$(LAND_TEST_RECORD=$RECORD node tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
+  sel=$(LAND_TEST_RECORD=$RECORD "${selector[@]}" tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"; phase selected
   local regate=(${PRIOR_RED:-})
@@ -1507,7 +1518,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
