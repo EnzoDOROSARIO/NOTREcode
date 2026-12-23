@@ -76,6 +76,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   claudeNonessentialTraffic: Schema.optionalKey(Schema.Boolean),
   /**
+   * Claude Code only: a pattern that matches no file reaches the command as written, as in bash, instead of zsh refusing
+   * the command (`ClaudeShellEnvironment`). Local turns only. Default true.
+   */
+  claudePassUnmatchedGlobs: Schema.optionalKey(Schema.Boolean),
+  /**
    * Claude Code only: the window the CLI auto-compacts against (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, at least 100k), or
    * `auto` for the CLI's own (400k on Opus). Default 200k.
    */

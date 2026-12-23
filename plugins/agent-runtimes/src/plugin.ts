@@ -40,6 +40,7 @@ import {
 import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { Efforts, ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
+import { ClaudeShellEnvironment } from './claude-shell-environment.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { codexGuardHook } from './codex-hook-trust.ts'
@@ -776,6 +777,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
       const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
         protocol,
+        localEnvironment:
+          protocol.id === claudeCodeProtocolId && keeperHome !== null && definition.claudePassUnmatchedGlobs !== false
+            ? ClaudeShellEnvironment.prepare({ fs: fileSystem, path, home: keeperHome })
+            : Effect.succeed({}),
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
         auth: definition.auth ?? 'cli',

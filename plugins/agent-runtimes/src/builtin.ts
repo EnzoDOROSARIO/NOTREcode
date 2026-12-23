@@ -43,6 +43,11 @@ export const AgentRuntimesConfig = Schema.Struct({
       'Let Claude Code send nonessential network traffic (auto-update checks, telemetry, error reporting). Off by default: the CLI starts with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. Set true to restore the CLI’s own traffic. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  claudePassUnmatchedGlobs: Schema.Boolean.annotate({
+    description:
+      "Let a pattern that matches no file reach the command as written in Claude Code's shell, as bash does. zsh otherwise refuses the command (`no matches found`), so an unquoted `grep --include=*.ts` never runs and the rest of the line answers without it. Applies to turns on this machine; a CLAUDE_ENV_FILE you set yourself is kept instead. Set false for zsh's own behaviour. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])).annotate({
     description:
       "The window Claude Code auto-compacts against, in tokens (at least 100000), or 'auto' for the CLI's own (400k on Opus, compacting at ~367k). A smaller window compacts sooner, so each call re-reads fewer cached tokens. Default 200000.",

@@ -381,6 +381,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   /** The lease's `ownsHome`: notrecode made the profile, so a launch may write the CLI's config there. */
   readonly ownsHome?: boolean
   readonly protocol: ExternalProtocol
+  /**
+   * Defaults that name a file of this machine (`ClaudeShellEnvironment`), laid over the protocol's own and under the
+   * terminal's and the profile's. Only a local launch reads it: the path does not exist on a worker.
+   */
+  readonly localEnvironment?: Record.ReadonlyRecord<string, string> | undefined
   readonly prompt: string
   readonly sessionId: string | null
   /** The model the runtime asks for; the CLI's own default when null. */
@@ -591,7 +596,7 @@ export const runExternalProcess = <E>(
       const gateway =
         request.mcpGateway == null || request.protocol.gatewayEnvironment === undefined ? {} : request.protocol.gatewayEnvironment(request.mcpGateway)
       const environment = spawnEnvironment({
-        protocol: request.protocol.environment ?? {},
+        protocol: { ...request.protocol.environment, ...request.localEnvironment },
         environment: request.environment,
         profile,
         terminal: base,

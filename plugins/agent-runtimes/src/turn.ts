@@ -320,6 +320,8 @@ export interface TurnDeps {
   readonly binary: string
   readonly args: ReadonlyArray<string>
   readonly protocol: ExternalProtocol
+  /** The defaults a launch on this machine adds (`ProcessRequest.localEnvironment`), read before each one. */
+  readonly localEnvironment: Effect.Effect<Readonly<Record<string, string>>>
   readonly model: string | undefined
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
@@ -1968,6 +1970,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               environment: { ...leasedEnvironment, ...instructions },
               ownsHome: leased.ownsHome === true,
               protocol: protocolOf(resumable),
+              localEnvironment: local ? yield* deps.localEnvironment : {},
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
               sessionId: resumable,

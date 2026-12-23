@@ -203,7 +203,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
 
 ### Claude Code's tools and token diet
 
-A notrecode-driven `claude-code` turn runs Claude Code's own tools, with three defaults that keep its prompt cache stable
+A notrecode-driven `claude-code` turn runs Claude Code's own tools, with defaults that keep its prompt cache stable
 and small:
 
 - **Its built-in `Agent`/`Task` subagents are off** (`--disallowedTools Agent,Task`). Those subagents run inside Claude
@@ -218,6 +218,11 @@ and small:
 - **Nonessential traffic is off**: the CLI starts with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
   `DISABLE_AUTOUPDATER=1` (no update checks, telemetry or error reporting). Restore the CLI's own behaviour with
   `notre config set agent-runtimes.claudeNonessentialTraffic true`.
+- **A pattern that matches no file reaches the command**, as in bash. Claude Code's shell on a Mac is zsh, which refuses
+  the command instead (`no matches found`), so an unquoted `grep --include=*.ts` never ran and the rest of the line
+  answered without it. A turn on this machine starts with `CLAUDE_ENV_FILE` naming `shell/claude-env.sh` under the
+  NOTREcode home, which sets zsh's `NO_NOMATCH`; a `CLAUDE_ENV_FILE` you set yourself is kept instead. Restore zsh's own
+  behaviour with `notre config set agent-runtimes.claudePassUnmatchedGlobs false`.
 - **It compacts against a 200k window** (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`). The CLI's own window is 400k on Opus
   and compacts at ~367k, so every call of a long thread re-read 200–370k cached tokens; at 200k it compacts at ~167k.
   Replayed over the claude-code threads of 2026-12-14..17 that is 54 % fewer prompt tokens (838M → 387M) for 30 more
