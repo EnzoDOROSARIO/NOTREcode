@@ -198,12 +198,18 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     the background never counts, and one with its own time limit (`timeoutMillis`: a `timeout` field or a coreutils
     `timeout 3500 …` command, read by agent-runtimes) counts only once that limit passed
     (`test/hung-call-watchdog.test.ts`).
-20. **Running agent turns are capped per process.** `plugins.builtin.runs.config.maxRunningTurns` (unset: no cap) bounds
-    how many runs of a kind `agent.run` starts (native and CLI turns, delegated ones included) this process drives at
-    once. A turn over it stays `queued` with the reason `waiting for a run slot` (`runs.get`, `runs.list`) and starts when
-    a slot frees, oldest first; a cancel settles a waiting turn at once. Other kinds never wait. The slots live beside the
-    run locks, so a config apply keeps them. Resumes after a park and boot recovery are not gated. Tests:
-    `test/turn-slots.test.ts`.
+20. **Running agent turns are capped per installation.** `plugins.builtin.runs.config.maxRunningTurns` (unset: no cap)
+    bounds how many runs of a kind `agent.run` starts (native and CLI turns, delegated ones and the ones a CLI's
+    background work wakes included) run at once. The count is read from the runs table in the statement that takes the
+    slot (`Journal.reserveSlot`), so every server on the database shares it and a server on an older build counts
+    here, although nothing here can stop that server from starting its own. A turn over the cap stays `queued` (a
+    parked one stays parked) with the reason `waiting for a run slot` (`runs.get`, `runs.list`) and starts when a slot
+    frees, oldest first within one server; another server's freed slot is seen within the poll interval (1 s). A
+    cancel settles a waiting turn at once. A message a person sent, and a person's own answer, resume or retry, never
+    waits; its turn counts for the others. A turn recovery resumes had its slot before the restart: it goes on at once
+    and counts, also in the 2 minutes before a server resumes it. A child a run drives inline (`runChild`) counts and
+    never waits, because it would wait on its own parent. Lowering the cap stops no running turn. Tests:
+    `test/turn-slots.test.ts`, `test/turn-slots-installation.test.ts`.
 
 Tests: `test/sagas.test.ts`: saga newest first and once, a crash inside a list of undos, retry refused after it, a crash mid-saga continued at boot
 (the journaled undo is not re-run), cancel of a parked run compensates, the default `compensateOn` keeps failures

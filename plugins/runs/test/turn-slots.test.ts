@@ -9,7 +9,7 @@ import { bootKernel, platform, scratch } from './fixtures.ts'
 import { TestClock } from 'effect/testing'
 
 /**
- * `maxRunningTurns` caps how many agent turns (runs of a kind `agent.run` starts) this machine drives at once: 30
+ * `maxRunningTurns` caps how many agent turns (runs of a kind `agent.run` starts) run at once: 30
  * delegated turns overloaded one host. A turn over the cap stays `queued`, says it waits for a run slot, and starts when
  * a slot frees, oldest first. Runs of other kinds never wait for a slot.
  */

@@ -19,9 +19,11 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     How many restarts may redrive one run before recovery fails it with the
     command that starts it again by hand. Default 3.
   runs.maxRunningTurns         json, installation/project, live, no default
-    How many agent turns (runs `agent.run` starts, delegated ones included) this
-    machine drives at once. A turn over it stays queued, 'waiting for a run
-    slot', and starts when one frees, oldest first. Unset or null: no cap.
+    How many agent turns (runs `agent.run` starts, delegated ones included) run
+    at once in this installation, whichever of its servers drives them. A turn
+    over it stays queued, 'waiting for a run slot', and starts when one frees,
+    oldest first; a message a person sent starts at once and still counts.
+    Lowering it stops no running turn. Unset or null: no cap.
   runs.stallWatchdog           object, installation/project, live, no default
     Mark a running run with no heartbeat or progress for `afterMinutes` (default
     30) as stalled (failed, reason starting with `stalled:`) and free its

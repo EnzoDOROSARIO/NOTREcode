@@ -626,6 +626,43 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         ),
       ),
 
+    /**
+     * Takes one of `limit` agent-turn slots for a run about to be driven, by leasing its row to `owner`: counted and taken
+     * in one statement, so two servers never take the last one twice. A slot is a turn (a run of `kinds`) any server
+     * drives, whatever its build, or a `running` one whose server just stopped (`strandedMillis`) and that recovery is
+     * about to resume. `gone`: the run ended, or another server drives it. Answers the row's epoch when held.
+     */
+    reserveSlot: (options: {
+      readonly runId: string
+      readonly owner: string
+      readonly leaseMillis: number
+      readonly limit: number | undefined
+      readonly kinds: ReadonlyArray<string>
+      readonly strandedMillis: number
+    }) =>
+      query('reserveSlot')(
+        Effect.gen(function* () {
+          const at = yield* now
+          const free =
+            options.limit === undefined
+              ? sql`1 = 1`
+              : sql`(SELECT COUNT(*) FROM (
+                  SELECT run_id FROM runs WHERE owner IS NOT NULL AND lease_until > ${at} AND ${sql.in('kind', options.kinds)}
+                  UNION
+                  SELECT run_id FROM runs WHERE state = 'running' AND ${sql.in('kind', options.kinds)}
+                    AND MAX(COALESCE(lease_until, 0), updated_at, last_activity_at) > ${at - options.strandedMillis}
+                ) WHERE run_id <> ${options.runId}) < ${options.limit}`
+          const available = sql`run_id = ${options.runId} AND state NOT IN ('completed', 'cancelled')
+              AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})`
+          const rows =
+            yield* sql`UPDATE runs SET owner = ${options.owner}, lease_until = ${at + options.leaseMillis} WHERE ${available} AND ${free} RETURNING epoch`
+          if (rows.length > 0) return { _tag: 'held' as const, epoch: (yield* decodeEpoch(rows))[0].epoch }
+          const still = yield* sql`SELECT run_id FROM runs WHERE ${available}`
+
+          return still.length > 0 ? { _tag: 'full' as const } : { _tag: 'gone' as const }
+        }),
+      ),
+
     /** Extends the lease of the drive holding `epoch`; false once a newer claim superseded it. */
     heartbeat: (options: { readonly runId: string; readonly epoch: number; readonly leaseMillis: number }) =>
       query('heartbeat')(

@@ -83,7 +83,7 @@ import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
 import { makeDatabaseVacuum, makeVacuumOperations } from './database-vacuum.ts'
 import { makeRunArchive, type RunArchive } from './run-archive.ts'
-import { RunSlots, type SlotPool } from './run-slots.ts'
+import { RunSlots, type SlotLine } from './run-slots.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
@@ -157,6 +157,13 @@ const decodeTurnAgent = Schema.decodeUnknownOption(
     sessionAccount: Schema.optionalKey(Schema.String),
   }),
 )
+
+/** Who asked for a turn, as its input keeps it (`user`), and the background work that woke it (`wake`), if any. */
+const decodeTurnSender = Schema.decodeUnknownOption(Schema.Struct({ user: Schema.Struct({ kind: Schema.String }), wake: Schema.optionalKey(Schema.Json) }))
+
+/** A turn that answers a message a person sent. One a CLI's background work woke keeps that person as `user`, but nobody waits on it. */
+const sentByPerson = (row: RunRow) =>
+  Option.exists(decodeTurnSender(row.input), turn => turn.user.kind === 'human' && (turn.wake === undefined || turn.wake === null))
 
 /** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
 const decodeRunHost = Schema.decodeUnknownOption(Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) }))
@@ -402,12 +409,15 @@ interface ProcessDrivers {
    * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`).
    */
   readonly forceStops: Map<string, Deferred.Deferred<void>>
-  /** The agent turns this process drives now and those waiting for a slot (`maxRunningTurns`). */
-  readonly slots: SlotPool
+  /** The agent turns this process has waiting for one of the installation's slots (`maxRunningTurns`). */
+  readonly slots: SlotLine
 }
 
 /** How long the recovery watch has, after a lease's deadline, to start the pass that takes the run. */
 const recoveryGraceMillis = 5_000
+
+/** How long a turn its stopped server left `running` keeps its slot: a restart resumes it within seconds. */
+const strandedTurnMillis = 120_000
 
 const driversOf = (sql: SqlClient.SqlClient) => {
   const existing = driverLocks.get(sql)
@@ -1526,36 +1536,92 @@ const makeEngine = (options: {
       return summary(yield* load(runId))
     }).pipe(Effect.scoped, Effect.tap(notifyParent), Effect.withSpan('run force stop', { attributes: { runId } }))
 
-  const isTurnKind = (kind: string) =>
-    Effect.gen(function* () {
-      const kinds = yield* (yield* Kernel).invoke(runsKinds, {})
+  /** The kinds whose runs are agent turns: the ones `agent.run` starts, which `maxRunningTurns` counts. */
+  const turnKinds = Effect.gen(function* () {
+    const kinds = yield* (yield* Kernel).invoke(runsKinds, {})
 
-      return kinds.some(entry => entry.kind === kind && entry.startOperation === 'agent.run')
-    })
+    return kinds.flatMap(entry => (entry.startOperation === 'agent.run' ? [entry.kind] : []))
+  })
 
   const withSlotReason = (run: RunSummary): RunSummary =>
-    run.state === 'queued' && RunSlots.isWaiting({ pool: options.drivers.slots, runId: run.runId }) ? { ...run, reason: RunSlots.waitingReason } : run
+    run.state !== 'running' && RunSlots.isWaiting({ line: options.drivers.slots, runId: run.runId }) ? { ...run, reason: RunSlots.waitingReason } : run
 
   /**
-   * A queued agent turn under `maxRunningTurns` waits for a slot before it is driven. A kick on a turn already waiting
-   * (a cancel) applies its signals without driving it, and a turn that settled so leaves the line.
+   * Drives a run that is not running yet with `use`: an agent turn under `maxRunningTurns` first waits for a slot of the
+   * installation. `person`: a person asked for it, so it never waits behind agents; its lease counts it for the others.
+   * A child a turn drives inline (`runChild`) and a turn recovery resumes do not come through here: the first would wait
+   * on its own parent, the second had its slot before its server stopped. Both count.
    */
-  const kickTurn = (row: RunRow): Effect.Effect<RunSummary, EngineError, Kernel> =>
+  const inSlot = <A, E, R, A2, E2, R2>(input: {
+    readonly row: RunRow
+    readonly person: boolean
+    readonly use: Effect.Effect<A, E, R>
+    readonly onGone: Effect.Effect<A2, E2, R2>
+  }) =>
     Effect.gen(function* () {
-      const slots = options.drivers.slots
+      const line = options.drivers.slots
+      if (line.limit === undefined || input.person) return yield* input.use
+      const kinds = yield* turnKinds
+      if (!kinds.includes(input.row.kind)) return yield* input.use
+      const runId = input.row.run_id
+      let epoch: number | undefined
+      return yield* RunSlots.withSlot({
+        line,
+        runId,
+        createdAt: input.row.created_at,
+        retryEvery: pollInterval,
+        reserve: Effect.gen(function* () {
+          // A server handing its port over starts nothing more: the next one finds the turn queued and drives it.
+          if (options.drivers.handingOver) return 'full' as const
+          const answer = yield* journal.reserveSlot({ runId, owner, leaseMillis, limit: line.limit, kinds, strandedMillis: strandedTurnMillis })
+          if (answer._tag === 'held') epoch = answer.epoch
+
+          return answer._tag
+        }),
+        // A drive claims the run under a new epoch and gives its lease up itself, so this only frees one that never drove.
+        release: Effect.suspend(() => (epoch === undefined ? Effect.void : Effect.ignore(journal.releaseLease({ runId, epoch })))),
+        use: input.use,
+        onGone: input.onGone,
+      })
+    })
+
+  const callerIsPerson = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.kind === 'human')
+
+  /**
+   * A queued run is driven, an agent turn once it has a slot. A kick on a turn already waiting, or one with a cancel
+   * recorded, applies its signals without driving it, and a turn that settled so leaves the line.
+   */
+  const kickQueued = (row: RunRow): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    Effect.gen(function* () {
+      const line = options.drivers.slots
       const runId = row.run_id
-      if (RunSlots.isWaiting({ pool: slots, runId })) {
+      if (RunSlots.isWaiting({ line, runId }) || (yield* cancelRecorded(runId))) {
         const settled = yield* settleDriverless(runId)
-        if (Option.isSome(settled) && RunLifecycle.isFinal(settled.value.state)) yield* RunSlots.withdraw({ pool: slots, runId })
+        if (Option.isSome(settled) && RunLifecycle.isFinal(settled.value.state)) yield* RunSlots.withdraw({ line, runId })
         return withSlotReason(Option.getOrElse(settled, () => summary(row)))
       }
-      return yield* RunSlots.withSlot({
-        pool: slots,
-        runId,
-        createdAt: row.created_at,
+      return yield* inSlot({
+        row,
+        person: sentByPerson(row),
         use: exclusiveAdvance(runId, { rePin: false, steal: false }),
         onGone: Effect.map(load(runId), summary),
       })
+    })
+
+  const cancelRecorded = (runId: string) => Effect.map(journal.pendingSignals(runId), signals => signals.some(signal => signal.kind === 'cancel'))
+
+  /**
+   * `runs.resume` and `runs.retry`: a turn that is not running starts again, so it waits for a slot unless a person asked.
+   * Any other state is answered at once: a running run is taken over in place, and a refusal never waits.
+   */
+  const driveAgain = (runId: string, request: { readonly event: 'resume' | 'retry'; readonly rePin: boolean }) =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      const state = RunLifecycle.read(row.snapshot).state
+      const use = exclusiveAdvance(runId, { ...request, steal: true })
+      const starts = request.event === 'retry' ? state === 'failed' && row.compensation === null : state === 'queued' || isParked(state)
+      if (!starts || RunSlots.isWaiting({ line: options.drivers.slots, runId })) return yield* use
+      return yield* inSlot({ row, person: yield* callerIsPerson, use, onGone: Effect.map(load(runId), summary) })
     })
 
   /** The pinned plugins a run's owed compensation runs on that this process cannot load; empty when it owes none or can. */
@@ -1633,7 +1699,7 @@ const makeEngine = (options: {
         const stopped = yield* settleDriverless(runId)
         if (Option.isSome(stopped)) return stopped.value
       }
-      if (view.state === 'queued' && options.drivers.slots.limit !== undefined && (yield* isTurnKind(row.kind))) return yield* kickTurn(row)
+      if (view.state === 'queued' && options.drivers.slots.limit !== undefined && (yield* turnKinds).includes(row.kind)) return yield* kickQueued(row)
       if (view.state === 'running') {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
         // signal is applied here or a cancel would be recorded and never seen.
@@ -1643,7 +1709,8 @@ const makeEngine = (options: {
       // A cancel on a parked run whose driver is gone settles it without driving the body, so it needs none of the
       // plugins the run was pinned on. `notre runs stop` boots only the core profile, so driving there refused an agent
       // turn `notre -p` started (PlanDrift) and left the cancel recorded but never applied.
-      if (isParked(view.state) && (yield* journal.pendingSignals(runId)).some(signal => signal.kind === 'cancel')) {
+      const cancelled = isParked(view.state) && (yield* cancelRecorded(runId))
+      if (cancelled) {
         const missing = yield* compensationOutOfReach(row)
         // Settling would mark the run cancelled and then refuse its compensation here; the cancel waits for a process
         // that loads the plugins its compensation runs on.
@@ -1661,7 +1728,12 @@ const makeEngine = (options: {
         if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
         return yield* exclusiveAdvance(runId, { event: 'reask', rePin: false, steal: false })
       }
-      return yield* exclusiveAdvance(runId, { rePin: false, steal: false })
+      const use = exclusiveAdvance(runId, { rePin: false, steal: false })
+      if (cancelled || !isParked(view.state)) return yield* use
+      const person = yield* callerIsPerson
+      // The signal is recorded, and the turn applies it once it has its slot; a person's own answer does not wait for one.
+      if (!person && RunSlots.isWaiting({ line: options.drivers.slots, runId })) return withSlotReason(summary(row))
+      return yield* inSlot({ row, person, use, onGone: Effect.map(load(runId), summary) })
     })
 
   /**
@@ -1924,8 +1996,8 @@ const makeEngine = (options: {
    * Resumes `listed` only if nothing touched it since it was listed: no driver in this process holds it, and its claim
    * epoch and state are unchanged (a run started or driven here since then is live, not stranded).
    */
-  const resumeStranded = (listed: RunRow) =>
-    Effect.map(
+  const resumeStranded = (listed: RunRow) => {
+    const resume = Effect.map(
       exclusiveIfFree(
         listed.run_id,
         Effect.gen(function* () {
@@ -1941,6 +2013,14 @@ const makeEngine = (options: {
       // A redriven or a capped run both reach their parent: one moves it on, the other settles it as failed.
       Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
     )
+    // A `running` turn had its slot before its server stopped and counts since; a queued one never had one.
+    if (listed.state !== 'queued') return resume
+    return waitedHere(listed, inSlot({ row: listed, person: sentByPerson(listed), use: resume, onGone: Effect.succeed(Option.none<Advanced>()) }))
+  }
+
+  /** A turn already waiting for a slot in this process is live: recovery leaves it to its own wait. */
+  const waitedHere = <E, R>(listed: RunRow, drive: Effect.Effect<Option.Option<Advanced>, E, R>) =>
+    Effect.suspend(() => (RunSlots.isWaiting({ line: options.drivers.slots, runId: listed.run_id }) ? Effect.succeed(Option.none<Advanced>()) : drive))
 
   /**
    * A run that settled but whose saga was never decided: it is `failed` or `cancelled`, has a committed compensable
@@ -1978,9 +2058,15 @@ const makeEngine = (options: {
    * list calls it stranded. Driving it applies the signal, exactly like the kick that never ran.
    */
   const driveParked = (listed: RunRow) =>
-    exclusiveIfFree(listed.run_id, advanceOrLeased(listed.run_id, { rePin: false, steal: false, respectLease: true })).pipe(
-      Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)),
-    )
+    waitedHere(
+      listed,
+      inSlot({
+        row: listed,
+        person: false,
+        use: exclusiveIfFree(listed.run_id, advanceOrLeased(listed.run_id, { rePin: false, steal: false, respectLease: true })),
+        onGone: Effect.succeed(Option.none<Advanced>()),
+      }),
+    ).pipe(Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)))
 
   /**
    * How one listed run's recovery went, as `runs.recover` reports it. A run past its redrive cap is reported under
@@ -2109,7 +2195,9 @@ const makeEngine = (options: {
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
       const { scope, parked: parkedLegacy } = yield* recoveryScope
-      const stranded = yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })
+      const listed = yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })
+      // Running ones first: a queued turn may wait for a slot, and would hold the pass while they sit with no driver.
+      const stranded = [...listed.filter(row => row.state === 'running'), ...listed.filter(row => row.state !== 'running')]
       // A row joins `recovering` when the pass reaches it, not when it is listed: a row still waiting behind runs the
       // pass rides for hours stays visible to the lapse sweep, so a lease that lapses meanwhile is resumed there.
       const results = yield* Effect.forEach(
@@ -2848,7 +2936,7 @@ const makeEngine = (options: {
 
   return {
     drive,
-    exclusiveAdvance,
+    driveAgain,
     kick,
     withSlotReason,
     takeLeft,
@@ -3015,7 +3103,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
       drivers.bootedAt ??= yield* Clock.currentTimeMillis
-      yield* RunSlots.setLimit({ pool: drivers.slots, limit: options.maxRunningTurns })
+      yield* RunSlots.setLimit({ line: drivers.slots, limit: options.maxRunningTurns })
       const lifetime = yield* HostLifetime
       const recoversRuns = lifetime.recoverRuns !== false
       // A host without a bus (a worker) shares its journal with no other process.
@@ -3267,11 +3355,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsCompensate).admit({ name: 'granted-kind', guard: input => runGranted('compensating', input) }),
         contribute(runsResume).impl({
           name: 'journal',
-          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'resume', rePin: input.rePin ?? false, steal: true })),
+          run: input => withRunId(input.runId, runId => engine.driveAgain(runId, { event: 'resume', rePin: input.rePin ?? false })),
         }),
         contribute(runsRetry).impl({
           name: 'journal',
-          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'retry', rePin: input.rePin ?? true, steal: true })),
+          run: input => withRunId(input.runId, runId => engine.driveAgain(runId, { event: 'retry', rePin: input.rePin ?? true })),
         }),
         contribute(runsPause).impl({
           name: 'journal',

@@ -19,7 +19,7 @@ export const RunsConfig = Schema.Struct({
   }),
   maxRunningTurns: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })))).annotate({
     description:
-      "How many agent turns (runs `agent.run` starts, delegated ones included) this machine drives at once. A turn over it stays queued, 'waiting for a run slot', and starts when one frees, oldest first. Unset or null: no cap.",
+      "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays queued, 'waiting for a run slot', and starts when one frees, oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
   }),
   stallWatchdog: Schema.optionalKey(
     Schema.Struct({

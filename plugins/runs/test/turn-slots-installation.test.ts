@@ -1,0 +1,267 @@
+import { assert, describe, it } from '@effect/vitest'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Deferred, Effect, Fiber, Option, Schema } from 'effect'
+import { awaitApproval, RunScope, runKind } from '../src/authoring.ts'
+import { runsApprove, runsCancel, runsGet, runsRecover, runsStart } from '../src/index.ts'
+import { bootKernel, platform, scratch } from './fixtures.ts'
+
+/**
+ * `maxRunningTurns` holds for the installation, not for one process: two servers drove turns on one database, each
+ * counted only its own, and a cap of 36 let 40 run (owner's screenshots, 2026-12-23). Every kernel here is one server on
+ * the same file. A message a person sent starts at once, and its turn still counts for the others.
+ */
+
+const turnKind = 'fixture.turn'
+const askingKind = 'fixture.asking-turn'
+
+interface Gate {
+  readonly reached: Deferred.Deferred<void>
+  readonly release: Deferred.Deferred<void>
+}
+
+const Input = Schema.Struct({
+  user: Schema.optionalKey(Schema.Struct({ id: Schema.String, kind: Schema.String })),
+  wake: Schema.optionalKey(Schema.Struct({ keeperId: Schema.String })),
+})
+type Input = typeof Input.Type
+const Output = Schema.Struct({ ok: Schema.Boolean })
+
+const person: Input = { user: { id: 'local', kind: 'human' } }
+const agent: Input = { user: { id: 'agent:lead', kind: 'agent' } }
+
+const turnsPlugin = (gates: ReadonlyMap<string, Gate>) => {
+  const held = Effect.gen(function* () {
+    const gate = gates.get((yield* RunScope).runId)
+    if (gate === undefined) return { ok: true }
+    yield* Deferred.succeed(gate.reached, undefined)
+    yield* Deferred.await(gate.release)
+
+    return { ok: true }
+  })
+  const turn = { input: Input, output: Output, startOperation: 'agent.run' }
+  return definePlugin({
+    id: 'fixture-turns',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({ ...turn, kind: turnKind, description: 'An agent turn that runs until the test releases it.', run: () => held }),
+      ...runKind({ ...turn, kind: askingKind, description: 'A turn that asks first, then runs.', run: () => Effect.andThen(awaitApproval('go on?'), held) }),
+    ]),
+  })
+}
+
+const makeGates = (...runIds: ReadonlyArray<string>) =>
+  Effect.map(
+    Effect.forEach(runIds, runId =>
+      Effect.gen(function* () {
+        const made: Gate = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+
+        return [runId, made] as const
+      }),
+    ),
+    entries => {
+      const gates = new Map(entries)
+      const of = (runId: string) => {
+        const gate = gates.get(runId)
+        return gate === undefined ? Effect.die(`no gate ${runId}`) : Effect.succeed(gate)
+      }
+      return {
+        plugin: turnsPlugin(gates),
+        reached: (runId: string) => Effect.flatMap(of(runId), gate => Deferred.await(gate.reached)),
+        release: (runId: string) => Effect.flatMap(of(runId), gate => Deferred.succeed(gate.release, undefined)),
+      }
+    },
+  )
+
+type Gates = Effect.Success<ReturnType<typeof makeGates>>
+
+/** One server of the installation; `maxRunningTurns` undefined is a server that knows no cap, like an older build's own count. */
+const server = (options: { readonly db: string; readonly gates: Gates; readonly maxRunningTurns?: number }) =>
+  bootKernel({
+    db: options.db,
+    runs: { pollInterval: '20 millis', ...(options.maxRunningTurns === undefined ? {} : { maxRunningTurns: options.maxRunningTurns }) },
+    plugins: [options.gates.plugin],
+  })
+
+const startTurn = (kernel: KernelShape, runId: string, input: Input = agent, kind = turnKind) =>
+  Effect.gen(function* () {
+    yield* kernel.invoke(runsStart, { kind, input, runId, deferDrive: true })
+    return yield* Effect.forkChild(kernel.invoke(runsStart, { kind, input, runId }))
+  })
+
+type Run = typeof runsGet.output.Type
+
+const until = (kernel: KernelShape, runId: string, check: (run: Run) => boolean) =>
+  Effect.gen(function* () {
+    while (true) {
+      const run = yield* Effect.option(kernel.invoke(runsGet, { runId }))
+      if (Option.isSome(run) && check(run.value)) return run.value
+      yield* Effect.yieldNow
+    }
+  })
+
+const waitsForSlot = (run: Run) => run.reason === 'waiting for a run slot'
+/** Settled on one side or the other: a turn the cap missed answers `running` here instead of hanging the test. */
+const waitsOrRuns = (run: Run) => run.state === 'running' || waitsForSlot(run)
+
+const asAgent = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Effect.service(CurrentInvocation), invocation => withInvocation({ ...invocation, participant: { id: 'agent:lead', kind: 'agent' } })(effect))
+
+describe('the turn cap of an installation', () => {
+  it.live('two servers on one database share the slots', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'turn-2')
+      const first = yield* server({ db, gates, maxRunningTurns: 1 })
+      const second = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(first, 'turn-1')
+      yield* gates.reached('turn-1')
+
+      const two = yield* startTurn(second, 'turn-2')
+      assert.strictEqual((yield* until(second, 'turn-2', waitsOrRuns)).state, 'queued', "the other server's turn holds the only slot")
+
+      yield* gates.release('turn-1')
+      assert.strictEqual((yield* Fiber.join(one)).state, 'completed')
+      yield* gates.reached('turn-2')
+      yield* gates.release('turn-2')
+      assert.strictEqual((yield* Fiber.join(two)).state, 'completed', 'it starts once the other server freed the slot')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('the turns of a server that counts for itself (an older build) take slots here', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('old-1', 'old-2', 'turn-1')
+      const older = yield* server({ db, gates })
+      const current = yield* server({ db, gates, maxRunningTurns: 2 })
+      const old = [yield* startTurn(older, 'old-1'), yield* startTurn(older, 'old-2')]
+      yield* gates.reached('old-1')
+      yield* gates.reached('old-2')
+
+      const turn = yield* startTurn(current, 'turn-1')
+      assert.strictEqual((yield* until(current, 'turn-1', waitsOrRuns)).state, 'queued')
+
+      yield* gates.release('old-1')
+      yield* gates.reached('turn-1')
+      yield* gates.release('old-2')
+      yield* gates.release('turn-1')
+      for (const fiber of [...old, turn]) assert.strictEqual((yield* Fiber.join(fiber)).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a turn a restart recovered holds its slot', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const before = yield* makeGates('turn-1')
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* server({ db, gates: before, maxRunningTurns: 1 })
+          const drive = yield* startTurn(kernel, 'turn-1')
+          yield* before.reached('turn-1')
+          // The server stops with its turn still running: the drive ends and gives its lease back.
+          yield* Fiber.interrupt(drive)
+        }),
+      )
+      const gates = yield* makeGates('turn-1', 'turn-2')
+      const kernel = yield* server({ db, gates, maxRunningTurns: 1 })
+      const recovery = yield* Effect.forkChild(kernel.invoke(runsRecover, {}))
+      yield* gates.reached('turn-1')
+
+      const two = yield* startTurn(kernel, 'turn-2')
+      assert.strictEqual((yield* until(kernel, 'turn-2', waitsOrRuns)).state, 'queued', 'the recovered turn counts')
+
+      yield* gates.release('turn-1')
+      yield* Fiber.join(recovery)
+      yield* gates.reached('turn-2')
+      yield* gates.release('turn-2')
+      assert.strictEqual((yield* Fiber.join(two)).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live("a turn a CLI's background work woke waits like any other, also in a person's thread", () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1')
+      const kernel = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(kernel, 'turn-1')
+      yield* gates.reached('turn-1')
+
+      const woken = yield* startTurn(kernel, 'wake-session-1-12', { ...person, wake: { keeperId: 'session-1' } })
+      assert.strictEqual((yield* until(kernel, 'wake-session-1-12', waitsOrRuns)).state, 'queued')
+
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+      assert.strictEqual((yield* Fiber.join(woken)).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a message a person sent starts at once behind waiting agents, and its turn counts for them', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'turn-2', 'mine')
+      const kernel = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(kernel, 'turn-1')
+      yield* gates.reached('turn-1')
+      const two = yield* startTurn(kernel, 'turn-2')
+      yield* until(kernel, 'turn-2', waitsForSlot)
+
+      const mine = yield* startTurn(kernel, 'mine', person)
+      assert.strictEqual((yield* until(kernel, 'mine', waitsOrRuns)).state, 'running', 'the person does not wait')
+      yield* gates.reached('mine')
+
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+      assert.isTrue(waitsForSlot(yield* kernel.invoke(runsGet, { runId: 'turn-2' })), "the person's turn holds the slot now")
+      yield* gates.release('mine')
+      yield* Fiber.join(mine)
+      yield* gates.reached('turn-2')
+      yield* gates.release('turn-2')
+      assert.strictEqual((yield* Fiber.join(two)).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a parked turn an agent answered waits for a slot; one a person answered goes on at once', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'asked-1', 'asked-2')
+      const kernel = yield* server({ db, gates, maxRunningTurns: 1 })
+      for (const runId of ['asked-1', 'asked-2']) yield* Fiber.join(yield* startTurn(kernel, runId, agent, askingKind))
+      const one = yield* startTurn(kernel, 'turn-1')
+      yield* gates.reached('turn-1')
+
+      const byAgent = yield* Effect.forkChild(asAgent(kernel.invoke(runsApprove, { runId: 'asked-1' })))
+      const answered = yield* until(kernel, 'asked-1', waitsOrRuns)
+      assert.isTrue(waitsForSlot(answered), 'the parked turn waits, with its answer recorded')
+
+      const byPerson = yield* Effect.forkChild(kernel.invoke(runsApprove, { runId: 'asked-2' }))
+      yield* gates.reached('asked-2')
+
+      for (const runId of ['turn-1', 'asked-2']) yield* gates.release(runId)
+      yield* Fiber.join(one)
+      yield* Fiber.join(byPerson)
+      yield* gates.reached('asked-1')
+      yield* gates.release('asked-1')
+      yield* Fiber.join(byAgent)
+      assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'asked-1' })).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a turn waiting on one server is cancelled at once from another', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1')
+      const first = yield* server({ db, gates, maxRunningTurns: 1 })
+      const second = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(first, 'turn-1')
+      yield* gates.reached('turn-1')
+      const two = yield* startTurn(first, 'turn-2')
+      yield* until(first, 'turn-2', waitsForSlot)
+
+      assert.strictEqual((yield* second.invoke(runsCancel, { runId: 'turn-2' })).run.state, 'cancelled')
+      assert.strictEqual((yield* Fiber.join(two)).state, 'cancelled', 'the server it waited on lets it go')
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
