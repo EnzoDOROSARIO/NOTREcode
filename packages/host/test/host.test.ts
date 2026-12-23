@@ -15,6 +15,9 @@ describe('Host', () => {
       assert.isAbove(yield* host.totalMemory, 0)
       assert.isAbove(yield* nodeHost.totalMemory, 0)
       assert.isAbove(yield* host.freeMemory, 0)
+      const cpu = yield* host.cpuTimes
+      assert.isAbove(cpu.cores, 0)
+      assert.isAbove(cpu.totalMs, cpu.busyMs)
     }),
   )
 

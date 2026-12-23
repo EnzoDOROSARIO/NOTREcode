@@ -1,14 +1,5 @@
-import type { HostMetrics, HostStatusReading } from './contracts.ts'
+import type { HostStatusReading } from './contracts.ts'
 import { HostFormat } from './ui/format.ts'
-
-/** The status bar's part of a reading: what its items draw, never the history, processes and threads. */
-const statusOf = (metrics: HostMetrics): HostStatusReading => ({
-  host: metrics.host,
-  cpuPercent: metrics.cpuPercent,
-  load: metrics.load,
-  memory: metrics.memory,
-  disk: metrics.disk,
-})
 
 /** The words the items show for a reading; load and totals only fill a tooltip, so they never make news on their own. */
 const shownOf = (reading: HostStatusReading) => [
@@ -24,6 +15,5 @@ const sameShown = (previous: HostStatusReading, next: HostStatusReading): boolea
 }
 
 export class HostStatusFeed {
-  static readonly statusOf = statusOf
   static readonly sameShown = sameShown
 }

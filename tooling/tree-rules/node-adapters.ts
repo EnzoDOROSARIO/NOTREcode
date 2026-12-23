@@ -23,7 +23,7 @@ export const adapters: ReadonlyArray<string> = [
   "packages/host/src/heap-growth.ts: from 'node:v8",
   // Its test's child prints V8's flag tag, the one value that says which flags are on.
   "packages/host/test/fixtures/heap-growth-child.ts: from 'node:v8",
-  // `Host.networkAddresses`, `Host.totalMemory` and `Host.freeMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
+  // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes` and `Host.loadAverage`: no Effect service lists the machine's interfaces, memory or CPU counters; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
@@ -359,7 +359,7 @@ export const hostAdapters: ReadonlyArray<string> = [
   'packages/host/src/file-stamp.ts',
   // `capHeapGrowth`: V8's heap flags of a running process.
   'packages/host/src/heap-growth.ts',
-  // `Host.networkAddresses`, `Host.totalMemory` and `Host.freeMemory`: the machine's interfaces and its physical memory.
+  // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes` and `Host.loadAverage`: the machine's interfaces, memory and CPU counters.
   'packages/host/src/node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
   'packages/host/src/process-name.ts',

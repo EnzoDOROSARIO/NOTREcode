@@ -1,8 +1,8 @@
 import { Effect, Queue, Stream } from 'effect'
-// The host is the one place that reads what the machine is: no Effect service lists its network interfaces or its
-// physical memory.
-// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses, totalMemory, freeMemory and hostname have no Effect equivalent; Bun and Node both expose node:os
-import { freemem, hostname, networkInterfaces, totalmem } from 'node:os'
+// The host is the one place that reads what the machine is: no Effect service lists its network interfaces, its
+// physical memory or its CPU counters.
+// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses, totalMemory, freeMemory, cpuTimes, loadAverage and hostname have no Effect equivalent; Bun and Node both expose node:os
+import { cpus, freemem, hostname, loadavg, networkInterfaces, totalmem } from 'node:os'
 import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
 
 /**
@@ -74,6 +74,24 @@ export const nodeHost: HostShape = {
       return freemem()
     } catch {
       return 0
+    }
+  }),
+  cpuTimes: Effect.sync(() => {
+    try {
+      const cores = cpus()
+      const totalMs = cores.reduce((sum, { times }) => sum + times.user + times.nice + times.sys + times.idle + times.irq, 0)
+      return { cores: cores.length, busyMs: totalMs - cores.reduce((sum, { times }) => sum + times.idle, 0), totalMs }
+    } catch {
+      return { cores: 0, busyMs: 0, totalMs: 0 }
+    }
+  }),
+  loadAverage: Effect.sync(() => {
+    try {
+      const [one, five, fifteen] = loadavg()
+      if (one === undefined || five === undefined || fifteen === undefined || current()?.platform === 'win32') return undefined
+      return [one, five, fifteen] as const
+    } catch {
+      return undefined
     }
   }),
   networkAddresses: Effect.sync(addresses),

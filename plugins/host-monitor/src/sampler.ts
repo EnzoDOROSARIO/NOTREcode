@@ -1,9 +1,9 @@
-import { ParsedCommand } from '@notrecode/host'
-import { Clock, Duration, Effect, FileSystem, Ref, Semaphore, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Ref, Semaphore } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { HostOwners, type ProcessOwner, type RecordedHarness, type SupervisedProcess } from './attribute.ts'
 import type { HostMetrics, HostProcess, HostSample } from './contracts.ts'
 import { HostParse, type PsRow, type Traffic } from './parse.ts'
+import { makeProbes, type ProbeFailure } from './probe.ts'
 
 /**
  * Reads the machine once per interval, whoever asks: the dashboard's two operations share one reading, and the history
@@ -11,16 +11,6 @@ import { HostParse, type PsRow, type Traffic } from './parse.ts'
  * CPU is the CPU time it used since the previous reading over the time that passed, as htop computes it; the first
  * reading falls back to what `ps` reports.
  */
-
-/** A probe that did not answer, or answered something this build cannot read, in the user's words and with what would make it answer. */
-interface ProbeFailure {
-  readonly probe: string
-  readonly reason: string
-  readonly hint: string
-}
-
-const probeOutputLimit = 4 * 1024 * 1024
-const probeTimeout = Duration.seconds(5)
 
 /** One process table: the rows with their CPU over the last reading, and who owns each. */
 export interface ProcessReading {
@@ -68,11 +58,6 @@ export interface SamplerOptions<R> {
 
 const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,stat=,args=']
 
-const platformHint = (platform: string, program: string) =>
-  platform === 'linux'
-    ? `Check that \`${program}\` answers in a shell on this machine and that /proc is mounted; until then this reading stays empty.`
-    : `Check that \`${program}\` answers in a shell on this machine (it ships with macOS); until then this reading stays empty.`
-
 /** An answer that parses to nothing is a probe that failed: a counter read as 0 says the machine is idle when nobody knows. */
 const unreadable = (probe: string, program: string): ProbeFailure => ({
   probe,
@@ -81,38 +66,7 @@ const unreadable = (probe: string, program: string): ProbeFailure => ({
 })
 
 export const makeSampler = Effect.fn('host sampler make')(function* <R>(options: SamplerOptions<R>) {
-  const run = (started: Set<number>, probe: string, command: string, args: ReadonlyArray<string>): Effect.Effect<string, ProbeFailure> =>
-    Effect.gen(function* () {
-      const hint = platformHint(options.platform, command)
-      const handle = yield* options.spawner
-        .spawn(ParsedCommand.make(command, args, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
-        .pipe(Effect.mapError(() => ({ probe, reason: `${command} could not be started`, hint })))
-      started.add(Number(handle.pid))
-      const collected = yield* Effect.all(
-        [
-          handle.stdout.pipe(
-            Stream.decodeText(),
-            Stream.runFold(
-              () => '',
-              (text, chunk) => (text.length >= probeOutputLimit ? text : text + chunk),
-            ),
-          ),
-          handle.exitCode,
-        ],
-        { concurrency: 'unbounded' },
-      ).pipe(
-        Effect.mapError(() => ({ probe, reason: `${command} could not be read`, hint })),
-        Effect.timeoutOption(probeTimeout),
-      )
-      if (collected._tag === 'None') return yield* Effect.fail({ probe, reason: `${command} did not answer in ${Duration.format(probeTimeout)}`, hint })
-      const [stdout, exitCode] = collected.value
-      if (Number(exitCode) !== 0) return yield* Effect.fail({ probe, reason: `${command} exited ${Number(exitCode)}`, hint })
-
-      return stdout
-    }).pipe(Effect.scoped)
-
-  const read = (probe: string, path: string): Effect.Effect<string, ProbeFailure> =>
-    options.fs.readFileString(path).pipe(Effect.mapError(() => ({ probe, reason: `${path} could not be read`, hint: platformHint(options.platform, path) })))
+  const { run, read } = makeProbes(options)
 
   /** A probe's text, or nothing and one line in `unavailable`. */
   const attempt = (failures: Array<ProbeFailure>, effect: Effect.Effect<string, ProbeFailure>) =>

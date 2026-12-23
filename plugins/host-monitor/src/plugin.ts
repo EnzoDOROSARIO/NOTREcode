@@ -36,6 +36,7 @@ import { surplusOf } from './limits.ts'
 import { listProcesses } from './process-list.ts'
 import { processRows, makeSampler } from './sampler.ts'
 import { HostStatusFeed } from './status-feed.ts'
+import { makeStatusSampler } from './status-sampler.ts'
 import { hostMonitorUi } from './ui-metadata.ts'
 
 /**
@@ -161,6 +162,9 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         supervised,
         harnesses,
       })
+
+      const statusIntervalMs = options.statusIntervalMs ?? 5000
+      const statusReading = yield* makeStatusSampler({ host, spawner, fs, diskPath: options.diskPath ?? home, intervalMs: statusIntervalMs })
 
       /** One reading produced by a paired installation: `peers.call` signs it, the peer half answers it there. */
       const remote = <I, O, E>(target: string, operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
@@ -313,9 +317,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         contribute(hostStatus).impl({
           name: 'sample',
           run: () =>
-            Stream.tick(Duration.millis(options.statusIntervalMs ?? 5000)).pipe(
-              Stream.mapEffect(() => sampler.current),
-              Stream.map(reading => HostStatusFeed.statusOf(reading.metrics)),
+            Stream.tick(Duration.millis(statusIntervalMs)).pipe(
+              Stream.mapEffect(() => statusReading),
               Stream.changesWith(HostStatusFeed.sameShown),
             ),
         }),
