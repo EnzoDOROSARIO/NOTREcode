@@ -7,10 +7,9 @@ import {
   type LandingLedger,
   LedgerFormat,
   type LedgerRow,
+  LedgerWait,
   makeLandingLedger,
   open,
-  terminal,
-  type WaitResult,
 } from './landing-ledger.ts'
 import type { LedgerMirror, MirrorRow } from './landing-ledger-mirror.ts'
 import { RefusedNote } from './refused.ts'
@@ -101,21 +100,9 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
     return row
   })
 
-  const wait = Effect.fn('landing ledger stored wait')(function* (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) {
-    const timeout = options?.timeoutSeconds ?? 14_400
-    const poll = options?.pollMillis ?? 15_000
-    const start = yield* Clock.currentTimeMillis
-    const loop = Effect.fnUntraced(function* (): Effect.fn.Return<WaitResult, LandingQueueUnavailable> {
-      const row = Array.findFirst(yield* latest, candidate => candidate.seq === seq)
-      if (Option.isNone(row)) return { _tag: 'Unknown', seq }
-      if (terminal.has(row.value.state)) return { _tag: 'Ended', row: row.value }
-      if ((yield* Clock.currentTimeMillis) - start > timeout * 1000) return { _tag: 'TimedOut', row: row.value, seconds: timeout }
-      yield* Effect.sleep(poll)
-      return yield* loop()
-    })
-
-    return yield* loop()
-  })
+  // The export grows in the transaction that writes the row, so its size says when to read the table again
+  // (a read between that write and its commit, a few milliseconds, waits for the poll).
+  const wait = LedgerWait.of({ fs, file: files.file, latest })
 
   return {
     file: files.file,

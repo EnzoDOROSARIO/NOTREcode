@@ -1,6 +1,6 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from './landing-checkout.ts'
-import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import { LedgerFormat, LedgerWait, type HostLedger } from './landing-ledger.ts'
 import { LaneBoard, type Lanes, makeFileQueueState } from './landing-queue-state.ts'
 
 /**
@@ -413,10 +413,17 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     let draining = Option.none<CheckoutMove>()
     // A main sha the checkout could not move to is not drained for again; the next main sha is.
     let skipped = ''
+    /** What starts the next turn before its poll: a row in the ledger, or a lane that finished. */
+    const look = Effect.gen(function* () {
+      const done = yield* Effect.forEach(lanes, lane => (lane === undefined ? Effect.succeed(false) : Ref.get(lane.done)))
+
+      return `${yield* LedgerWait.size(fs, ledger.file)} ${done.join(' ')}`
+    })
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the consumer's turns: each reads the ledger and lanes the previous one changed
     while (true) {
       if (yield* Ref.get(lost)) return
       if ((yield* assertLease()) === 'foreign') return
+      const size = yield* LedgerWait.size(fs, ledger.file)
       const stopping = input.drain === undefined ? false : yield* input.drain
       // The take-over's re-attached gates, on the first turn this consumer holds the lease.
       for (const orphan of yield* Ref.getAndSet(orphans, [])) lanes[orphan.lane] = yield* resume(orphan)
@@ -533,7 +540,10 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       if (!alive && stalled) return
       if (!alive && stopping) return
       if (!alive && input.stopWhenEmpty && (yield* pending) === 0) return
-      yield* Effect.sleep(Duration.millis(input.pollMillis))
+      // The size as this turn began: a line enqueued while it ran starts the next one. No lane it leaves running is done.
+      // A turn with no lander for the first lane wrote so: from its end, or that row would start a turn each second.
+      const seen = stalled ? yield* LedgerWait.size(fs, ledger.file) : size
+      yield* LedgerWait.change({ look, seen: `${seen} ${lanes.map(() => 'false').join(' ')}`, pollMillis: input.pollMillis })
     }
   })
 

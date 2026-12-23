@@ -104,6 +104,19 @@ describe('fleet ledger', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('wait answers soon after the row is written, long before its next poll', () =>
+    Effect.gen(function* () {
+      const { ledger } = yield* fixture
+      yield* ledger.enqueue('a', 'me')
+      const waiting = yield* ledger.wait(1, { pollMillis: 3_600_000 }).pipe(Effect.forkChild)
+      yield* Effect.yieldNow
+      yield* ledger.append(1, 'a', 'running', 'batch of 1')
+      yield* ledger.append(1, 'a', 'pushed', 'detail')
+      const ended = yield* Fiber.join(waiting)
+      assert.strictEqual(ended._tag === 'Ended' ? ended.row.state : '', 'pushed')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('wait ends on a terminal state, says unknown, and times out on a queued entry', () =>
     Effect.gen(function* () {
       const { ledger } = yield* fixture

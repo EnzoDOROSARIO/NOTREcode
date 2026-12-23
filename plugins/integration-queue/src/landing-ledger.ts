@@ -124,6 +124,58 @@ export class LedgerFormat {
   }
 }
 
+/**
+ * Waiting on the ledger: reading it takes 10 to 17 ms, looking at its size a few microseconds. The ledger only grows, so a
+ * waiter looks at the size each second and reads only when it changed or its own poll is due (2026-12-23: a waiter heard
+ * of its landing up to 15 s late, and a queued line waited up to 5 s for the consumer to look).
+ */
+export class LedgerWait {
+  static readonly lookMillis = 1000
+
+  /** The ledger's size now, empty when it cannot be read: the poll then decides. */
+  static size(fs: FileSystem.FileSystem, file: string) {
+    return fs.stat(file).pipe(
+      Effect.map(info => String(info.size)),
+      Effect.orElseSucceed(() => ''),
+    )
+  }
+
+  /** Sleeps until `look` no longer answers `seen`, `pollMillis` at most. Take `seen` before the read it stands for. */
+  static readonly change = Effect.fnUntraced(function* (input: { readonly look: Effect.Effect<string>; readonly seen: string; readonly pollMillis: number }) {
+    const end = (yield* Clock.currentTimeMillis) + input.pollMillis
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one look after another, a sleep between
+    while (true) {
+      const left = end - (yield* Clock.currentTimeMillis)
+      if (left <= 0) return
+      yield* Effect.sleep(Math.min(left, LedgerWait.lookMillis))
+      if ((yield* input.look) !== input.seen) return
+    }
+  })
+
+  /** `wait`: until the entry is pushed, refused or cancelled, 4 h by default; it reads the ledger at least every 15 s. */
+  static of<E>(ledger: { readonly fs: FileSystem.FileSystem; readonly file: string; readonly latest: Effect.Effect<ReadonlyArray<LedgerRow>, E> }) {
+    const look = LedgerWait.size(ledger.fs, ledger.file)
+
+    return Effect.fn('landing ledger wait')(function* (
+      seq: number,
+      options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number },
+    ): Effect.fn.Return<WaitResult, E> {
+      const timeout = options?.timeoutSeconds ?? 14_400
+      const pollMillis = options?.pollMillis ?? 15_000
+      const start = yield* Clock.currentTimeMillis
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each read follows the change it waited for
+      while (true) {
+        const seen = yield* look
+        const row = Array.findFirst(yield* ledger.latest, candidate => candidate.seq === seq)
+        if (Option.isNone(row)) return { _tag: 'Unknown', seq }
+        if (terminal.has(row.value.state)) return { _tag: 'Ended', row: row.value }
+        if ((yield* Clock.currentTimeMillis) - start > timeout * 1000) return { _tag: 'TimedOut', row: row.value, seconds: timeout }
+        yield* LedgerWait.change({ look, seen, pollMillis })
+      }
+    })
+  }
+}
+
 export const makeLandingLedger = Effect.fnUntraced(function* (input: {
   readonly directory: string
   /** How often a writer retries a held `.seq.lock` (100 ms) and after how many tries an old one is taken over. */
@@ -234,23 +286,7 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return row
   })
 
-  /** Block until the entry is pushed, refused or cancelled (the shell's `wait_for`, 15 s polls, 4 h by default). */
-  const wait = Effect.fn('landing ledger wait')(function* (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) {
-    const timeout = options?.timeoutSeconds ?? 14_400
-    const poll = options?.pollMillis ?? 15_000
-    const start = yield* Clock.currentTimeMillis
-    const loop = Effect.fnUntraced(function* (): Effect.fn.Return<WaitResult, PlatformError.PlatformError> {
-      const row = Array.findFirst(yield* latest, candidate => candidate.seq === seq)
-      if (Option.isNone(row)) return { _tag: 'Unknown', seq }
-      if (terminal.has(row.value.state)) return { _tag: 'Ended', row: row.value }
-      const now = yield* Clock.currentTimeMillis
-      if (now - start > timeout * 1000) return { _tag: 'TimedOut', row: row.value, seconds: timeout }
-      yield* Effect.sleep(poll)
-      return yield* loop()
-    })
-
-    return yield* loop()
-  })
+  const wait = LedgerWait.of({ fs, file, latest })
 
   return { file, rows, latest, append, note, enqueue, cancel, discard, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
 })

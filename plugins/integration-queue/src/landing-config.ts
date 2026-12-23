@@ -24,7 +24,9 @@ const FleetBudgets = Schema.Struct({
   laneMinPending: budgetCount('Queued lines needed before a second lane admits one (LANDQ_LANE_MIN_PENDING, default 1).'),
   laneScan: budgetPart('Queued lines the consumer scans per turn (LANDQ_LANE_SCAN; default every queued line).'),
   laneTry: budgetCount('Seconds between two attempts to admit a second lane (LANDQ_LANE_TRY, default 30).'),
-  lanePoll: budgetPart('Seconds between two consumer turns while work waits (LANDQ_LANE_POLL, default 5).'),
+  lanePoll: budgetPart(
+    'Seconds between two consumer turns when nothing changed (LANDQ_LANE_POLL, default 5); a new ledger row or a finished lane starts one within a second.',
+  ),
   probeTtl: budgetPart('Seconds a lander probe is trusted (LANDQ_PROBE_TTL, default 600).'),
   downTtl: budgetPart('Seconds a down mark holds a lander out (LANDQ_DOWN_TTL, default 300).'),
   pushWait: budgetPart('Seconds a push waits for the publication lock (LANDQ_PUSH_WAIT, default 120).'),

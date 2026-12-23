@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref } from 'effect'
+import { Array, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref } from 'effect'
 import type { CheckoutMove } from '../src/landing-checkout.ts'
 import { type ConsumerPorts, makeLandingConsumer, runConsumer } from '../src/landing-consumer.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
@@ -73,6 +73,7 @@ const fixture = Effect.gen(function* () {
     landers: ReadonlyArray<string> = ['m1', 'cachy'],
     drain?: Effect.Effect<boolean>,
     pid = '777',
+    pollMillis = 5,
   ) =>
     makeLandingConsumer({
       directory,
@@ -82,7 +83,7 @@ const fixture = Effect.gen(function* () {
       lanes,
       laneMinPending: 1,
       laneTrySeconds: 0,
-      pollMillis: 5,
+      pollMillis,
       heartbeatSeconds: 60,
       stopWhenEmpty,
       pid,
@@ -123,6 +124,78 @@ describe('the landing consumer', () => {
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, '.verify-fails.1')))
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'push.lane1.lock')))
       assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane1')), 'idle\n')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('takes a line enqueued while it idles, and the next one once a lane is free, long before its next poll', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      const idle = yield* Deferred.make<void>()
+      const landed = yield* Queue.unbounded<string>()
+      const draining = yield* Ref.make(false)
+      const lane: ConsumerPorts['lane'] = (_lane, _lander, _mode, lines) =>
+        Effect.gen(function* () {
+          for (const line of lines) yield* t.ledger.append(line.seq, line.branch, 'pushed', 'abc')
+          yield* Queue.offer(landed, lines.map(line => line.branch).join(','))
+        }).pipe(Effect.orDie)
+      const consumer = yield* t.consumer(
+        { lane, tick: Deferred.succeed(idle, undefined) },
+        1,
+        false,
+        Option.none(),
+        ['m1'],
+        Ref.get(draining),
+        '777',
+        3_600_000,
+      )
+      const running = yield* consumer.run().pipe(Effect.forkChild)
+      yield* Deferred.await(idle)
+      yield* t.ledger.enqueue('a', 'me')
+      assert.strictEqual(yield* Queue.take(landed), 'a')
+      yield* t.ledger.enqueue('b', 'me')
+      assert.strictEqual(yield* Queue.take(landed), 'b')
+      yield* Ref.set(draining, true)
+      yield* t.ledger.note({ seq: 1, branch: 'a', detail: 'wake' })
+      yield* Fiber.join(running)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('asks again only at its poll while no lander can take the first lane, although it writes that down', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      const started = yield* Queue.unbounded<string>()
+      const release = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
+      const asked = yield* Queue.unbounded<string>()
+      const lane: ConsumerPorts['lane'] = (n, _lander, _mode, lines) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(started, `${String(n)} ${lines.map(line => line.branch).join(',')}`)
+          yield* Deferred.await(n === 1 ? release[0] : release[1])
+          for (const line of lines) yield* t.ledger.append(line.seq, line.branch, 'pushed', 'abc')
+        }).pipe(Effect.orDie)
+      const chooseFirst: ConsumerPorts['chooseFirst'] = (_seq, branch) =>
+        Effect.as(Queue.offer(asked, branch), branch === 'a' ? Option.some({ lander: 'm1', driftOk: true }) : Option.none())
+      const consumer = yield* t.consumer(
+        { lane, chooseFirst, chooseSecond: () => Effect.succeed(Option.some('cachy')) },
+        2,
+        false,
+        Option.none(),
+        ['m1', 'cachy'],
+        undefined,
+        '777',
+        3_600_000,
+      )
+      yield* t.ledger.enqueue('a', 'me')
+      const running = yield* consumer.run().pipe(Effect.forkChild)
+      assert.strictEqual(yield* Queue.take(started), '1 a')
+      yield* t.ledger.enqueue('b', 'me')
+      assert.strictEqual(yield* Queue.take(started), '2 b')
+      yield* t.ledger.enqueue('c', 'me')
+      yield* Deferred.succeed(release[0], undefined)
+      assert.deepStrictEqual([yield* Queue.take(asked), yield* Queue.take(asked)], ['a', 'c'])
+      // Longer than one look: its own `no lander can land it` row must not start a turn that writes the next one.
+      assert.isTrue(Option.isNone(yield* Queue.take(asked).pipe(Effect.timeoutOption(1500))))
+      yield* Deferred.succeed(release[1], undefined)
+      yield* Fiber.join(running)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
