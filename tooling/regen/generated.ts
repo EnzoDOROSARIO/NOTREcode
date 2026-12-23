@@ -6,6 +6,7 @@ import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
 import {
   ciCircleciFile,
+  cliBootSetsFile,
   cliExposedFile,
   testBootIndexFile,
   cliPlacementsFile,
@@ -134,7 +135,7 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'cli-exposed',
-    paths: [cliExposedFile, cliPlacementsFile],
+    paths: [cliExposedFile, cliPlacementsFile, cliBootSetsFile],
     inputs: [...registryInputs, 'tooling/cli-exposed-snapshot/*.ts'],
     regenerate: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root],
     verify: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root, '--check'],

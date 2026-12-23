@@ -6,8 +6,9 @@ import { commandEntry } from '../command-table.ts'
  * recorded for each of them where it is current (`./manifest-file.ts#currentBootSets`): the shipped snapshot
  * (`tooling/cli-exposed-snapshot`) on an installation whose config names no plugin, else this project's manifest while
  * its key holds. Read, never booted: a command runs no plugin to decide what to boot, so `--help` and every failure path
- * keep costing what they cost. The snapshot is imported on demand: it is 400 KB of exposed operations, and a command
- * that derives nothing (`--help`, a local command) never parses it. Only the manifest's reader loads, never the module
+ * keep costing what they cost. The snapshot's boot sets are a file of their own (`./builtin-boot-sets.gen.ts`, 37 KB),
+ * imported on demand: a command never parses the 1.3 MB operation table to derive its set, and one that derives nothing
+ * (`--help`, a local command) parses neither. Only the manifest's reader loads, never the module
  * that refreshes and writes it (`./manifest.ts`).
  *
  * `None` is "boot every enabled entry", and it is the answer whenever the derivation is unsure: a row that names no

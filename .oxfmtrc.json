@@ -10,6 +10,7 @@
     "tooling/antislop/**",
     "plugins/*/src/vendor/**",
     ".notrecode/evals/fixtures/**",
+    "apps/cli/src/exposed/builtin-boot-sets.gen.ts",
     "apps/cli/src/exposed/builtin-operations.gen.ts",
     "apps/cli/src/exposed/builtin-placements.gen.ts",
     "verification/features/generated.json",

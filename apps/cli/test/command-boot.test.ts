@@ -5,6 +5,7 @@ import { runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
+import { manifestFile } from '../src/exposed/manifest-file.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { Capability } from '../src/profile.ts'
 import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
@@ -66,6 +67,20 @@ describe('the boot set a hand-written command derives', () => {
         }),
       ),
     60_000,
+  )
+
+  // Planted fault: `currentBootSets` answering from `builtinSnapshot` again, which parses 1.3 MB for these two fields.
+  it.live('a hand-written command reads its boot set from the small file, which says what the operation table says', () =>
+    onScratch(() =>
+      Effect.gen(function* () {
+        const sets = yield* manifestFile.currentBootSets(true)
+        assert.isDefined(sets, 'the shipped snapshot is the table of an untouched installation')
+        assert.deepStrictEqual([...new Set(sets.flatMap(each => Object.keys(each)))].sort(), ['builtins', 'operation'], 'no row carries a schema')
+        const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+        const inTheTable = builtinOperations.flatMap(({ operation, builtins }) => (builtins === undefined ? [] : [{ operation, builtins }]))
+        assert.deepStrictEqual([...sets], inTheTable)
+      }),
+    ),
   )
 
   it.effect('an operation has a boot set only when its narrowed call was compared with the full one', () =>

@@ -67,6 +67,7 @@ describe('the generated list', () => {
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',
+      'apps/cli/src/exposed/builtin-boot-sets.gen.ts',
       'apps/cli/src/exposed/builtin-operations.gen.ts',
       'apps/cli/src/exposed/builtin-placements.gen.ts',
       'apps/cli/src/replaces.gen.ts',

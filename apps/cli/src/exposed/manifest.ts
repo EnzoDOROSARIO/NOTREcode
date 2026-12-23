@@ -16,6 +16,7 @@ const {
   signature,
   read,
   builtinSnapshot,
+  builtinSets,
   cachedOperations,
   inspect,
   unnarrowed,
@@ -209,10 +210,7 @@ const listedToolCatalog = Effect.fn('exposed tools ids')(function* (
 })
 
 /** The operations the shipped table holds a boot set for: each was compared with the full boot (`tooling/cli-exposed-snapshot/compared.ts`). */
-const comparedInSnapshot = Effect.map(
-  builtinSnapshot,
-  operations => new Set(operations.filter(each => each.builtins !== undefined).map(each => each.operation)),
-)
+const comparedInSnapshot = Effect.map(builtinSets, sets => new Set(sets.builtinBootSets.map(each => each.operation)))
 
 /**
  * `tools.list` in this kernel, written as the manifest for the signature computed now. `compared` names the operations

@@ -35,6 +35,9 @@ export const ExposedOperation = Schema.Struct({
 })
 export type ExposedOperation = typeof ExposedOperation.Type
 
+/** What a narrowed boot reads of one operation. */
+export type BootSet = Pick<ExposedOperation, 'operation' | 'builtins'>
+
 /**
  * Every operation another built-in entry than its own contributes to (a guard, a finalizer, an observer) → those entries,
  * and `null` for one no plan names without its input; exposed or not. A narrowed boot reads it to know that an operation
@@ -140,6 +143,9 @@ const builtinSnapshot: Effect.Effect<ReadonlyArray<ExposedOperation>> = Effect.p
   Effect.orElseSucceed((): ReadonlyArray<ExposedOperation> => []),
 )
 
+/** The shipped boot sets and contributors, apart from the table: a hand-written command narrows on them without parsing it. */
+const builtinSets = Effect.promise(() => import('./builtin-boot-sets.gen.ts'))
+
 /** The cached manifest's operations, or the built-in snapshot when this project has none yet. */
 const cachedOperations = (cached: Option.Option<Manifest>): Effect.Effect<ReadonlyArray<ExposedOperation>> =>
   Option.match(cached, { onNone: () => builtinSnapshot, onSome: manifest => Effect.succeed(manifest.operations) })
@@ -206,14 +212,14 @@ const snapshotIsTheTable = (bundled: boolean): Effect.Effect<boolean, never, Fil
 const bundledBuild = () => globalThis.NOTRE_BUILD_ID !== undefined
 
 /**
- * The exposed operations whose boot sets a one-shot command may trust, or `undefined` when none is current: the shipped
- * snapshot while it is this installation's table, else this project's manifest while its key holds. A hand-written command
+ * The boot sets a one-shot command may trust, or `undefined` when none is current: the shipped
+ * snapshot's while it is this installation's table, else this project's manifest while its key holds. A hand-written command
  * narrows on this, never on the snapshot alone: a config that turns a plugin on, or sets one of its settings, may put that
  * plugin in the plan of any operation (a guard, an observer), and a set read from the snapshot would boot without it.
  */
-const currentBootSets = (bundled: boolean): Effect.Effect<ReadonlyArray<ExposedOperation> | undefined, never, FileSystem.FileSystem | Path.Path> =>
+const currentBootSets = (bundled: boolean): Effect.Effect<ReadonlyArray<BootSet> | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
-    if (yield* snapshotIsTheTable(bundled)) return yield* builtinSnapshot
+    if (yield* snapshotIsTheTable(bundled)) return (yield* builtinSets).builtinBootSets
     if (!bundled) return undefined
     const manifest = yield* inspect
 
@@ -233,9 +239,8 @@ const ManifestContributors = Schema.fromJsonString(Schema.Struct({ format: Schem
 const currentContributors = Effect.fn('current contributors')(function* (options: { readonly bundled: boolean; readonly first: 'snapshot' | 'manifest' }) {
   const fromSnapshot = Effect.gen(function* () {
     if (!(yield* snapshotIsTheTable(options.bundled))) return Option.none<Contributors>()
-    const { builtinContributors } = yield* Effect.promise(() => import('./builtin-operations.gen.ts'))
 
-    return Option.some(builtinContributors)
+    return Option.some((yield* builtinSets).builtinContributors)
   })
   const fromManifest = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -260,6 +265,7 @@ export const manifestFile = {
   signature,
   read,
   builtinSnapshot,
+  builtinSets,
   cachedOperations,
   inspect,
   unnarrowed,

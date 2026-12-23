@@ -40,6 +40,8 @@ export const surfaceFiles = [
 export const cliExposedFile = 'apps/cli/src/exposed/builtin-operations.gen.ts'
 /** The pre-boot guard's slice of the exposed snapshot, written beside it so a typed command never loads the whole table. */
 export const cliPlacementsFile = 'apps/cli/src/exposed/builtin-placements.gen.ts'
+/** What a hand-written command reads of the snapshot to narrow its boot: the boot sets and who contributes to what. */
+export const cliBootSetsFile = 'apps/cli/src/exposed/builtin-boot-sets.gen.ts'
 export const pluginLoadersFile = 'packages/runtime/src/plugin-loaders.gen.ts'
 /** Who takes part in each operation, for the narrow boots of tests (`packages/runtime/src/test-boot.ts`). */
 export const testBootIndexFile = 'packages/runtime/src/test-boot-index.gen.json'
@@ -58,6 +60,7 @@ export const generatedPaths: ReadonlyArray<string> = [
   ...surfaceFiles,
   cliExposedFile,
   cliPlacementsFile,
+  cliBootSetsFile,
   pluginLoadersFile,
   contractLoadersFile,
   testBootIndexFile,
