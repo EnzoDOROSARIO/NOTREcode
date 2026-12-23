@@ -85,7 +85,8 @@ export const devConfig = (options: {
   if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { enabled: true, config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
-  if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
+  // WebMCP is off in the shipped profile; agents and the browser suites drive a dev page through its pairing.
+  builtin.webmcp = options.webmcpReads === true ? { enabled: true, config: { reads: true } } : { enabled: true }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { modelRoute: { model: options.defaultModel, account: null, effort: null } } }
   const web: Record<string, string> = {}
   if (options.settingsOpensIn !== undefined) web.settingsOpensIn = options.settingsOpensIn

@@ -11,6 +11,7 @@ import { runsStart } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { fromDistribution } from '../src/builtins.ts'
+import { pluginsEnable } from '../src/plugin-switch-contracts.ts'
 import { builtin, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo, distributionBuiltins } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
 
@@ -94,6 +95,30 @@ describe('built-in plugins', () => {
           assert.isTrue(yield* isPresent('drop.watch'))
         }),
       })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  // Planted fault: either entry back to `enabledByDefault: true` fails the first session.
+  it.live('self-improve and WebMCP are off in a fresh home; `plugins.enable` turns each on and a restart keeps it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const switched = ['self-improve', 'webmcp']
+      const profile = { project: dirs.project, pluginLoad: 'off' } as const
+      const loaded = Effect.gen(function* () {
+        const kernel = yield* Kernel
+
+        return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin.filter(id => switched.includes(id))
+      })
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepStrictEqual(yield* loaded, [])
+          yield* Effect.forEach(switched, id => kernel.invoke(pluginsEnable, { id }), { discard: true })
+        }),
+      })
+      yield* session({ home: dirs.home, profile, use: Effect.map(loaded, ids => assert.sameMembers([...ids], switched)) })
     }).pipe(Effect.provide(platform)),
   )
 
@@ -204,7 +229,6 @@ describe('built-in plugins', () => {
               'server-clients',
               'ui-host',
               'docklayout',
-              'webmcp',
               'tui-mcp',
               'web',
               'web-app',
@@ -212,7 +236,6 @@ describe('built-in plugins', () => {
               'web-auth',
               'compositions',
               'agent-plan',
-              'self-improve',
               'agent-presets',
               'agents',
               'agent-toolkit',

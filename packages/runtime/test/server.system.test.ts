@@ -217,9 +217,6 @@ describe('server profile over loopback', () => {
               'clients.revoke',
               'events.recent',
               'guards.approve',
-              'improve.apply',
-              'improve.dismiss',
-              'improve.review',
               'installation.backup',
               'installation.restore',
               'installation.restorePreview',
@@ -246,8 +243,6 @@ describe('server profile over loopback', () => {
               'orgs.hiring.set',
               'orgs.joinPolicy.set',
               'orgs.remove',
-              'page.call',
-              'page.tools',
               'participants.list',
               'participants.setFor',
               'secrets.backends',
@@ -285,7 +280,6 @@ describe('server profile over loopback', () => {
               'web.serverStart',
               'web.servers',
               'web.sessions',
-              'webmcp.pairings',
             ]
             const verdicts = new Map(
               yield* Effect.forEach(

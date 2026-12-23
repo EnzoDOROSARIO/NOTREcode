@@ -3,13 +3,13 @@ import { SelfImproveOptions } from './settings.ts'
 /**
  * Self-improve (`improve.*`): collectors record friction (failed and slow calls, rejected approvals, retried runs,
  * human corrections) into the plugin's own SQLite tables; `improve.review` turns recurring signals into proposals.
- * On by default because recording spends nothing but one row per friction event; the model review, which spends tokens,
- * stays off until `review.enabled`.
+ * Off on a fresh installation: it observes a person's calls, so they turn it on. The model
+ * review, which spends tokens, has a switch of its own (`review.enabled`).
  */
 export const selfImproveBuiltin = {
   id: 'self-improve',
   description: 'Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off.',
-  enabledByDefault: true,
+  enabledByDefault: false,
   config: SelfImproveOptions,
   manifest: {
     tags: ['agents', 'experimental'] as const,

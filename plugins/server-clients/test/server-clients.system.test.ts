@@ -267,6 +267,8 @@ describe('web: server clients', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
+                // Off by default: the test opens its panel through the page's own tools.
+                plugins: { builtin: { webmcp: { enabled: true } } },
                 server: {
                   host: '0.0.0.0',
                   port: 0,

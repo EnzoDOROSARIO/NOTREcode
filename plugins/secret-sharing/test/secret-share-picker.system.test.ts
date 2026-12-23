@@ -114,7 +114,8 @@ describe('web: secret sharing machine picker', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
-                plugins: { builtin: { fleet: { enabled: true }, 'secret-sharing': { enabled: true } } },
+                // WebMCP too: the test opens its panel through the page's own tools.
+                plugins: { builtin: { fleet: { enabled: true }, 'secret-sharing': { enabled: true }, webmcp: { enabled: true } } },
                 server: {
                   port: 0,
                   tokens: [{ token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }],

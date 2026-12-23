@@ -87,9 +87,10 @@ hosted public plugin directory.
    memory and every process with the NOTREcode owner that started it, for this machine and paired ones), Usage,
    Traces, Files, Review, Terminal and more.
 3. **Themes.** Light, dark, high contrast and animated themes, which move only while your system allows motion.
-4. **WebMCP.** An agent drives an open page through the same typed commands a click sends (`notre page call`, the agent
-   tool or the MCP tool), and can ask the person to point at an element. A tab pairs after a person presses Pair
-   WebMCP; only the owner's own loopback tab pairs itself. Reading the page is off unless you turn it on.
+4. **WebMCP** (off until you turn it on: `notre plugins enable webmcp`). An agent drives an open page through the same
+   typed commands a click sends (`notre page call`, the agent tool or the MCP tool), and can ask the person to point
+   at an element. A tab pairs after a person presses Pair WebMCP; only the owner's own loopback tab pairs itself.
+   Reading the page is off unless you turn it on.
 
 ![The dock: a thread, and a column split into Workstreams above the VCS graph](docs/assets/readme-dock.png)
 

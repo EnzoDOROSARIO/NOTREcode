@@ -136,8 +136,8 @@ describe('web: plugin frames on the served UI', () => {
                 participant: { id: 'owner', kind: 'human' },
                 // Only the owner signs in until a guest joins by an invitation: the people plugins load anyway (multiplayer M34).
                 sharing: true,
-                // Off by default, and their panels are the frames this test opens.
-                plugins: { builtin: { backlog: { enabled: true } } },
+                // Off by default: the backlog's panel is a frame this test opens, and WebMCP is how it opens them.
+                plugins: { builtin: { backlog: { enabled: true }, webmcp: { enabled: true } } },
                 server: {
                   host: '127.0.0.1',
                   port: 0,

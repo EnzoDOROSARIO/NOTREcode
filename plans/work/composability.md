@@ -155,14 +155,14 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | D13 | **The command snapshot splits per command group.** `builtin-operations.gen.ts` becomes a small index plus one chunk per group, so a narrowed query parses its group only. | `PREFERRED` |
 | D14 | **Web assets decode per request.** The embedded build keeps a path → offset table and decodes one asset on its first request (cached by hash); precompressed bytes are served as they are. | `PREFERRED` |
 | D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. | `PREFERRED` |
-| D16 | Self-improve and WebMCP are off on a fresh install (an existing installation keeps its setting); each turns on with one switch from Settings, the palette or `notre plugins enable`. Code today: `plugins/self-improve/src/builtin.ts:12`, `plugins/webmcp/src/builtin.ts:20` still `true`; slice P15. | `DECIDED` (lead for the owner, 2026-12-06) |
+| D16 | Self-improve and WebMCP are off on a fresh install (an existing installation keeps its setting); each turns on with one switch from Settings, the palette or `notre plugins enable`. An installation that never set either finds both off after the update (pre-release, no users). The dev web server turns WebMCP on, because its browser suites pair through it. | `DONE` 2026-12-23, decided (lead for the owner, 2026-12-06) |
 
 | Slice | What | Fails first | Gates | Depends | State |
 | ----- | ---- | ----------- | ----- | ------- | ----- |
 | P11 | Per-group command snapshot (D13) | `apps/cli/test/command-boot.test.ts`: narrowing `threads list` loads no chunk of another group | `threads list` RSS, `--help` | — | open (new case in existing test) |
 | P12 | Lazy web asset decode (D14) | `plugins/web-app/test/assets-source.test.ts`: serving `/index.html` decodes one asset, not all | first paint, server RSS | — | open |
 | P13 | Registry sources (D12) | `plugins/plugin-manager/test/plugin-index.test.ts`: two sources with the same id list as `a/x` and `b/x`; an unreachable user source falls back to its own last copy; an unsigned release from an untrusted source is refused at install | Discover open time | — | open (new case in existing test) |
-| P15 | Self-improve and WebMCP off on a fresh install (D16) | `packages/runtime/test/builtins.test.ts`: a fresh home's default profile has neither on; turning one on through `plugins.enable` works and survives a restart | WebMCP's +259 B feature check gone from a fresh page | — | open (`self-improve` and `webmcp` still `enabledByDefault: true`) |
+| P15 | Self-improve and WebMCP off on a fresh install (D16) | `packages/runtime/test/builtins.test.ts`: a fresh home's default profile has neither on; turning one on through `plugins.enable` works and survives a restart | WebMCP's +259 B feature check gone from a fresh page | — | done 2026-12-23 |
 | P14 | SDK local through loaders (D15) | `packages/sdk/test/local-closure.test.ts`: creating a local client with agent-loop off evaluates no agent-loop module | SDK bundle budget | P1 | open |
 
 ## 7. Lead's second pass (2026-12-06)

@@ -16,6 +16,11 @@ describe('web dev config', () => {
     assert.deepStrictEqual(devConfig({ ...base, enable: ['ai-accounts'] }).plugins.builtin['ai-accounts'], { enabled: true, config: { dshCredentials: false } })
   })
 
+  it('turns WebMCP on, which the shipped profile leaves off: agents and the browser suites pair with a dev page', () => {
+    assert.deepStrictEqual(devConfig(base).plugins.builtin['webmcp'], { enabled: true })
+    assert.deepStrictEqual(devConfig({ ...base, webmcpReads: true }).plugins.builtin['webmcp'], { enabled: true, config: { reads: true } })
+  })
+
   it('turns presence on with a heartbeat, which the shipped profile leaves off and only an on presence reads', () => {
     assert.deepStrictEqual(devConfig({ ...base, presenceHeartbeatMillis: 1000 }).plugins.builtin['presence'], {
       enabled: true,

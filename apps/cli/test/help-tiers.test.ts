@@ -165,7 +165,7 @@ describe('notre --help on a fresh home', () => {
       ])
       // One line per command group can still be 100 lines: the names wrap instead, so the screen stays readable.
       assert.include(help.stdout, 'GROUPS')
-      for (const group of ['budgets', 'harness', 'webmcp']) assert.include(help.stdout, group)
+      for (const group of ['budgets', 'harness', 'docklayout']) assert.include(help.stdout, group)
       assert.isBelow(help.stdout.split('\n').length, 56, 'the tiered screen is a screen, not an inventory')
       // One copied example per way in, and no line past 80 cells: help is piped into editors and read on a phone.
       assert.include(help.stdout, 'TRY')
@@ -202,7 +202,6 @@ describe('notre --help on a fresh home', () => {
       assert.include(all.stdout, 'GENERATED (exposed operations)')
       // What the tiered screen leaves out and an agent still needs: the long tail is printed in full.
       assert.include(all.stdout, 'docklayout')
-      assert.include(all.stdout, 'webmcp')
       assert.isAbove(all.stdout.split('\n').length, 100)
       assert.notInclude(all.stdout, 'EVERYDAY')
     }),
@@ -253,10 +252,10 @@ describe('notre --help names only the groups a command serves', () => {
       const help = yield* notre(dirs, ['--help'])
       assert.isTrue(help.success, help.output)
       const named = groupNames(help.stdout)
-      for (const word of ['traces', 'hooks', 'spaces', 'discovery', 'layout']) {
+      for (const word of ['traces', 'hooks', 'spaces', 'discovery', 'layout', 'webmcp']) {
         assert.isFalse(named.includes(word), `notre --help does not offer ${word}`)
       }
-      for (const word of ['budgets', 'harness', 'runs', 'webmcp']) {
+      for (const word of ['budgets', 'harness', 'runs', 'docklayout']) {
         assert.isTrue(named.includes(word), `notre --help still offers ${word}`)
       }
     }),

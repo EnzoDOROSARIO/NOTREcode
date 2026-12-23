@@ -17,6 +17,9 @@ At most **3 signals investigated, 1 change implemented**, unless the user asks f
 
 ## 1. Read the signals
 
+The plugin is off on a fresh installation. If `improve.signals` is missing, ask the user to run
+`notre plugins enable self-improve`; it records from then on, so there is nothing to read yet.
+
 ```sh
 notre ops run improve.signals '{"recurring":true,"limit":10}'   # or the improve_signals tool
 notre ops run improve.proposals                                     # open ones: work those first

@@ -80,6 +80,8 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Drive the open web UI
 
+WebMCP is off on a fresh installation; `notre plugins enable webmcp` (or its switch in Settings › Plugins) turns it on.
+
 1. Pair the tab. The owner's own tab on a loopback server pairs itself when it loads (`webmcp.autoPair`, on by default;
    `notre config set webmcp.autoPair false` turns it off); any other tab, person or origin pairs when someone clicks
    **Pair WebMCP** in it. The pairing id lasts while the tab is open, dies with the tab, and is revoked from the strip.

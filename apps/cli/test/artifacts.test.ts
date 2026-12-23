@@ -124,6 +124,10 @@ const artifactCases = (homes: Homes) => {
   })
 
   const pageRefusal = Effect.gen(function* () {
+    // WebMCP is off in the shipped default too: enabling it is setup, not part of the transcript.
+    const enabled = yield* noAccount(['plugins', 'enable', 'webmcp'])
+    assert.isTrue(enabled.success, enabled.output)
+
     return transcript([
       line('notre page tools --pairing 3f5c9a2b   # a pairing id alone is not authority', yield* noAccount(['page', 'tools', '--pairing', '3f5c9a2b'])),
       line('notre page call', yield* noAccount(['page', 'call'])),
