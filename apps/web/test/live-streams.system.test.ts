@@ -15,8 +15,12 @@ const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, col
 const script = JSON.stringify([{ text: ['First ', 'answer.'] }])
 
 const twoTurns = JSON.stringify([{ text: ['First ', 'answer.'] }, { text: ['Second ', 'answer.'] }])
-// The bug left the timeline empty for good: a bounded wait turns that hang into a failure.
-const shows = (page: Page, text: string) => Effect.promise(() => page.locator('#messages', { hasText: text }).waitFor({ timeout: 5_000 }))
+/** Long enough for a loaded host's first cold answer (7 s measured); the bugs these tests catch never recover. */
+const bound = 30_000
+const shows = (page: Page, text: string) => Effect.promise(() => page.locator('#messages', { hasText: text }).waitFor({ timeout: bound }))
+/** The thread the page shows, from its panel: its sidebar row may be drawn later than its answer. */
+const shownThread = (page: Page) =>
+  Effect.promise(async () => (await page.locator('[data-thread-panel]').filter({ visible: true }).first().getAttribute('data-thread-panel')) ?? '')
 const send = (page: Page, text: string) =>
   Effect.promise(async () => {
     await page.locator('#message-draft').fill(text)
@@ -84,17 +88,15 @@ describe('live streams across tabs', () => {
 
           yield* send(page, 'Alpha')
           yield* shows(page, 'First answer.')
-          const first = yield* Effect.promise(async () => (await page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel')) ?? '')
+          const first = yield* shownThread(page)
           assert.notStrictEqual(first, '')
 
           yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
           yield* send(page, 'Beta')
           yield* shows(page, 'Second answer.')
-          const second = yield* Effect.promise(async () => {
-            const ids = await page.locator('[id^="select-"]').evaluateAll(nodes => nodes.map(node => node.id.slice('select-'.length)))
-            return ids.find(id => id !== first) ?? ''
-          })
+          const second = yield* shownThread(page)
           assert.notStrictEqual(second, '')
+          assert.notStrictEqual(second, first, 'the second message opened its own thread')
 
           // Back within the 5 s grace: the kept `messages:<id>` queue already spent its snapshot.
           yield* Effect.promise(() => page.locator(`#select-${first}`).click())
@@ -107,8 +109,8 @@ describe('live streams across tabs', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and two scripted turns.
-      60_000,
+      // Justified: one dev process, Chromium and two scripted turns: 62 s measured on a loaded fleet host.
+      120_000,
     )
   })
 })
