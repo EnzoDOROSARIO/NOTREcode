@@ -261,6 +261,21 @@ describe('threads.facts', () => {
           agentLoop: { defaultModel: 'scripted/default' },
           approvals: { defaultMode: 'ask' },
           turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'new.txt', content: 'created' } }] }],
+          plugins: [
+            definePlugin({
+              id: 'fixture-turn-in-line',
+              version: '1.0.0',
+              setup: Effect.succeed(
+                runKind({
+                  kind: 'agent.external.fixture',
+                  description: 'A CLI turn that is journaled and never driven here: it waits in line.',
+                  input: Schema.Struct({}),
+                  output: Schema.Struct({}),
+                  run: () => Effect.succeed({}),
+                }),
+              ),
+            }),
+          ],
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -270,6 +285,18 @@ describe('threads.facts', () => {
           assert.strictEqual(parked.state, 'waitingApproval')
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 0 }, 'it waits on the caller: it is not at work')
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: dirs.workspace }), { attention: 1 })
+          // Run 3614fdc7, 2026-12-23: a wake run queued behind the turn that asks was the thread's newest, and hid the request.
+          const queued = yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.fixture',
+            input: {},
+            threadId: thread.id,
+            runId: 'wake-in-line',
+            deferDrive: true,
+          })
+          assert.strictEqual(queued.state, 'queued')
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
+          assert.deepInclude(facts[0], { state: 'waiting', waitingOn: 'fs.write' }, 'a turn waiting in line does not hide the request')
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 0 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { attention: 0 }, 'another project is not blocked')
           // Multiplayer M77: Started by narrows the counts the list shows beside it, these two as well.
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { startedBy: [{ id: thread.createdBy.id }] }), { attention: 1, working: 0 })

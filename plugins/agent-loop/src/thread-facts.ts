@@ -136,10 +136,11 @@ type RunPlacement = Pick<ThreadFacts, 'state' | 'waitingOn' | 'empty'>
 
 /**
  * A thread's state from its runs, one reading for a row's facts and for the counts' bulk read: waiting on the person
- * unless its last turn works, else its last turn's state, a run of another kind still going (`liveOf`), or a failed
+ * unless its last turn runs, else its last turn's state, a run of another kind still going (`liveOf`), or a failed
  * last turn. `empty` stays the thread's own unless a run was ever recorded on it.
  */
 const stateFromRuns = (input: {
+  /** The tool the thread asks the person about, when that decides the row (`placedOf`). */
   readonly waitingOn: string | undefined
   readonly last: { readonly state: string } | undefined
   /** The reset the last turn waits for when it is parked on a spent quota (`quotaResetOf`). */
@@ -152,8 +153,7 @@ const stateFromRuns = (input: {
 }): RunPlacement => {
   const last = input.last
   const waitingOn = input.base.waitingOn
-  if (input.waitingOn !== undefined && (last === undefined || !working.includes(last.state)))
-    return { state: 'waiting', waitingOn: input.waitingOn, empty: false }
+  if (input.waitingOn !== undefined) return { state: 'waiting', waitingOn: input.waitingOn, empty: false }
   if (input.quotaReset !== null) return { state: 'waiting', waitingOn: quotaWait, empty: false }
   if (last === undefined)
     return input.live !== null ? { state: input.live, waitingOn, empty: false } : { state: input.base.state, waitingOn, empty: input.empty && !input.anyRun }
@@ -173,13 +173,14 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
     newest !== undefined && newest.kind !== turnRunKind && ThreadSections.isTurnKind(newest.kind) && (turn === undefined || newest.createdAt > turn.createdAt)
       ? newest
       : turn
-  const asksPerson = waitingOn !== undefined && (last === undefined || !working.includes(last.state))
+  // A newer turn that only waits in line (a wake run queued behind the turn that asks) does no work: the request stays shown.
+  const asksPerson = waitingOn !== undefined && last?.state !== 'running'
   const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
   const going = runs.goingOf.get(base.thread) ?? []
   const live = asksPerson || turnGoes ? null : liveOf(going)
   const anyRun = base.empty && runs.used.has(base.thread)
   const quotaReset = asksPerson ? null : quotaResetOf(last)
-  const placed = stateFromRuns({ waitingOn, last, quotaReset, live, empty: base.empty, anyRun, base })
+  const placed = stateFromRuns({ waitingOn: asksPerson ? waitingOn : undefined, last, quotaReset, live, empty: base.empty, anyRun, base })
   // A background wait only decides the row when no turn works or waits on the person and no other run works.
   const backgroundJobs = asksPerson || turnGoes || live === 'working' ? 0 : backgroundJobsOf(going)
   return { last, asksPerson, turnGoes, live, placed, quotaReset, backgroundJobs }
