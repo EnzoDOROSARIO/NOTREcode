@@ -157,7 +157,7 @@ const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
   const real = (dir: string) => fs.realPath(dir).pipe(Effect.orElseSucceed(() => ''))
   const running = yield* real(path.resolve(import.meta.dirname, '../../..'))
   if (running === '' || running !== (yield* real(config.checkout.value))) return Option.none()
-  const checkout = makeConsumerCheckout({ checkout: running })
+  const checkout = yield* makeConsumerCheckout({ checkout: running })
   const provide = Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* ChildProcessSpawner.ChildProcessSpawner)
 
   return Option.some({ every: config.limits.selfUpdateEvery, behind: provide(checkout.behind), moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)) })
