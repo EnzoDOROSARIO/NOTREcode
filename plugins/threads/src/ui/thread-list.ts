@@ -3927,7 +3927,13 @@ const makeThreadList = (compact: boolean) =>
         if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed, creatorsSeen })
         // Started by: the server narrowed the pages to the creators picked, so the feed's new rows are narrowed the same way.
         if (!ThreadRow.startedByKeeps(thread, $.model.by, viewer)) return $.evolve({ feed, creatorsSeen })
-        return $.evolve({ feed, creatorsSeen, threads: [thread, ...$.model.threads] })
+        return $.evolve({
+          feed,
+          creatorsSeen,
+          threads: [thread, ...$.model.threads],
+          // View › Project offers it at once, as a page read that named it would.
+          projects: thread.project === null || $.model.projects.includes(thread.project) ? $.model.projects : [...$.model.projects, thread.project].sort(),
+        })
       },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
