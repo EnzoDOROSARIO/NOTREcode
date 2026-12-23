@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { composerValue, fill, openSession, platform, press, pressKey, type Viewport } from '@notrecode/web-testing'
+import { composerValue, DevSession, fill, SessionLayer, press, pressKey, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A short viewport (Q88): a phone-shaped Chromium page at 390 × 480, half the 390 × 844 the phone sessions measured
@@ -105,14 +105,15 @@ const drawer = (page: Page) => Effect.promise(() => page.locator('[data-sidebar=
 const drawerShut = (page: Page) => Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 }))
 
 describe('a short viewport', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  // One dev server and one Chromium for both cases.
+  it.layer(SessionLayer({ script: JSON.stringify([{ text: ['Done.'] }, { text: ['Again.'] }]) }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'keeps the focused composer inside the viewport after 390×844 → 390×480 → 390×844',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Again.'] }]))
+          const { paths, open, pageErrors } = yield* DevSession
           yield* fs.makeDirectory(path.join(paths.artifacts, 'quality-short-viewport'), { recursive: true })
           const page = yield* open(phoneLight)
           yield* ready(page)
@@ -126,7 +127,8 @@ describe('a short viewport', () => {
           yield* Effect.promise(() => page.locator('#message-draft').blur())
           yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
-          // The new thread's composer takes the caret, so the bar steps aside again until it is put down.
+          // The new thread's composer takes the caret a moment later, so the bar steps aside again until it is put down.
+          yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'message-draft', undefined, { timeout: 10_000 }))
           yield* Effect.promise(() => page.locator('#message-draft').blur())
           yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
           yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click({ timeout: 10_000 }))
@@ -181,27 +183,20 @@ describe('a short viewport', () => {
           assert.isTrue(insideViewport(afterBack), `the composer is inside the viewport after Back: ${line('after Back', afterBack)}`)
           assert.strictEqual(yield* sidewaysPan(page), 0, 'Back and Forward add no sideways pan')
 
-          // 6. The evidence the report quotes: both widths, light and dark, from the same scratch installation.
-          const desktop = yield* open(desktopLight)
-          yield* ready(desktop)
-          yield* paths.shoot(desktop, 'quality-short-viewport/desktop-light.png')
-          const desktopInk = yield* open(desktopDark)
-          yield* ready(desktopInk)
-          yield* paths.shoot(desktopInk, 'quality-short-viewport/desktop-dark.png')
-          const phoneInk = yield* open(phoneDark)
-          yield* ready(phoneInk)
-          yield* paths.shoot(phoneInk, 'quality-short-viewport/phone-dark.png')
+          // 6. The evidence the report quotes: both widths, light and dark, drawn only when it is refreshed.
+          if (process.env.NOTRECODE_SCREENSHOTS === '1')
+            for (const viewport of [desktopLight, desktopDark, phoneDark]) {
+              const other = yield* open(viewport)
+              yield* ready(other)
+              yield* paths.shoot(other, `quality-short-viewport/${viewport.name}.png`)
+              yield* Effect.promise(() => other.close())
+            }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
-          yield* Effect.promise(async () => {
-            await phoneInk.close()
-            await desktopInk.close()
-            await desktop.close()
-            await page.close()
-          })
+          yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // One dev process, one Chromium, six pages, two resize round trips and two turns.
-      180_000,
+      // One Chromium page, two resize round trips and one turn.
+      90_000,
     )
 
     /**
@@ -216,7 +211,7 @@ describe('a short viewport', () => {
       'keeps the phone drawer and the page keys after a resize that stays inside 390 px',
       () =>
         Effect.gen(function* () {
-          const { open } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open } = yield* DevSession
           const page = yield* open(phoneLight)
           yield* ready(page)
           yield* resizeTo(page, short)
@@ -235,7 +230,7 @@ describe('a short viewport', () => {
       'the probe fails when the composer is clipped',
       () =>
         Effect.gen(function* () {
-          const { open } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open } = yield* DevSession
           const page = yield* open(phoneLight)
           yield* ready(page)
           // The mutation: the composer is still focused and still in the document, and its box is 2000 px down.
@@ -248,7 +243,7 @@ describe('a short viewport', () => {
           assert.isAtLeast(clipped.top, 2000, 'the probe reads the textarea box itself, not a parent box')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // One dev process, one Chromium page and no turn.
+      // One Chromium page and no turn.
       60_000,
     )
   })

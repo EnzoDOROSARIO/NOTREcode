@@ -1,5 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, notreCli, openSession, phone, platform, runPageCommand, seeAttached, seeText, seeVisible, shootInto } from '@notrecode/web-testing'
+import {
+  desktop,
+  liveTimeout,
+  openLiveSession,
+  phone,
+  platform,
+  runPageCommand,
+  seeAttached,
+  seeText,
+  seeVisible,
+  shootInto,
+} from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
@@ -7,19 +18,19 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * The project bubbles on the real dev app (views-and-projects VP8, VP11, VP12, VP18, VP20), the bubblify plugin on and
  * the layout scoping a project, on a scratch home and an ephemeral port.
  *
- * What the browser proves: the layout carries its bubbles, so a saved layout brings back which projects show and their
- * order (a "view" is a saved layout, VP18); on a wide page the project's apps are a second 60 px column beside the rail,
+ * What it proves: the layout carries its bubbles, so a saved layout brings back which projects show and their
+ * order (a "view" is a saved layout, VP18); on a wide page the project's apps are a second column beside the rail,
  * on the scoped project's tint; on a phone the thread's bar carries the project chip (All, VP12), and the More sheet holds the
- * bubbles' row above its list, with no project apps (VP20). A view that can be filtered by project (Secrets), opened after
- * a bubble is chosen, opens on that project, on both (VP21).
+ * bubbles' row above its list, with no project apps (VP20), stays for a bubble's menu and goes once a project is chosen
+ * (VP23). A view that can be filtered by project (Secrets), opened after a bubble is chosen, opens on that project, on
+ * both (VP21). Where all this sits is `boxes`'.
  *
  * Evidence: `plugins/bubblify/artifacts/`, refreshed with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-/** What `notre docklayout presets get --json` prints, as far as the bubbles go. */
-const SavedBubbles = Schema.fromJsonString(
-  Schema.Struct({ document: Schema.Struct({ layout: Schema.Struct({ projects: Schema.optionalKey(Schema.Array(Schema.String)) }) }) }),
-)
+/** What `docklayout.presets.get` answers, as far as the bubbles go. */
+const SavedBubbles = Schema.Struct({ document: Schema.Struct({ layout: Schema.Struct({ projects: Schema.optionalKey(Schema.Array(Schema.String)) }) }) })
+const Created = Schema.Struct({ id: Schema.String })
 
 /** Waits until the rail's bubbles are `expected`, in order (`''` is All). */
 const seeBubbles = (page: Page, expected: ReadonlyArray<string>) =>
@@ -33,28 +44,7 @@ const seeBubbles = (page: Page, expected: ReadonlyArray<string>) =>
     ),
   )
 
-const box = (page: Page, selector: string) =>
-  Effect.promise(() => page.locator(selector).first().boundingBox()).pipe(
-    Effect.flatMap(found => (found === null ? Effect.die(new Error(`${selector} has no box`)) : Effect.succeed(found))),
-  )
-
-/**
- * Hides the WebMCP pairing strip the dev page pairs itself with ("An agent can drive this page"), so the screenshots show
- * the bubbles and the columns, not the pairing. A page that never paired has none to hide.
- */
-const hidePairing = Effect.fn('pairing hide')(function* (page: Page) {
-  // Hidden, the strip folds into the status bar's chip (`data-webmcp-hidden`): only the open strip over the page counts.
-  const strip = page.locator('[data-webmcp-pairing]:not([data-webmcp-hidden="true"])')
-  const shown = yield* Effect.promise(() =>
-    strip.waitFor({ state: 'visible', timeout: 20_000 }).then(
-      () => true,
-      () => false,
-    ),
-  )
-  if (!shown) return
-  yield* Effect.promise(() => strip.locator('button[aria-label="Hide"]').click())
-  yield* Effect.promise(() => strip.waitFor({ state: 'detached', timeout: 20_000 }))
-})
+const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
 describe('web: project bubbles', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -65,12 +55,12 @@ describe('web: project bubbles', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           // The scripted provider answers each seeded thread's one message.
-          const { open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]))
+          const { open, pageErrors, home, invoke } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]))
           const project = path.join(home, '..', 'app')
           const other = path.join(home, '..', 'lib')
           for (const folder of [project, other]) {
             yield* fs.makeDirectory(folder, { recursive: true })
-            yield* notreCli(home, ['projects', 'add', folder])
+            yield* invoke('projects.add', { path: folder })
           }
           // A couple of threads in the project, so the scoped list shows rows rather than an empty state. A thread nothing
           // was sent in is a draft the list folds away: each gets one message.
@@ -78,11 +68,10 @@ describe('web: project bubbles', () => {
             ['Fix the login redirect', 'The login redirect loops on Safari.'],
             ['Release notes for 0.4', 'Draft the release notes.'],
           ] as const) {
-            const created = yield* notreCli(home, ['threads', 'new', title, '--project', project])
-            yield* notreCli(home, ['threads', 'send', created.split('\n')[0]?.trim() ?? '', message])
+            const { id: thread } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title, project }))
+            yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: message }] })
           }
-          // The plugin ships off (VP2): the running server picks the change up as any `notre plugins enable` does.
-          yield* notreCli(home, ['plugins', 'enable', 'bubblify'])
+          yield* invoke('plugins.enable', { id: 'bubblify' })
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
           const shot = shootInto({ directory: path.join(root, 'plugins', 'bubblify', 'artifacts') })
 
@@ -105,37 +94,15 @@ describe('web: project bubbles', () => {
           yield* seeBubbles(wide, ['', other, project])
           yield* runPageCommand({ page: wide, command: 'page.layout.preset.apply', input: { name: 'Solo' } })
           yield* seeBubbles(wide, ['', project])
-          const saved = Schema.decodeUnknownSync(SavedBubbles)(yield* notreCli(home, ['docklayout', 'presets', 'get', 'Work', '--json']))
+          const saved = yield* Schema.decodeUnknownEffect(SavedBubbles)(yield* invoke('docklayout.presets.get', { name: 'Work' }))
           assert.deepStrictEqual(saved.document.layout.projects, [other, project], 'the saved layout holds the bubbles, as any channel reads it')
           // Back to every project for the screenshots: the list left out, the rail's order.
           yield* runPageCommand({ page: wide, command: 'page.layout.projects', input: {} })
           yield* seeBubbles(wide, ['', project, other])
 
-          // A short window (or many projects): the bubbles scroll inside their half of the rail, and the rail's foot
-          // (Settings, plugins, the connection) stays in it (QA 2026-12-18: 17 projects pushed it off the window).
-          yield* Effect.promise(() => wide.setViewportSize({ width: 1280, height: 400 }))
-          yield* Effect.promise(() =>
-            wide.waitForFunction(
-              () => {
-                const foot = document.querySelector('[data-wb-rail="left"] [data-rail-foot]')?.getBoundingClientRect()
-                const rail = document.querySelector('[data-wb-rail="left"]')?.getBoundingClientRect()
-                return foot !== undefined && rail !== undefined && foot.height > 0 && foot.bottom <= rail.bottom + 1
-              },
-              undefined,
-              { timeout: 10_000 },
-            ),
-          )
-          yield* Effect.promise(() => wide.setViewportSize({ width: desktop.width, height: desktop.height }))
-
           // VP8 (B8): All and the projects head column 1, above its launchers.
           const firstInRail = yield* Effect.promise(() => wide.locator('[data-wb-rail="left"] > *').first().getAttribute('data-rail-projects'))
           assert.strictEqual(firstInRail, 'rail', 'the bubbles are the rail’s first item')
-          // VP8: the second column sits right of the 60 px rail, as wide as it, before the list.
-          const rail = yield* box(wide, '[data-wb-rail="left"]')
-          const column = yield* box(wide, '[data-project-apps][data-placement="rail"]')
-          assert.strictEqual(Math.round(column.width), 60, 'the second column is 60 px wide')
-          assert.isAtMost(Math.abs(column.x - (rail.x + rail.width)), 1, 'it starts where the rail ends')
-          yield* hidePairing(wide)
           yield* shot(wide, 'project-bubbles-desktop-01-columns.png')
           // A press on a project's bubble tints the column with it; the bubble names it, the column shows no name of its own.
           yield* Effect.promise(() => wide.locator(`[data-project-bubble="${project}"]`).click())
@@ -159,8 +126,6 @@ describe('web: project bubbles', () => {
           yield* seeVisible(small, '[data-scope-chip=""]', 30_000)
           yield* shot(small, 'project-bubbles-phone-01-thread.png')
           yield* seeText(small, '[data-scope-chip=""] [data-part="chip-name"]', 'All')
-          const chip = yield* box(small, '[data-scope-chip=""]')
-          assert.isAtLeast(Math.round(chip.height), 44, 'the chip is a 44 px target')
           yield* Effect.promise(() => small.locator('[data-scope-chip=""]').click())
           yield* seeVisible(small, '#sidebar [data-bubblify="row"]', 30_000)
           const order = yield* Effect.promise(() =>
@@ -171,20 +136,33 @@ describe('web: project bubbles', () => {
           assert.deepStrictEqual(order, ['projects'])
           assert.strictEqual(yield* Effect.promise(() => small.locator('[data-project-apps]').count()), 0, 'a phone draws no project apps')
           yield* seeAttached(small, '#sidebar [data-sheet-group="app"]')
-          // The lit bubble's pill in the row is a bar under it, not a dot.
-          const pill = yield* box(small, '#sidebar [data-bubblify="row"] [data-part="pill"]')
-          assert.deepStrictEqual([Math.round(pill.width), Math.round(pill.height)], [18, 3], 'the row’s pill is an 18 × 3 bar')
           yield* shot(small, 'project-bubbles-phone-02-drawer.png')
-          // VP21 on a phone: a bubble chosen in the More sheet, then a view opened opens on that project.
-          yield* Effect.promise(() => small.locator(`#sidebar [data-bubblify="row"] [data-project-bubble="${other}"]`).click())
-          yield* seeAttached(small, `[data-scope-chip="${other}"]`)
+          // VP23: a bubble's long press (its context menu) chooses nothing, so the sheet stays.
+          const bubble = `#sidebar [data-bubblify="row"] [data-project-bubble="${other}"]`
+          yield* Effect.promise(() => small.locator(bubble).dispatchEvent('contextmenu'))
+          yield* seeAttached(small, `${bubble}[aria-expanded="true"]`)
+          yield* seeAttached(small, '[data-sidebar="open"]')
           yield* Effect.promise(() => small.keyboard.press('Escape'))
+          yield* seeAttached(small, `${bubble}[aria-expanded="false"]`)
+          yield* seeVisible(small, bubble)
+          // VP23, VP21: a bubble chosen in the More sheet scopes the page and puts the sheet away, as All does.
+          yield* click(small, bubble)
+          yield* seeAttached(small, `[data-scope-chip="${other}"]`)
+          yield* seeAttached(small, '[data-sidebar="closed"]')
+          yield* click(small, '[data-scope-chip]')
+          yield* click(small, '#sidebar [data-project-bubble=""]')
+          yield* seeAttached(small, '[data-scope-chip=""]')
+          yield* seeAttached(small, '[data-sidebar="closed"]')
+          yield* click(small, '[data-scope-chip]')
+          yield* click(small, bubble)
+          yield* seeAttached(small, `[data-scope-chip="${other}"]`)
+          // A view opened now opens on that project.
           yield* runPageCommand({ page: small, command: 'page.panel.open', input: { kind: 'secrets' } })
           yield* seeVisible(small, '[data-select-field="secrets-project"]:has-text("lib")')
           yield* shot(small, 'project-bubbles-phone-03-opens-filtered.png')
           assert.deepStrictEqual(pageErrors, [])
-        }),
-      300_000,
+        }).pipe(Effect.scoped),
+      liveTimeout,
     )
   })
 })

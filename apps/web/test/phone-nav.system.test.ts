@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport, composerValue } from '@notrecode/web-testing'
+import { composerValue, desktop, phone, platform } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A phone finds its way with a bottom bar, as Slack's, Linear's and GitHub's phone apps do
@@ -11,10 +13,10 @@ import { openSession, platform, type Viewport, composerValue } from '@notrecode/
  *
  * Red-first: before the change a phone drew no `#phone-nav`, a strip of tabs (`[data-wb-switcher]`) across its top and
  * the status bar along its bottom, and most views were only reachable from the strip's unlabelled `+`. This test also
- * holds what the switcher's tests held: every open panel closes, and every view has a way back.
+ * holds what the switcher's tests held: every open panel closes, and every view has a way back. That the desktop's strip
+ * and status bar are not drawn, the bar's 44 px slots, that it steps aside for the keyboard and the corner button's held
+ * fan are `menu-boxes`'.
  */
-const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
-const phone = { width: 390, height: 844 }
 const title = 'Phone nav thread'
 
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
@@ -26,10 +28,9 @@ describe('the phone bottom bar', () => {
       'reaches threads, a new thread, search and every view, with no desktop chrome',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open(desktop)
           yield* ready(page)
-          assert.isFalse(yield* visible(page, '#phone-nav'), 'a wide screen draws no bottom bar')
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill(title)
             await page.locator('#message-draft').press('Enter')
@@ -38,19 +39,12 @@ describe('the phone bottom bar', () => {
             await page.locator('[data-wb-root][data-phone]').waitFor()
             await page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 10_000 })
           })
-          // Fixed slots in one order, each a 44 px target at least; no tab strip, no status bar under the bar.
-          const items = yield* Effect.promise(() =>
-            page
-              .locator('#phone-nav [data-phone-nav-item]')
-              .evaluateAll(nodes => nodes.map(node => ({ label: node.textContent?.trim() ?? '', height: Math.round(node.getBoundingClientRect().height) }))),
-          )
+          // Fixed slots in one order.
+          const slots = yield* Effect.promise(() => page.locator('#phone-nav [data-phone-nav-item]').allInnerTexts())
           assert.deepStrictEqual(
-            items.map(item => item.label).filter(label => label !== 'Inbox'),
+            slots.map(label => label.trim()).filter(label => label !== 'Inbox'),
             ['Threads', 'Search', 'More'],
           )
-          for (const item of items) assert.isAtLeast(item.height, 44, `${item.label} is a 44 px target`)
-          assert.isFalse(yield* visible(page, '[data-wb-switcher]'), 'no strip of open panels on a phone')
-          assert.isFalse(yield* visible(page, '#page-statusbar'), 'no status bar along the bottom of a phone')
           yield* paths.shoot(page, 'phone-nav-00-thread.png')
 
           // Threads: the list, marked as the current place; a row opens its thread.
@@ -102,43 +96,10 @@ describe('the phone bottom bar', () => {
           // New: a round button over the bar wherever no thread is shown, as on Settings.
           assert.isTrue(yield* visible(page, '#phone-nav-new'), 'New floats over the bar on a view')
           assert.isFalse(yield* visible(page, '#phone-nav-new[data-phone-nav-item]'), 'New is no slot of the bar')
-          // An empty new-thread page; while its composer has the caret, the bar steps aside for the keyboard.
+          // An empty new-thread page.
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
           const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
           assert.strictEqual(draft, '', 'the new-thread page is empty')
-          yield* Effect.promise(() => page.locator('#message-draft').focus())
-          yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'hidden', timeout: 5_000 }))
-          yield* Effect.promise(() => page.locator('#message-draft').blur())
-          yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 5_000 }))
-
-          // Quick actions: hold the corner button to fan out the bound actions, pick Search, and a tap repeats it.
-          yield* Effect.promise(async () => {
-            await page.locator('#phone-nav-threads').click()
-            await page.locator('#thread-list li', { hasText: title }).first().waitFor({ state: 'visible', timeout: 10_000 })
-            const button = await page.locator('#phone-nav-new').boundingBox()
-            if (button === null) throw new Error('the corner button has no box')
-            await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2)
-            await page.mouse.down()
-            await page.locator('#phone-quick-menu').waitFor({ state: 'visible', timeout: 5_000 })
-          })
-          yield* paths.shoot(page, 'phone-quick-00-open.png')
-          yield* Effect.promise(async () => {
-            const bubble = await page.locator('#phone-quick-search').boundingBox()
-            if (bubble === null) throw new Error('the Search bubble has no box')
-            await page.mouse.move(bubble.x + bubble.width / 2, bubble.y + bubble.height / 2)
-            await page.mouse.up()
-            await page.locator('#palette-list').waitFor({ state: 'visible', timeout: 5_000 })
-            await page.keyboard.press('Escape')
-            await page.locator('#palette-list').waitFor({ state: 'hidden', timeout: 5_000 })
-            await page.locator('#phone-nav-new').click()
-            await page.locator('#palette-list').waitFor({ state: 'visible', timeout: 5_000 })
-          })
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#phone-nav-new').getAttribute('data-quick-last')), 'search')
-          yield* Effect.promise(async () => {
-            await page.keyboard.press('Escape')
-            await page.locator('#palette-list').waitFor({ state: 'hidden', timeout: 5_000 })
-          })
-
           // Search: the palette, which searches threads, views and commands in one field.
           yield* Effect.promise(async () => {
             await page.locator('#phone-nav-search').click()
@@ -148,8 +109,7 @@ describe('the phone bottom bar', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // One dev process, one Chromium page and one turn.
-      90_000,
+      liveTimeout,
     )
   })
 })

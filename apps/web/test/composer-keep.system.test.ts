@@ -1,19 +1,34 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { invokeOperation } from '@notrecode/kernel-test/child'
-import { composerValue, fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, desktop, fill, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner round 3, slice C4 (DSH's composer): a thread's unsent draft and its files survive a switch to another thread
- * and a reload; the files sit in a rail of tiles that wraps and opens the gallery on an image; and while a
- * turn runs, Enter (and the seat) do what `web.busyEnter` says, queue by default, steer when set.
+ * and a reload; a file's tile opens the gallery on its image; and while a turn runs, Enter (and the seat) do what
+ * `web.busyEnter` says, queue by default, steer when set. The dragged height, the kept scroll place, the rail that wraps
+ * and the browser's file picker are `menu-boxes`'.
  */
 
-const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+/** A 1×1 PNG. */
+const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-/** A 1×1 PNG: twelve of them overflow the strip on a desktop card. */
-const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const pastePictures = (page: Page, count: number) =>
+  Effect.promise(() =>
+    page.evaluate(
+      ({ base64, names }) => {
+        const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+        const transfer = new DataTransfer()
+        for (const name of names) transfer.items.add(new File([bytes], name, { type: 'image/png' }))
+        const draft = document.querySelector<HTMLElement>('#message-draft')
+        draft?.focus()
+        draft?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+      },
+      { base64: picture, names: Array.from({ length: count }, (_, index) => `shot-${index + 1}.png`) },
+    ),
+  )
 
 const tiles = (page: Page) => Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').count())
 const draftOf = (page: Page) => Effect.promise(() => composerValue(page.locator('#message-draft')))
@@ -21,23 +36,13 @@ const seatLabel = (page: Page) => Effect.promise(() => page.locator('[data-part=
 
 /** Each attached picture writes its `@ImageN` token into the draft, so the kept words carry all twelve. */
 const keptDraft = ['kept words', ...Array.from({ length: 12 }, (_, index) => `@Image${index + 1}`)].join(' ')
-const longDraft = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n')
-
-const switchAwayAndBack = (page: Page) =>
-  Effect.gen(function* () {
-    const thread = new URL(page.url()).searchParams.get('thread') ?? ''
-    yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
-    yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') === null, null, { timeout: 10_000 }))
-    yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click())
-  })
-
-describe('web: the composer keeps its draft, strips its files and follows web.busyEnter', () => {
+describe('web: the composer keeps its draft, keeps its files and follows web.busyEnter', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'keeps a draft and its files across a thread switch and a reload, wraps and opens them, and seats Queue or Steer',
+      'keeps a draft and its files across a thread switch and a reload, opens them, and seats Queue or Steer',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(
+          const { open, paths, pageErrors, invoke } = yield* openLiveSession(
             JSON.stringify([{ text: ['Hi.'] }, { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
           )
           const page = yield* open(desktop)
@@ -45,61 +50,11 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')
 
-          // The height handle sits on the card's top edge, the one with the focus ring (owner, 2026-12-18).
-          const handleOwner = yield* Effect.promise(() =>
-            page.locator('[data-part="composer-resize"]').evaluate(handle => handle.parentElement?.getAttribute('data-part') ?? ''),
-          )
-          assert.strictEqual(handleOwner, 'composer-card')
-
-          // Dragged up, the field grows although its draft is one line; a double-click gives the height back to the draft.
-          yield* fill(page, '#message-draft', 'short')
-          const fieldHeight = Effect.promise(() => page.locator('[data-part="composer-editor"]').evaluate(field => field.getBoundingClientRect().height))
-          const handle = page.locator('[data-part="composer-resize"][data-drag="ready"]')
-          const shortHeight = yield* fieldHeight
-          const edge = yield* Effect.promise(() => handle.boundingBox())
-          assert.isNotNull(edge)
-          if (edge === null) return
-          const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2]
-          yield* Effect.promise(async () => {
-            await page.mouse.move(x, y)
-            await page.mouse.down()
-            await page.mouse.move(x, y - 100)
-            await page.mouse.up()
-          })
-          assert.strictEqual(yield* fieldHeight, shortHeight + 100, 'a short draft takes the dragged height')
-          yield* Effect.promise(() => handle.dblclick())
-          assert.strictEqual(yield* fieldHeight, shortHeight, 'a double-click resets it')
-
-          // A long draft comes back scrolled where it was after another thread and back (owner, 2026-12-18).
-          yield* fill(page, '#message-draft', longDraft)
-          const scrolled = yield* Effect.promise(() =>
-            page.locator('#message-draft').evaluate(field => {
-              field.scrollTop = Math.floor((field.scrollHeight - field.clientHeight) / 2)
-              field.dispatchEvent(new Event('scroll'))
-              return field.scrollTop
-            }),
-          )
-          assert.isAbove(scrolled, 0, 'the draft overflows the field')
-          yield* switchAwayAndBack(page)
-          yield* Effect.promise(() =>
-            page.waitForFunction(expected => document.querySelector<HTMLElement>('#message-draft')?.scrollTop === expected, scrolled, { timeout: 10_000 }),
-          )
-
-          // A draft and twelve pictures, through the `+` menu's File.
+          // A draft and twelve pasted pictures.
           yield* fill(page, '#message-draft', 'kept words')
-          const chooser = page.waitForEvent('filechooser')
-          yield* Effect.promise(() => page.locator('#attach').click())
-          yield* Effect.promise(() => page.locator('[data-mention="command"]', { hasText: '/file' }).click())
-          yield* Effect.promise(async () =>
-            (await chooser).setFiles(Array.from({ length: 12 }, (_, index) => ({ name: `shot-${index + 1}.png`, mimeType: 'image/png', buffer: picture }))),
-          )
+          yield* pastePictures(page, 12)
           yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').nth(11).waitFor())
 
-          // DSH's rail wraps instead of scrolling, so every picture stays in view and Tab reaches it.
-          const clipped = yield* Effect.promise(() =>
-            page.locator('#attachment-tray ul').evaluate(list => list.scrollWidth > list.clientWidth || list.scrollHeight > list.clientHeight),
-          )
-          assert.isFalse(clipped, 'the rail shows all twelve pictures')
           yield* paths.shoot(page, 'web-thread-ux/composer-strip-desktop.png')
 
           // A tile opens the gallery on its picture.
@@ -112,7 +67,7 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
           yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') === null, null, { timeout: 10_000 }))
           assert.strictEqual(yield* draftOf(page), '', 'the New thread page has its own (empty) draft')
-          yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click())
+          yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"] button`).first().click())
           yield* Effect.promise(() =>
             page.waitForFunction(expected => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value.trimEnd() === expected, keptDraft, {
               timeout: 10_000,
@@ -139,19 +94,12 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           assert.strictEqual(yield* seatLabel(page), 'Queue for NOTREcode (Enter)')
           yield* paths.shoot(page, 'web-thread-ux/composer-queue-seat-desktop.png')
           // `web.busyEnter: steer`, written as Settings writes it: the open page follows the setting, and the seat steers.
-          const server = (yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))) ?? ''
-          const token = (yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))) ?? ''
-          yield* invokeOperation({ server, token, operation: 'config.set', input: { key: 'web.busyEnter', value: 'steer' } })
-          yield* Effect.promise(() =>
-            page.waitForFunction(() => document.querySelector('[data-part="composer-seat"] button')?.getAttribute('aria-label') === 'Steer now (Enter)', null, {
-              timeout: 15_000,
-            }),
-          )
+          yield* invoke('config.set', { key: 'web.busyEnter', value: 'steer' })
+          yield* seeAttached(page, '[data-part="composer-seat"] button[aria-label="Steer now (Enter)"]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').getAttribute('placeholder')), 'Steer the turn now')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, two scripted turns, a reload and a config write.
-      120_000,
+      liveTimeout,
     )
   })
 })

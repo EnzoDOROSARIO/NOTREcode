@@ -23,13 +23,21 @@ import {
  * The sizes and places of menus, sheets, a strip's `+` and the goal row, whose content is checked in the test process
  * (`slash-skills`, `inbox-popover`, `route-chip`, `new-thread-start`, `goals`, `tab-strip`, `picker-efforts`, `vcs-follow`,
  * `r51-agents`, `force-stop`, `vcs-thread-folder`, `phone-landing`, `new-thread-start-folder`, `sidebar-top`, `discover`,
- * `discover-index`, `composer`, `thread-top-bar` and the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
- * them all. On a desk: the slash menu sits on the composer card, File opens the browser's picker, the inbox opens beside
- * the rail, a cut objective reads whole under the pointer, the graph's repository list opens under its field the `+`
- * ends its strip and the sidebar's head and column keep DSH's widths, open and folded. On a phone: the slash menu follows the card, the routes and the Where menu are sheets of 44 px rows, the
- * goal's actions and the toolkit's tabs are 44 px targets, a tap unfolds the objective and the graph fills the screen. On
- * both, every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, and a running
- * tool leaves the composer's row inside its card with Stop on Send's seat, the agent chip is whole or its mark alone, and Discover fits its pane, where a press on a card's pitch opens it.
+ * `discover-index`, `composer`, `composer-keep`, `thread-top-bar`, `phone-nav` and the agent toolkit's `panel`): only a
+ * real browser lays them out, cuts a line, scrolls, drags or opens a file picker. One session holds them all.
+ *
+ * On a desk: the slash menu sits on the composer card, the inbox opens beside the rail, a cut objective reads whole under
+ * the pointer, the graph's repository list opens under its field, the thread's menu hangs from its button, the `+` ends
+ * its strip, the sidebar's head and column keep DSH's widths, open and folded, and the composer takes a dragged height,
+ * keeps its scroll place and wraps the files its picker gave it.
+ *
+ * On a phone: the bottom bar replaces the desktop's strip and status bar and steps aside for the keyboard, its corner
+ * button fans out when held, the routes and the Where menu are sheets of 44 px rows, the goal's actions and the toolkit's
+ * tabs are 44 px targets, a tap unfolds the objective and the graph fills the screen.
+ *
+ * On both: every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, a running
+ * tool leaves the composer's row inside its card with Stop on Send's seat, the agent chip is whole or its mark alone, and
+ * Discover fits its pane, where a press on a card's pitch opens it.
  */
 
 const menu = '[role="listbox"][aria-label="Mentions and commands"]'
@@ -352,6 +360,103 @@ const discoverFitsItsPane = (page: Page, viewport: Viewport) =>
   })
 
 /** A public catalog of one unsigned release. */
+/** A 1×1 PNG: twelve of them are wider than one row of the composer's rail. */
+const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+
+/** The composer's field takes the height it is dragged to and comes back to its scroll place; its rail of files wraps. */
+const composerKeepsItsShape = (page: Page, thread: string) =>
+  Effect.gen(function* () {
+    // The height handle sits on the card's top edge, the one with the focus ring (owner, 2026-12-18).
+    yield* seeAttached(page, '[data-part="composer-card"] > [data-part="composer-resize"][data-drag="ready"]')
+    yield* fill(page, '#message-draft', 'short')
+    const height = Effect.map(boxOf(page, '[data-part="composer-editor"]'), box => box.height)
+    const short = yield* height
+    const edge = yield* boxOf(page, '[data-part="composer-resize"]')
+    const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2]
+    yield* Effect.promise(async () => {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y - 100)
+      await page.mouse.up()
+    })
+    assert.strictEqual(yield* height, short + 100, 'a short draft takes the dragged height')
+    yield* Effect.promise(() => page.locator('[data-part="composer-resize"]').dblclick())
+    assert.strictEqual(yield* height, short, 'a double-click gives the height back to the draft')
+
+    // A long draft comes back scrolled where it was after another thread and back (owner, 2026-12-18).
+    yield* fill(page, '#message-draft', Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n'))
+    const scrolled = yield* Effect.promise(() =>
+      page.locator('#message-draft').evaluate(field => {
+        field.scrollTop = Math.floor((field.scrollHeight - field.clientHeight) / 2)
+        field.dispatchEvent(new Event('scroll'))
+        return field.scrollTop
+      }),
+    )
+    assert.isAbove(scrolled, 0, 'the draft overflows the field')
+    yield* clickOn(page, '#sidebar-new-thread')
+    yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') === null, null, { timeout: 10_000 }))
+    // Back, not its row: a thread nothing was sent in moves to the folded Empty drafts once it is closed.
+    yield* clickOn(page, '#history-back')
+    yield* Effect.promise(() => page.waitForFunction(id => new URL(location.href).searchParams.get('thread') === id, thread, { timeout: 10_000 }))
+    yield* Effect.promise(() =>
+      page.waitForFunction(expected => document.querySelector<HTMLElement>('#message-draft')?.scrollTop === expected, scrolled, { timeout: 10_000 }),
+    )
+
+    // Twelve pictures through the `+` menu's File, which opens the browser's picker: the rail wraps instead of scrolling.
+    yield* fill(page, '#message-draft', '')
+    const chooser = page.waitForEvent('filechooser', { timeout: 10_000 })
+    yield* clickOn(page, '[data-context-island="plus"] button')
+    yield* Effect.promise(() => page.locator(`${menu} [data-mention="command"]`, { hasText: '/file' }).click())
+    yield* Effect.promise(async () =>
+      (await chooser).setFiles(Array.from({ length: 12 }, (_, index) => ({ name: `shot-${index + 1}.png`, mimeType: 'image/png', buffer: picture }))),
+    )
+    yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').nth(11).waitFor())
+    const clipped = yield* Effect.promise(() =>
+      page.locator('#attachment-tray ul').evaluate(list => list.scrollWidth > list.clientWidth || list.scrollHeight > list.clientHeight),
+    )
+    assert.isFalse(clipped, 'the rail shows all twelve pictures')
+  })
+
+/** The phone's bottom bar: its slots, what it replaces, and the corner button that fans out when held. */
+const phoneBarReplacesTheDesktopChrome = (page: Page, thread: string) =>
+  Effect.gen(function* () {
+    const drawn = (selector: string) => Effect.promise(() => page.locator(selector).first().isVisible())
+    yield* seeVisible(page, '#phone-nav', 10_000)
+    const slots = yield* Effect.promise(() =>
+      page.locator('#phone-nav [data-phone-nav-item]').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))),
+    )
+    assert.isAtLeast(slots.length, 3, 'the bar has its slots')
+    for (const height of slots) assert.isAtLeast(height, 44, 'a slot of the bar is a 44 px target')
+    assert.isFalse(yield* drawn('[data-wb-switcher]'), 'no strip of open panels on a phone')
+    assert.isFalse(yield* drawn('#page-statusbar'), 'no status bar along the bottom of a phone')
+    // While the composer has the caret, the bar steps aside for the keyboard.
+    yield* Effect.promise(() => page.locator('#message-draft').focus())
+    yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'hidden', timeout: 5_000 }))
+    yield* Effect.promise(() => page.locator('#message-draft').blur())
+    yield* seeVisible(page, '#phone-nav', 5_000)
+
+    // Hold the corner button to fan out the bound actions, let go over Search; a tap then repeats it.
+    yield* clickOn(page, '#phone-nav-threads')
+    yield* seeVisible(page, `#thread-list li[data-thread="${thread}"]`, 10_000)
+    const middle = (selector: string) => Effect.map(boxOf(page, selector), box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 }))
+    const corner = yield* middle('#phone-nav-new')
+    yield* Effect.promise(() => page.mouse.move(corner.x, corner.y))
+    yield* Effect.promise(() => page.mouse.down())
+    yield* seeVisible(page, '#phone-quick-menu', 5_000)
+    const search = yield* middle('#phone-quick-search')
+    yield* Effect.promise(() => page.mouse.move(search.x, search.y))
+    yield* Effect.promise(() => page.mouse.up())
+    const paletteCloses = Effect.gen(function* () {
+      yield* seeVisible(page, '#palette-list', 5_000)
+      yield* Effect.promise(() => page.keyboard.press('Escape'))
+      yield* Effect.promise(() => page.locator('#palette-list').waitFor({ state: 'hidden', timeout: 5_000 }))
+    })
+    yield* paletteCloses
+    yield* clickOn(page, '#phone-nav-new')
+    yield* paletteCloses
+    yield* seeAttached(page, '#phone-nav-new[data-quick-last="search"]')
+  })
+
 const catalogHost = Effect.gen(function* () {
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   const release = {
@@ -395,6 +500,7 @@ describe('web: the boxes of menus checked in process', () => {
             { devArgs: ['--project', project], lastFolder: '' },
           )
           const page = yield* open(desktop)
+          assert.isFalse(yield* Effect.promise(() => page.locator('#phone-nav').isVisible()), 'a wide screen draws no bottom bar')
           yield* invoke('projects.add', { path: project })
           yield* invoke('plugins.configure', { id: 'plugin-manager', config: { catalog: { sources: [{ url: yield* catalogHost, name: 'community' }] } } })
 
@@ -402,12 +508,8 @@ describe('web: the boxes of menus checked in process', () => {
           yield* slashMenuSitsOnTheCard(page)
           yield* clickOn(page, '[data-context-island="plus"] button')
           yield* seeText(page, menu, 'File/file')
-          const chooser = page.waitForEvent('filechooser', { timeout: 10_000 })
-          yield* Effect.promise(() => page.locator(`${menu} [data-mention="command"]`, { hasText: '/file' }).click())
-          yield* Effect.promise(() => chooser)
-          yield* clickOn(page, '[data-context-island="plus"] button')
-          yield* seeText(page, menu, 'File/file')
-          yield* Effect.promise(() => page.mouse.click(640, 120))
+          // Escape, not a press at a point: the open list covers most of the page, and its Model row takes the caret.
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
 
           // A turn, so the thread has a route to list and the inbox a row to draw.
@@ -453,6 +555,9 @@ describe('web: the boxes of menus checked in process', () => {
           yield* seeVisible(page, '[data-launcher]', 20_000)
           yield* plusEndsTheStrip(page)
           yield* discoverFitsItsPane(page, desktop)
+          const { id: drafted } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Drafted' }))
+          yield* openThread(page, drafted)
+          yield* composerKeepsItsShape(page, drafted)
 
           for (const [key, value] of [
             ['agent-loop.agents', [{ id: 'default', tools: ['shell.run'] }]],
@@ -483,6 +588,8 @@ describe('web: the boxes of menus checked in process', () => {
           yield* Effect.promise(() => small.goto(answered))
           yield* agentChipIsWhole(small, phone)
           yield* paths.shoot(small, 'composer-chips/phone.png')
+          yield* phoneBarReplacesTheDesktopChrome(small, held)
+          yield* Effect.promise(() => small.goto(answered))
           yield* clickOn(small, '[data-route-sheet-trigger]')
           yield* isTall(small, '[data-route-sheet-row="0"]', 44)
           const sheet = yield* boxOf(small, '[data-route-sheet]')
@@ -541,7 +648,7 @@ describe('web: the boxes of menus checked in process', () => {
           yield* effortsAreWhole(yield* open(phone), 44)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Eighteen surfaces at two sizes in one real browser session, with one turn and two held ones.
+      // Twenty surfaces at two sizes in one real browser session, with one turn and two held ones.
       240_000,
     )
   })
