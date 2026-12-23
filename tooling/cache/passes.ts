@@ -1,0 +1,187 @@
+import { Clock, Effect, Option } from 'effect'
+import type { Links } from '@notrecode/project-checks/tracked-links'
+import { closureParts } from './closure.ts'
+import type { Installed } from './installed.ts'
+import { digest, type Tree } from './inputs.ts'
+import { type Entry, type Signer, type Store, Stores, type Trust, type TrustedKeys } from './store.ts'
+
+/**
+ * One test file's pass, found without a record in the checkout that asks. A pass is stored with the closure its own run
+ * recorded; an index entry per file and toolchain lists the last few closures, and a reader recomputes each one's key
+ * against its own tree. The index is only a hint: the pass key hashes every path of the closure with its content, so an
+ * index that names too few paths finds no pass rather than a wrong one.
+ */
+
+/** What one run saw a file depend on. `everything` is a file that started a child over this checkout: no trace sees its reads. */
+export interface Closure {
+  readonly read: ReadonlyArray<string>
+  readonly listed: ReadonlyArray<string>
+  readonly probed: ReadonlyArray<string>
+  readonly everything: boolean
+}
+
+interface Shelf {
+  readonly stores: ReadonlyArray<Store>
+  readonly trust: Trust
+  readonly trusted: TrustedKeys
+}
+
+/** What a key says about where it holds: the shared toolchain, or one checkout's own installation before it. */
+export type Scopes = readonly [string, ...ReadonlyArray<string>]
+
+const keptClosures = 4
+/** A test that reads the date is a pass about that day: past this age every file runs again, whatever its inputs. */
+const maxAgeMillis = 3 * 24 * 60 * 60 * 1000
+const separator = ''
+const everythingLine = '* '
+
+const linesOf = (closure: Closure) => [
+  ...(closure.everything ? [everythingLine] : []),
+  ...[...new Set(closure.read)].sort().map(path => `r ${path}`),
+  ...[...new Set(closure.listed)].sort().map(path => `l ${path}`),
+  ...[...new Set(closure.probed)].sort().map(path => `p ${path}`),
+]
+
+const closureOf = (lines: ReadonlyArray<string>): Closure => {
+  const under = (kind: string) => lines.filter(line => line.startsWith(kind)).map(line => line.slice(2))
+  return { read: under('r '), listed: under('l '), probed: under('p '), everything: lines.includes(everythingLine) }
+}
+
+/** The closures an index entry's flat `deps` holds, newest first. */
+const splitClosures = (lines: ReadonlyArray<string>) => {
+  const closures: Array<Array<string>> = [[]]
+  for (const line of lines) {
+    if (line === separator) closures.push([])
+    else closures.at(-1)?.push(line)
+  }
+  return closures.filter(closure => closure.length > 0)
+}
+
+const indexKeyOf = (input: { readonly file: string; readonly project: string }) => digest(['vitest closures v4', input.project, input.file])
+
+/**
+ * Every closure any store lists for a file under any of its scopes: one index never hides another's. `projects` are the
+ * scopes a caller may read, its own first: that is where it writes. An index only a further store holds is copied into the
+ * first one, as `Stores.lookup` does with the pass itself: a local pass nothing local leads to is lost with the network. An
+ * index already there stays, and an unsigned one is not copied.
+ */
+const closuresOf = Effect.fn('cache pass closures')(function* (input: { readonly shelf: Shelf; readonly file: string; readonly projects: Scopes }) {
+  const keys = yield* Effect.forEach(input.projects, project => indexKeyOf({ file: input.file, project }))
+  const found = yield* Effect.forEach(
+    keys.flatMap(key => input.shelf.stores.map(store => ({ key, store }))),
+    ({ key, store }) =>
+      Effect.map(
+        Stores.lookup({ ...input.shelf, stores: [store], key }),
+        Option.map(({ entry }) => ({ entry, store })),
+      ),
+    { concurrency: 'unbounded' },
+  )
+  const indexes = found.flatMap(Option.toArray)
+  const [first] = input.shelf.stores
+  if (first !== undefined) {
+    for (const key of keys) {
+      const held = indexes.filter(({ entry }) => entry.key === key)
+      const further = held.find(({ entry }) => entry.signature !== undefined)
+      if (further !== undefined && !held.some(({ store }) => store === first)) yield* first.put(further.entry)
+    }
+  }
+
+  const closures = indexes.flatMap(({ entry }) => splitClosures(entry.deps ?? []))
+  return [...new Map(closures.map(lines => [lines.join('\n'), lines])).values()]
+})
+
+/** The keys of one file's pass under one closure, against one tree: one per scope, in their order. */
+const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
+  readonly file: string
+  readonly projects: Scopes
+  readonly closure: Closure
+  readonly tree: Tree
+  readonly links: Links
+  readonly listing: (folder: string) => Effect.Effect<string>
+  readonly installed: Installed
+}) {
+  const { closure, file, tree } = input
+  const parts = (yield* closureParts({
+    file,
+    tree,
+    modules: closure.read,
+    trace: { read: [], listed: closure.listed, probed: closure.probed },
+    links: input.links,
+    listing: input.listing,
+    installed: input.installed,
+  })) ??
+    // No pass is ever stored for such a file, so this key finds none.
+    ['a link leaves the checkout']
+  const everything = closure.everything ? [yield* digest([...tree].map(([path, id]) => `${path} ${id}`).sort())] : []
+
+  const inputs = yield* digest([`${file} ${tree.get(file) ?? 'missing'}`, ...everything, ...parts])
+  const [own, ...shared] = input.projects
+  const keyOf = (project: string) => digest(['vitest pass v5', project, inputs])
+
+  return [yield* keyOf(own), ...(yield* Effect.forEach(shared, keyOf))] as const
+})
+
+const redKeyOf = (key: string) => digest(['vitest red v4', key])
+
+/**
+ * The pass this tree already has for `file`; `None` as well when the same inputs once went red in a scope this caller
+ * reads: a verdict that goes both ways is no verdict.
+ */
+const find = Effect.fn('cache pass find')(function* (input: {
+  readonly shelf: Shelf
+  readonly file: string
+  readonly projects: Scopes
+  readonly tree: Tree
+  readonly links: Links
+  readonly listing: (folder: string) => Effect.Effect<string>
+  readonly installed: Installed
+}) {
+  const now = yield* Clock.currentTimeMillis
+  for (const lines of yield* closuresOf(input)) {
+    const keys = yield* passKeysOf({ ...input, closure: closureOf(lines) })
+    const passes = yield* Effect.forEach(keys, key => Stores.lookup({ ...input.shelf, key }))
+    const pass = passes.flatMap(Option.toArray).find(({ entry }) => now - Date.parse(entry.at) <= maxAgeMillis)
+    if (pass === undefined) continue
+    const reds = yield* Effect.forEach(keys, key => Effect.flatMap(redKeyOf(key), red => Stores.lookup({ ...input.shelf, key: red })))
+
+    return reds.some(Option.isSome) ? Option.none<Entry>() : Option.some(pass.entry)
+  }
+
+  return Option.none<Entry>()
+})
+
+/** Stores one file's verdict under the closure its run recorded: a pass with its index line, or a red that voids an equal pass. */
+const keep = Effect.fn('cache pass keep')(function* (input: {
+  readonly shelf: Shelf
+  readonly signer: Signer | undefined
+  readonly file: string
+  readonly projects: Scopes
+  readonly tree: Tree
+  readonly links: Links
+  readonly closure: Closure
+  readonly passed: boolean
+  readonly millis: number
+  readonly listing: (folder: string) => Effect.Effect<string>
+  readonly installed: Installed
+}) {
+  const put = Effect.fn('cache pass put')(function* (fields: { readonly key: string; readonly task: string; readonly deps?: ReadonlyArray<string> }) {
+    const entry: Entry = { version: 1, ok: true, millis: input.millis, at: new Date().toISOString(), log: '', ...fields }
+    const signed = input.signer === undefined ? entry : yield* Stores.sign({ entry, signer: input.signer })
+    yield* Effect.forEach(input.shelf.stores, store => store.put(signed), { concurrency: 'unbounded', discard: true })
+  })
+  const [key] = yield* passKeysOf(input)
+  if (!input.passed) {
+    // A red may have recorded other inputs than the pass it contradicts: it voids every pass this tree would be served.
+    const served = yield* Effect.forEach(yield* closuresOf(input), lines => Effect.map(passKeysOf({ ...input, closure: closureOf(lines) }), ([own]) => own))
+    for (const voided of new Set([key, ...served])) yield* put({ key: yield* redKeyOf(voided), task: `vitest-red ${input.file}` })
+    return
+  }
+  yield* put({ key, task: `vitest ${input.file}` })
+  const indexKey = yield* indexKeyOf({ file: input.file, project: input.projects[0] })
+  const lines = linesOf(input.closure)
+  const others = (yield* closuresOf(input)).filter(closure => closure.join('\n') !== lines.join('\n'))
+  const kept = [lines, ...others].slice(0, keptClosures)
+  yield* put({ key: indexKey, task: `vitest-closures ${input.file}`, deps: kept.flatMap((closure, at) => (at === 0 ? closure : [separator, ...closure])) })
+})
+
+export const Passes = { find, keep, passKeysOf } as const

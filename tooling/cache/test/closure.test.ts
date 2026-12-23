@@ -4,10 +4,11 @@ import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOf, traceOf } from '../../../plugins/project-checks/src/test-select.ts'
-import { closureKeyOf } from '../cache.ts'
 import { linksOf, listingOf } from '../closure.ts'
+import { installedIn } from '../installed.ts'
 import { readTree } from '../inputs.ts'
 import { unitKey, unitsOf } from '../packages.ts'
+import { Passes } from '../passes.ts'
 
 /**
  * A landing changes a few files. Before 2026-12-08 every per-file test key and every typecheck key carried a hash of the
@@ -80,31 +81,38 @@ const repository = Effect.gen(function* () {
   return { root, write, remove, link }
 }).pipe(Effect.provide(layer))
 
-/** The key `runVitest` would look up for one recorded unit test file. */
+/** The key of one file's pass under the closure this checkout recorded for it, plus what a test adds to that closure. */
 const testKey = (
   root: string,
   file: string,
-  more: { readonly read?: ReadonlyArray<string>; readonly listed?: ReadonlyArray<string>; readonly probed?: ReadonlyArray<string> } = {},
+  more: {
+    readonly read?: ReadonlyArray<string>
+    readonly listed?: ReadonlyArray<string>
+    readonly probed?: ReadonlyArray<string>
+    readonly everything?: boolean
+  } = {},
 ) =>
   Effect.gen(function* () {
     const tree = yield* readTree(root)
-    const record = yield* recordOf(root)
+    const modules = Option.getOrUndefined(yield* recordOf(root))?.files.get(file) ?? new Set<string>()
     const trace = Option.getOrUndefined(yield* traceOf(root))?.get(file)
-    const key = yield* closureKeyOf({
+    const closure = {
+      read: [...modules, ...(trace?.read ?? []), ...(more.read ?? [])],
+      listed: [...(trace?.listed ?? []), ...(more.listed ?? [])],
+      probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
+      everything: more.everything === true,
+    }
+    const [key] = yield* Passes.passKeysOf({
       file,
+      projects: ['project'],
+      closure,
       tree,
-      modules: Option.getOrUndefined(record)?.files.get(file),
-      trace: {
-        read: [...(trace?.read ?? []), ...(more.read ?? [])],
-        listed: [...(trace?.listed ?? []), ...(more.listed ?? [])],
-        probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
-      },
-      project: 'project',
       links: yield* linksOf({ cwd: root, tree }),
       listing: listingOf(tree),
+      installed: yield* installedIn(root),
     })
 
-    return Option.getOrUndefined(key)
+    return key
   })
 
 const unitKeyOf = (root: string, label: string) =>
@@ -119,13 +127,44 @@ const unitKeyOf = (root: string, label: string) =>
 
 describe('per-file test keys', () => {
   it.effect(
+    'follow a tracked symlink to the files behind it, and no pass is found once it leaves the checkout',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const file = 'test/a.test.ts'
+          const read = testKey(repo.root, file, { read: ['linked/notes.md'] })
+          const listed = testKey(repo.root, file, { listed: ['linked'] })
+          const probed = testKey(repo.root, file, { probed: ['linked/later.md'] })
+          const before = { read: yield* read, listed: yield* listed, probed: yield* probed }
+          assert.isDefined(before.read)
+          yield* repo.write('behind/notes.md', 'two\n')
+          assert.notStrictEqual(yield* read, before.read, 'a file read through the link was edited')
+          yield* repo.write('behind/notes.md', 'one\n')
+          assert.strictEqual(yield* read, before.read)
+          yield* repo.write('behind/later.md', 'new\n')
+          assert.notStrictEqual(yield* listed, before.listed, 'a file appeared in a folder listed through the link')
+          assert.notStrictEqual(yield* probed, before.probed, 'a path probed through the link exists now')
+          yield* repo.remove('behind/later.md')
+          yield* repo.write('elsewhere/notes.md', 'one\n')
+          yield* repo.remove('linked')
+          yield* repo.link('elsewhere', 'linked')
+          assert.notStrictEqual(yield* probed, before.probed, 'the link points elsewhere')
+          yield* repo.remove('linked')
+          yield* repo.link('..', 'linked')
+          assert.notStrictEqual(yield* read, before.read, 'nothing here can name what is outside')
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
+  )
+
+  it.effect(
     'keep the key of a file nothing touched, and move it only when that file or its closure moved',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const repo = yield* repository
           const base = yield* testKey(repo.root, 'test/a.test.ts')
-          assert.isDefined(base, 'a recorded file has a closure key')
           // The regression: a plan, a doc or an unrelated package's source landed; this file's pass is still true.
           yield* repo.write('plans/work.md', 'a plan, edited\n')
           yield* repo.write('docs/notes.md', 'notes, edited\n')
@@ -156,7 +195,7 @@ describe('per-file test keys', () => {
   )
 
   it.effect(
-    'move when a file appears anywhere under a listed checkout root, or when a probed folder appears',
+    'move when a file appears anywhere under a listed root, in a probed folder, or under a child process that can read everything',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -164,41 +203,11 @@ describe('per-file test keys', () => {
           const file = 'test/a.test.ts'
           const root = yield* testKey(repo.root, file, { listed: ['.'] })
           const probe = yield* testKey(repo.root, file, { probed: ['extra'] })
-          yield* repo.write('extra/new.ts', 'export const added = 1\n')
+          const child = yield* testKey(repo.root, file, { everything: true })
+          yield* repo.write('extra/new.md', 'new\n')
           assert.notStrictEqual(yield* testKey(repo.root, file, { listed: ['.'] }), root, 'the trace names the checkout root `.`')
           assert.notStrictEqual(yield* testKey(repo.root, file, { probed: ['extra'] }), probe, 'a folder that now exists answers the probe')
-        }),
-      ).pipe(Effect.provide(layer)),
-    60_000,
-  )
-
-  it.effect(
-    'follow a tracked symlink to the files behind it, and give no key to a path that leaves the checkout through one',
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const repo = yield* repository
-          const file = 'test/a.test.ts'
-          const read = testKey(repo.root, file, { read: ['linked/notes.md'] })
-          const listed = testKey(repo.root, file, { listed: ['linked'] })
-          const probed = testKey(repo.root, file, { probed: ['linked/later.md'] })
-          const before = { read: yield* read, listed: yield* listed, probed: yield* probed }
-          assert.isDefined(before.read)
-          yield* repo.write('behind/notes.md', 'two\n')
-          assert.notStrictEqual(yield* read, before.read, 'a file read through the link was edited')
-          yield* repo.write('behind/notes.md', 'one\n')
-          assert.strictEqual(yield* read, before.read)
-          yield* repo.write('behind/later.md', 'new\n')
-          assert.notStrictEqual(yield* listed, before.listed, 'a file appeared in a folder listed through the link')
-          assert.notStrictEqual(yield* probed, before.probed, 'a path probed through the link exists now')
-          yield* repo.remove('behind/later.md')
-          yield* repo.write('elsewhere/notes.md', 'one\n')
-          yield* repo.remove('linked')
-          yield* repo.link('elsewhere', 'linked')
-          assert.notStrictEqual(yield* probed, before.probed, 'the link points elsewhere')
-          yield* repo.remove('linked')
-          yield* repo.link('..', 'linked')
-          assert.isUndefined(yield* read, 'nothing here can name what is outside')
+          assert.notStrictEqual(yield* testKey(repo.root, file, { everything: true }), child, 'no trace sees what a child reads')
         }),
       ).pipe(Effect.provide(layer)),
     60_000,

@@ -39,15 +39,14 @@ export const tasks: ReadonlyArray<Task> = [
   },
 ]
 
-/** What every vitest file reads besides its own imports: the harness, the leak teardown, every manifest, the patches. */
-export const vitestGlobalRoots = ['tooling/test-leaks', 'patches']
+/** What only the harness reads: where results live, whether to trace, which worker slot a fleet run holds. */
+const harnessEnv = ['NOTRECODE_CACHE_', 'NOTRECODE_TRACE_', 'NOTRECODE_TEST_REMOTE_', 'NOTRECODE_ACCEPTANCE_RUN']
 
-/** Every `package.json` decides how an import resolves, so each one is a global input of every test file. */
-export const isManifest = (file: string) => file === 'package.json' || file.endsWith('/package.json')
+/** Whether a variable is removed from a keyed run: a run cannot depend on what it never saw. */
+export const harnessOnly = (name: string) => harnessEnv.some(prefix => name.startsWith(prefix))
 
 /** `NOTRECODE_*` variables switch features on in tests; the rest change Node itself. */
 export const vitestEnv = (environment: Readonly<Record<string, string | undefined>>) =>
   Object.keys(environment)
-    .filter(name => name.startsWith('NOTRECODE_') || nodeEnv.includes(name) || name === 'CI')
-    .filter(name => name !== 'NOTRECODE_ACCEPTANCE_RUN' && !name.startsWith('NOTRECODE_CACHE_'))
+    .filter(name => (name.startsWith('NOTRECODE_') || nodeEnv.includes(name) || name === 'CI') && !harnessOnly(name))
     .sort()

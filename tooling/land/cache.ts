@@ -165,7 +165,7 @@ export const openCache = Effect.fn('cache open')(function* (input: { readonly cw
     readTimeoutMs: CacheUrls.readTimeoutOf(environment),
   })
 
-  return Option.some({
+  return Option.some<CacheContext>({
     cwd: input.cwd,
     stores: [Stores.localStore(local), ...remote],
     trust: 'signed',
@@ -173,5 +173,5 @@ export const openCache = Effect.fn('cache open')(function* (input: { readonly cw
     signer,
     environment,
     read: true,
-  } satisfies CacheContext)
+  })
 })

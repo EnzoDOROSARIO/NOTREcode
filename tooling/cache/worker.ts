@@ -150,8 +150,8 @@ const gateOf = (input: { readonly task: WorkerTask; readonly sha: string; readon
 /**
  * The unit lane, through the cache CLI itself: it globs the `unit` project, looks every file up in the shared store under
  * `--trust signed`, runs only the files without a passed manifest for their current imports, and exits nonzero on a failed
- * file or an unhandled error. The child's own report line reaches this process's output, and its exit status is the
- * receipt's.
+ * file or an unhandled error. The caller has installed from the frozen lockfile, as `installFrozen` does for the CLI. The
+ * child's own report line reaches this process's output, and its exit status is the receipt's.
  */
 const unit = (input: { readonly root: string; readonly environment: Readonly<Record<string, string | undefined>> }) =>
   Effect.scoped(
@@ -159,7 +159,7 @@ const unit = (input: { readonly root: string; readonly environment: Readonly<Rec
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(
-        ChildProcess.make('node', [path.join(input.root, 'tooling/cache/main.ts'), 'vitest', '--project', 'unit', '--trust', 'signed'], {
+        ChildProcess.make('node', [path.join(input.root, 'tooling/cache/main.ts'), 'vitest', '--project', 'unit', '--trust', 'signed', '--frozen-install'], {
           cwd: input.root,
           env: input.environment,
           extendEnv: true,
@@ -234,6 +234,18 @@ export const workerRun = Effect.fn('worker run')(function* (input: {
   } satisfies WorkerReceipt
 })
 
+/** The run's own frozen install: its passes serve other machines, so it does not take the folder it finds on trust. */
+const installFrozen = Effect.fn('worker install')(function* (root: string) {
+  const args = ['install', '--frozen-lockfile', '--prefer-offline']
+  const result = yield* Gates.runCommand({ command: 'pnpm', args, cwd: root, timeout: '900 seconds' })
+  if (result.code !== 0) {
+    return yield* new WorkerRefused({
+      message: `pnpm ${args.join(' ')} failed:\n${amount(result.stderr === '' ? result.stdout : result.stderr)}`,
+      hint: 'Run it in this checkout by hand and fix what it names.',
+    })
+  }
+})
+
 const program = Effect.gen(function* () {
   const host = yield* Host
   const path = yield* Path.Path
@@ -249,7 +261,9 @@ const program = Effect.gen(function* () {
   if (task === undefined) {
     return yield* new WorkerRefused({ message: `unknown task ${name}`, hint: `Use one of: ${workerTasks.join(', ')}.\n\n${usage}` })
   }
-  const receipt = yield* workerRun({ root: path.resolve(import.meta.dirname, '../..'), sha, task })
+  const root = path.resolve(import.meta.dirname, '../..')
+  if (task === 'unit') yield* installFrozen(root)
+  const receipt = yield* workerRun({ root, sha, task })
   yield* Console.log(JSON.stringify(receipt))
   if (!receipt.ok) yield* host.setExitCode(1)
 })

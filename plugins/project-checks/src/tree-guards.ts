@@ -63,6 +63,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // Every lint rule is error or off, and no warning cap is left but the kernel-root one (owner, 2026-12-13).
   'tooling/antislop/test/rule-severity.test.ts',
   'tooling/capture-freshness/test/*.test.ts',
+  // Only runs that installed for themselves share unit passes with other checkouts (2026-12-23).
+  'tooling/cache/test/frozen-install-callers.test.ts',
   // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
   'tooling/composition/test/apps-deps.test.ts',
   'tooling/composition/test/builtin-home.test.ts',

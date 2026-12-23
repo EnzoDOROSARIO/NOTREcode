@@ -1,0 +1,586 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host, layerNode } from '@notrecode/host'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
+import { FetchHttpClient } from 'effect/http'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { CacheContext } from '../cache.ts'
+import { runVitest } from '../run-unit.ts'
+import { Stores } from '../store.ts'
+
+/**
+ * A verdict earned once is served everywhere, and only where it is still true. Each test runs real Vitest over a
+ * throwaway repository through the real local store, then changes one thing a test file depends on and asks which files
+ * would run again (`plan`, which starts nothing).
+ */
+const layer = Layer.mergeAll(
+  NodeServices.layer,
+  layerNode,
+  FetchHttpClient.layer,
+  Digest.layerWebCrypto,
+  Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+)
+
+/** `tooling/cache/test` → this checkout, whose installed packages the fixture links. */
+const checkout = [import.meta.dirname, '..', '..', '..'].join('/')
+
+const sh = (cwd: string, command: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const code = Number(yield* spawner.exitCode(ChildProcess.make(command, [...args], { cwd, stdin: 'ignore' })))
+    assert.strictEqual(code, 0, `${command} ${args.join(' ')}`)
+  })
+
+const imports = `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { expect, test } from 'vitest'
+const run = effect => Effect.runPromise(effect.pipe(Effect.provide(NodeServices.layer)))
+const read = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readFileString(file)))
+const list = folder => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory(folder)))
+`
+
+/** One test file per way an input reaches a test. */
+const lanes = {
+  'plain.test.ts': `import { expect, test } from 'vitest'\ntest('needs nothing', () => expect(1).toBe(1))\n`,
+  'imports.test.ts': `import { expect, test } from 'vitest'\nimport { value } from './src/value.ts'\ntest('imports', () => expect(value).toBeGreaterThan(0))\n`,
+  'reads.test.ts': `${imports}test('reads', async () => expect((await read('data/notes.txt')).length).toBeGreaterThan(0))\n`,
+  'lists.test.ts': `${imports}test('lists', async () => expect((await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('docs')))).length).toBeGreaterThan(0))\n`,
+  'spawns.test.ts': `${imports}test('spawns', async () => {
+  const code = await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('cat', ['child/input.txt']))))
+  expect(Number(code)).toBe(0)
+})\n`,
+  // `linked` is a tracked symlink to `behind`: git tracks no path through it.
+  'links.test.ts': `${imports}test('reads through a link', async () => {
+  expect((await read('linked/notes.txt')).length).toBeGreaterThan(0)
+  expect(await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.exists('linked/later.txt')))).toBe(false)
+})\n`,
+  // Started elsewhere, told where this checkout is by a variable only.
+  'env.test.ts': `${imports}test('names the checkout in a variable', async () => {
+  const options = { cwd: '/', env: { FIXTURE: process.cwd() }, extendEnv: true }
+  const code = await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['-c', 'cat "$FIXTURE/child/input.txt"'], options))))
+  expect(Number(code)).toBe(0)
+})\n`,
+  // The same without the variable: a child that cannot know this checkout keeps its file servable.
+  'outside.test.ts': `${imports}test('starts a child elsewhere', async () => {
+  const options = { cwd: '/', env: { FIXTURE: 'none' }, extendEnv: true }
+  const code = await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['-c', 'exit 0'], options))))
+  expect(Number(code)).toBe(0)
+})\n`,
+  // Rolldown reads `src/entry.ts` through its native binding: no traced call names it.
+  'bundles.test.ts': `import { expect, test } from 'vitest'
+import { rolldown } from 'rolldown'
+test('bundles', async () => {
+  const built = await rolldown({ input: 'src/entry.ts', logLevel: 'silent' })
+  expect((await built.generate({})).output.length).toBe(1)
+})\n`,
+  'shared-a.test.ts': `import { expect, test } from 'vitest'\nimport { shared } from './src/shared.ts'\ntest('a', () => expect(shared.length).toBeGreaterThan(0))\n`,
+  'shared-b.test.ts': `import { expect, test } from 'vitest'\nimport { shared } from './src/shared.ts'\ntest('b', () => expect(shared.length).toBeGreaterThan(0))\n`,
+} as const
+
+const sources = {
+  'src/entry.ts': 'export const entry = 1\n',
+  'src/value.ts': 'export const value = 1\n',
+  'src/shared.ts': `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem } from 'effect'
+export const shared = await Effect.runPromise(Effect.flatMap(FileSystem.FileSystem, fs => fs.readFileString('data/shared.txt')).pipe(Effect.provide(NodeServices.layer)))
+`,
+  'data/notes.txt': 'one\n',
+  'data/shared.txt': 'one\n',
+  'docs/a.md': 'a\n',
+  'child/input.txt': 'one\n',
+  'behind/notes.txt': 'one\n',
+}
+
+const fixture = (files: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const make = Effect.gen(function* () {
+      const root = yield* Effect.flatMap(fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-' }), fs.realPath)
+      const write = (file: string, text: string) =>
+        Effect.gen(function* () {
+          yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
+          yield* fs.writeFileString(path.join(root, file), text)
+        })
+      yield* write('package.json', '{"type":"module","private":true}\n')
+      yield* write('.gitignore', 'node_modules\nignored\n')
+      yield* write(
+        'vitest.config.ts',
+        `import { defineConfig } from 'vitest/config'
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
+export default defineConfig({
+  cacheDir: 'node_modules/.vitest',
+  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', isolate: false, pool: 'threads', maxWorkers: 1, setupFiles, include: ['*.test.ts'] } }] },
+})
+`,
+      )
+      yield* write('tooling/vitest/trace-reads.ts', yield* fs.readFileString(path.join(checkout, 'tooling/vitest/trace-reads.ts')))
+      for (const [file, text] of Object.entries(files)) yield* write(file, text)
+      if ('behind/notes.txt' in files) yield* fs.symlink('behind', path.join(root, 'linked'))
+      // The packages are links, and `.vitest` is the fixture's own: a run writes nothing into this checkout.
+      yield* fs.makeDirectory(path.join(root, 'node_modules'))
+      for (const name of ['effect', '@effect', 'vitest', 'rolldown'])
+        yield* fs.symlink(path.join(checkout, 'node_modules', name), path.join(root, 'node_modules', name))
+      yield* fs.makeDirectory(path.join(root, 'node_modules/.pnpm'))
+      yield* fs.copyFile(path.join(checkout, 'node_modules/.pnpm/lock.yaml'), path.join(root, 'node_modules/.pnpm/lock.yaml'))
+      yield* sh(root, 'git', ['init', '-q'])
+      yield* sh(root, 'git', ['add', '.'])
+      yield* sh(root, 'git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+
+      return { root, write }
+    })
+    const first = yield* make
+    const pair = yield* Stores.generateSigner()
+    const context: CacheContext = {
+      cwd: first.root,
+      stores: [Stores.localStore(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-store-' }))],
+      trust: 'signed',
+      trusted: { keys: [{ name: 'ci', publicKey: pair.publicKey }] },
+      signer: Stores.signerFromSeed({ name: 'ci', seed: pair.seed }),
+      environment: {},
+      read: true,
+      frozenInstall: true,
+    }
+
+    return { ...first, context, another: make }
+  })
+
+/** An installed package's file, in the fixture's own package folder. */
+const fake = 'node_modules/.pnpm/fake@1.0.0/node_modules/fake/index.txt'
+const missing = (context: CacheContext) => Effect.map(runVitest({ context, filters: [], plan: true }), outcome => [...outcome.missFiles].sort())
+/** Their reads are out of the trace's sight, so any change runs them again. */
+const unseen = ['bundles.test.ts', 'env.test.ts', 'spawns.test.ts']
+const all = Object.keys(lanes).sort()
+
+describe('unit verdicts', () => {
+  it.effect(
+    'serve another checkout of the same bytes, and only the files an edit cannot reach',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const repo = yield* fixture({ ...sources, ...lanes })
+          // The lander's environment, which neither another host's shard nor a run by hand has.
+          const lander = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off', NOTRECODE_TEST_REMOTE_SLOT: '2', NOTRECODE_CACHE_URL: 'elsewhere' }
+          const shard = { ...repo.context, environment: lander }
+          const first = yield* runVitest({ context: shard, filters: [] })
+          assert.deepStrictEqual([first.failed, first.ran, first.passedTests, first.stored], [[], 11, 11, 11], first.notes.join(' | '))
+
+          // A gate's checkout: other folder, no record, no trace, no CI.
+          const gate = yield* repo.another
+          const context = { ...repo.context, cwd: gate.root }
+          assert.deepStrictEqual(yield* missing(context), [], 'every pass is served without a record in the asking checkout')
+
+          const faults: ReadonlyArray<readonly [keyof typeof sources, string, string, ReadonlyArray<string>]> = [
+            ['src/value.ts', 'export const value = 0\n', 'an imported module', ['imports.test.ts']],
+            ['data/notes.txt', '', 'a file read through FileSystem', ['reads.test.ts']],
+            ['behind/notes.txt', '', 'a file read through a tracked link', ['links.test.ts']],
+            ['src/entry.ts', 'export const entry = (\n', 'a source only a bundler reads', []],
+          ]
+          for (const [file, text, what, expected] of faults) {
+            const before = sources[file]
+            yield* gate.write(file, text)
+            assert.deepStrictEqual(yield* missing(context), [...expected, ...unseen].sort(), what)
+            yield* gate.write(file, before)
+          }
+          // Read once, while a shared module loaded: its importers run again, and so may any file the same worker ran later.
+          yield* gate.write('data/shared.txt', '')
+          assert.includeMembers(yield* missing(context), ['shared-a.test.ts', 'shared-b.test.ts'])
+          yield* gate.write('data/shared.txt', sources['data/shared.txt'])
+          yield* gate.write('docs/b.md', 'b\n')
+          assert.deepStrictEqual(
+            yield* missing(context),
+            ['lists.test.ts', ...unseen].sort(),
+            'a file added to a listed folder; a child process or a bundler may read anything',
+          )
+          yield* fs.remove(path.join(gate.root, 'docs/b.md'))
+          yield* gate.write('behind/later.txt', '')
+          assert.deepStrictEqual(yield* missing(context), ['links.test.ts', ...unseen].sort(), 'a file added where a link leads')
+          yield* fs.remove(path.join(gate.root, 'behind/later.txt'))
+          yield* fs.remove(path.join(gate.root, 'linked'))
+          yield* fs.symlink('docs', path.join(gate.root, 'linked'))
+          assert.deepStrictEqual(yield* missing(context), ['links.test.ts', ...unseen].sort(), 'a link pointed elsewhere')
+          yield* gate.write('data/notes.txt', '')
+          const red = yield* runVitest({ context, filters: ['reads.test.ts', 'plain.test.ts'] })
+          assert.deepStrictEqual([red.failed, red.hits, red.ran, red.stored], [['reads.test.ts'], 1, 1, 0], 'the fault itself is caught')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Two real Vitest runs and ten tree reads.
+    120_000,
+  )
+
+  it.effect(
+    'are not served across platforms, toolchain files, environments or signers',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* fixture({ ...sources, ...lanes })
+          yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual(yield* missing(repo.context), [])
+          const host = yield* Host
+          const elsewhere = Layer.succeed(Host, { ...host, platform: host.platform === 'linux' ? 'darwin' : 'linux' })
+          assert.deepStrictEqual(yield* missing(repo.context).pipe(Effect.provide(elsewhere)), all, 'a macOS pass is not a Linux pass')
+          assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { TZ: 'Asia/Tokyo' } }), all)
+          const stranger = yield* Stores.generateSigner()
+          assert.deepStrictEqual(yield* missing({ ...repo.context, trusted: { keys: [{ name: 'ci', publicKey: stranger.publicKey }] } }), all)
+          yield* repo.write('tooling/vitest/trace-reads.ts', 'export {}\n')
+          assert.deepStrictEqual(yield* missing(repo.context), all, 'a pass earned under one tracer is not one under another')
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
+  )
+
+  it.effect(
+    'stay in their checkout unless the run installed for itself',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = 'imported.test.ts'
+          const repo = yield* fixture({
+            [file]: `import { expect, test } from 'vitest'\nimport { value } from 'fake'\ntest('needs the patch', () => expect(value).toBe('patched'))\n`,
+          })
+          const other = yield* repo.another
+          const store = 'node_modules/.pnpm/fake@1.0.0/node_modules/fake'
+          for (const [checkout, value] of [
+            [repo, 'patched'],
+            [other, 'published'],
+          ] as const) {
+            yield* checkout.write(`${store}/package.json`, '{"name":"fake","version":"1.0.0","type":"module","exports":"./index.js"}\n')
+            yield* checkout.write(`${store}/index.js`, `export const value = '${value}'\n`)
+            yield* fs.symlink('.pnpm/fake@1.0.0/node_modules/fake', path.join(checkout.root, 'node_modules/fake'))
+          }
+          // Same tracked bytes and same lockfile in both; only the first one's package was edited by hand.
+          const here: CacheContext = { ...repo.context, trust: 'any', frozenInstall: false }
+          const there: CacheContext = { ...here, cwd: other.root }
+          const patched = yield* runVitest({ context: here, filters: [] })
+          assert.deepStrictEqual([patched.failed, patched.stored], [[], 1], patched.notes.join(' | '))
+          assert.deepStrictEqual(yield* missing(here), [], 'its own checkout is served')
+          assert.deepStrictEqual(yield* missing(there), [file], 'another checkout is not')
+          assert.deepStrictEqual(yield* missing({ ...there, frozenInstall: true }), [file], 'nor a frozen install')
+          assert.deepStrictEqual(yield* missing({ ...repo.context, cwd: other.root }), [file], 'nor a gate')
+          const red = yield* runVitest({ context: there, filters: [] })
+          assert.deepStrictEqual([...red.failed], [file], 'and there it is red')
+          assert.deepStrictEqual(yield* missing(here), [], 'a red stays in its checkout too')
+
+          // A folder installed again at the same path is another installation.
+          yield* fs.rename(path.join(repo.root, 'node_modules'), path.join(repo.root, 'ignored'))
+          yield* fs.copy(path.join(repo.root, 'ignored'), path.join(repo.root, 'node_modules'))
+          assert.deepStrictEqual(yield* missing(here), [file])
+
+          // The claim alone is what shares it: a run that says it installed for itself is believed.
+          yield* runVitest({ context: { ...here, frozenInstall: true }, filters: [] })
+          assert.deepStrictEqual(yield* missing({ ...there, frozenInstall: true }), [])
+          assert.deepStrictEqual(yield* missing(there), [file], 'where it went red, the red counts')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Three real Vitest runs over one file.
+    120_000,
+  )
+
+  // The run compares its start with file times on disk, so this one needs the real clock.
+  it.live(
+    'are not kept from a run that proves too little',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const outside = yield* fs.makeTempFileScoped()
+          const repo = yield* fixture({
+            'data/moves.txt': 'one\n',
+            'retried.test.ts': `import { expect, test } from 'vitest'\nlet runs = 0\ntest('second time lucky', { retry: 1 }, () => expect(++runs).toBe(2))\n`,
+            'ignored.test.ts': `${imports}test('reads an ignored file', async () => expect(await read('ignored/state.txt')).toBe('x'))\n`,
+            'installed.test.ts': `${imports}test('reads an installed package', async () => expect(await read('pkg/node_modules/fake/index.txt')).toBe('one'))\n`,
+            'workspace.test.ts': `${imports}test('reads a source through a workspace link', async () => expect(await read('pkg/node_modules/own/still.txt')).toBe('one'))\n`,
+            'data/still.txt': 'one',
+            // `pkg/node_modules` holds the installed package `fake`, `tool` and `own`, a workspace link back to `data`.
+            'folder.test.ts': `${imports}test('lists installed packages', async () => expect((await list('pkg/node_modules')).length).toBeGreaterThan(0))\n`,
+            'repacked.test.ts': `${imports}test('edits an installed package', async () => {\n  await read('pkg/node_modules/tool/index.txt')\n  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('pkg/node_modules/tool/index.txt', 'two')))\n})\n`,
+            'workspace-folder.test.ts': `${imports}test('lists sources through a workspace link', async () => expect((await list('pkg/node_modules/own')).length).toBe(2))\n`,
+            // One test of two ran and Vitest exits 0: a tool the host lacks looks the same.
+            'partly.test.ts': `import { expect, test } from 'vitest'\ntest('runs', () => expect(1).toBe(1))\ntest.skipIf(process.version !== '')('needs a tool', () => expect(1).toBe(2))\n`,
+            'skipped.test.ts': `import { test } from 'vitest'\ntest.skip('later', () => {})\n`,
+            'moves.test.ts': `${imports}test('edits its input', async () => {\n  await read('data/moves.txt')\n  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('data/moves.txt', 'two')))\n})\n`,
+            'signer.test.ts': `import { expect, test } from 'vitest'\ntest('sees no signing key', () => expect(Object.keys(process.env).filter(name => name.startsWith('NOTRECODE_CACHE_') && name !== 'NOTRECODE_CACHE_VERDICTS')).toEqual([]))\n`,
+            'load.test.ts': `${imports}test('depends on the machine', async () => expect(await read(${JSON.stringify(outside)})).toBe(''))\n`,
+          })
+          yield* repo.write('ignored/state.txt', 'x')
+          yield* fs.symlink(path.dirname(outside), path.join(repo.root, 'away'))
+          yield* fs.makeDirectory(path.join(repo.root, 'pkg/node_modules'), { recursive: true })
+          yield* repo.write(fake, 'one')
+          yield* repo.write(fake.replaceAll('fake', 'tool'), 'one')
+          yield* fs.symlink('../../node_modules/.pnpm/tool@1.0.0/node_modules/tool', path.join(repo.root, 'pkg/node_modules/tool'))
+          yield* fs.symlink('../../node_modules/.pnpm/fake@1.0.0/node_modules/fake', path.join(repo.root, 'pkg/node_modules/fake'))
+          yield* fs.symlink('../../data', path.join(repo.root, 'pkg/node_modules/own'))
+          // An installation is older than the run. Made in the millisecond the run starts in, it reads as written during it.
+          for (const installed of [fake, fake.replaceAll('fake', 'tool'), path.dirname(fake), 'pkg/node_modules'])
+            yield* fs.utimes(path.join(repo.root, installed), 1_700_000_000, 1_700_000_000)
+          yield* repo.write(
+            'leaves.test.ts',
+            `${imports}test('leaves through a link', async () => expect(await read(${JSON.stringify(`away/${path.basename(outside)}`)})).toBe(''))\n`,
+          )
+          const first = yield* runVitest({ context: { ...repo.context, environment: { NOTRECODE_CACHE_SIGNING_KEY: 'secret' } }, filters: [] })
+          assert.deepStrictEqual([...first.failed], [])
+          const unkept = [
+            'ignored.test.ts',
+            'leaves.test.ts',
+            'moves.test.ts',
+            'partly.test.ts',
+            'repacked.test.ts',
+            'retried.test.ts',
+            'skipped.test.ts',
+            'workspace-folder.test.ts',
+            'workspace.test.ts',
+          ]
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, first.notes.join(' | '))
+
+          // The lockfile is the same in each case below; what is on disk is not.
+          yield* repo.write(fake, 'edited')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'installed.test.ts'].sort(), 'an edited package')
+          yield* fs.remove(path.join(repo.root, fake))
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'installed.test.ts'].sort(), 'a package a stopped install left empty')
+          yield* repo.write(fake, 'one')
+          yield* fs.makeDirectory(path.join(repo.root, 'pkg/node_modules/.vite'))
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'folder.test.ts'].sort(), 'a folder a tool added')
+          yield* fs.remove(path.join(repo.root, 'pkg/node_modules/.vite'), { recursive: true })
+          yield* fs.remove(path.join(repo.root, 'pkg/node_modules/fake'))
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'folder.test.ts', 'installed.test.ts'].sort(), 'a package never linked')
+          yield* fs.symlink('../../node_modules/.pnpm/fake@1.0.0/node_modules/fake', path.join(repo.root, 'pkg/node_modules/fake'))
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, 'the installation as it was')
+
+          // The same inputs go red once: the pass stops counting, here and for everyone who shares the store.
+          yield* fs.writeFileString(outside, 'busy')
+          const audit = yield* runVitest({ context: { ...repo.context, read: false }, filters: ['load.test.ts'] })
+          assert.deepStrictEqual([...audit.failed], ['load.test.ts'])
+          yield* fs.writeFileString(outside, '')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'load.test.ts'].sort())
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
+  )
+
+  it.effect(
+    'are neither passes nor reds when a gate ends the run',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const outside = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-cut-' }))
+          yield* sh(outside, 'mkfifo', ['began', 'never'])
+          const repo = yield* fixture({
+            'src/value.ts': sources['src/value.ts'],
+            'ends.test.ts': lanes['imports.test.ts'],
+            // Without `go` its second test waits on a child that only a signal ends, and is red once that child is gone.
+            'held.test.ts': `${imports}import { value } from './src/value.ts'
+test('ends', () => expect(value).toBeGreaterThan(0))
+test('needs its child to end well', async () => {
+  if (await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.exists('${outside}/go')))) return
+  const child = ChildProcess.make('sh', ['-c', 'echo $$ >began; exec cat never'], { cwd: '${outside}', stdin: 'ignore' })
+  expect(Number(await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(child))))).toBe(0)
+}, 60_000)
+`,
+          })
+          const lander = path.join(outside, 'lander.conf')
+          const landQueue = path.join(checkout, 'tooling/land-queue')
+          const own = ['--clone', '--wt', '--main-wt', '--gates', '--gate-logs', '--test-map', '--known-reds', '--flakes', '--gates-file', '--shard-hosts']
+          yield* sh(outside, 'node', [
+            path.join(landQueue, 'setup-lander.ts'),
+            '--config',
+            lander,
+            ...own.flatMap(name => [name, path.join(outside, `lander${name}`)]),
+          ])
+          const env = {
+            LANDER_CONFIG: lander,
+            NOTRECODE_CACHE_DIR: yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-store-' }),
+            NOTRECODE_CACHE_URLS: '',
+            NOTRECODE_CACHE_URL: '',
+            NOTRECODE_CACHE_CONFIG: '',
+            // No key, whatever the caller exports (a gate names its host's): an unsigned pass counts in the store it was
+            // earned in, and one signed by a key nobody enrolled counts nowhere.
+            NOTRECODE_CACHE_SIGNER_FILE: '',
+            NOTRECODE_CACHE_SIGNED_ONLY: '',
+            NOTRECODE_CACHE_SIGNER: '',
+            NOTRECODE_CACHE_SIGNING_KEY: '',
+          }
+          const bash = (script: string) =>
+            Effect.gen(function* () {
+              const args = ['-c', script, '_', path.join(checkout, 'tooling/cache/main.ts'), repo.root, path.join(landQueue, 'land-git.sh'), outside]
+              const child = yield* spawner.spawn(ChildProcess.make('bash', args, { env, extendEnv: true, stdin: 'ignore', stderr: 'inherit' }))
+
+              return { said: yield* Stream.mkString(Stream.decodeText(child.stdout)), code: Number(yield* child.exitCode) }
+            })
+          const vitest = 'node "$1" vitest --frozen-install --root "$2"'
+          const whole = bash(`${vitest} --no-read`)
+          // As the gate starts and ends it: a job in its own process group, and the lander's own `kill_group`.
+          const cutBy = (kill: string) =>
+            bash(`LAND_SOURCE_ONLY=1 LAND_W=$2 LAND_G=$4 . "$3" || exit 90
+set +e; set -m
+${vitest} --no-read & p=$!
+read -r child <"$4/began"
+${kill}
+wait $p; echo "ended $?"`)
+          const again = Effect.gen(function* () {
+            const { said } = yield* bash(`${vitest} --plan`)
+            const line = said.split('\n').find(text => text.startsWith('{"task":"vitest"'))
+
+            return [...Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ missFiles: Schema.Array(Schema.String) })))(line).missFiles].sort()
+          })
+          const both = ['ends.test.ts', 'held.test.ts']
+          const go = path.join(outside, 'go')
+
+          yield* fs.writeFileString(go, '')
+          assert.strictEqual((yield* whole).code, 0)
+          assert.deepStrictEqual(yield* again, [], 'a run that ends stores both')
+
+          yield* fs.remove(go)
+          const same = yield* cutBy('kill_group $p')
+          assert.match(same.said, /ended [1-9]/u)
+          assert.deepStrictEqual(yield* again, [], 'a cut run stores no red: the earlier passes still count')
+
+          yield* repo.write('src/value.ts', 'export const value = 2\n')
+          assert.deepStrictEqual(yield* again, both)
+          const edited = yield* cutBy('kill_group $p')
+          assert.match(edited.said, /ended [1-9]/u)
+          assert.deepStrictEqual(yield* again, both, 'nor a pass, also of the file that had ended')
+
+          yield* fs.writeFileString(go, '')
+          assert.strictEqual((yield* whole).code, 0)
+          assert.deepStrictEqual(yield* again, [], 'and the next run that ends stores both')
+
+          // What the order of the kill prevents: with its child gone first, the same test ends red and its pass is over.
+          yield* fs.remove(go)
+          const alone = yield* cutBy('kill -TERM "$child"')
+          assert.match(alone.said, /ended 1\n/u)
+          assert.deepStrictEqual(yield* again, ['held.test.ts'])
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Five real Vitest runs in processes of their own, and `kill_group` waits a second in two of them.
+    120_000,
+  )
+
+  it.effect(
+    'are neither passes nor reds when Vitest stops the run itself',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const outside = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-cut-' }))
+          const waitFor = `import { Schedule } from 'effect'
+const exists = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.exists('${outside}/' + file)))
+const write = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('${outside}/' + file, '')))
+const appears = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.access('${outside}/' + file)).pipe(Effect.retry(Schedule.spaced('20 millis')), Effect.provide(NodeServices.layer)))
+`
+          const repo = yield* fixture({
+            'red.test.ts': `${imports}${waitFor}test('red unless calm', async () => {
+  if (await exists('calm')) return
+  await appears('began')
+  expect(1).toBe(2)
+}, 20_000)
+`,
+            // Stopped by the other file's red in its second test, so its third never runs.
+            'stopped.test.ts': `${imports}${waitFor}test('ends', () => expect(1).toBe(1))
+test('is told to stop', async ({ signal }) => {
+  if (await exists('calm')) return
+  const stopped = new Promise(resolve => signal.addEventListener('abort', resolve))
+  await write('began')
+  await stopped
+}, 20_000)
+test('is never reached', () => expect(1).toBe(1))
+`,
+            'vitest.config.ts': `import { defineConfig } from 'vitest/config'
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
+export default defineConfig({
+  cacheDir: 'node_modules/.vitest',
+  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', pool: 'threads', maxWorkers: 2, setupFiles, include: ['*.test.ts'] } }] },
+})
+`,
+          })
+          const calm = path.join(outside, 'calm')
+          yield* fs.writeFileString(calm, '')
+          const whole = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([whole.failed, whole.stored], [[], 2], whole.notes.join(' | '))
+
+          yield* fs.remove(calm)
+          const stopped = yield* runVitest({ context: { ...repo.context, read: false }, filters: [], args: ['--bail=1'] })
+          assert.deepStrictEqual([stopped.failed, stopped.stored, stopped.unhandled], [['red.test.ts'], 0, 1])
+          assert.deepStrictEqual([...stopped.notes], ['the run was cut short: nothing from it was stored, neither pass nor red'])
+          assert.deepStrictEqual(yield* missing(repo.context), [])
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
+  )
+
+  it.effect(
+    'name a red file on stderr while the rest of the batch still runs',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const repo = yield* fixture({
+            'red.test.ts': `import { expect, test } from 'vitest'\ntest('red', () => expect(1).toBe(2))\n`,
+            // Green only once the line about the red file was read here, so a line printed after the batch turns it red too.
+            'waits.test.ts': `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem, Schedule } from 'effect'
+import { test } from 'vitest'
+test('ends after the red file was named', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.access('ignored/named').pipe(Effect.retry(Schedule.spaced('20 millis')))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ), 20_000)
+`,
+            'vitest.config.ts': `import { defineConfig } from 'vitest/config'
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
+export default defineConfig({
+  cacheDir: 'node_modules/.vitest',
+  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', pool: 'threads', maxWorkers: 2, setupFiles, include: ['*.test.ts'] } }] },
+})
+`,
+            // A child, so its stderr can be read while it runs.
+            'run.ts': `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, Layer } from 'effect'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
+import { FetchHttpClient } from 'effect/http'
+import { layerNode } from '${checkout}/packages/host/src/index.ts'
+import { runVitest } from '${checkout}/tooling/cache/run-unit.ts'
+const layer = Layer.mergeAll(NodeServices.layer, layerNode, FetchHttpClient.layer, Digest.layerWebCrypto, Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))
+const context = { cwd: import.meta.dirname, stores: [], trust: 'any', trusted: { keys: [] }, signer: undefined, environment: {}, read: true }
+const outcome = await Effect.runPromise(runVitest({ context, filters: [] }).pipe(Effect.provide(layer)))
+await Effect.runPromise(Console.log('\\n' + JSON.stringify({ ran: outcome.ran, failed: outcome.failed })))
+`,
+          })
+          const child = yield* spawner.spawn(ChildProcess.make('node', ['run.ts'], { cwd: repo.root, stdin: 'ignore' }))
+          const [named, stdout] = yield* Effect.all(
+            [
+              Stream.decodeText(child.stderr).pipe(
+                Stream.splitLines,
+                Stream.filter(line => line.startsWith('{"failing"')),
+                Stream.tap(() =>
+                  fs
+                    .makeDirectory(path.join(repo.root, 'ignored'), { recursive: true })
+                    .pipe(Effect.andThen(fs.writeFileString(path.join(repo.root, 'ignored/named'), ''))),
+                ),
+                Stream.runCollect,
+              ),
+              Stream.mkString(Stream.decodeText(child.stdout)),
+            ],
+            { concurrency: 'unbounded' },
+          )
+          assert.deepStrictEqual([...named], ['{"failing":"red.test.ts"}'])
+          assert.deepStrictEqual(JSON.parse(stdout.trim().split('\n').at(-1) ?? ''), { ran: 2, failed: ['red.test.ts'] })
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
+  )
+})

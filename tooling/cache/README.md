@@ -8,7 +8,7 @@ remote-cache plan.
 
 ```sh
 node tooling/cache/main.ts run typecheck lint regen-check   # one JSON line per unit/task: hit, or ran and stored
-node tooling/cache/main.ts vitest [--project unit] [filter…] # per test file: only the files without a cached pass run
+node tooling/cache/main.ts vitest [filter…]                  # per test file: only the files without a cached pass run
 node tooling/cache/main.ts vitest --plan [filter…]          # name the files that would run, and run nothing
 node tooling/cache/main.ts key typecheck                    # one key per typecheck unit
 node tooling/cache/main.ts keygen                           # a new Ed25519 seed (secret) and its public key; an existing key needs --replace
@@ -18,12 +18,15 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
 `vitest` prints `{"failing":"<file>"}` on stderr as each red file ends; its JSON report on stdout comes when the whole batch
 ended and its passes are stored.
 
-| Flag                         | Effect                                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------- |
-| `--no-read`                  | run everything, still storing passes (the uncached baseline)                            |
-| `--trust signed`             | count only entries signed by a key in `trusted-keys.json` (what a gate must use)        |
-| `--since <24h\|7d\|instant>` | `audit` only the passes earned at or after this moment (`7d`, `30m`, or an ISO instant) |
-| `--drop`                     | `audit` also deletes each disagreeing entry from every store (never the default)        |
+| Flag                         | Effect                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `--no-read`                  | run everything, still storing passes (the uncached baseline)                                |
+| `--trust signed`             | count only entries signed by a key in `trusted-keys.json` (what a gate must use)            |
+| `--since <24h\|7d\|instant>` | `audit` only the passes earned at or after this moment (`7d`, `30m`, or an ISO instant)     |
+| `--frozen-install`           | `vitest`: this run installed from the frozen lockfile itself, so its passes may be shared   |
+| `--unsigned`                 | `vitest`: never read the signing key, keep passes beside the store, for runs no gate trusts |
+| `--root <checkout>`          | `vitest`: run another checkout than this tool's own                                         |
+| `--drop`                     | `audit` also deletes each disagreeing entry from every store (never the default)            |
 
 | Variable                                                                | Meaning                                                                                                                                                                                                                                                       |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -38,16 +41,17 @@ ended and its passes are stored.
    untracked. Ignored files never count.
 2. A task key hashes the task, its argv, the Node version, the platform, the installed dependency tree
    (`node_modules/.pnpm/lock.yaml`), its environment allowlist and every file under its roots plus every top-level file.
-3. A test file is keyed by its own closure, never by the tree: the modules Vitest's record says its last run loaded, the
-   files main-check traced it reading, the listing of every folder it listed and whether each path it probed exists, plus
-   the toolchain (`node`, vitest, the installed `node_modules/.pnpm/lock.yaml`), the `NOTRECODE_*`/Node environment allowlist
-   and the project's own inputs (its config and global setup modules). A changed plan, doc or unrelated plugin leaves the
-   key alone, so the file's pass still describes these bytes and it does not run. Before 2026-12-08 the key also carried a
-   hash of the whole tree outside the module graph, so any landing missed every file: 0 hits in 270 of 286 gates.
-4. A checkout with no record (a fresh clone, a fixture repository) has no closure to key: every file then falls back to
-   the whole-tree key — toolchain, environment and every file git tracks that is not module-shaped, every top-level file,
-   every `package.json` and the harness roots — so an unrecorded checkout reruns exactly as it always did. A `system`
-   file is never cached: it spawns processes no record sees.
+3. A unit test file is keyed by what its own passing run loaded and read (`run-unit.ts`, `passes.ts`), never by the tree:
+   the modules Vitest recorded, the files it read, the listing of every folder it listed and whether each path it probed
+   exists (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node environment allowlist
+   (`CI=1` and `NOTRECODE_HEAVY_QUEUE=off` in every keyed run, so a gate and its shard share one key) and the project's config
+   and global setup modules. A file that started a child process or a worker over the checkout is
+   keyed by the whole tree, because no trace sees what a child reads. So is a file that loaded a module importing a bundler
+   (it reads through a native addon) or that asks Vitest's main process for a value (`inject`: the shared web build). Files share a worker's modules, so what a shared
+   module read while it loaded counts for every later file of that worker.
+4. An index entry per file and toolchain lists the closures it passed under, so a checkout with no record of its own (a
+   fresh clone, another host's shard) finds the pass too. The index is only a hint: the pass key hashes every path. A red
+   on the same inputs voids the pass, a pass older than three days runs again, and a `system` file is never cached.
 5. `typecheck` is keyed per unit instead of per tree: a workspace package whose own sources and whose dependencies'
    sources did not move is skipped, and the units that moved run through one `tsrs` call over their include directories
    (`run typecheck`, `tooling/cache/packages.ts`). The `outside` unit covers every tsconfig include directory no package
@@ -55,14 +59,30 @@ ended and its passes are stored.
    change rechecks the tooling that uses it and nothing else. Its passes are stored 16 at a time, in this machine's store
    first; the uploads to one endpoint get 15 s together, and the report's detail names the passes one did not take. That
    is a note, never a red: another host checks those units again.
-6. Only passes are stored, and only when the inputs did not change while the task ran — the project inputs are recomputed
-   after the run, so a lane that rewrote a fixture stores nothing and the report says `global inputs changed` — no test
-   was retried or flaky and the run had no unhandled error. A machine that cannot sign (no cache env on a lander) keeps
-   the check's own gate cache and stores no typecheck pass, so it runs exactly what it ran before this cache existed.
+6. Only passes are stored, and only when the inputs did not change while the task ran, no test was retried, every
+   test the file holds ran and passed (a skipped one proves nothing), the run had no unhandled error and the file read nothing
+   git ignores; the report's `notes` say why one was not. A red ends its file's earlier passes, so a run that was cut short
+   (an early refusal, a budget, a stop) stores neither: every stop signals the process that stores before the tests' own
+   processes, and a run Vitest did not finish by itself is dropped whole. What a test names under a workspace package's `node_modules` is the exception: it is keyed as it is on disk
+   (`installed.ts`), and a source behind a workspace link there is refused. A package a test only imports, and everything
+   under the root `node_modules`, is keyed by the installed lockfile alone: an edited or half-installed one is not seen.
+   The tests run in a child process whose environment carries no `NOTRECODE_CACHE_*` setting. A machine that cannot sign
+   keeps the typecheck's own gate cache and stores no typecheck pass.
+7. Because of that limit, a unit pass serves another checkout or host only from a run that installed `node_modules` from
+   the frozen lockfile itself and says so with `--frozen-install`: a gate, the worker lane. Any other run's
+   pass is unsigned, never uploaded, and keyed by its checkout and its `node_modules` folder, so a package patched by hand
+   there stays there; its reds do too. Such a checkout still reads shared passes: after patching a package, run with
+   `--no-read`. The flag is the caller's word, not a check of the folder,
+   so its callers are listed in `test/frozen-install-callers.test.ts`. `pnpm install --frozen-lockfile` over an
+   existing `node_modules` does not repair it: an edited file stays edited and a missing one stays missing (pnpm 12.23.0,
+   2026-12-23). A gate reuses its worktree between runs, so that nobody edits its `node_modules` and no test writes there is
+   an assumption. The one thing checked is that a run refuses a pass when a path the test named under a package's
+   `node_modules` was written since the run started; a changed package that is only imported is not seen.
+8. `--unsigned` (a run of code no gate has checked) never reads the signing key and writes beside the
+   store, in `<dir>-unsigned`: those passes serve later runs without `--trust signed`, never a gate.
 
-One limit of that key, not claimed as covered: a module-shaped file a lane loads as data (a `.ts` fixture read through the
-FileSystem) or a path outside the tree is an input only when the trace named it; a checkout with no trace and no record
-falls back to the whole-tree key above, which misses rather than guesses.
+One limit of that key, not claimed as covered: what a shared module reads inside a test and then keeps in memory is charged
+to the first file that made it read. main-check runs every file with `--no-read`, which is what finds such a pass.
 
 ## Measured
 
@@ -91,7 +111,7 @@ saw, is worse than no pass at all.
 
 `typecheck` and `fmt` are the land's own gates from `Gates.gateList` (`typecheck:all`, `fmt:check`), run through
 `Gates.runGate` against `openCache`, so a worker writes the key a land reads. `unit` delegates to this CLI's
-`vitest --project unit --trust signed`, with its per-file manifests, its `unit`-only restriction and its real exit
+`vitest --project unit --trust signed --frozen-install`, after its own frozen install, with its per-file manifests, its `unit`-only restriction and its real exit
 status. The menu is fixed and no argument reaches a task; a cache miss, a red task and a cache this machine cannot use
 all run cold.
 
@@ -108,7 +128,7 @@ all run cold.
    reviewed like code. The seed never enters argv, a task payload or a log.
 5. **A scoped token** for the existing coordinator or R2 API (`NOTRECODE_CACHE_URLS`, `NOTRECODE_CACHE_TOKEN`): a cache write
    token of the installation's own, never the owner credential, which reaches `@ui` and `@admin`.
-6. **Trusted checkouts only.** Vitest loads the project's code in the worker's own process: this lane is not a sandbox.
+6. **Trusted checkouts only.** Vitest runs in a child that is not handed the key, but under the same account, which can read the key file: this lane is not a sandbox.
    The token and the key stay in the service manager's environment and are never handed to `fleet.run`, `fleet.exec`, an
    agent, a PR or a VCS-free snapshot. No build output is restored here and no heavy, system or acceptance suite is
    cached through it.

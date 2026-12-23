@@ -1,0 +1,337 @@
+import { Clock, Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Host } from '@notrecode/host'
+import { recordOf, traceOf } from '@notrecode/project-checks/test-select'
+import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
+import { Gates } from '../land/gates.ts'
+import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
+import { linksOf, listingOf } from './closure.ts'
+import { installedIn, isInstalledPath } from './installed.ts'
+import { digest, readTree } from './inputs.ts'
+import { type Closure, Passes, type Scopes } from './passes.ts'
+import { harnessOnly, vitestEnv } from './tasks.ts'
+
+/**
+ * Unit test files behind the verdict store, for a gate and for anyone who runs `main.ts vitest`. The run itself is an ordinary `vitest run` in a child that holds no signing key. It traces what each file
+ * reads and records what it loads; this process reads the tree before and after, and stores a file's pass only under the
+ * closure that very run recorded, so a pass describes exactly the bytes it was earned on.
+ */
+
+class RunUnitFailed extends Schema.TaggedError<RunUnitFailed>()('RunUnitFailed', { message: Schema.String, hint: Schema.String }) {}
+
+const Verdicts = Schema.Struct({
+  unhandled: Schema.Number,
+  /** Vitest was told to stop before every test had run. */
+  cut: Schema.Boolean,
+  files: Schema.Array(
+    Schema.Struct({
+      file: Schema.String,
+      state: Schema.String,
+      flaky: Schema.Boolean,
+      passed: Schema.Number,
+      tests: Schema.Number,
+      millis: Schema.Number,
+    }),
+  ),
+})
+const decodeVerdicts = Schema.decodeUnknownEffect(Schema.fromJsonString(Verdicts))
+const OwnTrace = Schema.Struct({
+  file: Schema.String,
+  read: Schema.Array(Schema.String),
+  listed: Schema.Array(Schema.String),
+  probed: Schema.Array(Schema.String),
+  spawned: Schema.Boolean,
+  addons: Schema.Boolean,
+})
+const decodeTrace = Schema.decodeUnknownOption(Schema.fromJsonString(OwnTrace))
+const Listed = Schema.Array(Schema.Struct({ file: Schema.String }))
+const loadReporter = 'tooling/vitest/load-reporter.ts'
+const readsFolder = 'node_modules/.vitest/reads'
+
+const bundler = String.raw`(?:vite|rolldown|rollup|esbuild|tsdown|webpack|wrangler|miniflare|lightningcss|oxc-resolver)(?:/[^'"\n]*)?|yumcss/vite|vitest/node`
+const typeImport = /^\s*(?:import|export)\s+type\b[^;'"]*?\bfrom\s*['"][^'"\n]*['"]/gmu
+/** A bundler reads sources natively, and a value injected by Vitest's main process was built there: no trace sees either. */
+const readsUnseen = new RegExp(
+  String.raw`(?:\bfrom|\bimport|\b(?:require|resolve)\()\s*(['"])(?:${bundler})\1|\bimport\(\s*['"]esbuild['"]|\binject\(\s*['"]`,
+  'u',
+)
+/** Loaded on demand: it only counts in a worker that holds a native addon, or 700 files would pay for one setting. */
+const readsUnseenOnDemand = new RegExp(String.raw`\bimport\(\s*(['"])(?:${bundler})\1`, 'u')
+
+/**
+ * What every keyed run sees, a gate, its shard on another host and a run by hand alike, so one pass serves them all. Only
+ * `land-git.sh` sets the second one, and a value the key holds and one side lacks keeps each from the other's passes.
+ */
+const pinned = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off' }
+
+/** Whether what a test file loaded can read this checkout out of the trace's sight; each source is read once per run. */
+const unseenReaders = Effect.fn('cache unseen readers')(function* (input: { readonly cwd: string; readonly modules: Iterable<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const always = new Set<string>()
+  const onDemand = new Set<string>()
+  yield* Effect.forEach(
+    new Set(input.modules),
+    module =>
+      Effect.map(fs.readFileString(path.join(input.cwd, module)).pipe(Effect.orElseSucceed(() => '')), text => {
+        const code = text.replace(typeImport, '')
+        if (readsUnseen.test(code)) always.add(module)
+        else if (readsUnseenOnDemand.test(code)) onDemand.add(module)
+      }),
+    { concurrency: 32, discard: true },
+  )
+
+  return (loaded: ReadonlyArray<string>, addons: boolean) => loaded.some(module => always.has(module) || (addons && onDemand.has(module)))
+})
+
+/** The unit files the filters name. Exact test files are taken as they are: asking Vitest costs seconds a gate already spent. */
+const filesOf = Effect.fn('cache unit files')(function* (input: {
+  readonly cwd: string
+  readonly filters: ReadonlyArray<string>
+  readonly tracked: ReadonlySet<string>
+}) {
+  const exact = input.filters.every(filter => /(?<!\.system)\.test\.ts$/u.test(filter) && input.tracked.has(filter))
+  if (input.filters.length > 0 && exact) return [...new Set(input.filters)]
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const target = yield* fs.makeTempFileScoped({ suffix: '.json' })
+  const args = ['node_modules/vitest/vitest.mjs', 'list', '--project', 'unit', '--filesOnly', `--json=${target}`, ...input.filters]
+  const result = yield* Gates.runCommand({ command: 'node', args, cwd: input.cwd, timeout: '120 seconds' })
+  if (result.code !== 0)
+    return yield* new RunUnitFailed({ message: `vitest list failed: ${result.stderr.trim()}`, hint: 'Check vitest.config.ts and the filters.' })
+  const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(yield* fs.readFileString(target))
+  const root = yield* fs.realPath(input.cwd)
+
+  return listed.map(entry => path.relative(root, entry.file))
+})
+
+/** What each file of the run that just ended read, listed, probed and started (`tooling/vitest/trace-reads.ts`). */
+const ownTraces = Effect.fn('cache unit traces')(function* (cwd: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folder = path.join(cwd, readsFolder)
+  const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const texts = yield* Effect.forEach(names, name => Effect.option(fs.readFileString(path.join(folder, name))), { concurrency: 32 })
+
+  return new Map(texts.flatMap(Option.toArray).flatMap(text => Option.toArray(decodeTrace(text)).map(trace => [trace.file, trace] as const)))
+})
+
+/**
+ * The scope of a pass earned on an installation nobody vouches for. No trace names an imported package, and pnpm keeps a
+ * hand-edited one, so such a pass speaks for this checkout and this `node_modules` folder only: a checkout made later at
+ * the same path has another folder.
+ */
+const ownScope = Effect.fn('cache own scope')(function* (input: { readonly cwd: string; readonly project: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folder = yield* Effect.option(fs.stat(path.join(input.cwd, 'node_modules')))
+  const made = Option.match(folder, {
+    onNone: () => 'no installation',
+    onSome: info => `${info.dev} ${Option.getOrElse(info.ino, () => 0)} ${Option.match(info.birthtime, { onNone: () => 0, onSome: at => at.getTime() })}`,
+  })
+
+  return yield* digest(['vitest checkout v1', input.project, yield* fs.realPath(input.cwd), made])
+})
+
+/** Vitest's own closing line with the served files in it, for the readers that count files (`ShardPlan.complete`). */
+const summaryLine = (counts: { readonly failed: number; readonly passed: number; readonly cached: number }) =>
+  ` Test Files  ${[
+    ...(counts.failed > 0 ? [`${counts.failed} failed`] : []),
+    ...(counts.passed > 0 ? [`${counts.passed} passed`] : []),
+    ...(counts.cached > 0 ? [`${counts.cached} cached`] : []),
+  ].join(' | ')} (${counts.failed + counts.passed + counts.cached})`
+
+export const runVitest = Effect.fn('cache vitest run')(function* (input: {
+  readonly context: CacheContext
+  readonly filters: ReadonlyArray<string>
+  /** Passed to Vitest as they are (`--maxWorkers=2`). */
+  readonly args?: ReadonlyArray<string>
+  /** Name the files that would run, and run nothing: a caller sizes and shards the work with it. */
+  readonly plan?: boolean
+}) {
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { cwd, frozenInstall } = input.context
+      // Only a run that installed for itself speaks for others (`ownScope`).
+      const signer = frozenInstall === true ? input.context.signer : undefined
+      const tree = yield* readTree(cwd)
+      const files = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
+      const shelf = { stores: input.context.stores, trust: input.context.trust, trusted: input.context.trusted }
+      const environment = { ...input.context.environment, ...pinned }
+      const project = yield* digest(['vitest project v4', ...(yield* toolchainOf(cwd)), ...envParts(vitestEnv(environment), environment)])
+      const projects: Scopes = frozenInstall === true ? [project] : [yield* ownScope({ cwd, project }), project]
+      const listing = listingOf(tree)
+      const links = yield* linksOf({ cwd, tree })
+      const installed = yield* installedIn(cwd)
+      const looked = yield* Effect.forEach(
+        files,
+        file =>
+          (input.context.read ? Passes.find({ shelf, file, projects, tree, links, listing, installed }) : Effect.succeedNone).pipe(
+            Effect.map(pass => ({ file, pass })),
+          ),
+        { concurrency: 16 },
+      )
+      const missFiles = looked.filter(entry => Option.isNone(entry.pass)).map(entry => entry.file)
+      const cached = files.length - missFiles.length
+      const outcome = { files: files.length, hits: cached, missFiles, ranFiles: missFiles.slice(0, 15) }
+      const nothing = { failed: [], unhandled: 0, stored: 0, notes: [], passedTests: 0, ran: 0 }
+      if (input.plan === true || missFiles.length === 0) {
+        if (input.plan !== true) yield* Console.log(summaryLine({ failed: 0, passed: 0, cached }))
+        return { ...outcome, ...nothing, ranFiles: [], millis: (yield* Clock.currentTimeMillis) - started } satisfies VitestOutcome
+      }
+
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'cache-unit-' })
+      const verdictFile = path.join(scratch, 'verdicts.json')
+      yield* fs.remove(path.join(cwd, readsFolder), { recursive: true, force: true })
+      // The child inherits this process's own variables, so those are hidden too, whatever environment the caller named.
+      const inherited = Object.keys({ ...(yield* (yield* Host).env), ...environment })
+      const hidden = Object.fromEntries(inherited.flatMap(name => (harnessOnly(name) ? [[name, undefined]] : [])))
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          'node',
+          [
+            'node_modules/vitest/vitest.mjs',
+            'run',
+            '--project',
+            'unit',
+            '--reporter=default',
+            ...((yield* fs.exists(path.join(cwd, loadReporter))) ? [`--reporter=./${loadReporter}`] : []),
+            `--reporter=${path.join(import.meta.dirname, 'verdict-reporter.ts')}`,
+            ...(input.args ?? []),
+            ...missFiles,
+          ],
+          {
+            cwd,
+            env: { ...hidden, ...pinned, NOTRECODE_TRACE_READS: '1', NOTRECODE_CACHE_VERDICTS: verdictFile },
+            extendEnv: true,
+            stdin: 'ignore',
+            stdout: 'inherit',
+            stderr: 'inherit',
+          },
+        ),
+      )
+      const code = Number(yield* child.exitCode)
+      const verdicts = yield* fs.readFileString(verdictFile).pipe(
+        Effect.flatMap(decodeVerdicts),
+        Effect.mapError(
+          () =>
+            new RunUnitFailed({
+              message: `vitest exited ${code} and reported no verdict`,
+              hint: 'The run crashed: its own output is above. Run the files again.',
+            }),
+        ),
+      )
+      const after = yield* readTree(cwd)
+      const afterListing = listingOf(after)
+      const afterLinks = yield* linksOf({ cwd, tree: after })
+      const afterInstalled = yield* installedIn(cwd)
+      const record = Option.getOrUndefined(yield* recordOf(cwd))
+      const own = yield* ownTraces(cwd)
+      // Main's full trace, where a gate brought it: it only ever adds inputs to what this run saw.
+      const merged = Option.getOrUndefined(yield* traceOf(cwd))
+      const unseen = yield* unseenReaders({
+        cwd,
+        modules: missFiles.flatMap(file => [file, ...(record?.files.get(file) ?? [])]).filter(module => tree.has(module)),
+      })
+      const notes: Array<string> = []
+      const packages = yield* Effect.option(fs.realPath(path.join(cwd, 'node_modules/.pnpm')))
+      const tracked = [...tree.keys()]
+      const known = new Set(verdicts.files.map(entry => entry.file))
+      // A file Vitest was given and never reported did not pass, whatever the exit code says.
+      const failed = [...verdicts.files.filter(entry => entry.state === 'failed').map(entry => entry.file), ...missFiles.filter(file => !known.has(file))]
+      // A run somebody ended (Vitest itself exits with 0 or 1) says nothing about its files: a red may be the kill, and a
+      // stored red ends the file's passes.
+      const cut = verdicts.cut || code > 1
+      const unhandled = verdicts.unhandled === 0 && (cut || (code !== 0 && failed.length === 0)) ? 1 : verdicts.unhandled
+      yield* Console.log(summaryLine({ failed: failed.length, passed: missFiles.length - failed.length, cached }))
+      if (cut) notes.push('the run was cut short: nothing from it was stored, neither pass nor red')
+      else if (unhandled > 0) notes.push(`${unhandled} error(s) outside a test: nothing from this run was stored`)
+
+      // The key says what an installed path holds on disk (`installed.ts`). A workspace link is no installed package: it
+      // leads back to a source, which the key would name by the wrong path.
+      const isPackage = Effect.fn('cache installed package')(function* (input: string) {
+        if (!isInstalledPath(input) || Option.isNone(packages)) return false
+        const real = yield* fs.realPath(path.join(cwd, input)).pipe(Effect.orElseSucceed(() => ''))
+
+        return real.startsWith(`${packages.value}/`)
+      })
+
+      const keepOne = Effect.fn('cache unit keep')(function* (verdict: (typeof verdicts.files)[number]) {
+        const { file } = verdict
+        const modules = record?.files.get(file)
+        const trace = own.get(file)
+        const earlier = merged?.get(file)
+        const refuse = (why: string) => Effect.sync(() => void notes.push(`${file}: ${why}, not stored`)).pipe(Effect.as(0))
+        if (verdict.state !== 'passed' && verdict.state !== 'failed') return 0
+        if (modules === undefined || trace === undefined || record === undefined) return yield* refuse('its run left no record')
+        const closure: Closure = {
+          read: [...record.inputs, ...modules, ...trace.read, ...(earlier?.read ?? [])],
+          listed: [...trace.listed, ...(earlier?.listed ?? [])],
+          probed: [...trace.probed, ...(earlier?.probed ?? [])],
+          everything: trace.spawned || unseen([file, ...modules], trace.addons),
+        }
+        const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed })
+        const [afterKey] = yield* Passes.passKeysOf({
+          file,
+          projects,
+          closure,
+          tree: after,
+          links: afterLinks,
+          listing: afterListing,
+          installed: afterInstalled,
+        })
+        if (key !== afterKey) return yield* refuse('an input changed while it ran')
+        const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed }
+        if (verdict.state === 'failed') return yield* Passes.keep({ ...base, passed: false }).pipe(Effect.as(0))
+        if (verdict.flaky) return yield* refuse('passed after a retry')
+        if (verdict.passed === 0) return yield* refuse('no test in it passed')
+        // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.
+        if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
+        const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
+        const folders = TrackedLinks.behind(links, closure.listed)
+        if (opened === undefined || folders === undefined) return yield* refuse('it followed a link out of the checkout')
+        // The disk state in the key was read after the run: a path written since it started is not what the tests saw.
+        for (const input of new Set([...opened.paths, ...folders.paths].filter(isInstalledPath))) {
+          const written = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
+          if (
+            written.pipe(
+              Option.flatMap(info => info.mtime),
+              Option.exists(at => at.getTime() >= started),
+            )
+          )
+            return yield* refuse(`${input} was written while it ran`)
+        }
+        for (const input of new Set(opened.paths)) {
+          if (tree.has(input) || folders.paths.includes(input)) continue
+          if (yield* isPackage(input)) continue
+          const kind = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
+          if (Option.isSome(kind) && kind.value.type === 'File') return yield* refuse(`it read ${input}, which git does not track`)
+        }
+        for (const folder of new Set(folders.paths)) {
+          if (folder === '.' || tracked.some(name => name.startsWith(`${folder}/`))) continue
+          if (/\/node_modules(?:\/(?:@[^/]+|\.bin))?$/u.test(folder) || (yield* isPackage(folder))) continue
+          if (yield* fs.exists(path.join(cwd, folder))) return yield* refuse(`it listed ${folder}, which holds no file git tracks`)
+        }
+        yield* Passes.keep({ ...base, passed: true })
+
+        return 1
+      })
+      const stored = unhandled > 0 ? [] : yield* Effect.forEach(verdicts.files, keepOne, { concurrency: 16 })
+
+      return {
+        ...outcome,
+        ran: verdicts.files.length,
+        failed,
+        unhandled,
+        stored: stored.reduce((sum, one) => sum + one, 0),
+        passedTests: verdicts.files.reduce((sum, entry) => sum + entry.passed, 0),
+        millis: (yield* Clock.currentTimeMillis) - started,
+        notes,
+      } satisfies VitestOutcome
+    }),
+  )
+})

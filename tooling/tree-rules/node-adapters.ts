@@ -130,6 +130,10 @@ export const adapters: ReadonlyArray<string> = [
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",
   "tooling/vitest/trace-reads.ts: from 'node:module",
+  // The same tracer marks a file that starts a child or a worker thread over this checkout: it wraps both constructors and
+  // calls neither, and their reads are the ones no trace in this process can see.
+  "tooling/vitest/trace-reads.ts: from 'node:child_process",
+  "tooling/vitest/trace-reads.ts: from 'node:worker_threads",
   // main's full run waits for a landing gate between two test files: the wait blocks the test worker before the next file
   // is imported, which no Effect service can do (they are async, and a previous file's fake timers would hold them).
   "tooling/vitest/yield-to-gate.ts: from 'node:fs",
@@ -224,6 +228,9 @@ export const processReaders: ReadonlyArray<string> = [
   'plugins/processes/bench/follow.ts',
   // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
   'docs/site/astro.config.mjs',
+  // The read trace compares the variables a test hands a child with the worker's own, to tell whether one names this
+  // checkout; it runs as a Vitest setup file, outside any Effect runtime.
+  'tooling/vitest/trace-reads.ts',
   // The test config hands the acceptance run's bundle stamp to its `globalSetup`, which runs in the config's own process
   // (a worker's `env` never reaches it); no Effect runtime exists when the config is evaluated.
   'vitest.config.ts',

@@ -6,8 +6,9 @@ import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { audit, type AuditOutcome, type AuditRow, exitCodeOf } from './audit.ts'
-import { type CacheContext, runTask, runTypecheck, runVitest, type TaskOutcome, taskKey, type TypecheckOutcome, type VitestOutcome, vitestOk } from './cache.ts'
+import { type CacheContext, runTask, runTypecheck, type TaskOutcome, taskKey, type TypecheckOutcome, type VitestOutcome, vitestOk } from './cache.ts'
 import { readTree } from './inputs.ts'
+import { runVitest } from './run-unit.ts'
 import {
   defaultSignerName,
   enrollKey,
@@ -28,8 +29,12 @@ const usage = `node tooling/cache/main.ts <command>
 
   run <task>...                 run lint | fmt-check | regen-check unless a result for these exact inputs exists
   run typecheck                 run the packages and units whose sources or dependencies moved, unless a result exists
-  vitest [--project <p>]... [filter]...
-                                run the test files that have no cached pass for their closure
+  vitest [--root <checkout>] [--maxWorkers=<n>] [filter]...
+                                run the unit test files that have no cached pass for their closure (--root: another
+                                checkout than this tool's own)
+  vitest --unsigned ...         never sign: keep this run's passes for later runs without a gate's trust, beside the store
+  vitest --frozen-install ...   this run installed node_modules from the frozen lockfile itself (a gate, a fleet run): its
+                                passes serve other checkouts. Without it they are unsigned and serve this checkout only
   vitest --plan ...             name the files that would run, and run nothing (a gate sizes its shards with it)
   audit [--since <24h|instant>] [--drop]
                                 rerun every task whose signed pass the store holds, with the cache unread, and report
@@ -94,16 +99,22 @@ const signerFor = Effect.fn('signer for')(function* (
   return Option.isNone(stored) ? undefined : signerOf(stored.value)
 })
 
-const contextOf = Effect.fn('context of')(function* (args: ReadonlyArray<string>) {
+const contextOf = Effect.fn('context of')(function* (args: ReadonlyArray<string>, command?: 'vitest') {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const config = yield* options
   const host = yield* Host
   const environment = yield* host.env
   const urls = yield* CacheUrls.cacheUrls({ environment })
-  const signer = yield* signerFor(config, path)
+  const frozenInstall = args.includes('--frozen-install')
+  const unsigned = args.includes('--unsigned') || (command === 'vitest' && !frozenInstall)
+  // Not even read: a run that must not sign never holds the key.
+  const signer = unsigned ? undefined : yield* signerFor(config, path)
+  const directory = config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache') : config.dir
+  const local = Stores.localStore(directory)
   const stores: Array<Store> = [
-    Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache') : config.dir),
+    // An unsigned pass never replaces a signed one a gate would have read: it is written beside the store, not in it.
+    ...(unsigned ? [Stores.localStore(`${directory}-unsigned`), { ...local, put: () => Effect.succeed(true) }] : [local]),
     ...CacheUrls.remoteStores({
       urls,
       token: config.token,
@@ -119,13 +130,14 @@ const contextOf = Effect.fn('context of')(function* (args: ReadonlyArray<string>
   const signedOnly = (yield* host.env)['NOTRECODE_CACHE_SIGNED_ONLY'] === '1'
 
   return {
-    cwd: path.resolve(import.meta.dirname, '../..'),
+    cwd: flag(args, '--root') ?? path.resolve(import.meta.dirname, '../..'),
     stores,
     trust: signedOnly || (trustFlag >= 0 && args[trustFlag + 1] === 'signed') ? 'signed' : 'any',
     trusted,
     signer,
     environment: yield* host.env,
     read: !args.includes('--no-read'),
+    frozenInstall,
   } satisfies CacheContext
 })
 
@@ -136,6 +148,7 @@ const positional = (args: ReadonlyArray<string>) =>
       args[index - 1] !== '--trust' &&
       args[index - 1] !== '--project' &&
       args[index - 1] !== '--name' &&
+      args[index - 1] !== '--root' &&
       args[index - 1] !== '--since',
   )
 
@@ -243,10 +256,10 @@ const program = Effect.gen(function* () {
       return
     }
     case 'vitest': {
-      const context = yield* contextOf(rest)
-      const projects = rest.flatMap((arg, index) => (rest[index - 1] === '--project' ? [arg] : []))
+      const context = yield* contextOf(rest, 'vitest')
       const plan = rest.includes('--plan')
-      const outcome = yield* runVitest({ context, projects: projects.length === 0 ? ['unit'] : projects, filters: positional(rest), cacheable: ['unit'], plan })
+      const workers = rest.filter(arg => arg.startsWith('--maxWorkers='))
+      const outcome = yield* runVitest({ context, filters: positional(rest), args: workers, plan })
       yield* report({ task: 'vitest', ...outcome })
       if (!plan && !vitestOk(outcome)) yield* host.setExitCode(1)
       return

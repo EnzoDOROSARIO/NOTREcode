@@ -386,7 +386,7 @@ planned() { # planned <filter>... → $G/cache-plan.json, and the files with no 
   local plan misses
   # A gated tree older than the plan itself would run the filters as an ordinary vitest call: ask only a tree that has it.
   grep -q 'missFiles' tooling/cache/cache.ts 2>/dev/null || { printf '%s\n' "$@"; return 0; }
-  plan=$(LAND_TEST_RECORD=${RECORD:-} $CACHE vitest --project unit --trust signed --plan "$@" 2>"$G/cache-plan.err") || plan=""
+  plan=$(LAND_TEST_RECORD=${RECORD:-} $CACHE vitest --project unit --trust signed --frozen-install --plan "$@" 2>"$G/cache-plan.err") || plan=""
   misses=$(node -e 'try{const l=process.argv[1].trim().split("\n").pop();console.log(JSON.parse(l).missFiles.join("\n"))}catch{process.exit(1)}' "$plan" 2>/dev/null) || { printf '%s\n' "$@"; return 0; }
   printf '%s\n' "$plan" >"$G/cache-plan.json"
   [ -z "$misses" ] || printf '%s\n' "$misses"
@@ -467,12 +467,34 @@ cache_note() {
     *) echo "; cache signer $(node -e 'console.log(JSON.parse(process.argv[1]).signer)' "$answer" 2>/dev/null) untrusted, no hit possible" ;;
   esac
 }
-unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its failing files plainly so triage reads FAIL lines
-  local n=$1 failed; shift
-  if $CACHE vitest --project unit --trust signed "$@" >"$G/$n.cache.json" 2>"$G/$n.cache.err"; then cp "$G/$n.cache.json" "$G/$n.log"; return 0; fi
-  failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/$n.cache.json") || failed=$*
-  [ -z "${failed// /}" ] && failed=$*
-  timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" $failed >"$G/$n.log" 2>&1
+# A run that did not finish leaves files nobody judged: triage may excuse the reds it names, never the step.
+cut_off() { echo "$1: cut off: $2" | tee -a "$G/$1.log" >"$G/unit.cut"; }
+# unit_run <name> <file>...: the signed per-file cache, then its failing files plainly so triage reads FAIL lines. Both
+# runs share one budget (RUNTO). A run cut off there answered nothing, so its code is the step's and nothing runs again. A
+# file red in the first run and green in the second is a flake the exit code hides: $G/unit.flaky names it for the note.
+unit_run() {
+  local n=$1 budget=${RUNTO:-1800} started rc failed="" left flaky; shift
+  started=$(date +%s)
+  timeout "$budget" $CACHE vitest --project unit --trust signed --frozen-install --maxWorkers="$MAX_WORKERS" "$@" >"$G/$n.cache.json" 2>"$G/$n.cache.err"; rc=$?
+  [ "$rc" = 0 ] && { cp "$G/$n.cache.json" "$G/$n.log"; return 0; }
+  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+    # The TERM of our own timeout reads as a host kill in Vitest's words, and would buy the step a second whole run.
+    grep -v "signal: 'SIGTERM'" "$G/$n.cache.err" >"$G/$n.log"
+    cut_off "$n" "the unit run of $# file(s) ended after $(( $(date +%s) - started ))s of its ${budget}s (rc $rc), nothing ran again"
+    return "$rc"
+  fi
+  failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/$n.cache.json") || failed=""
+  left=$(( budget - ($(date +%s) - started) )); [ "$left" -ge 1 ] || left=1
+  rm -f "$G/$n.vitest.json"
+  timeout "$left" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" ${failed:-"$@"} >"$G/$n.log" 2>&1; rc=$?
+  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+    cut_off "$n" "the plain rerun of ${failed:-$# file(s)} did not end within the ${budget}s both runs share (rc $rc)"
+  elif [ -n "$failed" ]; then
+    flaky=$(node -e 'const [report,rc,...red]=process.argv.slice(1);let files;try{files=JSON.parse(require("fs").readFileSync(report,"utf8")).testResults}catch{}
+      console.log(red.filter(f=>files===undefined?rc==="0":files.some(r=>r.name.endsWith("/"+f)&&r.status==="passed")).join("\n"))' "$G/$n.vitest.json" "$rc" $failed)
+    [ -n "$flaky" ] && { printf '%s\n' "$flaky" >>"$G/unit.flaky"; echo "$n: flaky, red in the first run and green in the plain rerun:" $flaky >>"$G/$n.log"; }
+  fi
+  return "$rc"
 }
 # phase <name>: when each part of the unit step began → $G/phases.tsv (`<epoch> <name>`), kept with the gate's logs. The
 # floor's Vitest output sits in floor.cache.json, so no log said when the first test ran (2026-12-23).
@@ -546,11 +568,6 @@ floor_then_rest() {
   [ "$rc" != 0 ] && return "$rc"
   return "$floor"
 }
-plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by $RUNTO
-  local n=$1; shift
-  timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" "$@" >"$G/$n.log" 2>&1
-}
-
 # record_copy: the record the selection and the cache plan read, in a folder no Vitest run writes: the early floor runs
 # beside them and writes node_modules/.vitest when it ends. Vitest merges and renames there, but a merge whose read failed
 # leaves the floor's files alone: every other file would count as unrecorded and spend the budget.
@@ -565,7 +582,7 @@ record_copy() {
 
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
-  date +%s >"$G/tests.start"
+  date +%s >"$G/tests.start"; rm -f "$G/unit.cut"
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
   rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json; [ -f "$COVERAGE" ] && cp "$COVERAGE" node_modules/.vitest/coverage.json
@@ -685,7 +702,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   [ "$FULL_BUDGET" = off ] && RUNTO=${LAND_RUN_TIMEOUT:-1800} || RUNTO=$(( FULL_BUDGET + 300 ))
   floor_split $misses
   [ "$floor_only" = 1 ] && { cp "$G/floor.files" "$G/selected.files"; : >"$G/extra.files"; }
-  floor_then_rest plain_run
+  floor_then_rest unit_run
 }
 
 # 2026-12-08 (tooling/land-queue/README.md): triage used to answer "is this test red on main?" by
@@ -918,7 +935,9 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     printf '%s %s flake-shadow %s\n' "$(date '+%F %T')" "$n" "$shadow" >>"$G/select.note"
   fi
   local verdict note
-  if verdict=$(lander triage-verdict "$G" "$n" "${LAND_STRICT_REDS:-0}"); then
+  if [ "$n" = tests ] && [ -s "$G/unit.cut" ]; then
+    TESTNOTE="$TESTNOTE; $(cat "$G/unit.cut")"
+  elif verdict=$(lander triage-verdict "$G" "$n" "${LAND_STRICT_REDS:-0}"); then
     echo 0 >"$G/$n.rc"
     while IFS= read -r note; do [ -n "$note" ] && TESTNOTE="$TESTNOTE; $note"; done <<<"$verdict"
   fi
@@ -1442,7 +1461,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     wait
   }
   FLOOR_TRIAGE=""; TRIAGE_SPENT=0; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
-  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none"
+  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none" "$G/unit.cut"
   REGATE_MODE=full; REGATENOTE=""
   if regate_on && [ ${#MEMBERS[@]} = 1 ]; then
     eval "$(regate plan --branch "${MEMBERS[0]}" --main origin/main 2>"$G/regate.err")"
@@ -1540,6 +1559,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
   # fmt repair and refused the line at fmt).
   SELECTNOTE=$(cat "$G/select.note" 2>/dev/null)
+  if [ -s "$G/unit.flaky" ]; then
+    SELECTNOTE="$SELECTNOTE; flaky, red then green in the plain rerun: $(sort -u "$G/unit.flaky" | paste -sd' ' -)"; echo "$SELECTNOTE" >"$G/select.note"
+  fi
   # The deadline ended the rest of the selection after a green floor. A killed file's partial FAIL lines prove nothing,
   # but a file that finished red before the cut is a red like any (bd84b1eb, 2026-12-22: 2871 lost 6 such reds, landed
   # as 2870): lander deadline-cut writes the step's log with them and answers its rc, and only the files the rest never

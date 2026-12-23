@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { Digest } from 'effect/crypto'
 import { type Links, TrackedLinks } from '@notrecode/project-checks/tracked-links'
+import { type Installed, isInstalledPath } from './installed.ts'
 import { digest, type Tree } from './inputs.ts'
 
 /**
@@ -40,6 +41,7 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   readonly links: Links
   /** A folder's tracked listing, as one digest: a file added to or removed from it moves the key of every file that listed it. */
   readonly listing: (folder: string) => Effect.Effect<string>
+  readonly installed: Installed
 }) {
   if (input.modules === undefined) return undefined
   const read = TrackedLinks.behind(input.links, [...input.modules, ...(input.trace?.read ?? [])])
@@ -49,6 +51,12 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   const paths = new Set([...read.paths, ...read.followed, ...listed.followed, ...probed.followed])
   const parts = [...paths].sort().map(path => `${path} ${input.tree.get(path) ?? 'missing'}`)
   for (const folder of [...new Set(listed.paths)].sort()) parts.push(`listed ${folder} ${yield* input.listing(folder)}`)
+
+  // The tracked tree calls every installed path missing: these say what is really there.
+  for (const path of [...new Set([...read.paths, ...probed.paths])].filter(isInstalledPath).sort())
+    parts.push(`installed ${path} ${yield* input.installed({ path, names: false })}`)
+  for (const path of [...new Set(listed.paths)].filter(isInstalledPath).sort())
+    parts.push(`installed names ${path} ${yield* input.installed({ path, names: true })}`)
 
   const folders = foldersOf(input.tree)
   for (const path of [...new Set(probed.paths)].sort()) parts.push(`probe ${path} ${input.tree.has(path) || folders.has(path) ? 'present' : 'absent'}`)

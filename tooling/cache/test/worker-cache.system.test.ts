@@ -127,7 +127,15 @@ const mirrorInstalled = (input: { readonly root: string }) =>
           if (entry === 'node_modules') {
             const target = path.join(input.root, child)
             const isInstall = yield* fs.exists(path.join(repository, relative, 'package.json'))
-            if (isInstall && !(yield* fs.exists(target))) yield* fs.symlink(installed, target)
+            if (!isInstall || (yield* fs.exists(target))) continue
+            if (relative !== '') yield* fs.symlink(installed, target)
+            else {
+              // The root folder is the machine's own, its packages are links: Vitest records a run in `.vitest`, and two
+              // machines (or this very run) sharing that folder would clear each other's record.
+              yield* fs.makeDirectory(target)
+              for (const name of yield* fs.readDirectory(installed))
+                if (name !== '.vitest' && name !== '.cache') yield* fs.symlink(path.join(installed, name), path.join(target, name))
+            }
             continue
           }
           if (entry.startsWith('.') || child.split('/').length > 4) continue
@@ -147,15 +155,18 @@ const lane = 'tooling/cache/test/fixture/lane.test.ts'
 /**
  * The fixture project: the Vitest this repository pins, with one project narrowed to the fixture file. Everything else
  * about the worktree — the lock file, the version, the platform — is the repository's, so a key computed here is the key
- * the same tree computes anywhere.
+ * the same tree computes anywhere. It records imports and traces reads as the repository's own config does: a run that left
+ * no record keeps no pass.
  */
 const projectOf = (file: string) => `import { defineConfig } from 'vitest/config'
+
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
 
 export default defineConfig({
   cacheDir: 'node_modules/.vitest',
   test: {
-    isolate: false,
-    projects: [{ test: { name: 'unit', include: ['${file}'] } }],
+    experimental: { recordDependencies: true },
+    projects: [{ test: { name: 'unit', isolate: false, setupFiles, include: ['${file}'] } }],
   },
 })
 `
@@ -187,7 +198,7 @@ export interface Reviewed {
 const worktree = (input: { readonly source: Source; readonly revision: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-' })
+    const root = yield* Effect.flatMap(fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-' }), fs.realPath)
     const inSource = (args: ReadonlyArray<string>) => git(repository, [`--git-dir=${input.source.gitDir}`, ...args])
     yield* inSource(['worktree', 'add', '--detach', root, input.revision])
     yield* Effect.addFinalizer(() => inSource(['worktree', 'remove', '--force', root]).pipe(Effect.andThen(inSource(['worktree', 'prune'])), Effect.ignore))
@@ -610,7 +621,7 @@ describe('a unit run nothing proved', () => {
           const machine = yield* machineOf({ reviewed, key, home })
           const ran = yield* command({
             command: 'node',
-            args: ['tooling/cache/main.ts', 'vitest', '--project', 'unit', '--trust', 'signed'],
+            args: ['tooling/cache/main.ts', 'vitest', '--project', 'unit', '--trust', 'signed', '--frozen-install'],
             cwd: machine.root,
             env: environmentOf({ machine, base: {}, url: '', token: '' }),
           })

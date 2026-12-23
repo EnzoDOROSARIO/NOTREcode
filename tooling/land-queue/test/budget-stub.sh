@@ -26,7 +26,7 @@ mkdir -p "$G" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
 printf '{"projects":{"unit":{"files":{"docs/test/catalog-projection.test.ts":{"duration":296000},"a.test.ts":{"duration":2000}}}}}\n' >"$T/x/map/results.json"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
-# The selector answers a budgeted selection and writes down the flags it was given; the cache passes every file.
+# The selector answers a budgeted selection and writes down the flags it was given; the cache writes down the files it was handed and passes them.
 gc=""; [ "\$1" = --expose-gc ] && { gc="\$1 "; shift; }
 case "\$1" in
   tooling/test-select/main.ts)
@@ -34,19 +34,19 @@ case "\$1" in
     [ "\${SELECT_FULL:-0}" = 1 ] && { printf '%s\n' '{"_tag":"Full","reason":"toolchain","paths":["packages/host/src/index.ts"]}'; exit 0; }
     printf '%s\n' '{"_tag":"Selected","files":["a.test.ts","tooling/x/test/guard.test.ts"],"recorded":2,"unrecorded":[],"added":["tree-guards"],"deferred":{"files":["far.test.ts","docs/test/catalog-projection.test.ts"],"seconds":302,"slow":["docs/test/catalog-projection.test.ts"],"budgetSeconds":900},"unrelated":{"files":["boots.test.ts"],"seconds":7}}'
     exit 0 ;;
-  tooling/cache/main.ts) printf '%s\n' '{"hits":0,"failed":[]}'; exit 0 ;;
+  tooling/cache/main.ts) [ "\$2" = vitest ] && printf '%s\n' "\$*" >>"$T/unit-args"; printf '%s\n' '{"hits":0,"failed":[]}'; exit 0 ;;
 esac
 exec "$REAL_NODE" "\$@"
 EOF
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
-# The unsharded full run: write down the files it was handed.
-case "\$1 \$2" in "exec vitest") printf '%s\n' "\$*" >"$T/vitest-args" ;; esac
+# A plain unit run: write down the files it was handed, next to the cache's.
+case "\$1 \$2" in "exec vitest") printf '%s\n' "\$*" >>"$T/unit-args" ;; esac
 exit 0
 EOF
 chmod +x "$T/bin/node" "$T/bin/pnpm"
 run_gate() { # run_gate → GATERV, GATENOTE, SELECTARGS
-  rm -rf "$G"/* "$T/select-args"
+  rm -rf "$G"/* "$T/select-args" "$T/unit-args"
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=1; MAX_WORKERS=2
@@ -62,7 +62,7 @@ check "the note names what was deferred to main-check" 'echo "$GATENOTE" | grep 
 check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
 check "the note counts only the files the gate runs" 'echo "$GATENOTE" | grep -q "^selected 2 "'
 SELECT_FULL=1 run_gate
-check "a full gate does not run a file over the per-file cap" 'grep -q a.test.ts "$T/vitest-args" && ! grep -q catalog-projection "$T/vitest-args"'
+check "a full gate does not run a file over the per-file cap" 'grep -q a.test.ts "$T/unit-args" && ! grep -q catalog-projection "$T/unit-args"'
 check "a full gate names the file it left to main-check" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
 check "a tree whose selector lacks both flags is asked for neither" '! echo "$SELECTARGS" | grep -qE -- "--related|--red-before"'
 printf "if (arg === '--budget') {}\nif (arg === '--related') {}\n" >"$W/tooling/test-select/main.ts"

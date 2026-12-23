@@ -77,7 +77,6 @@
     "plugins/plugin-manager/test/provider-template.test.ts → ../../../packages/agent-runtime-contracts/src/testing.ts",
     "tooling/agents-md/agents-md.ts → ../../plugins/workstream/src/markdown.ts",
     "tooling/burst/manifest.ts → ../../packages/task-graph/src/claims.ts",
-    "tooling/cache/cache.ts → ../../plugins/project-checks/src/test-select.ts",
     "tooling/cache/test/closure.test.ts → ../../../plugins/project-checks/src/test-select.ts",
     "tooling/cache/test/worker-cache.system.test.ts → ../../../packages/runtime/src/index.ts",
     "tooling/ci-circleci/notre-throttle.ts → ../../packages/runtime-contracts/src/secrets.ts",

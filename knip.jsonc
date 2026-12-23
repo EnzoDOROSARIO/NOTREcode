@@ -49,6 +49,8 @@
         "tooling/vitest/trace-coverage.ts",
         // Likewise `tooling/vitest/yield-to-gate.ts`, loaded only when NOTRECODE_YIELD_TO_GATE names the gate's lock.
         "tooling/vitest/yield-to-gate.ts",
+        // `tooling/cache/run-unit.ts` hands this reporter to its Vitest child by path; no module imports it.
+        "tooling/cache/verdict-reporter.ts",
         // `node tooling/land-queue/gates-main.ts record|stats|backfill` runs from the lander and landq.sh by path.
         "tooling/land-queue/gates-main.ts",
         // `node tooling/land-queue/verdict-notes.ts` is `land-git.sh`'s verdict helper (the verdict's untested and test
@@ -309,6 +311,8 @@
     // A Worker entry's declarations are its API: `wrangler.cache.jsonc` bundles `src/cache-worker.ts` by path, so nothing
     // imports its handler or its binding types (knip's `includeEntryExports` reports every entry's own exports).
     "deploy/src/cache-worker.ts": ["exports", "types"],
+    // Vitest loads a reporter by path and takes its default export (`--reporter=<path>`, `tooling/cache/run-unit.ts`).
+    "tooling/cache/verdict-reporter.ts": ["exports"],
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
     "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "apps/landing-store-worker/alchemy.run.ts": ["exports"],
