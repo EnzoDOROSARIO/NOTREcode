@@ -8,7 +8,12 @@ export const unreadNotResumed = (options: { readonly threadId: string; readonly 
     const error = Cause.squash(options.cause)
     // The old server handed its port to a successor, which recovers and starts the unread turn; nothing was lost.
     if (error instanceof OperationDenied && error.by === drainGateContribution) return Effect.void
-    return Effect.logWarning('input a turn never read was not resumed after a handover', { threadId: options.threadId, cause: options.cause }).pipe(
+    const refusal = error instanceof OperationDenied ? { refusedBy: error.by, reason: error.reason } : {}
+    return Effect.logWarning('input a turn never read was not resumed after a handover', {
+      threadId: options.threadId,
+      ...refusal,
+      cause: options.cause,
+    }).pipe(
       // Both servers write serve.log during a handover, so only the pid tells the draining one from its successor.
       Effect.annotateLogs({ pid: process.pid }),
     )

@@ -55,6 +55,7 @@ import { activeStates, runErrorTags, runsFailure } from './contributions/run-com
 import { backgroundStepFailed } from './background-step-failed.ts'
 import { accountsOfProfile, profileOf } from './profile-accounts.ts'
 import { unreadNotResumed } from './unread-not-resumed.ts'
+import { UnreadNotice } from './unread-notice.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
@@ -874,7 +875,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ExternalThreadHistory.lastOtherAnswerSeq(messages, definition.id),
             turn.value.through,
           )
-          if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
+          const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
+          if (through === null) return false
+          const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: latest.threadId, schema: ThreadModelRoute, threadOnly: true })
+          const model = Option.getOrUndefined(route)?.model
+          if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
+            const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
+            if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return false
+            yield* lockFor(latest.threadId).withPermit(UnreadNotice.post({ turn: turn.value, agent: definition.id, model, unread }))
+            return false
+          }
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn) })
 
           return run.started

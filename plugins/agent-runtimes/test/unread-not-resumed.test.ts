@@ -21,6 +21,20 @@ describe('a recovery pass that did not resume unread input', () => {
     }),
   )
 
+  it.effect('names who refused the turn and why', () =>
+    Effect.gen(function* () {
+      const logged: Array<string> = []
+      const logger = Logger.make<unknown, void>(options => {
+        logged.push(JSON.stringify(options.message))
+      })
+      const denied = new OperationDenied({ operationId: 'runs.start', by: 'budget/daily', reason: 'the daily budget is spent' })
+      yield* unreadNotResumed({ threadId: 'thread-1', cause: Cause.fail(denied) }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })))
+
+      assert.lengthOf(logged, 1)
+      assert.include(logged[0], '"refusedBy":"budget/daily","reason":"the daily budget is spent"')
+    }),
+  )
+
   it.effect('stays silent when the handover drain gate refused the old server’s start', () =>
     Effect.gen(function* () {
       const logged: Array<string> = []

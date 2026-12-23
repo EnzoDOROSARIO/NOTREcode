@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /** The prefix of the run kinds external CLI turns run as. */
-const externalTurnKind = 'agent.external'
+export const externalTurnKind = 'agent.external'
 
 /**
  * The run kind of one agent's CLI turns (`agent.external.claude-code`). One kind per agent, so several external runtimes
@@ -39,6 +39,9 @@ export type ExternalProtocolId = typeof ExternalProtocolId.Type
 
 /** The `Extension` part kind that keeps a CLI session's running spend, so a turn resuming it records only its own. */
 export const sessionSpentKind = 'agent.external.spent'
+
+/** Marks the message that says why a thread's input waits: a notice of the runtime, neither an answer nor new input. */
+export const unreadNoticeKind = 'agent.external.unread-notice'
 
 /** The thread message part a CLI subagent's activity is posted as: `{ parent, activity }`, `parent` the starting call's id. */
 export const subagentPartKind = 'agent.subagent'

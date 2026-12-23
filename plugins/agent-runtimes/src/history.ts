@@ -2,7 +2,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { interruptPartKind, type Message, messagesList, ModelChanges, type ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Effect, Option, Schema } from 'effect'
-import { sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts/ids'
+import { sessionMarkerKind, sessionSpentKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
 import { ExternalSpent } from '@notrecode/agent-runtime-contracts/turn'
 import { SessionInstructions } from './contributed-instructions.ts'
 
@@ -150,12 +150,16 @@ const attachmentLine = (part: Attachment, images: boolean) => {
   return `[attachment ${label}, ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ${instead}]`
 }
 
+/** Says why the thread's input waits (`UnreadNotice`), in words for the person: no agent answers it or is answered by it. */
+const isUnreadNotice = (message: Message): boolean => message.parts.some(part => part._tag === 'Extension' && part.kind === unreadNoticeKind)
+
 /**
  * A message as the CLI reads it. Its text, and one line per attachment, so a file is named with what to do instead of
  * vanishing, and a message of screenshots alone is still input the CLI answers. `images` is whether this turn hands the
  * CLI the pictures themselves.
  */
 const promptLine = (message: Message, images = false) => {
+  if (isUnreadNotice(message)) return []
   const lines = message.parts.flatMap(part => {
     if (part._tag === 'AttachmentRef') return [attachmentLine(part, images)]
     if (part._tag !== 'Text') return []
@@ -169,14 +173,15 @@ const promptLine = (message: Message, images = false) => {
 }
 
 /**
- * A message that only records a CLI session or who stopped the turn is not an
+ * A message that only records a CLI session, who stopped the turn or why input waits is not an
  * answer to the thread, so it neither consumes the prompt before it nor marks where this runtime's own writing began.
  */
 const isNoticeOnly = (message: Message): boolean =>
-  message.parts.length > 0 &&
-  message.parts.every(
-    part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind),
-  )
+  isUnreadNotice(message) ||
+  (message.parts.length > 0 &&
+    message.parts.every(
+      part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind),
+    ))
 
 /**
  * The thread as the external runtime reads it: the CLI's own session marker, the seq its last turn answered, the
