@@ -204,7 +204,19 @@ const box = (page: Page, selector: string) =>
   Effect.promise(async () => {
     const found = await page.locator(selector).first().boundingBox()
     assert.isNotNull(found, selector)
-    return found ?? { width: 0, height: 0 }
+    return found ?? { x: 0, y: 0, width: 0, height: 0 }
+  })
+
+/** The two switches over the plugin list keep their own height, with the tag chips on a row under them (owner round 28). */
+const filtersKeepTheirHeight = (page: Page, limit: number) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => page.locator('#plugin-tags button').first().waitFor({ timeout: 30_000 }))
+    const origin = yield* box(page, '#plugin-segments [aria-label="Where plugins come from"]')
+    const status = yield* box(page, '#plugin-segments [aria-label="Plugin status"]')
+    const tags = yield* box(page, '#plugin-tags')
+    assert.isAtMost(Math.round(origin.height), limit, 'the origin switch keeps its own height')
+    assert.isAtMost(Math.round(status.height), limit, 'the status switch keeps its own height')
+    assert.isAtLeast(Math.round(tags.y), Math.round(Math.max(origin.y + origin.height, status.y + status.height)), 'the tags sit under the switches')
   })
 
 /** General drawn, its settings counted. */
@@ -585,13 +597,14 @@ describe('Settings, laid out', () => {
      */
     describe('plugin switches', () => {
       it.effect(
-        'gives each plugin switch a 44 px target, keeps the wide list as it was, and names the group once',
+        'gives each plugin switch a 44 px target, keeps the wide list as it was, names the group once, and keeps the filter switches compact over the tags',
         () =>
           Effect.gen(function* () {
             const { paths, open, pageErrors } = yield* DevSession
             // A wide screen: the switch is a pointer target, no taller than the kit's 32 px row.
             const wide = yield* open(light)
             yield* pluginsSection(wide, light)
+            yield* filtersKeepTheirHeight(wide, 40)
             const wideSwitch = yield* box(wide, '#plugin-toggle-threads')
             assert.isAtMost(Math.round(wideSwitch.height), 32, 'a pointer keeps the 32 px switch')
             yield* paths.shoot(wide, 'phone-plugins-00-desktop.png')
@@ -614,6 +627,7 @@ describe('Settings, laid out', () => {
             yield* paths.shoot(page, 'phone-plugins-01-list.png')
             yield* Effect.promise(() => page.getByRole('tab', { name: 'Plugins', exact: true }).click())
             yield* Effect.promise(() => page.locator('#plugin-toggle-threads').waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* filtersKeepTheirHeight(page, 52)
             const target = yield* box(page, '#plugin-toggle-threads')
             assert.isAtLeast(Math.round(target.width), 44, 'the switch is a 44 px target on a phone')
             assert.isAtLeast(Math.round(target.height), 44, 'the switch is a 44 px target on a phone')

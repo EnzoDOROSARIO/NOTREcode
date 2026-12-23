@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * An open tool disclosure is still the row the person opened after its call is released and the step posts, in the
@@ -47,7 +49,7 @@ describe('an open tool disclosure keeps its row through the release of its call'
       'stays open, the same node, with the focus the person left on its head',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `g2-tool-row-handoff/${viewport.name}-${name}.png`)
@@ -105,8 +107,7 @@ describe('an open tool disclosure keeps its row through the release of its call'
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + the runtime) and Chromium, then one gated turn on each of four pages.
-      150_000,
+      liveTimeout,
     )
   })
 })

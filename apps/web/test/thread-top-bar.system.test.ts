@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { jj } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, foldContextColumn, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, foldContextColumn, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * DSH's top bar over the thread (owner round 4, r4-img8): the workspace chip (workspace's header item) names where the
@@ -31,7 +33,7 @@ describe("web: DSH's top bar over the thread", () => {
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', project] })
+          const { open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', project] })
           const page = yield* open(desktop)
           // The chip is hidden while the context column is on screen, and whether a card answered before the first paint is
           // a race on a loaded host: this device folds the column, so the header's own bar is what the test reads.
@@ -45,23 +47,8 @@ describe("web: DSH's top bar over the thread", () => {
           yield* seeAttached(page, '[data-wb-slot-item="workspace.chip"] [data-workspace-chip="none"]')
           yield* paths.shoot(page, 'web-thread-ux/top-bar-desktop.png')
 
-          // The ⋯ opens the thread tab's own menu (pin, rename, status, copy, mention…) under itself.
+          // The ⋯ opens the thread tab's own menu (pin, rename, status, copy, mention…); its place is `menu-boxes`'.
           yield* Effect.promise(() => page.locator('#thread-menu').click())
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () => {
-                const popup = document.querySelector('[data-tab-menu]')
-                const button = document.querySelector('#thread-menu')
-                const placed = popup?.closest('[style*="--anchor-width"]') !== null && popup !== null
-                if (!placed || popup === null || button === null) return false
-                const below = popup.getBoundingClientRect().top >= button.getBoundingClientRect().bottom - 1
-                const near = Math.abs(popup.getBoundingClientRect().right - button.getBoundingClientRect().right) < 260
-                return below && near
-              },
-              null,
-              { timeout: 10_000 },
-            ),
-          )
           yield* Effect.promise(() => page.locator('[data-tab-menu-item="rename"]').waitFor({ timeout: 5_000 }))
           yield* paths.shoot(page, 'web-thread-ux/top-bar-thread-menu-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
@@ -70,8 +57,7 @@ describe("web: DSH's top bar over the thread", () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator('#right-panel-toggle').count()), 0)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process on a scratch jj repository, Chromium and one scripted turn.
-      120_000,
+      liveTimeout,
     )
   })
 })

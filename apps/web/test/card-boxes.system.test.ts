@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { desktop, fill, notreCli, openSession, phone, platform, press, seeText, shootInto } from '@notrecode/web-testing'
+import { desktop, fill, notreCli, openSession, phone, platform, press, seeText, seeVisible, shootInto } from '@notrecode/web-testing'
 import { areTouchTargets, boxOf, clickOn, door, makeProject, openThreadId, seeFirst, showThread } from './fixtures/boxes.ts'
 
 /**
  * The sizes and places of a thread's cards whose content is checked in the test process (`checks-card`, `question-card`,
- * `workflow-card` and `pinned-step`): only a real browser lays them out. On a desk a check's output and a workflow row
- * stay inside the column. On a phone every control named below is a 44 px target, nothing scrolls sideways, and the
- * plan's step has its chip. The panels' boxes are in `panel-boxes`, so two workers can share them.
+ * `workflow-card`, `phone-approval` and `pinned-step`): only a real browser lays them out. On a desk a check's output and a workflow row
+ * stay inside the column. On a phone every control named below is a 44 px target, nothing scrolls sideways, the
+ * plan's step has its chip, and an approval's answers sit under one thumb with its wait named from the history. The panels' boxes are in `panel-boxes`, so two workers can share them.
  *
  * Screenshots of the phone's chip under `plugins/agent-plan/artifacts/pinned-step/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -43,6 +43,13 @@ const script = JSON.stringify([
     ],
   },
   { match: 'Ask me', text: ['Noted.'] },
+  { match: 'Plan the note', text: ['First answer.'] },
+  // The conversation's second turn: a match reads its first message. Long, so the timeline scrolls; the turn then parks on the demo tool's approval.
+  {
+    match: 'Plan the note',
+    text: ['Writing.', ...Array.from({ length: 40 }, (_, line) => `\n\nLine ${line + 1} of a long answer that fills the column.`)],
+    toolCalls: [{ name: 'demo_write', params: { text: 'note' } }],
+  },
   ...Array.from({ length: 6 }, () => ({ text: ['done'] })),
 ])
 
@@ -120,6 +127,65 @@ const workflowThread = (member: string) => {
   }
 }
 
+const turnMark = '[data-part="turn-rail"] [data-turn-mark]'
+
+/**
+ * A phone's approval, from the coding-agent phone apps (owner, 2026-12-16): Reject and Allow once side by side under one
+ * thumb with Allow for this thread under them (Orca); the back-to-newest arrow says what waits below while the run is
+ * live (t3code's status pill); the turn rail's marks keep to a 44 px gutter above the composer.
+ */
+const approvalIsUnderOneThumb = (page: Page) =>
+  Effect.gen(function* () {
+    yield* fill(page, '#message-draft', 'Plan the note')
+    yield* press(page, '#message-draft', 'Enter')
+    yield* seeText(page, '#messages', 'First answer.')
+    yield* fill(page, '#message-draft', 'Write a note')
+    yield* press(page, '#message-draft', 'Enter')
+    yield* seeText(page, '#approval', 'Demo write')
+
+    const reject = yield* boxOf(page, '#approval #reject')
+    const approve = yield* boxOf(page, '#approval #approve')
+    const always = yield* boxOf(page, '#approval #approve-thread')
+    assert.approximately(reject.y, approve.y, 1, 'Reject and Allow once share a row')
+    assert.isBelow(reject.x, approve.x, 'Reject first, then Allow once')
+    assert.isAtLeast(reject.width, 120, 'each answer is half the card, not a small button')
+    assert.isAtLeast(approve.height, 44, 'a 44 px target')
+    assert.isAbove(always.y, approve.y + approve.height - 1, 'Allow for this thread sits under them')
+    assert.isAtLeast(always.width, reject.width + approve.width, 'and spans the row')
+
+    // The rail's marks stay beside the newest message too (owner, 2026-12-22), in a gutter of their own.
+    const mark = yield* boxOf(page, turnMark)
+    assert.isAtLeast(Math.min(mark.width, mark.height), 44, 'a turn mark is a 44 px target')
+    assert.approximately(mark.x + mark.width, page.viewportSize()?.width ?? 0, 1, 'the marks keep to the right edge')
+    const card = yield* boxOf(page, '#approval')
+    assert.isAtMost(card.x + card.width, mark.x + 1, 'and never lie over the card or its answers')
+    assert.isFalse(yield* Effect.promise(() => page.locator('[data-part="turn-previous"]').first().isVisible()), 'a phone draws no arrows')
+    yield* Effect.promise(() => page.locator('[id$="thread-scroll"]').evaluate(node => node.scrollBy(0, -900)))
+    yield* seeVisible(page, '[id$="to-bottom"][data-status="waitingApproval"]')
+    yield* seeText(page, '[id$="to-bottom"]', 'Needs your approval')
+    const rail = yield* boxOf(page, '[data-part="turn-rail"]')
+    assert.isAtMost(rail.y + rail.height, (yield* boxOf(page, '[id$="composer-card"]')).y, 'the marks stay above the composer')
+    const later = yield* boxOf(page, turnMark)
+    assert.isAtMost(later.y + later.height, (yield* boxOf(page, '[id$="to-bottom"]')).y, 'the marks stay above the back-to-newest arrow')
+    yield* clickOn(page, '[id$="to-bottom"]')
+    yield* seeVisible(page, '#approval #approve')
+    // The rail shrinks once the approval has its height: read both together until they agree.
+    yield* Effect.promise(() =>
+      page.waitForFunction(
+        selector => {
+          const last = [...document.querySelectorAll(selector)].at(-1)?.getBoundingClientRect()
+          const approval = document.querySelector('#approval')?.getBoundingClientRect()
+
+          return last !== undefined && approval !== undefined && last.bottom <= approval.top
+        },
+        turnMark,
+        { timeout: 5_000 },
+      ),
+    )
+    yield* clickOn(page, '#approval #reject')
+    yield* Effect.promise(() => page.locator('#approval').waitFor({ state: 'detached', timeout: 30_000 }))
+  })
+
 describe('web: the boxes of cards checked in process', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -133,7 +199,12 @@ describe('web: the boxes of cards checked in process', () => {
             env: { NOTRECODE_WEB_ENABLE: 'project-checks' },
           })
           yield* notreCli(home, ['config', 'set', 'project-checks.checks', JSON.stringify(checks)])
-          yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['checks.run', 'questions.ask'] }])])
+          yield* notreCli(home, [
+            'config',
+            'set',
+            'agent-loop.agents',
+            JSON.stringify([{ id: 'default', tools: ['checks.run', 'questions.ask', 'demo.write'] }]),
+          ])
 
           const page = yield* open(desktop)
           const call = yield* door(page)
@@ -208,9 +279,12 @@ describe('web: the boxes of cards checked in process', () => {
           yield* staysInside(small, 'the open plan')
           yield* shoot(small, 'phone-light-02-steps.png')
 
+          yield* showThread(small, yield* created('threads.create', { title: 'Approval' }))
+          yield* approvalIsUnderOneThumb(small)
+
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Four cards at two sizes in one real browser session, with two turns.
+      // Five cards at two sizes in one real browser session, with four turns.
       180_000,
     )
   })

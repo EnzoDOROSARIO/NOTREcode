@@ -23,13 +23,13 @@ import {
  * The sizes and places of menus, sheets, a strip's `+` and the goal row, whose content is checked in the test process
  * (`slash-skills`, `inbox-popover`, `route-chip`, `new-thread-start`, `goals`, `tab-strip`, `picker-efforts`, `vcs-follow`,
  * `r51-agents`, `force-stop`, `vcs-thread-folder`, `phone-landing`, `new-thread-start-folder`, `sidebar-top`, `discover`,
- * `discover-index` and the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
+ * `discover-index`, `composer`, `thread-top-bar` and the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
  * them all. On a desk: the slash menu sits on the composer card, File opens the browser's picker, the inbox opens beside
  * the rail, a cut objective reads whole under the pointer, the graph's repository list opens under its field the `+`
  * ends its strip and the sidebar's head and column keep DSH's widths, open and folded. On a phone: the slash menu follows the card, the routes and the Where menu are sheets of 44 px rows, the
  * goal's actions and the toolkit's tabs are 44 px targets, a tap unfolds the objective and the graph fills the screen. On
  * both, every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, and a running
- * tool leaves the composer's row inside its card, and Discover fits its pane, where a press on a card's pitch opens it.
+ * tool leaves the composer's row inside its card with Stop on Send's seat, the agent chip is whole or its mark alone, and Discover fits its pane, where a press on a card's pitch opens it.
  */
 
 const menu = '[role="listbox"][aria-label="Mentions and commands"]'
@@ -153,9 +153,72 @@ const agentMenuKeepsItsHeight = (page: Page) =>
     yield* press(page, '[aria-label="Agent for this thread"]', 'Escape')
   })
 
+/** How far the composer's one right seat ends from its own bar: the context column makes the window no measure. */
+const seatInset = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('[data-part="composer-seat"]').evaluate(element => {
+      const bar = element.closest('[data-part="composer-bar"]')
+      if (bar === null) throw new Error('The seat is not inside the composer bar')
+      return bar.getBoundingClientRect().right - element.getBoundingClientRect().right
+    }),
+  )
+
+/** The thread's ⋯ opens its menu under itself. */
+const threadMenuHangsFromItsButton = (page: Page) =>
+  Effect.gen(function* () {
+    yield* clickOn(page, '#thread-menu')
+    yield* Effect.promise(() =>
+      page.waitForFunction(
+        () => {
+          const popup = document.querySelector('[data-tab-menu]')
+          const button = document.querySelector('#thread-menu')?.getBoundingClientRect()
+          if (popup === null || button === undefined || popup.closest('[style*="--anchor-width"]') === null) return false
+          const box = popup.getBoundingClientRect()
+          return box.top >= button.bottom - 1 && Math.abs(box.right - button.right) < 260
+        },
+        null,
+        { timeout: 10_000 },
+      ),
+    )
+    yield* Effect.promise(() => page.keyboard.press('Escape'))
+    yield* Effect.promise(() => page.locator('[data-tab-menu]').waitFor({ state: 'detached', timeout: 5_000 }))
+  })
+
+/**
+ * The agent chip's words are drawn whole on a desk, and left to its label on a phone, where its mark is a 44 px target:
+ * never cut to a stub (dogfood 2026-12-05: "All tools" read "Al").
+ */
+const agentChipIsWhole = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    // The row settles once the model chip names its model: the agent chip shares what is left.
+    yield* seeText(page, '#model-chip', 'default')
+    yield* seeAttached(page, 'button[data-meter="stats"]')
+    yield* seeVisible(page, '[data-thread-agent="default"] [data-thread-tools]:not([disabled]) [data-agent-glyph]')
+    const chip = yield* Effect.promise(() =>
+      page.getByRole('button', { name: 'Agent for this thread: Agent', exact: true }).evaluate(node => {
+        const words = node.querySelector('[data-part="tools-label"]')
+        const { width, height } = node.getBoundingClientRect()
+        return {
+          shown: (words?.getBoundingClientRect().width ?? 0) > 1,
+          // Words left to the label are moved out of the flow on purpose; words in the flow narrower than they are, cut.
+          cut: words instanceof HTMLElement && getComputedStyle(words).position !== 'absolute' && words.scrollWidth > words.clientWidth + 1,
+          least: Math.round(Math.min(width, height)),
+          tip: node.getAttribute('data-tip'),
+          text: words?.textContent,
+        }
+      }),
+    )
+    assert.isFalse(chip.cut, `${viewport.name}: the chip's words are not cut`)
+    assert.deepStrictEqual([chip.text, chip.tip], ['Agent', 'Agent'])
+    assert.strictEqual(chip.shown, viewport.name !== 'phone', 'a desk shows the words, a phone the mark alone')
+    if (viewport.name === 'phone') assert.isAtLeast(chip.least, 44, 'the mark is a 44 px target')
+  })
+
 /** A turn held open by a command, then stopped: its row stays in the card, and only a desk says Force stop in words. */
 const runningRowStaysInTheCard = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
+    yield* seeVisible(page, '[data-part="composer-seat"] button', 30_000)
+    const idle = yield* seatInset(page)
     yield* fill(page, '#message-draft', `Hang on ${viewport.name}`)
     yield* press(page, '#message-draft', 'Enter')
     yield* seeVisible(page, '[data-part="calls-head"][data-status="running"]', 60_000)
@@ -171,6 +234,14 @@ const runningRowStaysInTheCard = (page: Page, viewport: Viewport) =>
       }),
     )
     assert.deepStrictEqual(past, [], 'nothing passes the composer card’s edge')
+    if (viewport.name !== 'phone') {
+      assert.closeTo(yield* seatInset(page), idle, 1, 'Stop takes the seat Send held inside the composer')
+      // A keyboard has Alt+Enter to steer: the button of a touch screen is not drawn, and Stop waits for an empty draft.
+      yield* fill(page, '#message-draft', 'and more')
+      yield* seeVisible(page, '[data-part="composer-seat"] button[aria-label^="Queue for"]', 10_000)
+      for (const id of ['steer', 'interrupt']) assert.isFalse(yield* Effect.promise(() => page.locator(`#${id}`).isVisible()), `a desk hides ${id}`)
+      yield* fill(page, '#message-draft', '')
+    }
     yield* clickOn(page, '#interrupt[aria-label="Stop"]')
     const force = '#interrupt[aria-label="Force stop"]'
     yield* seeVisible(page, force, 30_000)
@@ -319,7 +390,7 @@ describe('web: the boxes of menus checked in process', () => {
             match: `Hang on ${name}`,
             toolCalls: [{ id: `${name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done` } }],
           })
-          const { open, invoke, pageErrors } = yield* openSession(
+          const { open, invoke, pageErrors, paths } = yield* openSession(
             JSON.stringify([{ match: 'One', text: ['First answer.'] }, hang(desktop.name), hang(phone.name)]),
             { devArgs: ['--project', project], lastFolder: '' },
           )
@@ -374,6 +445,9 @@ describe('web: the boxes of menus checked in process', () => {
 
           yield* Effect.promise(() => page.goto(answered))
           yield* seeText(page, '#messages', 'First answer.')
+          yield* agentChipIsWhole(page, desktop)
+          yield* paths.shoot(page, 'composer-chips/desktop.png')
+          yield* threadMenuHangsFromItsButton(page)
           yield* plusEndsTheStrip(page)
           yield* clickOn(page, `${strip} [data-wb-new-tab]`)
           yield* seeVisible(page, '[data-launcher]', 20_000)
@@ -407,6 +481,8 @@ describe('web: the boxes of menus checked in process', () => {
           assert.strictEqual(Math.round(where.x + where.width), phone.width, 'the Where sheet spans the phone')
 
           yield* Effect.promise(() => small.goto(answered))
+          yield* agentChipIsWhole(small, phone)
+          yield* paths.shoot(small, 'composer-chips/phone.png')
           yield* clickOn(small, '[data-route-sheet-trigger]')
           yield* isTall(small, '[data-route-sheet-row="0"]', 44)
           const sheet = yield* boxOf(small, '[data-route-sheet]')
@@ -465,7 +541,7 @@ describe('web: the boxes of menus checked in process', () => {
           yield* effortsAreWhole(yield* open(phone), 44)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Fifteen surfaces at two sizes in one real browser session, with one turn and two held ones.
+      // Eighteen surfaces at two sizes in one real browser session, with one turn and two held ones.
       240_000,
     )
   })
