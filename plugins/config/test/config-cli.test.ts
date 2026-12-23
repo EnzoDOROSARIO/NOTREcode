@@ -122,8 +122,9 @@ describe('notre config', () => {
           ],
         })
       }),
-    // Each of the ~20 commands boots a runtime (config, trust, SQLite) on a temp home; measured ~3 s together.
-    20_000,
+    // Each of the ~20 commands boots a runtime (config, trust, SQLite) on a temp home: 14-16 s alone on a fleet host
+    // (2026-12-23), over 20 s beside other jobs.
+    60_000,
   )
 
   /**
