@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/backlog": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
@@ -22,6 +23,7 @@
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workstream": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   }
 }

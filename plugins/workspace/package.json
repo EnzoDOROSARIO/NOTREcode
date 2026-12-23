@@ -62,6 +62,7 @@
     "@notrecode/processes": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   },
   "notrecode": {
