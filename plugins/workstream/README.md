@@ -69,7 +69,7 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.link`         | mutation | a thread works on these workstreams, phases, plans or items (several at once)                                   |
 | `workstream.unlink`       | mutation | removes links                                                                                                   |
 | `workstream.thread`       | query    | a thread's links; the context column's **Work** card reads it                                                   |
-| `workstream.asks.capture` | mutation | proposes asks from owner messages and annotations; `apply: true` appends them to the asks file                  |
+| `workstream.asks.capture` | mutation | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; `apply: true` appends them to the asks file |
 | `workstream.asks.export`  | mutation | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes         |
 | `workstream.asks.stale`   | query    | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`        |
 | `workstream.asks.get`     | query    | one ask with its answer message, commits and threads                                                            |

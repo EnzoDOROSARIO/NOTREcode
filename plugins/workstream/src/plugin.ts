@@ -258,7 +258,14 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: workstreamAsksCapture.id,
-      render: { _tag: 'Text', lines: [{ each: 'proposed', lines: ['{state} {text} ({seen})[[ dupe {dupe}]]'], empty: 'no new ask.' }] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          { each: 'proposed', lines: ['{state} {text} ({seen})[[ dupe {dupe}]]'], empty: 'no new ask.' },
+          { each: 'read.messages', lines: ['#{seq} {answered|yes:answered}{answered|no:not answered yet}: {label}'] },
+          '[[{read.more|unless:0} later messages not read]]',
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -388,6 +395,72 @@ const threadOf = Effect.fn('workstream thread resolve')(function* (input: { read
   const thread = (yield* CurrentInvocation).scope.thread
   if (thread !== undefined) return thread
   return yield* new WorkstreamFailure({ message: 'no thread given', hint: 'Pass --thread <id> (threadId); only a call made inside a thread defaults to it.' })
+})
+
+const TurnsAnswer = Schema.Struct({
+  turns: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, at: Schema.Int, label: Schema.String, preview: Schema.String })),
+})
+const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, parts: Schema.Array(Schema.Json) })) })
+/** The words of a message its reader sees: text meant for the agent only is not the person's. */
+const PersonText = Schema.Struct({ _tag: Schema.Literal('Text'), text: Schema.String, audience: Schema.optionalKey(Schema.Undefined) })
+/** What the person said about a passage they quoted; the passage itself is not their request. */
+const QuoteComment = Schema.Struct({ _tag: Schema.Literal('Extension'), kind: Schema.Literal('quote'), data: Schema.Struct({ comment: Schema.String }) })
+const decodeTurnsAnswer = Schema.decodeUnknownEffect(TurnsAnswer)
+const decodeMessagesAnswer = Schema.decodeUnknownEffect(MessagesAnswer)
+const decodePersonText = Schema.decodeUnknownOption(PersonText)
+const decodeQuoteComment = Schema.decodeUnknownOption(QuoteComment)
+
+/** How many messages of a person one capture reads from a thread. */
+const captureReads = 50
+
+const threadUnread = (thread: string) =>
+  new WorkstreamFailure({
+    message: `the messages of thread ${thread} could not be read`,
+    hint: 'Check the id with `notre threads list` and that the threads plugin is on, or pass the messages yourself (`messages: [{ seq, text }]`).',
+  })
+
+/**
+ * What a person wrote in a thread, for a capture that carries no messages: the turns name the messages a person opened
+ * (an agent's mail opens none) and whether something answered them, then each body is read alone, so a long thread costs
+ * its turn list and a few messages. Without a cursor, only the newest: older ones were read by the turns they opened.
+ */
+const personMessages = Effect.fn('workstream asks read thread')(function* (input: { readonly thread: string; readonly cursor?: number | undefined }) {
+  const kernel = yield* Kernel
+  const window = input.cursor === undefined ? { last: 1 } : { from: input.cursor + 1 }
+  const { turns } = yield* kernel
+    .invokeEncoded('threads.turns', { thread: input.thread, ...window })
+    .pipe(Effect.flatMap(decodeTurnsAnswer), Effect.mapError(() => threadUnread(input.thread)))
+  const chosen = turns.slice(0, captureReads)
+  const said = yield* Effect.forEach(
+    chosen,
+    turn =>
+      kernel.invokeEncoded('messages.list', { thread: input.thread, cursor: turn.seq - 1, limit: 1, view: 'text' }).pipe(
+        Effect.flatMap(decodeMessagesAnswer),
+        Effect.mapError(() => threadUnread(input.thread)),
+        Effect.map(page => {
+          const parts = page.messages.filter(message => message.id === turn.id).flatMap(message => message.parts)
+          return {
+            seq: turn.seq,
+            text: parts
+              .flatMap(part => Option.toArray(decodePersonText(part)))
+              .map(part => part.text)
+              .join('\n'),
+            comments: parts.flatMap(part => Option.toArray(decodeQuoteComment(part))).map(part => part.data.comment),
+          }
+        }),
+      ),
+    { concurrency: 4 },
+  )
+
+  return {
+    messages: said.map(({ seq, text }) => ({ seq, text })),
+    annotations: said.flatMap(({ seq, comments }) => comments.map(text => ({ seq, text, message: seq }))),
+    read: {
+      thread: input.thread,
+      messages: chosen.map(turn => ({ seq: turn.seq, at: turn.at, label: turn.label, answered: turn.preview !== '' })),
+      more: turns.length - chosen.length,
+    },
+  }
 })
 
 const workFiles = (sources: ReadonlyArray<{ readonly path: string; readonly text: string }>): ReadonlyArray<WorkFile> =>
@@ -1330,53 +1403,62 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const root = yield* rootOf(input.root)
-              const files = workFiles(yield* askSources(root))
-              const existing = files.flatMap(file => file.asks)
-              const result = proposeCaptures({ messages: input.messages, annotations: input.annotations ?? [], existing, cursor: input.cursor })
-              if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped }
-              const captured = input.path === undefined ? yield* capturedPath(root) : null
-              const target = input.path ?? captured ?? `${roots[0] ?? 'plans'}/work/asks.md`
-              const file = files.find(each => each.path === target)
-              if (file === undefined && captured === null)
-                return yield* new WorkstreamFailure({
-                  message: `no work file to capture into at ${target}`,
-                  hint: 'Seed `plans/work/asks.md` with front matter `work: workstream` and an `id:` (plans/work/work-hierarchy.md §3), or pass --path <work file>.',
-                })
-              const fs = yield* FileSystem.FileSystem
-              const path = yield* Path.Path
-              const fullPath = path.resolve(root, target)
-              const current = file === undefined ? capturedSeed(root) : yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
-              const ids = new Set(files.flatMap(each => each.asks.map(ask => ask.id)))
-              const fresh = result.proposed.filter(proposal => !ids.has(proposal.id))
-              if (fresh.length === 0) return { applied: true, proposed: [...result.proposed], written: [], skipped: result.skipped + result.proposed.length }
-              const lines = fresh.map(proposal =>
-                WorkstreamMarkdown.renderAsk({
-                  id: proposal.id,
-                  text: proposal.text,
-                  checked: false,
-                  state: proposal.state,
-                  seen: proposal.seen,
-                  answer: null,
-                  revs: [],
-                  owner: null,
-                  dupe: proposal.dupe,
-                  reason: proposal.reason,
-                  questions: [],
-                }),
-              )
-              const endsWithNewline = current.endsWith('\n')
-              const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
-              yield* fs.makeDirectory(path.dirname(fullPath), { recursive: true }).pipe(Effect.mapError(asksFileFailure))
-              yield* writeAskFile(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`)
+              // Read before the write lock is taken: a long thread must not hold up another session's capture.
+              const said = input.messages === undefined ? yield* personMessages({ thread: yield* threadOf({ threadId: input.thread }), cursor: input.cursor }) : null
+              const read = said === null ? {} : { read: said.read }
+              const messages = said?.messages ?? input.messages ?? []
+              const annotations = [...(said?.annotations ?? []), ...(input.annotations ?? [])]
 
-              return {
-                applied: true,
-                proposed: [...result.proposed],
-                written: fresh.map((proposal, index) => ({ id: proposal.id, path: target, line: firstLine + index })),
-                skipped: result.skipped + (result.proposed.length - fresh.length),
-              }
-            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks capture')),
+              return yield* Effect.gen(function* () {
+                const root = yield* rootOf(input.root)
+                const files = workFiles(yield* askSources(root))
+                const existing = files.flatMap(file => file.asks)
+                const result = proposeCaptures({ messages, annotations, existing, cursor: input.cursor })
+                if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped, ...read }
+                const captured = input.path === undefined ? yield* capturedPath(root) : null
+                const target = input.path ?? captured ?? `${roots[0] ?? 'plans'}/work/asks.md`
+                const file = files.find(each => each.path === target)
+                if (file === undefined && captured === null)
+                  return yield* new WorkstreamFailure({
+                    message: `no work file to capture into at ${target}`,
+                    hint: 'Seed `plans/work/asks.md` with front matter `work: workstream` and an `id:` (plans/work/work-hierarchy.md §3), or pass --path <work file>.',
+                  })
+                const fs = yield* FileSystem.FileSystem
+                const path = yield* Path.Path
+                const fullPath = path.resolve(root, target)
+                const current = file === undefined ? capturedSeed(root) : yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
+                const ids = new Set(files.flatMap(each => each.asks.map(ask => ask.id)))
+                const fresh = result.proposed.filter(proposal => !ids.has(proposal.id))
+                if (fresh.length === 0) return { applied: true, proposed: [...result.proposed], written: [], skipped: result.skipped + result.proposed.length, ...read }
+                const lines = fresh.map(proposal =>
+                  WorkstreamMarkdown.renderAsk({
+                    id: proposal.id,
+                    text: proposal.text,
+                    checked: false,
+                    state: proposal.state,
+                    seen: proposal.seen,
+                    answer: null,
+                    revs: [],
+                    owner: null,
+                    dupe: proposal.dupe,
+                    reason: proposal.reason,
+                    questions: [],
+                  }),
+                )
+                const endsWithNewline = current.endsWith('\n')
+                const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
+                yield* fs.makeDirectory(path.dirname(fullPath), { recursive: true }).pipe(Effect.mapError(asksFileFailure))
+                yield* writeAskFile(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`)
+
+                return {
+                  applied: true,
+                  proposed: [...result.proposed],
+                  written: fresh.map((proposal, index) => ({ id: proposal.id, path: target, line: firstLine + index })),
+                  skipped: result.skipped + (result.proposed.length - fresh.length),
+                  ...read,
+                }
+              }).pipe(askWriting)
+            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks capture')),
         }),
         contribute(workstreamAsksExport).impl({
           name: 'jj',

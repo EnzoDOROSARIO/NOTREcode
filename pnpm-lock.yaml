@@ -11749,6 +11749,9 @@ importers:
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -11764,6 +11767,9 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes

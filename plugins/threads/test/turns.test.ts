@@ -68,6 +68,9 @@ describe('threads.turns', () => {
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: '   ' }] }).pipe(withInvocation(alice))
       const blank = yield* turns(kernel, thread.id)
       assert.strictEqual(blank.turns.at(-1)?.label, 'User message')
+      // The newest turns alone, still oldest first, with the same rows a whole read gives them.
+      const newest = yield* kernel.invoke(threadsTurns, { thread: thread.id, last: 2 }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(newest.turns, blank.turns.slice(-2))
       // A long message is clipped where the rail stops reading it.
       yield* send(kernel, thread.id, 'w'.repeat(400))
       const clipped = yield* turns(kernel, thread.id)
@@ -122,24 +125,26 @@ describe('threads.turns', () => {
         },
       })
       yield* turns(kernel, thread.id).pipe(Effect.provideService(Tracer.Tracer, recording))
-      const [statement] = statements
-      assert.isString(statement)
+      yield* kernel.invoke(threadsTurns, { thread: thread.id, last: 1 }).pipe(withInvocation(alice), Effect.provideService(Tracer.Tracer, recording))
+      assert.strictEqual(statements.length, 2, 'the whole read and the newest turns')
       const sql = yield* SqlClient.SqlClient
-      const plan = yield* sql.unsafe<{ readonly id: number; readonly parent: number; readonly detail: string }>(
-        `EXPLAIN QUERY PLAN ${statement}`,
-        Array.from({ length: (statement ?? '').split('?').length - 1 }, () => 1),
-      )
-      // A subquery run for one turn may sort that turn's few values; anything held for the thread as a whole may not.
-      const perTurn = (id: number): boolean => {
-        const step = plan.find(row => row.id === id)
-        return step !== undefined && (step.detail.startsWith('CORRELATED') || perTurn(step.parent))
+      for (const statement of statements) {
+        const plan = yield* sql.unsafe<{ readonly id: number; readonly parent: number; readonly detail: string }>(
+          `EXPLAIN QUERY PLAN ${statement}`,
+          Array.from({ length: statement.split('?').length - 1 }, () => 1),
+        )
+        // A subquery run for one turn may sort that turn's few values; anything held for the thread as a whole may not.
+        const perTurn = (id: number): boolean => {
+          const step = plan.find(row => row.id === id)
+          return step !== undefined && (step.detail.startsWith('CORRELATED') || perTurn(step.parent))
+        }
+        const whole = plan.filter(step => /^(?:MATERIALIZE|USE TEMP B-TREE)/u.test(step.detail) && !perTurn(step.parent))
+        assert.deepStrictEqual(
+          whole.map(step => step.detail),
+          [],
+          plan.map(step => step.detail).join('\n'),
+        )
       }
-      const whole = plan.filter(step => /^(?:MATERIALIZE|USE TEMP B-TREE)/u.test(step.detail) && !perTurn(step.parent))
-      assert.deepStrictEqual(
-        whole.map(step => step.detail),
-        [],
-        plan.map(step => step.detail).join('\n'),
-      )
     }).pipe(Effect.provide(database)),
   )
 

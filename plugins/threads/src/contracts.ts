@@ -993,6 +993,9 @@ export const threadsTurns = defineOperation({
       description:
         'Only the turns whose message has this seq or a later one. Messages are only ever added, so a reader that holds the turns passes the seq of its newest one and reads that turn and what came after; omitted reads every turn.',
     }),
+    last: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+      description: 'Only the newest turns, this many, still oldest first: what a reader of the last thing a person said asks for in a long thread.',
+    }),
   }),
   output: Schema.Struct({ thread: Schema.String, turns: Schema.Array(TurnSummary) }),
   error: ReadError,

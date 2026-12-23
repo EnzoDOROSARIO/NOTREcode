@@ -1127,10 +1127,24 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
      * by each read). Only `asked`'s ids are held; each body is parsed where it is read, and the finished rows
      * are put in order here. The `LIKE`s skip parsing the JSON of the messages that carry no words or name no tool.
      */
-    listTurns: (input: { readonly thread: string; readonly from?: number | undefined }): Effect.Effect<ReadonlyArray<TurnSummary>, ThreadsStorageFailure> =>
-      sql`WITH asked AS (
+    listTurns: (input: {
+      readonly thread: string
+      readonly from?: number | undefined
+      readonly last?: number | undefined
+    }): Effect.Effect<ReadonlyArray<TurnSummary>, ThreadsStorageFailure> => {
+      const from = input.from ?? 0
+      // The newest turns are found by where the first of them starts, so the scan below stays in index order.
+      const first =
+        input.last === undefined
+          ? sql`${from}`
+          : sql`COALESCE((SELECT seq FROM messages
+              WHERE thread_id = ${input.thread} AND seq >= ${from} AND json_extract(author, '$.kind') = 'human'
+              ORDER BY seq DESC LIMIT 1 OFFSET ${input.last - 1}), ${from})`
+
+      return sql`WITH asked AS (
             SELECT id, seq, at, LEAD(seq, 1, ${Number.MAX_SAFE_INTEGER}) OVER (ORDER BY seq) AS until
-            FROM messages WHERE thread_id = ${input.thread} AND seq >= ${input.from ?? 0} AND json_extract(author, '$.kind') = 'human'
+            FROM messages
+            WHERE thread_id = ${input.thread} AND seq >= ${first} AND json_extract(author, '$.kind') = 'human'
           )
           SELECT asked.id AS id, asked.seq AS seq, asked.at AS at,
             (SELECT replace(replace(group_concat(json_extract(part.value, '$.text'), ' '), char(10), ' '), char(9), ' ')
@@ -1153,7 +1167,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.flatMap(decodeTurns),
         Effect.mapError(storageFailure),
         Effect.map(rows => rows.map(toTurn).sort((a, b) => a.seq - b.seq)),
-      ),
+      )
+    },
   }
 }
 

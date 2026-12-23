@@ -456,6 +456,20 @@ const CaptureView = Schema.Struct({
   proposed: Schema.Array(CaptureProposal),
   written: Schema.Array(Schema.Struct({ id: WorkId, path: Schema.String, line: Schema.Int })),
   skipped: Schema.Int,
+  read: Schema.optionalKey(
+    Schema.Struct({
+      thread: Schema.String,
+      messages: Schema.Array(
+        Schema.Struct({
+          seq: Schema.Int,
+          at: Schema.Int,
+          label: Schema.String.annotate({ description: "The start of the person's words, in one line." }),
+          answered: Schema.Boolean.annotate({ description: 'Whether the agent wrote anything after it, before the next message of a person.' }),
+        }),
+      ),
+      more: Schema.Int.annotate({ description: 'Later messages of the person left unread: call again with `cursor` set to the last `seq` listed.' }),
+    }).annotate({ description: 'The messages of a person read from the thread; absent when the call carried `messages`.' }),
+  ),
 })
 
 export const workstreamAsksClose = defineOperation({
@@ -520,12 +534,19 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from the owner's messages and annotations: one per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
-    messages: Schema.Array(CaptureMessage).check(Schema.isMaxLength(2_000)),
+    messages: Schema.optionalKey(
+      Schema.Array(CaptureMessage)
+        .check(Schema.isMaxLength(2_000))
+        .annotate({ description: 'Messages to read instead of the thread; leave it out to have the thread read for you.' }),
+    ),
+    thread: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The thread to read when `messages` is absent; default the calling thread.' }),
+    ),
     annotations: Schema.optionalKey(Schema.Array(CaptureAnnotation).check(Schema.isMaxLength(2_000))),
-    cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'Only messages and annotations after this sequence are proposed.' })),
+    cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'Only messages and annotations after this sequence are proposed; without it, a thread read takes only the newest message of a person.' })),
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the proposals into the asks file; without it, nothing changes.' })),
     path: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1)).annotate({

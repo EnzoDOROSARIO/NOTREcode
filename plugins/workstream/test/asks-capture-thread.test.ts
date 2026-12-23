@@ -1,0 +1,109 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { threadsPlugin } from '@notrecode/threads'
+import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, FileSystem, Path } from 'effect'
+import { workstreamAsksCapture } from '../src/contracts.ts'
+import { workstreamPlugin } from '../src/plugin.ts'
+
+/**
+ * `workstream.asks.capture` without `messages` reads the thread itself, against the real threads plugin: the words and
+ * the comments a person sent, never an agent's mail or the passage they quoted, and whether each message was answered.
+ */
+
+const database = temporaryDatabase('capture-thread.db')
+const alice = human('alice')
+const agent: Invocation = {
+  participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
+  scope: {},
+  correlationId: 'corr-run',
+}
+const asks = ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', ''].join('\n')
+const said = (text: string): MessagePart => ({ _tag: 'Text', text })
+
+const setup = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped()
+  const file = path.join(root, 'plans', 'work', 'asks.md')
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+  yield* fs.writeFileString(file, asks)
+  const kernel = yield* makeKernelWithBus([threadsPlugin, workstreamPlugin()])
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'Asks' }).pipe(withInvocation(alice))
+  const post = (parts: ReadonlyArray<MessagePart>, as: Invocation) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(as))
+
+  return { kernel, root, file, thread: thread.id, post }
+})
+
+describe('workstream.asks.capture from a thread', () => {
+  it.effect('records the newest message of a person in one call from inside the thread', () =>
+    Effect.gen(function* () {
+      const { kernel, root, file, thread, post } = yield* setup
+      yield* post([said('Rename the save button to Keep')], alice)
+      yield* post([said('Renamed it.')], agent)
+      const newest = yield* post(
+        [
+          said('Show the landing queue in the sidebar'),
+          { _tag: 'Text', audience: 'agent', text: 'Context a plugin added for the agent' },
+          { _tag: 'Extension', kind: 'quote', data: { text: 'The passage they selected', comment: 'This border is too heavy', messageId: '' } },
+        ],
+        alice,
+      )
+      yield* post([said('Please review my change when you can')], { ...agent, participant: { id: 'lead', kind: 'mcp' } })
+
+      const view = yield* kernel
+        .invoke(workstreamAsksCapture, { root, apply: true })
+        .pipe(withInvocation({ ...agent, scope: { thread } }))
+      const seen = `#${String(newest.seq)}`
+      assert.deepStrictEqual(
+        view.proposed.map(proposal => [proposal.text, proposal.seen]),
+        [
+          ['This border is too heavy', seen],
+          ['Show the landing queue in the sidebar', seen],
+        ],
+      )
+      assert.strictEqual(view.written.length, 2)
+      const fs = yield* FileSystem.FileSystem
+      assert.include(yield* fs.readFileString(file), 'Show the landing queue in the sidebar')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  it.effect('reads every message after the cursor and says which were answered', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* setup
+      const first = yield* post([said('Rename the save button to Keep')], alice)
+      const second = yield* post([said('Make the thread list denser')], alice)
+      yield* post([said('The list is denser now.')], agent)
+      const third = yield* post([said('Add a filter for archived threads')], alice)
+
+      const view = yield* kernel.invoke(workstreamAsksCapture, { root, thread, cursor: first.seq }).pipe(withInvocation(alice))
+      assert.strictEqual(view.applied, false)
+      assert.deepStrictEqual(
+        view.read?.messages.map(message => [message.seq, message.answered]),
+        [
+          [second.seq, true],
+          [third.seq, false],
+        ],
+      )
+      assert.strictEqual(view.read?.more, 0)
+      assert.deepStrictEqual(
+        view.proposed.map(proposal => proposal.text),
+        ['Make the thread list denser', 'Add a filter for archived threads'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  it.effect('names the way out when no thread can be read', () =>
+    Effect.gen(function* () {
+      const { kernel, root } = yield* setup
+      const outside = yield* Effect.flip(kernel.invoke(workstreamAsksCapture, { root }).pipe(withInvocation(alice)))
+      assert.include(String(outside.message), 'no thread given')
+      const unknown = yield* Effect.flip(kernel.invoke(workstreamAsksCapture, { root, thread: 'missing' }).pipe(withInvocation(alice)))
+      assert.include(String(unknown.message), 'could not be read')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+})
