@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
@@ -22,7 +23,7 @@ import {
   workspacesStackDrop,
   workspacesStackLand,
 } from '@notrecode/workspace/contracts'
-import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -273,6 +274,12 @@ const cancelRequestedNote = 'cancel requested: the running landing applies it at
 const waitForServe =
   'queued: a one-shot command does not pump the queue, so the landing starts when this installation’s long-lived runtime picks it up — start it with `notre serve`, then follow the entry with `notre integrations list`.'
 
+/**
+ * A target another process queued an entry on. A one-shot command records its entry and exits, so the runtime that pumps
+ * learns of it here instead of at its next restart. Only the target travels: the pump reads the entry from the store.
+ */
+const queuedTopic = EventTopic.make({ name: 'integrations.queued', schema: Schema.Struct({ target: Schema.String }) })
+
 const flakyText = (entry: IntegrationEntry, flaky: ReadonlyArray<string>) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} landed with a flake: ${flaky.join(', ')} failed in the batch and passed alone. Read the receipt with \`notre checks get\` if it fails again.`
 
@@ -342,6 +349,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const handle = yield* KernelHandle
       const forkScope = yield* Effect.scope
       const paused = settings.paused === true
+      // A host without a bus (a worker) shares its queue with no other process.
+      const bus = Option.getOrUndefined(yield* Effect.serviceOption(EventBus))
       // A one-shot boot submits and returns: a pump forked into it would die with the process and leave its target
       // claimed, so `notre serve` (or any long-lived runtime) is the only host that pumps. A property of the host, never
       // a setting: a setting cannot turn a durable pump into a fork scoped to a one-shot process.
@@ -804,6 +813,26 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next batch`, cause)),
         )
 
+      /** Starts the pump of every target that has a queued entry; a target another pump holds is left to it. */
+      const drainQueued = (kernel: KernelShape) =>
+        Effect.flatMap(store.targetsWithQueued(), targets =>
+          Effect.forEach(targets, target => Effect.forkIn(drain(kernel, target), forkScope), { discard: true }),
+        )
+
+      /** Pumps what one-shot commands queue while this runtime lives. */
+      const pumpQueuedElsewhere = (kernel: KernelShape, events: EventBusShape) =>
+        Effect.gen(function* () {
+          const queued = yield* events.subscribe(queuedTopic)
+          yield* queued.pipe(
+            Stream.runForEach(() =>
+              drainQueued(kernel).pipe(
+                Effect.catchCause(cause => Effect.logWarning('integration queue: an entry another process queued did not start', cause)),
+              ),
+            ),
+            Effect.forkIn(forkScope),
+          )
+        }).pipe(Scope.provide(forkScope))
+
       /** The states a batch run is still in flight in: anything else is terminal and has an output to read. */
       const inFlight = (state: RunSummary['state']) => ['queued', 'running', 'waiting', 'waitingApproval', 'paused'].includes(state)
 
@@ -1127,7 +1156,10 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           yield* PubSub.publish(changes, entry)
           // A one-shot boot records the entry and stops there: a pump forked into it would die with the process and leave
           // this target claimed, so it names the host that pumps instead of starting one.
-          if (submitOnly) return entry
+          if (submitOnly) {
+            if (bus !== undefined) yield* bus.publish(queuedTopic, { target: entry.target })
+            return entry
+          }
           // `runs.start` drives synchronously: never on the caller's fiber, or a one-shot CLI would exit before the landing.
           yield* Effect.forkIn(drain(kernel, entry.target), forkScope)
 
@@ -1358,7 +1390,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               // The claims whose entries all settled are released here, after the recovery: releasing first is what held
               // a target whose dead landing had not been settled yet, so the entry queued behind it never started.
               yield* store.releaseStale()
-              yield* Effect.forEach(yield* store.targetsWithQueued(), target => Effect.forkIn(drain(kernel, target), forkScope), { discard: true })
+              // Subscribed before the read below, so an entry another process queues in between is pumped by one or the other.
+              if (bus !== undefined) yield* pumpQueuedElsewhere(kernel, bus)
+              yield* drainQueued(kernel)
               const fleet = landingDeps.fleet
               if (fleet !== undefined)
                 yield* Effect.forkIn(

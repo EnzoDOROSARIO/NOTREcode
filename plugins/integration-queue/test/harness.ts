@@ -1,8 +1,10 @@
+import { layerSqlite } from '@notrecode/events-bus'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -104,15 +106,17 @@ export const boot = (
     readonly inbox?: boolean | undefined
     /** Load the mcp event seam (`events.watch`/`recent`/`publish` on one hub), to prove a parked entry publishes. */
     readonly events?: boolean | undefined
+    /** Put the event bus in the database file, as every process of one home does: two boots on `filename` then hear each other. */
+    readonly sharedBus?: boolean | undefined
   } & IntegrationQueueOptions,
 ) =>
   Effect.gen(function* () {
     const command = yield* executable('jj')
     const git = yield* executable('git')
-    const { filename, declared, checksCrash, messagesFail, inbox, events, ...options } = input
+    const { filename, declared, checksCrash, messagesFail, inbox, events, sharedBus, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
     const services = yield* Layer.build(SqlitePlatform.node({ filename }))
-    return yield* makeKernelWithBus([
+    const plugins = [
       runsPlugin(),
       threadsPlugin,
       workspacePlugin({ command, git: { command: git }, environment: gitEnvironment }),
@@ -123,7 +127,11 @@ export const boot = (
       ...(inbox === true ? [makeInboxPlugin({ notificationKinds: [...queueNotificationKinds] })] : []),
       ...(events === true ? [eventHubPlugin()] : []),
       integrationQueuePlugin(options),
-    ]).pipe(Effect.provideContext(services))
+    ]
+    if (sharedBus !== true) return yield* makeKernelWithBus(plugins).pipe(Effect.provideContext(services))
+    const shared = yield* Layer.build(Layer.provide(layerSqlite({ probeIntervalMs: 5 }), Layer.succeedContext(services)))
+
+    return yield* makeKernel(plugins).pipe(Effect.provideContext(shared), Effect.provideContext(services))
   })
 
 /** Every span an effect tree starts, by name: a fiber forked from it inherits the tracer, so a pump's own spans show. */

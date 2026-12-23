@@ -80,7 +80,7 @@ describe('day in the life', () => {
             // so `notre inbox`) runs as the installation's own human (`local`). An installation budget's alert goes to both,
             // so the CLI sees what a token participant spent.
             tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
-            expose: ['@default', '@admin', 'agent.run', 'agent.events', 'agent.children'],
+            expose: ['@default', '@admin', 'agent.run', 'agent.events', 'agent.children', 'integrations.watch'],
           },
           plugins: {
             builtin: {
@@ -142,6 +142,9 @@ describe('day in the life', () => {
         const review = text(reviews[0], 'id')
         const accepted = yield* notreJson('review', 'accept', review, '--integrate')
         assert.include(JSON.stringify(accepted), 'accepted')
+        // Accepting queues the landing; `notre serve` lands it.
+        const landing = yield* landedOf(client, thread)
+        assert.strictEqual(landing.status, 'landed', JSON.stringify({ landing, accepted }))
         const onMain = yield* Effect.flatMap(run('jj', ['file', 'show', '-r', 'main', 'notes.txt'], { cwd: project, env: jjEnvironment }), ran =>
           succeeded(ran, 'jj file show'),
         )
@@ -201,6 +204,19 @@ describe('day in the life', () => {
     120_000,
   )
 })
+
+const Landing = Schema.Struct({ status: Schema.String, note: Schema.NullOr(Schema.String) })
+const decodeLanding = Schema.decodeUnknownSync(Landing)
+
+/** Waits on `integrations.watch` (no polling) until the landing queued for `thread` settles. */
+const landedOf = (client: Awaited<ReturnType<typeof connect>>, thread: string) =>
+  Effect.promise(async () => {
+    for await (const event of client.stream('integrations.watch', { thread })) {
+      const landing = decodeLanding(event)
+      if (landing.status !== 'queued' && landing.status !== 'running') return landing
+    }
+    return { status: 'the watch ended before the landing settled', note: null }
+  }).pipe(Effect.timeout('30 seconds'))
 
 /** Waits on `messages.watch` (no polling) until an agent message on `thread` contains `needle`. */
 const waitForAgentText = (client: Awaited<ReturnType<typeof connect>>, thread: string, needle: string) =>
