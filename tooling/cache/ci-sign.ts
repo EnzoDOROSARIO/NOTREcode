@@ -90,7 +90,7 @@ const program = Effect.gen(function* () {
       cause =>
         new CiSignFailure({
           message: `the CI signing key could not sign: ${cause.message}`,
-          hint: 'Regenerate the key with `node tooling/cache/main.ts keygen --name <ci> --write`, replace the CI secret and the committed public key in the same commit.',
+          hint: 'Regenerate the key with `node tooling/cache/main.ts keygen --name <ci> --replace`, replace the CI secret and the committed public key in the same commit.',
         }),
     ),
   )

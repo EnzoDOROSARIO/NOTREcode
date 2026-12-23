@@ -11,7 +11,7 @@ node tooling/cache/main.ts run typecheck lint regen-check   # one JSON line per 
 node tooling/cache/main.ts vitest [--project unit] [filter…] # per test file: only the files without a cached pass run
 node tooling/cache/main.ts vitest --plan [filter…]          # name the files that would run, and run nothing
 node tooling/cache/main.ts key typecheck                    # one key per typecheck unit
-node tooling/cache/main.ts keygen                           # a new Ed25519 seed (secret) and its public key
+node tooling/cache/main.ts keygen                           # a new Ed25519 seed (secret) and its public key; an existing key needs --replace
 node tooling/cache/main.ts audit --since 24h                # rerun what the store served today and report a disagreement
 ```
 

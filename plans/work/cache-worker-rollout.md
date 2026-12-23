@@ -216,7 +216,7 @@ unreadable or not a receipt. What it refuses:
 - **Revoke** by landing a commit that removes the key from `tooling/cache/trusted-keys.json`. Every reader in `signed`
   trust stops counting that key's entries at once, everywhere, without touching the stored entries. Delete the 0600 key
   file on the worker afterwards; nothing it signed counts any more.
-- **Rotate** is revoke plus enrol in the same reviewed commit, with the new `keygen --write` on the worker first. A worker
+- **Rotate** is revoke plus enrol in the same reviewed commit, with the new `keygen --replace` on the worker first. A worker
   must not run between the two states: its new key is not yet trusted, so it earns passes nobody accepts.
 - **A lost worker** is revoked the same way; its local store is disposable, and its signed entries simply stop counting.
 - **A leaked token** is rotated on the coordinator (`wrangler secret put` again, or `notre secrets set` + `notre serve`

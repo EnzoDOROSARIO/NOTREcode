@@ -63,9 +63,14 @@ if want signer; then
 root=$(cd "$(dirname "$LG")/../.." && pwd)
 note=$(cd "$root" && env -u NOTRECODE_CACHE_SIGNER_FILE NOTRECODE_CACHE_DIR="$T/no-key" LAND_SOURCE_ONLY=1 bash -c '. "$1"; eval "$QUICK"; cache_note' _ "$LG" 9>&-)
 check "a lander with no key says its cache cannot hit" '[ "$note" = "; cache unsigned, no hit possible" ]'
-(cd "$root" && NOTRECODE_CACHE_DIR="$T/own-key" node tooling/cache/main.ts keygen --name stub-host >/dev/null)
+# A gate exports the lander's cache settings to this test: the key the lander signs with must stay as it is.
+export NOTRECODE_CACHE_SIGNER_FILE=$T/lander-key.json; echo "the lander own" >"$NOTRECODE_CACHE_SIGNER_FILE"
+refused=$(cd "$root" && node tooling/cache/main.ts keygen --name stub-host 2>&1); code=$?
+check "keygen refuses to replace a key and names the flag that does" '[ "$code" = 8 ] && echo "$refused" | grep -q -- "keygen --replace"'
+(cd "$root" && env -u NOTRECODE_CACHE_SIGNER_FILE NOTRECODE_CACHE_DIR="$T/own-key" node tooling/cache/main.ts keygen --name stub-host >/dev/null)
 note=$(cd "$root" && env -u NOTRECODE_CACHE_SIGNER_FILE NOTRECODE_CACHE_DIR="$T/own-key" LAND_SOURCE_ONLY=1 bash -c '. "$1"; eval "$QUICK"; cache_note' _ "$LG" 9>&-)
 check "a key trusted-keys.json does not list is named" '[ "$note" = "; cache signer stub-host untrusted, no hit possible" ]'
+check "the lander's own key is left alone" '[ "$(cat "$NOTRECODE_CACHE_SIGNER_FILE")" = "the lander own" ]'
 note=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; eval "$QUICK"; CACHE=false; cache_note' _ "$LG" 9>&-)
 check "a gated tree whose cache has no signer command adds nothing" '[ -z "$note" ]'
 fi

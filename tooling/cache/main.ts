@@ -36,9 +36,10 @@ const usage = `node tooling/cache/main.ts <command>
                                 each task whose fresh verdict disagrees with the stored one (exit 1); --drop also
                                 deletes those entries from every store
   key <task>                    print a task's key and input count (typecheck: one key per unit)
-  keygen [--name <machine>] [--print-seed]
+  keygen [--name <machine>] [--replace] [--print-seed]
                                 make this machine an Ed25519 key, kept 0600 under the local store; prints only the public
-                                half to enrol in tooling/cache/trusted-keys.json (--print-seed: print the seed instead, for
+                                half to enrol in tooling/cache/trusted-keys.json. Refuses when the file already holds a
+                                key: --replace destroys that key (--print-seed: print the seed instead, for
                                 a CI runner's secret store, and write nothing)
   enroll [--name <machine>] [--write]
                                 add this machine's public key to trusted-keys.json (--write edits the file, then commit it)
@@ -291,7 +292,7 @@ const program = Effect.gen(function* () {
         return
       }
       // By default the seed stays in the 0600 file this writes; stdout gets the public half and the path.
-      yield* writeSignerFile({ file: files.signer, signer: generated })
+      yield* writeSignerFile({ file: files.signer, signer: generated, replace: rest.includes('--replace') })
       yield* report({ name: generated.name, publicKey: generated.publicKey, file: files.signer })
       return
     }
@@ -327,7 +328,7 @@ program.pipe(
       yield* (yield* Host).setExitCode(8)
     }),
   ),
-  Effect.catchTag('SignerFileInvalid', error =>
+  Effect.catchTag(['SignerFileInvalid', 'SignerFileExists'], error =>
     Effect.gen(function* () {
       yield* Console.error(`${error.message}\n${error.hint}`)
       yield* (yield* Host).setExitCode(8)

@@ -38,6 +38,14 @@ describe('per-machine signing keys', () => {
       const read = Option.getOrThrow(yield* readSignerFile(file))
       assert.deepStrictEqual(read, generated, 'the key round-trips through its file')
 
+      const second = yield* generateMachineKey({ name: 'another' })
+      const kept = yield* Effect.flip(writeSignerFile({ file, signer: second }))
+      assert.include('hint' in kept ? kept.hint : '', '--replace', 'the refusal names the flag')
+      assert.deepStrictEqual(Option.getOrThrow(yield* readSignerFile(file)), generated, 'the key already there is untouched')
+      assert.deepStrictEqual(yield* fs.readDirectory(directory), ['signer.json'], 'and no other seed is left beside it')
+      yield* writeSignerFile({ file, signer: second, replace: true })
+      assert.deepStrictEqual(Option.getOrThrow(yield* readSignerFile(file)), second)
+
       const empty: TrustedKeys = { keys: [] }
       const first = enrollKey({ trusted: empty, name: read.name, publicKey: read.publicKey })
       assert.isTrue('changed' in first && first.changed)

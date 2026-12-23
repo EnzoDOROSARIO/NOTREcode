@@ -42,6 +42,12 @@ class SignerFileInvalid extends Schema.TaggedError<SignerFileInvalid>()('SignerF
   hint: Schema.String,
 }) {}
 
+class SignerFileExists extends Schema.TaggedError<SignerFileExists>()('SignerFileExists', {
+  file: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The key this machine already holds, or `None` when it has to generate one first. */
 export const readSignerFile = Effect.fn('signer file read')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
@@ -53,7 +59,7 @@ export const readSignerFile = Effect.fn('signer file read')(function* (file: str
         new SignerFileInvalid({
           file,
           message: `the signing key file does not decode: ${error.message}`,
-          hint: `Regenerate it with \`node tooling/cache/main.ts keygen --name <machine> --write\` and re-enrol the public key; check that no secret value was pasted into a config file.`,
+          hint: `Regenerate it with \`node tooling/cache/main.ts keygen --name <machine> --replace\` and re-enrol the public key; check that no secret value was pasted into a config file.`,
         }),
     ),
   )
@@ -63,16 +69,35 @@ export const readSignerFile = Effect.fn('signer file read')(function* (file: str
 
 /**
  * Writes this machine's key 0600 (owner read/write only), through a temporary file and a rename so a crash never leaves
- * half a key at the path. Overwrites: a key that is lost or suspected leaked is regenerated, and the old public key is
- * removed from `trusted-keys.json` by a commit.
+ * half a key at the path. A key already there stays unless `replace` says otherwise: its seed exists nowhere else, and
+ * without it no pass this machine signs counts until a commit enrols a new key. A key suspected leaked is replaced, and
+ * the old public key is removed from `trusted-keys.json` by a commit.
  */
-export const writeSignerFile = Effect.fn('signer file write')(function* (input: { readonly file: string; readonly signer: SignerFile }) {
+export const writeSignerFile = Effect.fn('signer file write')(function* (input: {
+  readonly file: string
+  readonly signer: SignerFile
+  readonly replace?: boolean | undefined
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
   const temporary = `${input.file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
   yield* fs.writeFileString(temporary, `${encodeSignerFile(input.signer)}\n`, { mode: 0o600 })
-  yield* fs.rename(temporary, input.file)
+  if (input.replace === true) yield* fs.rename(temporary, input.file)
+  else
+    // A link, unlike a rename, fails when the path is taken: two runs at once cannot replace each other's key either.
+    yield* fs.link(temporary, input.file).pipe(
+      Effect.catchReason('PlatformError', 'AlreadyExists', () =>
+        Effect.fail(
+          new SignerFileExists({
+            file: input.file,
+            message: `${input.file} already holds a signing key: nothing was changed`,
+            hint: 'Move NOTRECODE_CACHE_SIGNER_FILE to make a key elsewhere. `keygen --replace` destroys this one: passes signed after it count only once the new key is enrolled.',
+          }),
+        ),
+      ),
+      Effect.ensuring(Effect.ignore(fs.remove(temporary))),
+    )
 
   return input.file
 })
