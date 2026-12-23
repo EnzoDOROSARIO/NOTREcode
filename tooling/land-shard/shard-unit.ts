@@ -76,9 +76,9 @@ const promotion =
   '; command -v chrt >/dev/null && (s=$$; while kill -0 $s; do for p in $(ps -o pid= -s $s); do for t in /proc/$p/task/*; do chrt -o -p 0 ${t##*/}; renice -n 0 -p ${t##*/}; done; done; sleep 5; done) >/dev/null 2>&1 </dev/null & true'
 
 const probeCommand = (remotePath: string) =>
-  'echo $(cut -d" " -f1 /proc/loadavg) ' +
-  '$(awk "/MemAvailable/{print int(\\$2/1048576)}" /proc/meminfo) ' +
-  '$(ps -eLo cls=,stat= | awk "\\$1 == \\"IDL\\" && \\$2 ~ /^R/ {n++} END {print n+0}") ' +
+  `echo ${HostCommands.load} ` +
+  `${HostCommands.memory} ` +
+  '$(ps -eLo cls=,stat= 2>/dev/null | awk "\\$1 == \\"IDL\\" && \\$2 ~ /^R/ {n++} END {print n+0}") ' +
   // 1 while the host runs its own landing gate (land-git.sh holds /tmp/land-git.lock with a live pid).
   '$(kill -0 $(cat /tmp/land-git.lock/pid 2>/dev/null) 2>/dev/null && echo 1 || echo 0) ' +
   `$(${HostCommands.probe(remotePath)})`

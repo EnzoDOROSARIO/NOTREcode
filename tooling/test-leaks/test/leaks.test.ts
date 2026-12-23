@@ -261,6 +261,21 @@ describe('test-leak scan', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('counts a root the run can neither list nor write as empty, and fails on one it can write but not list', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const closed = yield* fs.makeTempDirectoryScoped({ prefix: 'closed-root-' })
+      const hidden = yield* fs.makeTempDirectoryScoped({ prefix: 'hidden-root-' })
+      yield* Effect.acquireRelease(Effect.all([fs.chmod(closed, 0o000), fs.chmod(hidden, 0o300)]), () =>
+        Effect.all([fs.chmod(closed, 0o700), fs.chmod(hidden, 0o700)]).pipe(Effect.ignore),
+      )
+
+      assert.deepStrictEqual(yield* TestLeaks.namesIn(closed), [])
+      const refused = yield* TestLeaks.namesIn(hidden).pipe(Effect.flip)
+      assert.include(refused.message, `could not list the temporary root ${hidden}`)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it('names every leftover directory with its test, and a recovery for exactly the ones that stay', () => {
     const inRoot = { path: '/tmp/mtr-abc/notrecode-cli-a', holds: ['home', 'project'], madeBy: ['apps/cli/test/a.test.ts'] }
     const outside = { path: '/tmp/notrecode-cli-b', holds: [], madeBy: ['1', '2', '3', '4', '5', '6', '7'] }

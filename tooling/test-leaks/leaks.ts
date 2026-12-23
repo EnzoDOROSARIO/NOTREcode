@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Result, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host/host'
 
@@ -388,8 +388,32 @@ export class TestLeaks {
   static readonly prefixSources = prefixSourcesOf
 
   /**
+   * The names directly under one temporary root. A root this run can neither list nor create anything in (a host whose
+   * sandbox keeps test runs to one folder) holds nothing of the run, so it counts as empty. One it can write but not list
+   * could hide a leftover, and fails the scan.
+   */
+  static readonly namesIn = Effect.fn('test-leaks names in root')(function* (root: string) {
+    const fs = yield* FileSystem.FileSystem
+
+    return yield* fs.readDirectory(root).pipe(
+      Effect.map(names => names.map((name): TemporaryEntry => ({ root, name }))),
+      Effect.catch(error =>
+        Effect.gen(function* () {
+          const probe = yield* fs.makeTempDirectory({ directory: root, prefix: 'notrecode-test-leaks-' }).pipe(Effect.result)
+          if (Result.isFailure(probe) && probe.failure.reason._tag === 'PermissionDenied') return []
+          if (Result.isSuccess(probe)) yield* fs.remove(probe.success, { recursive: true, force: true }).pipe(Effect.ignore)
+          return yield* new TestLeakScanFailed({
+            message: `could not list the temporary root ${root}: ${error.message}`,
+            hint: 'A run whose leftover directories the check cannot see is not a pass: fix that directory permission and re-run.',
+          })
+        }),
+      ),
+    )
+  })
+
+  /**
    * Every name directly under a temporary root, whoever made it: listing is cheap, while telling a test home apart reads
-   * every harness source. An unreadable root fails the scan instead of hiding what it holds.
+   * every harness source. A root the run can write but not read fails the scan instead of hiding what it holds.
    */
   static readonly entries = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -400,21 +424,7 @@ export class TestLeaks {
         message: `none of the temporary roots exists (${roots.join(', ')})`,
         hint: 'Without a temporary root the leak check has nothing to scan, so it must not pass: check TMPDIR on this machine.',
       })
-    const listed = yield* Effect.forEach(
-      existing,
-      root =>
-        fs.readDirectory(root).pipe(
-          Effect.mapError(
-            error =>
-              new TestLeakScanFailed({
-                message: `could not list the temporary root ${root}: ${error.message}`,
-                hint: 'A run whose leftover directories the check cannot see is not a pass: fix that directory permission and re-run.',
-              }),
-          ),
-          Effect.map(names => names.map((name): TemporaryEntry => ({ root, name }))),
-        ),
-      { concurrency: 4 },
-    )
+    const listed = yield* Effect.forEach(existing, TestLeaks.namesIn, { concurrency: 4 })
 
     return { roots, entries: listed.flat() }
   })

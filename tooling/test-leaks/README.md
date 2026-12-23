@@ -21,7 +21,8 @@ of leak is named instead of accumulating.
 4. It fails the run with every pid and path, why it matters, and the exact recovery: `ps -p <pid> -o command=` then
    `kill <pid>` for the pids you started. For each directory it names what it holds and the test files that make one,
    those this run ran first. It never signals a process, deletes nothing but the run's own root, and fails closed when
-   `ps`, a temp root or a harness source cannot be read.
+   `ps`, a temp root or a harness source cannot be read. A temp root the run can neither read nor write (a host whose
+   sandbox keeps test runs to one folder) holds nothing of the run and counts as empty.
    A run of several projects is judged once, by the last teardown: vitest tears projects down in an order of its own, and an
    earlier one still sees the folder another project's setup made and has not removed yet.
 5. It removes the run's own temporary root (below), however the run ended.

@@ -8,6 +8,12 @@ const names = ['bun', 'git', 'jq']
 
 const mark = 'lacks='
 
+/** The one-minute load and the free memory in GiB, on Linux and on a Mac (no `/proc` there; `LC_ALL`: a French Mac says 9,5). */
+const load = `$(cut -d" " -f1 /proc/loadavg 2>/dev/null || LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}')`
+const memory =
+  `$(if [ -r /proc/meminfo ]; then awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo; else ` +
+  `vm_stat | awk '/page size of/{size=$8} /^Pages (free|inactive|speculative)/{pages+=$NF} END{print int(pages*size/1073741824)}'; fi)`
+
 /** Prints one word, `lacks=` and each missing command followed by a comma. `path` goes before the shell's own PATH. */
 const probe = (path = '') =>
   `${path === '' ? '' : `export PATH="${path}":$PATH; `}printf ${mark}; for c in ${names.join(' ')}; do command -v $c >/dev/null 2>&1 || printf %s, $c; done`
@@ -32,4 +38,4 @@ const note = (input: { readonly missing: Readonly<Record<string, ReadonlyArray<s
   return named.length === 0 ? '' : `; missing commands: ${named.join(', ')}`
 }
 
-export const HostCommands = { names, note, probe, read }
+export const HostCommands = { load, memory, names, note, probe, read }
