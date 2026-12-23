@@ -578,6 +578,8 @@ const styles = {
   badgeWarning: css.class(badge, { color: 'warning-ink' }),
   badgeAccent: css.class(badge, { color: 'accent-ink' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  usage: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  usageCode: css.class({ ...mono, color: 'fg' }),
   meters: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
@@ -1339,6 +1341,19 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         )
     }
 
+    /** What a connected machine gets: most work stays here, so without this line an idle machine reads as a broken one. */
+    const usageNote = () =>
+      h.p
+        .attr('data-fleet-usage', '')
+        .class(styles.usage)
+        .children(
+          'A machine gets only the work you send it: “Runs on” in a new thread, ',
+          h.code.class(styles.usageCode).children('notre tests run <files>'),
+          ' or ',
+          h.code.class(styles.usageCode).children('notre fleet run --workspace <folder> -- <command>'),
+          '. Everything else runs on this machine, also the tests an agent starts by itself.',
+        )
+
     const hosts = model.hosts ?? []
     const here = model.local === null ? 0 : 1
     const connected = hosts.filter(host => host.connected).length + here
@@ -1352,7 +1367,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .attr('role', 'status')
               .attr('data-fleet-state', 'empty')
               .class(styles.notice)
-              .children('No machine has joined yet. Add a machine to run tests and turns on it.')
+              .children('No machine has joined yet. Add a machine, then send it threads, tests and commands.')
           : h.ul
               .attr('aria-label', 'Hosts')
               .class(styles.list)
@@ -1380,6 +1395,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           ),
         ...(model.join === null ? [] : [joinSection(model.join)]),
         ...(model.error === null ? [] : [h.p.attr('role', 'status').attr('data-fleet-state', 'error').class(styles.error).children(model.error)]),
+        ...(hosts.length === 0 ? [] : [usageNote()]),
         body,
         // With no machine yet and no join command open, the ones that could join are offered here, one press each.
         ...(hosts.length === 0 && model.hosts !== null && model.join === null ? candidateList(model.candidates) : []),

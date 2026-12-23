@@ -58,7 +58,7 @@ export const fleetRunCommand = defineCliCommand({
     command: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description:
-          'The shell command, word by word (`notre fleet run -- pnpm test`); it runs through the shell of the target (/bin/sh, or cmd.exe on Windows).',
+          'The shell command, word by word (`notre fleet run -- uname -a`); it runs through the shell of the target (/bin/sh, or cmd.exe on Windows).',
       }),
     ),
   }),
@@ -73,7 +73,7 @@ export const fleetRunCommand = defineCliCommand({
     ),
     cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot (`.` by default).' })),
     workspace: Schema.optionalKey(
-      Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's workspace, else the server's project." }),
+      Schema.String.annotate({ description: "Folder on the server's machine to copy to the worker. Without it the command runs there in an empty folder." }),
     ),
     placement: Schema.optionalKey(
       Schema.Literals(['auto', 'local', 'remote']).annotate({
@@ -90,7 +90,10 @@ export const fleetRunCommand = defineCliCommand({
       const out = yield* Output
       const command = args.command ?? []
       if (command.length === 0)
-        return yield* failure('notre fleet run needs a command', 'Run `notre fleet run -- <command>`, e.g. `notre fleet run -- pnpm test`.')
+        return yield* failure(
+          'notre fleet run needs a command',
+          'Run `notre fleet run -- <command>`, e.g. `notre fleet run -- uname -a`; `--workspace <folder>` sends a project along.',
+        )
       // Inside a turn the host that runs it shows the turn's thread: the call itself reaches the coordinator with none.
       const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       const answer = yield* onFleet(
