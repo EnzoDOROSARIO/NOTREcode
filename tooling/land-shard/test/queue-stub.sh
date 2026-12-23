@@ -151,6 +151,11 @@ for h in emi@emi me@cachyos; do mv "$S/hosts/$h/load" "$S/hosts/$h/off"; done
 out=$S/run5e; away "$out" "$S/empty.files"
 for h in emi@emi me@cachyos; do mv "$S/hosts/$h/off" "$S/hosts/$h/load"; done
 check "no other host answers: nothing runs, exit 0, the note says so" '[ "$(cat "$out.rc")" = 0 ] && [ ! -s "$S/calls" ] && grep -q "not run on another host (none answered): s.test.ts" "$out/away.note"'
+# A quarantined own file: the unit project of no host runs it, so no host is asked and none is lost over it.
+mkdir -p "$S/tree/tooling/quarantine"
+printf '{"entries":[{"file":"s.test.ts"}]}' >"$S/tree/tooling/quarantine/quarantine.json"
+touch "$S/dies-emi"; out=$S/run5f; away "$out" "$S/empty.files"; rm -f "$S/dies-emi" "$S/tree/tooling/quarantine/quarantine.json"
+check "own file in quarantine: no host runs it, exit 0, no note about it" '[ "$(cat "$out.rc")" = 0 ] && [ ! -s "$S/calls" ] && [ ! -s "$out/away.note" ]'
 
 # 6. SHARD_LOCAL_AFTER: the gate's floor still runs on this host, so the other hosts start and this one waits for its answer.
 out=$S/run6; export FAKE_FLOOR=$S/floor.rc SHARD_LOCAL_AFTER=$S/floor.rc; run "$out"; unset FAKE_FLOOR SHARD_LOCAL_AFTER

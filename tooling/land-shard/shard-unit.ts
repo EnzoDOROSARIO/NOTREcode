@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
+import { SystemProject } from '../land-queue/system-project.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan, type StaticPlan } from './shard-plan.ts'
@@ -461,7 +462,12 @@ const program = Effect.gen(function* () {
     picked = fileText.value.split('\n').filter(line => line !== '')
   }
   const awayEnv = record ? '' : yield* envString('SHARD_AWAY_FILES')
-  const awayListed = awayEnv === '' ? [] : (yield* readText(awayEnv)).split('\n').filter(file => file !== '' && !(picked ?? []).includes(file))
+  // The unit project leaves a quarantined file out, so a batch of only such files ends without a summary and drops its host.
+  const quarantined = yield* SystemProject.quarantinedIn(tree)
+  const awayListed =
+    awayEnv === ''
+      ? []
+      : (yield* readText(awayEnv)).split('\n').filter(file => file !== '' && !(picked ?? []).includes(file) && !quarantined.has(file))
   const awayFiles = yield* Effect.filter(awayListed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)))
   const awayHost = active.find(h => targets[h] !== 'local')
   let awayWhy = awayHost === undefined ? 'none answered' : `${awayHost} did not finish`
