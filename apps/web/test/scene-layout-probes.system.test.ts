@@ -73,7 +73,9 @@ const probe = (page: Page, root: string): Effect.Effect<Findings> =>
         }
         const small = drawn
           .filter(element => {
-            const box = element.getBoundingClientRect()
+            // A press anywhere on a checkbox's or radio's label is a press on it: the label's box is the target.
+            const pressed = element.matches('input[type="checkbox"], input[type="radio"]') ? (element.closest('label') ?? element) : element
+            const box = pressed.getBoundingClientRect()
             return Math.round(box.width) < target || Math.round(box.height) < target
           })
           .map(label)
