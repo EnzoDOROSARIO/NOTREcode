@@ -278,6 +278,13 @@ const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
 const nullable = <A, E>(value: string | null, decode: (value: string) => Effect.Effect<A, E>) =>
   value === null ? Effect.succeed(null) : Effect.orElseSucceed(decode(value), () => null)
 
+/** A reading without the times it was taken at. */
+const untimed = <A extends { readonly checkedAt: number }>(reading: A): A => ({
+  ...reading,
+  checkedAt: 0,
+  ...('fullReadAt' in reading ? { fullReadAt: 0 } : {}),
+})
+
 /**
  * What a new reading tells a view: `state` when it says something the last one did not, `checked` when only its time
  * moved (a re-read that found the account as it was, which every minute's refresh of a stale reading mostly is).
@@ -289,7 +296,7 @@ const readingChange = <A extends { readonly checkedAt: number }, E>(input: {
 }): Effect.Effect<AccountChange['change'], E> =>
   input.before === null
     ? Effect.succeed('state')
-    : Effect.map(Effect.all([input.encode({ ...input.before, checkedAt: 0 }), input.encode({ ...input.after, checkedAt: 0 })]), ([before, after]) =>
+    : Effect.map(Effect.all([input.encode(untimed(input.before)), input.encode(untimed(input.after))]), ([before, after]) =>
         before === after ? 'checked' : 'state',
       )
 

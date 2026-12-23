@@ -12,6 +12,8 @@ export const ExternalRateLimitWindow = Schema.Struct({
   usedPercent: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   resetsAt: Schema.NullOr(Count),
   status: Schema.Literals(['allowed', 'warning', 'rejected']),
+  /** The provider bills this turn as extra usage: the plan behind this window is spent, whatever its percentage says. */
+  overage: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalRateLimitWindow = typeof ExternalRateLimitWindow.Type
 
@@ -113,6 +115,27 @@ export const agentExternalRateLimits = defineOperation({
     windows: Schema.Array(ExternalRateLimitWindow),
   }),
   output: Schema.Struct({}),
+  matchKey: input => input.agent,
+})
+
+/**
+ * Asked while a turn runs: may its account keep going? A provider with extra usage on does not refuse a turn when the plan
+ * fills up, it bills it, so an account whose owner did not allow that has to be stopped from here. An account plugin answers
+ * from its latest reading, and takes a new one when the last no longer proves room. Short on purpose: the runtime asks again
+ * after `nextCheckMs` and after each rate-limit report, so no call stays open across a plugin reload.
+ */
+export const agentExternalPlanCheck = defineOperation({
+  id: 'agent.external.planCheck',
+  kind: 'query',
+  description:
+    'Answers whether an external agent CLI may keep running on its account, or has to stop because the plan is spent and extra usage is not allowed for it. May read the quota again when the last reading is too old. Spends no tokens.',
+  seam: true,
+  input: Schema.Struct({ agent: Schema.String, threadId: Schema.String, account: Schema.String }),
+  output: Schema.Struct({
+    /** Set when the account has to stop now: why, in one line a person reads, and when the plan resets if that is known. */
+    stop: Schema.NullOr(Schema.Struct({ message: Schema.String, until: Schema.NullOr(Count) })),
+    nextCheckMs: Count,
+  }),
   matchKey: input => input.agent,
 })
 

@@ -5,6 +5,7 @@ import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSe
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalPlanCheck,
   agentExternalRateLimits,
   agentExternalSessionCarry,
   type ExternalAccountLease,
@@ -225,6 +226,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       agentExternalSessionCarry,
       agentExternalModels,
       agentExternalRateLimits,
+      agentExternalPlanCheck,
       harnessVersionTargets,
       harnessVersions,
       harnessUpdatePlan,
@@ -290,6 +292,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         quotaTtlMs: decoded.quotaTtlMs ?? 5 * minute,
         exhaustedQuotaTtlMs: decoded.exhaustedQuotaTtlMs ?? 60 * minute,
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
+        stopBeforeFullPercent: decoded.stopBeforeFullPercent ?? 2,
         probeOnSelect: decoded.probeOnSelect ?? true,
         probeDeadline: decoded.probeDeadlineMs ?? 2_000,
         admissionRefreshDelay: decoded.admissionRefreshDelayMs ?? 3_000,
@@ -482,6 +485,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         signInHint,
       })
 
+      const weighed = { quotaTtlMs: settings.quotaTtlMs, stopBefore: settings.stopBeforeFullPercent }
+
       /**
        * One host's strict answer, from the readings already recorded: stale ones are re-read in the background, never
        * waited on. Only the eligible accounts reach `accounts.select`, and the account it returns is checked again before
@@ -495,10 +500,21 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           if (kind === 'vibe') yield* accounts.refresh({ kind, host }).pipe(Effect.timeoutOption(settings.probeDeadline), Effect.ignore)
           else yield* accounts.refreshInBackground({ kind, host })
           const tier = input.tier?.only
-          const views = (yield* accounts.list({ kind, host })).filter(view => tier === undefined || tier.includes(view.account.id))
-          const now = yield* Clock.currentTimeMillis
-          const readings = views.map(view => ({ view, now, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth }))
-          const verdict = strictQuota(readings)
+          const required = input.requiredAccount
+          const look = Effect.gen(function* () {
+            const views = (yield* accounts.list({ kind, host })).filter(view => tier === undefined || tier.includes(view.account.id))
+            const now = yield* Clock.currentTimeMillis
+            const readings = views.map(view => ({ view, now, ...weighed, vibeAuth: input.vibeAuth }))
+
+            return { views, readings, verdict: strictQuota(readings) }
+          })
+          const first = yield* look
+          const chosen = required ?? (yield* store.pinnedFor(input.threadId, kind))
+          const { unproven, eligible } = first.verdict
+          const waitsForRead = chosen !== null && unproven.includes(chosen) ? [chosen] : required === undefined && eligible.length === 0 ? unproven : []
+          // The one exception to "never a read on the turn's path": the provider would bill what the reading cannot rule out.
+          if (waitsForRead.length > 0) yield* accounts.readNow(waitsForRead)
+          const { views, readings, verdict } = waitsForRead.length > 0 ? yield* look : first
           /** The others are what `select` must not pick: a strategy never sees them as candidates. */
           const excluding = (allowed: ReadonlyArray<string>) => [
             ...new Set([...input.exclude, ...views.map(view => view.account.id).filter(id => !allowed.includes(id))]),
@@ -526,23 +542,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               if (answer._tag === 'None') return answer
               const again = (yield* accounts.list({ kind, host })).find(view => view.account.id === answer.lease.account)
               const checked =
-                again === undefined
-                  ? null
-                  : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth })
+                again === undefined ? null : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, ...weighed, vibeAuth: input.vibeAuth })
 
               if (checked === null) return noStrictAnswer(verdict.skipped, null, verdict.hint ?? undefined)
               if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
+              if (checked._tag === 'Unproven') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], null)
               if (checked._tag === 'Ineligible') return noStrictAnswer([checked.skipped], null, checked.hint)
               if (checked.quota !== 'known') return { ...answer, lease: { ...answer.lease, quota: checked.quota } }
               return answer
             })
-          const required = input.requiredAccount
           if (required !== undefined) {
             const wanted = readings.find(reading => reading.view.account.id === required)
             // An id this host does not hold is answered by the caller, which knows the kind and the host it lives on.
             if (wanted === undefined) return noStrictAnswer([], null)
             const state = strictAccount(wanted)
             if (state._tag === 'Held') return noStrictAnswer([{ account: required, reason: state.reason }], state.resetAt)
+            if (state._tag === 'Unproven') return noStrictAnswer([{ account: required, reason: state.reason }], null)
             if (state._tag === 'Ineligible') return noStrictAnswer([state.skipped], null, state.hint)
             const answer = yield* choose([required])
             if (answer._tag === 'None') return answer
@@ -1119,6 +1134,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                     error: error._tag,
                   }),
                   {},
+                ),
+              ),
+            ),
+        }),
+        contribute(agentExternalPlanCheck).impl({
+          name: `plan-check-${agent}`,
+          match: { keys: [agent] },
+          run: input =>
+            accounts.planCheck(input.account).pipe(
+              Effect.catch(error =>
+                Effect.as(
+                  Effect.logWarning('could not check the plan of a running turn; it goes on and is checked again', {
+                    account: input.account,
+                    error: error._tag,
+                  }),
+                  { stop: null, nextCheckMs: 60_000 },
                 ),
               ),
             ),

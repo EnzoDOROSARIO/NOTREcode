@@ -64,6 +64,7 @@ const ClaudeRateLimitInfo = Schema.Struct({
   rateLimitType: Schema.optionalKey(Schema.String),
   utilization: Schema.optionalKey(Schema.Number),
   resetsAt: Schema.optionalKey(Schema.Number),
+  isUsingOverage: Schema.optionalKey(Schema.Boolean),
   unifiedWindows: Schema.optionalKey(Schema.Record(Schema.String, ClaudeUnifiedWindow)),
 })
 
@@ -243,14 +244,16 @@ const rateLimitStatus = (status: string): ExternalRateLimitWindow['status'] =>
 /** Every window the event names: the unified ones it lists, and the binding one with the event's own status. */
 const claudeRateLimitWindows = (info: typeof ClaudeRateLimitInfo.Type) => {
   const binding = info.rateLimitType
+  const overage = info.isUsingOverage === true ? { overage: true } : {}
   const windows: Array<ExternalRateLimitWindow> = Object.entries(info.unifiedWindows ?? {}).map(([id, window]) => ({
     id,
     usedPercent: percentOf(window.utilization),
     resetsAt: millisOf(window.resetsAt),
     status: id === binding ? rateLimitStatus(info.status) : 'allowed',
+    ...(id === binding ? overage : {}),
   }))
   if (binding !== undefined && !windows.some(window => window.id === binding))
-    windows.push({ id: binding, usedPercent: percentOf(info.utilization), resetsAt: millisOf(info.resetsAt), status: rateLimitStatus(info.status) })
+    windows.push({ id: binding, usedPercent: percentOf(info.utilization), resetsAt: millisOf(info.resetsAt), status: rateLimitStatus(info.status), ...overage })
   return windows
 }
 

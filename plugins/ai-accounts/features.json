@@ -123,10 +123,16 @@
     {
       "id": "routing",
       "title": "Pick an account per turn and skip the ones that cannot serve it",
-      "summary": "Several accounts per provider: accounts.select filters by kind, provider, host, labels and already-tried accounts, skips disabled, signed-out and exhausted ones, then ranks the rest through a strategy (priority, most-remaining, round-robin, sticky, or a contributed one) and records the choice. accounts.status and accounts.quota read the CLI's own answer, and accounts.enable and accounts.disable take an account out of routing without touching its profile or history. A Mistral API-key account reads both of its billing buckets over HTTP (API credit and Vibe & Studio), the only account kind that spends that key.",
+      "summary": "Several accounts per provider: accounts.select filters by kind, provider, host, labels and already-tried accounts, skips disabled, signed-out and exhausted ones, then ranks the rest through a strategy (priority, most-remaining, round-robin, sticky, or a contributed one) and records the choice. accounts.status and accounts.quota read the CLI's own answer, and accounts.enable and accounts.disable take an account out of routing without touching its profile or history. An account whose provider bills extra usage, with extra usage not allowed here, stops just before a plan window is full, at the start of a turn and while it runs. A Mistral API-key account reads both of its billing buckets over HTTP (API credit and Vibe & Studio), the only account kind that spends that key.",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["accounts.select", "accounts.rank", "accounts.status", "accounts.quota", "accounts.enable", "accounts.disable"],
-      "settings": ["ai-accounts.strategy", "ai-accounts.probeOnSelect", "ai-accounts.statusTtlMs", "ai-accounts.quotaTtlMs"],
+      "settings": [
+        "ai-accounts.strategy",
+        "ai-accounts.probeOnSelect",
+        "ai-accounts.statusTtlMs",
+        "ai-accounts.quotaTtlMs",
+        "ai-accounts.stopBeforeFullPercent"
+      ],
       "proof": [
         {
           "kind": "unit",
@@ -162,6 +168,21 @@
           "kind": "unit",
           "file": "plugins/ai-accounts/test/settings-accounts.effect.test.ts",
           "test": "scene: reads both Mistral billing buckets and names any missing allowance"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/plan-guard-lease.test.ts",
+          "test": "stops just before a window is full, at a turn start of either kind, and names the reset"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/plan-guard-lease.test.ts",
+          "test": "is read again before a turn when its reading is too old to prove a window is not full, and refused when nobody can read it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/plan-guard-lease.test.ts",
+          "test": "it is stopped once a report fills the window, with the reset, and by the other entry of the same login too"
         },
         {
           "kind": "screenshot",

@@ -26,11 +26,12 @@ import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Match, Option, Path, Queue, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalPlanCheck,
   agentExternalRateLimits,
   agentExternalSessionCarry,
   type ExternalAccountLease,
@@ -209,6 +210,13 @@ const failureHint = (input: {
  */
 const quotaHint = (input: { readonly threadId: string; readonly agent: string }) =>
   `Every ${input.agent} account this turn could use is spent. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+
+/** The way out of a turn stopped inside its plan: its session keeps the work, so running it again goes on from there. */
+const planStopHint = (input: { readonly threadId: string; readonly agent: string }) =>
+  `The work so far is kept. Wait for the reset and call agent.run again, or ${switchRoute(input)} To let this account go past its plan, allow extra usage on it in the Subscriptions panel: the provider bills it.`
+
+/** How long a running turn waits before it asks about its plan again when nobody answered. */
+const planRecheckMs = 60_000
 
 /** How to run a turn blocked on quota now: another account pinned on the thread, or another provider, then a retry. */
 const switchRoute = (input: { readonly threadId: string; readonly agent: string }) =>
@@ -753,6 +761,60 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const currentHost = yield* Ref.make('local')
     const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
     const rateLimitsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalRateLimits.id)))
+    const planChecked = Option.isSome(yield* Effect.option(kernel.operation(agentExternalPlanCheck.id)))
+    /** Whether the account has to stop here. Null when nobody can say: losing one answer must not end a turn. */
+    const planCheck = (account: string) =>
+      kernel.invoke(agentExternalPlanCheck, { agent: input.agent, threadId: input.threadId, account }).pipe(
+        withInvocation(as),
+        Effect.catch(error =>
+          Effect.as(Effect.logDebug('agent.external.planCheck did not answer', { agent: input.agent, account, error: String(error) }), null),
+        ),
+      )
+    /** A rate-limit report of the running CLI was recorded: the plan is looked at again at once. */
+    const limitsReported = yield* Queue.sliding<void>(1)
+    /**
+     * Runs one CLI and stops it once its account's plan is spent and extra usage is not allowed. The provider would not
+     * refuse the turn, it would bill it. A CLI that ended its turn before the stop reached it keeps its answer.
+     */
+    const insidePlan = <E, R>(run: (register: (started: StartedCli) => void) => Effect.Effect<RanProcess, E, R>): Effect.Effect<RanProcess, E, R> =>
+      Effect.gen(function* () {
+        const begun = yield* Deferred.make<void>()
+        // The latest one: a session whose keeper came back registers again.
+        let cli: StartedCli | null = null
+        let stop: string | null = null
+        const watch = Effect.gen(function* () {
+          yield* Deferred.await(begun)
+          while (true) {
+            // Read each time: a turn that joins a live session moves to that session's account.
+            const account = yield* Ref.get(currentAccount)
+            if (account === null) return
+            const answer = yield* planCheck(account)
+            if (answer !== null && answer.stop !== null) {
+              stop = answer.stop.message
+              yield* Effect.logWarning('stopping a running CLI: its plan is spent and extra usage is not allowed', { agent: input.agent, account })
+              if (cli !== null) yield* cli.kill
+              return
+            }
+            yield* Effect.raceFirst(Effect.sleep(answer?.nextCheckMs ?? planRecheckMs), Queue.take(limitsReported))
+          }
+        })
+        const register = (started: StartedCli) => {
+          cli = started
+          deps.register({ runId, thread: input.threadId, started })
+          Deferred.doneUnsafe(begun, Effect.void)
+        }
+        if (!planChecked) return yield* run(register)
+        const exit = yield* Effect.scoped(Effect.andThen(Effect.forkScoped(watch), Effect.exit(run(register))))
+        if (stop === null || (Exit.isSuccess(exit) && exit.value.exitCode === 0 && exit.value.signal === null)) return yield* exit
+        // Interrupted from outside: the person's cancel says why it ended, not the plan.
+        if (Exit.isFailure(exit)) {
+          if (Cause.hasInterrupts(exit.cause)) return yield* exit
+          return { exitCode: null, signal: 'stopped', unhandledLines: 0, events: 0, stderr: '', planStop: stop }
+        }
+        const { cut: _cut, ...ended } = exit.value
+
+        return { ...ended, planStop: stop }
+      })
     /** The account request for this turn: the model it will ask for, when one is known, so only profiles listing it answer. */
     const accountRequest = (exclude: ReadonlyArray<string>) => {
       const request = { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }
@@ -1045,6 +1107,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // A quota reading is a routing hint: losing one must not fail the turn.
               Effect.catch(error => Effect.logDebug('agent.external.rateLimits was not recorded', { agent: input.agent, account, error: String(error) })),
             )
+            yield* Queue.offer(limitsReported, undefined)
             continue
           }
           if (event._tag === 'Usage') {
@@ -1583,39 +1646,41 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const account = Option.isSome(record) ? record.value.account : null
       yield* Ref.set(currentAccount, account)
       yield* Ref.set(currentHost, 'local')
-      const result = yield* runExternalProcess(deps.spawner, {
-        binary: deps.binary,
-        extraArgs: deps.args,
-        cwd: root.root,
-        environment: {},
-        protocol: deps.protocol,
-        prompt,
-        sessionId: null,
-        launchPriority: deps.launchPriority,
-        model: runModel,
-        exportDir: null,
-        approvalMode,
-        // An ask the previous server left unanswered is asked here again, on the same card: the answer goes through the keeper.
-        askPermission,
-        askQuestion,
-        freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
-        register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
-        unregister: () => deps.unregister(runId),
-        onEvents,
-        onReplayed,
-        onNotifications,
-        keeper: {
-          home,
-          runId,
-          account,
-          cleanup: [],
-          attachTimeoutMs: deps.keeperAttachTimeoutMs,
-          lostMs: deps.keeperLostMs,
-          existing: Option.getOrUndefined(record),
-          spooled: Option.getOrUndefined(spool),
-          authorize: authorizeLaunch,
-        },
-      }).pipe(withPlatform)
+      const result = yield* insidePlan(register =>
+        runExternalProcess(deps.spawner, {
+          binary: deps.binary,
+          extraArgs: deps.args,
+          cwd: root.root,
+          environment: {},
+          protocol: deps.protocol,
+          prompt,
+          sessionId: null,
+          launchPriority: deps.launchPriority,
+          model: runModel,
+          exportDir: null,
+          approvalMode,
+          // An ask the previous server left unanswered is asked here again, on the same card: the answer goes through the keeper.
+          askPermission,
+          askQuestion,
+          freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
+          register,
+          unregister: () => deps.unregister(runId),
+          onEvents,
+          onReplayed,
+          onNotifications,
+          keeper: {
+            home,
+            runId,
+            account,
+            cleanup: [],
+            attachTimeoutMs: deps.keeperAttachTimeoutMs,
+            lostMs: deps.keeperLostMs,
+            existing: Option.getOrUndefined(record),
+            spooled: Option.getOrUndefined(spool),
+            authorize: authorizeLaunch,
+          },
+        }).pipe(withPlatform),
+      )
       // The report the CLI wrote for the server that launched it (incident 2026-12-20: Vibe turns lost across a handover).
       if (report !== undefined) yield* readReport(KeeperClient.reportOf({ path: deps.path, home, runId }), report, result.signal !== null)
 
@@ -1652,63 +1717,66 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           .flatMap(line => line.text.split('\n'))
           .flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => []))
           .findLast(event => event._tag === 'Session')
-        const result = yield* runExternalProcess(deps.spawner, {
-          binary: deps.binary,
-          extraArgs: deps.args,
-          cwd: root.root,
-          environment: {},
-          protocol: deps.protocol,
-          prompt,
-          sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
-          launchPriority: deps.launchPriority,
-          model: runModel,
-          exportDir: null,
-          approvalMode,
-          // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
-          // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
-          askPermission,
-          askQuestion,
-          freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
-          register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
-          unregister: () => deps.unregister(runId),
-          onEvents,
-          onReplayed,
-          onNotifications,
-          keeper: {
-            home,
-            runId,
-            account,
-            cleanup: [],
-            attachTimeoutMs: deps.keeperAttachTimeoutMs,
-            lostMs: deps.keeperLostMs,
-            authorize: authorizeLaunch,
-            session: {
-              threadId: input.threadId,
-              // A resumed turn's messages were written by the drive that started it: none goes out again. A wake turn
-              // wrote none at all.
-              messages: wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
-              ...limits,
-              resume,
-              onStart: recordWarm,
-              // The wakes of this session post what is left of its spool: it stays until the last of them settled.
-              releaseSpool: SessionSpool.release({
-                home,
-                keeperId: start.keeperId,
-                runId,
+        const result = yield* insidePlan(register =>
+          runExternalProcess(deps.spawner, {
+            binary: deps.binary,
+            extraArgs: deps.args,
+            cwd: root.root,
+            environment: {},
+            protocol: deps.protocol,
+            prompt,
+            sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
+            launchPriority: deps.launchPriority,
+            model: runModel,
+            exportDir: null,
+            approvalMode,
+            // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
+            // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
+            askPermission,
+            askQuestion,
+            freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
+            register,
+            unregister: () => deps.unregister(runId),
+            onEvents,
+            onReplayed,
+            onNotifications,
+            keeper: {
+              home,
+              runId,
+              account,
+              cleanup: [],
+              attachTimeoutMs: deps.keeperAttachTimeoutMs,
+              lostMs: deps.keeperLostMs,
+              authorize: authorizeLaunch,
+              session: {
                 threadId: input.threadId,
-                kind: externalTurnKindOf(input.agent),
-              }).pipe(Effect.provideService(Kernel, kernel), withInvocation(as), withPlatform),
-              ...(wake === undefined
-                ? {}
-                : {
-                    wake,
-                    onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: wake.keeperId, taskIds: [...taskIds] }),
-                  }),
-              onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                // A resumed turn's messages were written by the drive that started it: none goes out again. A wake turn
+                // wrote none at all.
+                messages:
+                  wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
+                ...limits,
+                resume,
+                onStart: recordWarm,
+                // The wakes of this session post what is left of its spool: it stays until the last of them settled.
+                releaseSpool: SessionSpool.release({
+                  home,
+                  keeperId: start.keeperId,
+                  runId,
+                  threadId: input.threadId,
+                  kind: externalTurnKindOf(input.agent),
+                }).pipe(Effect.provideService(Kernel, kernel), withInvocation(as), withPlatform),
+                ...(wake === undefined
+                  ? {}
+                  : {
+                      wake,
+                      onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: wake.keeperId, taskIds: [...taskIds] }),
+                    }),
+                onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
+                  deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+              },
             },
-          },
-        }).pipe(withPlatform)
+          }).pipe(withPlatform),
+        )
 
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
       })
@@ -1770,6 +1838,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 })
           if (refused === undefined) return yield* mapped
           // A failed fallback lease must not discard the completed CLI's receipt: Retry would see only a dispatch.
+          if (refused.planStop !== undefined) return { ...refused, planStop: `${refused.planStop}. ${mapped.message}` }
           const reason = (yield* Ref.get(failure)) ?? refused.stderr
           yield* Ref.set(failure, `${reason}. ${mapped.message}`)
           return refused
@@ -1870,7 +1939,6 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               exportDir,
               // A worker's snapshot has none of the projects this machine's person added.
               directories: local ? projectDirectories : [],
-              register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
               unregister: () => deps.unregister(runId),
               onEvents,
               onNotifications,
@@ -1925,29 +1993,32 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                       )
                     },
                   }
-            const outcome = yield* local
-              ? run(deps.spawner, request).pipe(
-                  withPlatform,
-                  Effect.onExit(exit =>
-                    run === runExternalProcess && deps.protocol.id === codexProtocolId ? unreportedCodexSpend(request.environment, exit) : Effect.void,
-                  ),
-                  Effect.map(ran => ({ ...ran, ranOn: 'local' })),
-                )
-              : runRemoteExternalProcess({
-                  ...request,
-                  workerId: host,
-                  workspace: root.root,
-                  setup: deps.remoteSetup,
-                  timeoutMs: deps.remoteTurnTimeoutMs,
-                  stallMs: deps.remoteStallMs,
-                  // A line that could not be posted costs the person the hint, never the turn.
-                  onStall: silentForMs =>
-                    post([{ _tag: 'Extension', kind: remoteStallPartKind, data: { runId, workerId: host, silentForMs } }]).pipe(
-                      Effect.catchCause(cause => Effect.logWarning('the stall line of a remote turn was not posted', { cause: Cause.pretty(cause) })),
+            const outcome = yield* insidePlan(register =>
+              local
+                ? run(deps.spawner, { ...request, register }).pipe(
+                    withPlatform,
+                    Effect.onExit(exit =>
+                      run === runExternalProcess && deps.protocol.id === codexProtocolId ? unreportedCodexSpend(request.environment, exit) : Effect.void,
                     ),
-                  // Absent when this protocol reports nothing in a file, or when no directory was made for one.
-                  report: saved,
-                })
+                    Effect.map(ran => ({ ...ran, ranOn: 'local' })),
+                  )
+                : runRemoteExternalProcess({
+                    ...request,
+                    register,
+                    workerId: host,
+                    workspace: root.root,
+                    setup: deps.remoteSetup,
+                    timeoutMs: deps.remoteTurnTimeoutMs,
+                    stallMs: deps.remoteStallMs,
+                    // A line that could not be posted costs the person the hint, never the turn.
+                    onStall: silentForMs =>
+                      post([{ _tag: 'Extension', kind: remoteStallPartKind, data: { runId, workerId: host, silentForMs } }]).pipe(
+                        Effect.catchCause(cause => Effect.logWarning('the stall line of a remote turn was not posted', { cause: Cause.pretty(cause) })),
+                      ),
+                    // Absent when this protocol reports nothing in a file, or when no directory was made for one.
+                    report: saved,
+                  }),
+            )
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             // A remote turn's report was saved into the same directory by `fleet.exec`'s `Collected`, and read the same way.
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
@@ -1957,7 +2028,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (warm !== null && local && outcome.exitCode === 0 && outcome.signal === null && instructionsDirectory === null && warmSession !== null) {
               const spent = yield* Ref.make<Extract<ExternalEvent, { readonly _tag: 'Usage' }> | undefined>(undefined)
               const session = yield* Ref.get(lastReported)
-              const ping = runExternalProcess(deps.spawner, {
+              const pinged = runExternalProcess(deps.spawner, {
                 ...request,
                 // The turn's own launch, so the ping reads the prefix it wrote; nothing is saved to the session.
                 extraArgs: [...deps.args, '--no-session-persistence'],
@@ -2012,6 +2083,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined),
                 ),
               )
+              const account = leased.account
+              // A ping is a billed call like any other: none on an account whose plan is spent.
+              const ping =
+                account === null || !planChecked
+                  ? pinged
+                  : Effect.flatMap(planCheck(account), answer => (answer !== null && answer.stop !== null ? Effect.succeed(undefined) : pinged))
               yield* warm.warmer.arm({
                 threadId: input.threadId,
                 ping,
@@ -2046,6 +2123,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const ranAccount = yield* Ref.get(currentAccount)
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
+        if (result.planStop !== undefined) {
+          const stopped = { ...result, account: ranAccount, refusal: 'quota' as const }
+          // Nothing was produced yet: another account runs the turn, unless this turn is bound to the one it proved.
+          if (ranAccount === null || !silent || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
+            return { ...stopped, failedAccounts: ranAccount === null ? failed : [...failed, ranAccount] }
+          failed.push(ranAccount)
+          refused = { ...stopped, failedAccounts: failed }
+          yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': 'plan-spent' })
+          continue
+        }
         const refusal =
           (reported !== null || result.exitCode !== 0) && silent && result.signal === null ? refusalOf(`${reported ?? ''}\n${result.stderr}`) : null
         // Once per turn: a session that is gone (a carried copy the CLI cannot load, a profile wiped) is not a failure of the
@@ -2358,6 +2445,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (outcome.refusal === 'quota' && scope.mode === 'forward')
       yield* deps.quotaSpent({ runId, threadId: input.threadId }).pipe(Effect.provideService(Kernel, kernel))
 
+    if (outcome.planStop !== undefined)
+      return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ threadId: input.threadId, agent: input.agent }) })
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed
       // diagnostic, and the CLI's stderr for that failure is the page itself, so neither is appended and nothing restarts.

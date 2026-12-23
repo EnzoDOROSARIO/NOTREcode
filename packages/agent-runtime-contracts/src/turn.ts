@@ -22,6 +22,8 @@ export const ExternalProcessResult = Schema.Struct({
    * the turn ends on that refusal, and `quota` lets the runtime start a strict follow-up once a reset is due.
    */
   refusal: Schema.optionalKey(Schema.Literals(['quota', 'auth'])),
+  /** Set when NOTREcode stopped the CLI because its account's plan was spent and extra usage is not allowed: why, for the run's reason. */
+  planStop: Schema.optionalKey(Schema.String),
   /** `local`, or the worker the CLI ran on when the lease named one (`ExternalAccountLease.host`). */
   ranOn: Schema.optionalKey(Schema.String),
   /** Set when a remote turn hit its limit and the worker killed it: the limit that killed it, in milliseconds. */

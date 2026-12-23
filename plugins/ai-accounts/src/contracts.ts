@@ -142,6 +142,11 @@ export const Quota = Schema.Struct({
   remainingPercent: Schema.NullOr(Percent),
   reason: Schema.NullOr(Schema.String),
   checkedAt: Millis,
+  /**
+   * When every plan window was last read together, when that is earlier than `checkedAt`: a turn's own report renews the
+   * reading but names only the window that binds, so the others are as old as this.
+   */
+  fullReadAt: Schema.optionalKey(Millis),
 })
 export type Quota = typeof Quota.Type
 
@@ -436,6 +441,8 @@ export const ObservedWindow = Schema.Struct({
   usedPercent: Schema.NullOr(Percent),
   resetsAt: Schema.NullOr(Millis),
   status: Schema.Literals(['allowed', 'warning', 'rejected']),
+  /** The CLI said the provider already bills this turn beyond the plan. */
+  overage: Schema.optionalKey(Schema.Boolean),
 })
 export type ObservedWindow = typeof ObservedWindow.Type
 

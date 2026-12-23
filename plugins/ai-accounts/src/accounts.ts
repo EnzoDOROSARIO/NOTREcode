@@ -43,11 +43,12 @@ import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billi
 import { isOpencodeGoApi, readOpencodeGoUsage, unreadOpencodeGo } from './opencode-go-usage.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
+import { PlanGuard } from './plan-guard.ts'
 import { QuotaLanes } from './quota-lanes.ts'
 import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-status.ts'
 import { CopilotSignIn } from './copilot-account-status.ts'
 import { AccountNames } from './account-names.ts'
-import { describeIdentity, identityMatches } from './identity.ts'
+import { AccountIdentity } from './identity.ts'
 import { makeDeviceSignIns } from './device-sign-in.ts'
 
 interface CliOverride {
@@ -66,6 +67,8 @@ export interface AccountsSettings {
   /** A reading that holds its account spent is read again after this: slower than `quotaTtlMs`, since only a top-up or a reset lifts it. */
   readonly exhaustedQuotaTtlMs: number
   readonly exhaustedCooldownMs: number
+  /** How many points before a full window an account stops when its provider would bill extra usage nobody allowed. */
+  readonly stopBeforeFullPercent: number
   readonly probeOnSelect: boolean
   /** How long `accounts.select` waits for its stale readings; past it, routing uses the recorded ones and the reads land later. */
   readonly probeDeadline: Duration.Input
@@ -94,6 +97,9 @@ const kindLabels = {
   antigravity: 'Antigravity',
   api: 'API key',
 } satisfies Record.ReadonlyRecord<AccountKind, string>
+/** How often a running turn asks again: a window grows about one point a minute, inside `stopBeforeFullPercent`'s default. */
+const planCheckEveryMs = 60_000
+
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
 
 /** Every surface lists a reading's windows shortest first (session before weekly), however they were read or merged. */
@@ -182,6 +188,12 @@ export interface AccountsDeps {
 
 /** CLI reads running at once across accounts: each is a process start. */
 const refreshConcurrency = 4
+
+/** Two resets this close name the same period: the provider's own times move by a second or so between answers. */
+const periodSlack = 5 * 60_000
+
+/** Who a reading named, kept when a later one proves the sign-in without naming anybody. */
+const identityOf = (auth: AuthStatus | null) => (auth?.identity === undefined ? {} : { identity: auth.identity })
 
 /** How the reason of a hold a reading recorded starts: a later reading with headroom lifts it (`recordHold`). */
 const planSpent = 'plan spent: '
@@ -703,14 +715,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     reading: { readonly windows: ReadonlyArray<QuotaWindow>; readonly extraUsage: Quota['extraUsage']; readonly plan?: string | undefined },
     now: number,
     cooldown: number,
+    fullReadAt: number = now,
   ): Quota => {
     const plan = currentWindows(planWindows(reading), now)
     const billable = account.allowExtraUsage && reading.extraUsage?.enabled === true
     // Every lane the reading names is spent: a provider that bills two buckets on one account stays usable while one of
     // them has headroom, and `limitedRoutes` says which one is really spent.
-    const exhausted = !billable && QuotaLanes.spentEverywhere(reading, now)
+    const guard = PlanGuard.verdict({ account, quota: { ...reading, checkedAt: now }, now, stopBefore: deps.settings.stopBeforeFullPercent })
+    const stopped = guard._tag === 'full' ? guard : null
+    const exhausted = !billable && (stopped !== null || QuotaLanes.spentEverywhere(reading, now))
     const spent = currentWindows(reading.windows, now).filter(window => window.usedPercent >= 100)
-    const resets = QuotaLanes.resetsOf(reading, now)
+    const resets = stopped === null ? QuotaLanes.resetsOf(reading, now) : stopped.until === null ? [] : [stopped.until]
+    const why = stopped === null ? spent.map(window => window.label).join(', ') : PlanGuard.reason(stopped, now)
     return {
       account: account.id,
       state: 'known',
@@ -721,8 +737,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
       exhaustedUntil: exhausted ? (resets.length === 0 ? now + cooldown : Math.max(...resets)) : null,
       limitedRoutes: billable ? [] : QuotaLanes.blockedRoutes(reading, now),
       remainingPercent: remainingOf(plan),
-      reason: exhausted ? `${planSpent}${spent.map(window => window.label).join(', ')}` : null,
+      reason: exhausted ? `${planSpent}${why}` : null,
       checkedAt: now,
+      ...(fullReadAt < now ? { fullReadAt } : {}),
     }
   }
 
@@ -781,6 +798,35 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (fromSpentPlan || QuotaLanes.namesLanes(value)) yield* deps.store.markExhausted(account.id, null, null)
     })
 
+  /** The other entries signed in as the same login: they fill the same windows, so what one learns holds for all of them. */
+  const sameLogin = (account: Account, identity: AuthStatus['identity']) =>
+    Effect.gen(function* () {
+      const key = AccountIdentity.loginKey(identity)
+      if (key === null) return []
+      const others = (yield* deps.store.list({ kind: account.kind })).filter(stored => stored.account.id !== account.id)
+      const states = yield* deps.store.states(others.map(stored => stored.account.id))
+
+      return others.filter(stored => AccountIdentity.loginKey(states.get(stored.account.id)?.auth?.identity) === key).map(stored => stored.account)
+    })
+
+  /** Saves a known reading, and the same one for each entry of that login under its own extra-usage switch. */
+  const saveReading = (account: Account, value: Quota) =>
+    Effect.gen(function* () {
+      yield* deps.store.saveQuota(value)
+      if (value.state !== 'known' || value.windows.length === 0) return
+      const { auth } = yield* deps.store.state(account.id)
+      yield* Effect.forEach(
+        yield* sameLogin(account, auth?.identity),
+        other =>
+          Effect.gen(function* () {
+            const theirs = quotaFrom(other, value, value.checkedAt, deps.settings.exhaustedCooldownMs, value.fullReadAt)
+            yield* recordHold(other, theirs)
+            yield* deps.store.saveQuota(theirs)
+          }),
+        { discard: true },
+      )
+    })
+
   const quota = Effect.fn('accounts quota')(function* (id: string) {
     const stored = yield* require(id)
     const account = stored.account
@@ -788,7 +834,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const driver = driverOf(account)
     const save = (value: Quota) =>
       Effect.gen(function* () {
-        yield* deps.store.saveQuota(value)
+        yield* saveReading(account, value)
 
         return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
       })
@@ -851,7 +897,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return yield* cliFailure(account, failure.message, failure.hint, false)
     }
     if (reading.value.missed === true) return yield* missed(reading.value.unavailable ?? 'the CLI answered no usage this time')
-    if (reading.value.unavailable !== null) return yield* save(unknownQuota(account, reading.value.unavailable, now))
+    if (reading.value.unavailable !== null) {
+      // Forgetting that the provider bills past the plan would let the next turn be billed: keep the last reading, and its age.
+      const last = (yield* deps.store.state(account.id)).quota
+      if (last !== null && PlanGuard.applies(account, last)) return yield* missed(reading.value.unavailable)
+      return yield* save(unknownQuota(account, reading.value.unavailable, now))
+    }
     const value = quotaFrom(account, reading.value, now, deps.settings.exhaustedCooldownMs)
     yield* recordHold(account, value)
     return yield* save(value)
@@ -922,6 +973,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ...(models === null ? {} : { models }),
     }
     yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models, labels: next.labels })
+    // The switch decides what the last reading means, so routing and every surface follow it at once, not at the next read.
+    const last = next.allowExtraUsage === stored.account.allowExtraUsage ? null : (yield* deps.store.state(next.id)).quota
+    if (last !== null && last.state === 'known') {
+      const now = yield* Clock.currentTimeMillis
+      const { fullReadAt: _renewed, ...value } = quotaFrom(next, last, now, deps.settings.exhaustedCooldownMs)
+      yield* recordHold(next, value)
+      yield* deps.store.saveQuota({ ...value, checkedAt: last.checkedAt, ...(last.fullReadAt === undefined ? {} : { fullReadAt: last.fullReadAt }) })
+    }
 
     return next
   })
@@ -1012,14 +1071,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const clearRefusal = Effect.fn('accounts clear refusal')(function* (input: { readonly account: string }) {
     const stored = yield* require(input.account)
-    yield* deps.store.markExhausted(stored.account.id, null, null)
     const auth = (yield* deps.store.state(stored.account.id)).auth
+    const lifted = [stored.account, ...(yield* sameLogin(stored.account, auth?.identity))]
+    yield* Effect.forEach(lifted, account => deps.store.markExhausted(account.id, null, null), { discard: true })
     if (auth?.providerAnswer === 'refused') {
       yield* deps.store.saveAuth({
         account: stored.account.id,
         state: 'unknown',
         method: auth.method,
         detail: 'the provider refusal was lifted; the next status check reads the credential again',
+        ...identityOf(auth),
         checkedAt: auth.checkedAt,
       })
       yield* Effect.ignore(status(stored.account.id))
@@ -1076,7 +1137,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
         .filter(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > now)
         .sort((left, right) => right.usedPercent - left.usedPercent)[0]?.resetsAt
       const until = input.until ?? nextReset ?? now + deps.settings.exhaustedCooldownMs
-      yield* deps.store.markExhausted(stored.account.id, until, input.message)
+      const refused = [stored.account, ...(yield* sameLogin(stored.account, state.auth?.identity))]
+      yield* Effect.forEach(refused, account => deps.store.markExhausted(account.id, until, input.message), { discard: true })
       if (state.quota === null) yield* deps.store.saveQuota(unknownQuota(stored.account, input.message, now))
     }
 
@@ -1088,8 +1150,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     Effect.gen(function* () {
       const expected = account.expectedIdentity
       if (expected === undefined || reading.state !== 'authenticated') return
-      if (identityMatches(expected, reading.identity)) return
-      const actual = describeIdentity(reading.identity)
+      if (AccountIdentity.matches(expected, reading.identity)) return
+      const actual = AccountIdentity.describe(reading.identity)
       yield* deps.store.saveAuth({
         ...reading,
         state: 'unauthenticated',
@@ -1290,7 +1352,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * Records what a turn's CLI said about its windows: merged into the last reading by window id, so windows the event did
-   * not name keep their last value. The event names the window that binds now, so the merged reading counts as fresh.
+   * not name keep their last value. The event names the window that binds now, so the merged reading counts as fresh, but
+   * `fullReadAt` keeps the age of the windows it left out.
+   *
+   * Events come late and out of order (measured: more than half of the recorded session readings were below one already
+   * seen for the same reset), so one can only raise a window within its period. A quota read is what lowers it.
    */
   const observeRateLimits = Effect.fn('accounts observe rate limits')(function* (input: {
     readonly account: string
@@ -1304,11 +1370,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // A window whose reset passed since it was read says nothing about the new period.
     const known = (state.quota?.windows ?? []).filter(window => window.resetsAt === null || window.resetsAt > now)
     const byId = new Map(known.map(window => [window.id, window]))
+    const told = new Set<string>()
+    let current = 0
     for (const observed of input.windows) {
       const id = TurnWindows.id(observed.id, known)
       const previous = byId.get(id)
-      const usedPercent = observed.usedPercent ?? (observed.status === 'rejected' ? 100 : (previous?.usedPercent ?? null))
-      if (usedPercent === null) continue
+      const before = previous?.resetsAt ?? null
+      const said = observed.usedPercent ?? (observed.status === 'rejected' ? 100 : (previous?.usedPercent ?? null))
+      // An earlier reset with less used is an event that came late. With as much used or more it is news: a provider moves resets.
+      const late = observed.resetsAt !== null && before !== null && observed.resetsAt < before - periodSlack && (said ?? 0) < (previous?.usedPercent ?? 0)
+      if (late || (observed.resetsAt !== null && observed.resetsAt <= now)) continue
+      current += 1
+      if (said === null) continue
+      const nextPeriod = observed.resetsAt !== null && before !== null && observed.resetsAt > before + periodSlack
+      const usedPercent = previous === undefined || nextPeriod ? said : Math.max(said, previous.usedPercent)
+      if (observed.usedPercent !== null || observed.status === 'rejected') told.add(id)
       const shape = previous ?? TurnWindows.shape(driver, observed.id)
       byId.set(id, {
         id,
@@ -1319,27 +1395,41 @@ export const makeAccounts = (deps: AccountsDeps) => {
         resetsAt: observed.resetsAt ?? previous?.resetsAt ?? null,
       })
     }
+    // Every window named belongs to a period that is over: the event says nothing about now.
+    if (current === 0 && input.windows.length > 0 && state.quota !== null) return effectiveQuota(state, now) ?? state.quota
+    const overage = input.windows.some(window => window.overage === true)
+    if (overage && !account.allowExtraUsage) {
+      // The provider bills this login right now, so its plan is full whatever the percentages say.
+      const plan = planWindows({ windows: [...byId.values()] })
+      const named = plan.filter(window => told.has(window.id))
+      const fullest = (named.length > 0 ? named : plan).toSorted((left, right) => right.usedPercent - left.usedPercent)[0]
+      if (fullest !== undefined) byId.set(fullest.id, { ...fullest, usedPercent: 100 })
+    }
+    const extraUsage = state.quota?.extraUsage ?? null
+    const everyWindow = planWindows({ windows: [...byId.values()] }).every(window => told.has(window.id))
     const value = quotaFrom(
       account,
       {
         windows: [...byId.values()],
-        extraUsage: state.quota?.extraUsage ?? null,
+        extraUsage: overage ? { usedPercent: null, used: null, monthlyLimit: null, currency: null, ...extraUsage, enabled: true } : extraUsage,
         plan: state.quota?.plan,
       },
       now,
       deps.settings.exhaustedCooldownMs,
+      everyWindow ? now : (state.quota?.fullReadAt ?? state.quota?.checkedAt),
     )
     const admitted = !input.windows.some(window => window.status === 'rejected')
     if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
     // The CLI just admitted a turn: a cool-down a runtime refusal set no longer holds.
     else if (admitted && state.exhaustedUntil !== null) yield* deps.store.markExhausted(account.id, null, null)
-    yield* deps.store.saveQuota(value)
+    yield* saveReading(account, value)
     // Only a signed-in subscription session reports plan windows.
     yield* deps.store.saveAuth({
       account: account.id,
       state: 'authenticated',
       method: state.auth?.method ?? null,
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
+      ...identityOf(state.auth),
       checkedAt: now,
     })
     yield* signalSignedIn()
@@ -1361,6 +1451,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
             planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt ? [window.resetsAt] : [],
           ),
         )
+  /** When an account that must stay inside its plan needs its next read: before its windows could be full, at most once a minute. */
+  const proofEndsAt = (account: Account, quota: Quota | null, now: number) => {
+    const until = quota === null ? null : PlanGuard.provesUntil({ account, quota, now, stopBefore: deps.settings.stopBeforeFullPercent })
+    if (quota === null || until === null) return Number.POSITIVE_INFINITY
+    const readAt = quota.fullReadAt ?? quota.checkedAt
+    return Math.max(readAt + 60_000, Math.min(until, readAt + deps.settings.quotaTtlMs))
+  }
   const quotaStale = (quota: Quota | null, now: number, interval?: number) => quotaStaleAt(quota, interval) <= now
 
   /**
@@ -1400,14 +1497,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
       driver === null
         ? stored.account.host === localHost && (isMistralApi(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
-    const quotaDue = readable && !signedOut && (behindLanes || (!waitsForHold && quotaStale(quota, now, interval)))
+    const quotaStaleFrom = Math.min(quotaStaleAt(quota, interval), held ? Number.POSITIVE_INFINITY : proofEndsAt(stored.account, quota, now))
+    const quotaDue = readable && !signedOut && (behindLanes || (!waitsForHold && quotaStaleFrom <= now))
     // A hold no reading speaks for freezes the reads: the next one waits for the hold to lift (null: no known end).
     const heldUntil = waitsForHold
       ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null))
       : undefined
     // A spent account reads its quota on the slow interval and nothing else: no status check is what lifts a spend.
     const frozen = held && !behindLanes && !laned
-    const quotaAt = readable && state.auth?.state !== 'unauthenticated' ? quotaStaleAt(quota, interval) : Number.POSITIVE_INFINITY
+    const quotaAt = readable && state.auth?.state !== 'unauthenticated' ? quotaStaleFrom : Number.POSITIVE_INFINITY
     const dueAt = waitsForHold ? (heldUntil ?? now) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
     return { status: statusDue && !frozen, quota: quotaDue, dueAt }
   }
@@ -1417,6 +1515,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /** Accounts whose last quota read in this process failed or answered no reading. */
   const quotaFailed = new Set<string>()
+  /** Accounts whose status was read once in this process to learn who is signed in. */
+  const identityAsked = new Set<string>()
   const noteQuota = (id: string, read: Result.Result<Quota, unknown>) => {
     if (read._tag === 'Success' && read.success.state === 'known') quotaFailed.delete(id)
     else quotaFailed.add(id)
@@ -1441,6 +1541,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
         if (account.kind === 'vibe') return // Its quota read already checked the profile sign-in.
         if (read._tag === 'Success' && read.success.state === 'known') {
           const state = yield* deps.store.state(id)
+          // A usage read names nobody, and only the login's name tells two entries of it apart from two logins. It is worth a
+          // process of its own only where the provider bills past the plan, so what one entry spends must stop the other.
+          const billsPastPlan = read.success.extraUsage?.enabled === true
+          if (due.status && billsPastPlan && account.kind === 'claude' && state.auth?.identity === undefined && !identityAsked.has(id)) {
+            identityAsked.add(id)
+            yield* Effect.ignore(status(id))
+            return
+          }
           const keyUnconfirmed = account.kind === 'api' && state.auth?.providerAnswer !== 'accepted'
           if (!due.status && !keyUnconfirmed) return
           yield* deps.store.saveAuth({
@@ -1454,6 +1562,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   ? state.auth.detail
                   : 'signed in (its CLI answered a usage read)',
             ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
+            ...identityOf(state.auth),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()
@@ -1502,6 +1611,48 @@ export const makeAccounts = (deps: AccountsDeps) => {
     })
 
   const awaitAll = (pending: ReadonlyArray<Deferred.Deferred<void>>) => Effect.forEach(pending, Deferred.await, { concurrency: 'unbounded', discard: true })
+
+  /**
+   * Reads these accounts' quota and waits for it: the one read on a turn's path, taken only when nothing else could run
+   * the turn without a chance of being billed.
+   */
+  const readNow = Effect.fn('accounts read before a turn')(function* (ids: ReadonlyArray<string>) {
+    const stored = (yield* deps.store.list({})).filter(entry => ids.includes(entry.account.id))
+    const pending = yield* Effect.forEach(stored, entry => refreshing(entry, { status: false, quota: true }))
+    yield* awaitAll(pending).pipe(Effect.timeoutOption(deps.settings.quotaReadTimeout))
+    yield* Effect.annotateCurrentSpan({ 'accounts.count': stored.length })
+  })
+
+  /**
+   * Whether a turn already running on this account has to stop. A reading that no longer proves room is taken again first.
+   * Only a reading stops a turn, never a guess: when nobody can read the account, the turn goes on and is asked about again.
+   */
+  const planCheck = Effect.fn('accounts plan check')(function* (id: string) {
+    const look = Effect.gen(function* () {
+      const found = yield* deps.store.get(id)
+      if (Option.isNone(found)) return { verdict: null, now: 0 }
+      const quota = (yield* deps.store.state(id)).quota
+      const now = yield* Clock.currentTimeMillis
+      const verdict = quota === null ? null : PlanGuard.verdict({ account: found.value.account, quota, now, stopBefore: deps.settings.stopBeforeFullPercent })
+
+      return { verdict, now }
+    })
+    const first = yield* look
+    if (first.verdict?._tag === 'old') yield* readNow([id])
+    const { verdict, now } = first.verdict?._tag === 'old' ? yield* look : first
+    yield* Effect.annotateCurrentSpan({ 'account.id': id, verdict: verdict?._tag ?? 'unread' })
+
+    return {
+      stop:
+        verdict?._tag === 'full'
+          ? {
+              until: verdict.until,
+              message: `stopped on account ${id}: plan spent${verdict.until === null ? '' : ` until ${new Date(verdict.until).toISOString()}`} (${PlanGuard.reason(verdict, now)})`,
+            }
+          : null,
+      nextCheckMs: planCheckEveryMs,
+    }
+  })
 
   const refresh = Effect.fn('accounts refresh')(function* (filter: { readonly kind?: AccountKind; readonly host?: string }) {
     const accounts = yield* deps.store.list({ ...filter, enabled: true })
@@ -1612,6 +1763,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const classify = (readings: ReadonlyMap<string, AccountState>, at: number) => {
       const usable: Array<Candidate> = []
       const why: Array<Skipped> = []
+      /** Their plan could have filled since the last reading, and the provider would bill it: a read decides. */
+      const unproven: Array<string> = []
       for (const stored of considered) {
         const state = readings.get(stored.account.id)
         if (state === undefined) continue
@@ -1625,11 +1778,27 @@ export const makeAccounts = (deps: AccountsDeps) => {
           why.push({ account: stored.account.id, reason })
           continue
         }
+        const guard =
+          state.quota === null
+            ? null
+            : PlanGuard.verdict({ account: stored.account, quota: state.quota, now: at, stopBefore: deps.settings.stopBeforeFullPercent })
+        if (guard !== null && guard._tag !== 'clear') {
+          if (guard._tag === 'old') unproven.push(stored.account.id)
+          why.push({ account: stored.account.id, reason: PlanGuard.reason(guard, at) })
+          continue
+        }
         usable.push({ account: stored.account, remainingPercent: effective?.remainingPercent ?? null, lastUsedAt: state.lastUsedAt })
       }
-      return { usable, why }
+      return { usable, why, unproven }
     }
     let reading = classify(yield* deps.store.states(considered.map(stored => stored.account.id)), now)
+    // A person's choice for this thread leads under every strategy while it is a usable candidate; spent or signed out,
+    // the ranking stands in and the choice holds for when it is usable again.
+    const chosenForThread = input.thread === undefined ? null : yield* deps.store.pinnedFor(input.thread, input.kind)
+    if (reading.unproven.length > 0 && (reading.usable.length === 0 || (chosenForThread !== null && reading.unproven.includes(chosenForThread)))) {
+      yield* readNow(reading.unproven)
+      reading = classify(yield* deps.store.states(considered.map(stored => stored.account.id)), yield* Clock.currentTimeMillis)
+    }
     /**
      * A recorded sign-out can be older than the person's fix: they exported the key, or signed the CLI in again in
      * another shell, and only `accounts.status` would say so today. A turn is about to be refused on that record, so it
@@ -1665,9 +1834,6 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ),
     )
     const known = new Set(candidates.map(candidate => candidate.account.id))
-    // A person's choice for this thread leads under every strategy while it is a usable candidate; spent or signed out,
-    // the ranking stands in and the choice holds for when it is usable again.
-    const chosenForThread = input.thread === undefined ? null : yield* deps.store.pinnedFor(input.thread, input.kind)
     const lead = chosenForThread !== null && known.has(chosenForThread) ? [chosenForThread] : []
     const order = [...new Set([...lead, ...ranked.filter(id => known.has(id)), ...candidates.map(candidate => candidate.account.id)])]
     const chosen = candidates.find(candidate => candidate.account.id === order[0])
@@ -1700,6 +1866,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     observeRateLimits,
     refresh,
     refreshInBackground,
+    readNow,
+    planCheck,
     login,
     select,
     environmentOf,

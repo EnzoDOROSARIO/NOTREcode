@@ -124,6 +124,26 @@ describe('claude code stream-json', () => {
         ],
       },
     ])
+    // A turn the provider bills as extra usage is `allowed` like any other: only this flag tells it apart.
+    const billed = eventsOf(claudeCodeProtocol, {
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed',
+        resetsAt: 1792195800,
+        rateLimitType: 'five_hour',
+        isUsingOverage: true,
+        unifiedWindows: { five_hour: { utilization: 1, resetsAt: 1792195800 }, seven_day: { utilization: 0.4, resetsAt: 1792833000 } },
+      },
+    })
+    assert.deepStrictEqual(billed, [
+      {
+        _tag: 'RateLimits',
+        windows: [
+          { id: 'five_hour', usedPercent: 100, resetsAt: 1_792_195_800_000, status: 'allowed', overage: true },
+          { id: 'seven_day', usedPercent: 40, resetsAt: 1_792_833_000_000, status: 'allowed' },
+        ],
+      },
+    ])
     const rejected = eventsOf(claudeCodeProtocol, {
       type: 'rate_limit_event',
       rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1792195800 },

@@ -6,16 +6,18 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Ref, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, type Scope } from 'effect'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalPlanCheck,
   agentExternalSessionCarry,
   agentExternalRateLimits,
   ExternalAccountUnavailable,
   type ExternalRateLimitWindow,
 } from '@notrecode/agent-runtime-contracts/accounts'
 import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
+import { KeeperClient } from '../src/keeper/client.ts'
 import { scratch, session } from './harness.ts'
 
 /** Two to three fake CLI starts per test, plus the real SQLite boot. */
@@ -63,6 +65,33 @@ const sessionCarrier = (carried: Ref.Ref<ReadonlyArray<Carried>>) =>
       ),
   })
 
+const planChecker = (plan: { readonly of: (account: string) => Effect.Effect<boolean>; readonly nextCheckMs: number }) =>
+  contribute(agentExternalPlanCheck).impl({
+    name: 'plan',
+    run: request =>
+      Effect.map(plan.of(request.account), spent => ({
+        stop: spent ? { message: `stopped on account ${request.account}: plan spent until 2026-12-23T20:00:00.000Z`, until: null } : null,
+        nextCheckMs: plan.nextCheckMs,
+      })),
+  })
+
+/** The plan of an account is spent once a turn on it reported that the provider bills it: only a report ends the wait. */
+const billedSince = (reported: Ref.Ref<ReadonlyArray<Reported>>) => ({
+  of: (account: string) =>
+    Effect.map(Ref.get(reported), entries => entries.some(entry => entry.account === account && entry.windows.some(window => window.overage === true))),
+  nextCheckMs: 600_000,
+})
+
+/** Whether a process still runs: signal 0 only asks. */
+const runs = (pid: number) =>
+  Effect.sync(() => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  })
+
 /**
  * A stand-in for `@notrecode/ai-accounts` behind the seam this package defines: it leases the first account in
  * `preference` that is neither excluded nor refused, as a `CLAUDE_CONFIG_DIR`, and records refusals.
@@ -75,6 +104,8 @@ const accountRouter = (input: {
   readonly reported?: Ref.Ref<ReadonlyArray<Reported>>
   /** Set: also fills the session-carry seam, records each carry and answers `carried: true`. */
   readonly carried?: Ref.Ref<ReadonlyArray<Carried>>
+  /** Set: also fills the plan-check seam: whether the plan of the account a turn runs on is spent, asked every `nextCheckMs`. */
+  readonly planSpent?: { readonly of: (account: string) => Effect.Effect<boolean>; readonly nextCheckMs: number }
 }) =>
   definePlugin({
     id: 'fixture-accounts',
@@ -84,10 +115,12 @@ const accountRouter = (input: {
       agentExternalAccountFailed,
       ...(input.reported === undefined ? [] : [agentExternalRateLimits]),
       ...(input.carried === undefined ? [] : [agentExternalSessionCarry]),
+      ...(input.planSpent === undefined ? [] : [agentExternalPlanCheck]),
     ],
     setup: Effect.succeed([
       ...(input.reported === undefined ? [] : [rateLimitsRecorder(input.reported)]),
       ...(input.carried === undefined ? [] : [sessionCarrier(input.carried)]),
+      ...(input.planSpent === undefined ? [] : [planChecker(input.planSpent)]),
       contribute(agentExternalAccount).impl({
         name: 'lease',
         run: request =>
@@ -114,6 +147,21 @@ const accountRouter = (input: {
       }),
     ]),
   })
+
+/** Ends the warm sessions a test leaves, whatever it proved. */
+const reapedAtEnd = (home: string) =>
+  Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+      yield* Effect.forEach(
+        names.filter(name => name.startsWith('session-') && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length)),
+        runId => Effect.flatMap(KeeperClient.find({ home, runId }), record => (Option.isSome(record) ? KeeperClient.reap(record.value) : Effect.void)),
+        { discard: true },
+      )
+    }).pipe(Effect.ignore),
+  )
 
 const textOf = (messages: ReadonlyArray<Message>) =>
   messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
@@ -285,6 +333,121 @@ describe.concurrent('external turns run as an account', () => {
           const run = yield* kernel.invoke(runsGet, { runId: started.runId })
           assert.match(run.reason ?? '', /every account refused: exhausted/)
           assert.match(run.reason ?? '', /Add another account/)
+        }),
+      )
+    }),
+  )
+})
+
+// Owner 2026-12-23: "it looks like we used the extra usage first on that account.. that sucks + i didnt want to use it at all".
+describe.concurrent('a running turn whose plan is spent', () => {
+  live('is stopped at its own report and goes on as another account when it had produced nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const profiles = `${dirs.home}/profiles`
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['billed', 'ok'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      const reported = yield* Ref.make<ReadonlyArray<Reported>>([])
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles, preference, refused, reported, planSpent: billedSince(reported) })] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'billed' })
+          yield* post(thread.id, 'first')
+          const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.strictEqual(run.state, 'completed', run.reason ?? '')
+          assert.deepInclude(run.output, { account: 'ok' })
+          assert.include(textOf(yield* messagesOf(thread.id)), `profile:${profiles}/ok`)
+        }),
+      )
+    }),
+  )
+
+  live('is stopped after it answered too, and says when the plan is back instead of starting over elsewhere', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const profiles = `${dirs.home}/profiles`
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['billed', 'ok'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      const reported = yield* Ref.make<ReadonlyArray<Reported>>([])
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles, preference, refused, reported, planSpent: billedSince(reported) })] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'billed' })
+          yield* post(thread.id, 'answer-first')
+          const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.strictEqual(run.state, 'failed')
+          assert.match(run.reason ?? '', /plan spent until 2026-12-23T20:00:00\.000Z/)
+          assert.match(run.reason ?? '', /work so far is kept/)
+          const text = textOf(yield* messagesOf(thread.id))
+          assert.notInclude(text, `profile:${profiles}/ok`)
+          const pid = Number(/half done pid:(\d+)/u.exec(text)?.[1])
+          assert.isAbove(pid, 0)
+          assert.isFalse(yield* runs(pid), 'the CLI is gone, so nothing more is billed')
+        }),
+      )
+    }),
+  )
+
+  live('is asked about again while its CLI reports nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const held = `${dirs.home}-held`
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['ok'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      // The plan fills up while the CLI works in silence: another reading says so, not this CLI.
+      const planSpent = { of: () => fs.exists(`${held}.started`).pipe(Effect.orElseSucceed(() => false)), nextCheckMs: 20 }
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles: `${dirs.home}/profiles`, preference, refused, planSpent })] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'silent' })
+          yield* post(thread.id, `wait-for:${held}`)
+          const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.strictEqual(run.state, 'failed')
+          assert.match(run.reason ?? '', /stopped on account ok: plan spent until/)
+          assert.match(run.reason ?? '', /every account refused/, 'the reason no other account took it')
+        }),
+      )
+    }),
+  )
+
+  live('is stopped in a warm session as well, with the CLI that would answer the next message', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const beside = (name: string) => path.join(path.dirname(dirs.home), name)
+      const script = yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
+      const [claude, spawns, inputs] = [beside('claude'), beside('spawns.log'), beside('inputs.log')]
+      yield* fs.writeFileString(
+        claude,
+        `#!/bin/sh\nexec env FAKE_CLI_SPAWNS='${spawns}' FAKE_WARM_INPUTS='${inputs}' FAKE_WARM_GATE='${beside('never')}' '${process.execPath}' '${script}' "$@"\n`,
+      )
+      yield* fs.chmod(claude, 0o755)
+      yield* reapedAtEnd(dirs.home)
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['ok'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      const planSpent = { of: () => fs.exists(inputs).pipe(Effect.orElseSucceed(() => false)), nextCheckMs: 20 }
+      const plugins = [accountRouter({ profiles: `${dirs.home}/profiles`, preference, refused, planSpent })]
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'warm' })
+          yield* post(thread.id, 'go')
+          const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.strictEqual(run.state, 'failed')
+          assert.match(run.reason ?? '', /plan spent until/)
+          const pids = (yield* fs.readFileString(spawns)).split('\n').flatMap(line => (line === '' ? [] : [Number(line.split(' ')[0])]))
+          assert.lengthOf(pids, 1)
+          assert.isFalse(yield* runs(pids[0] ?? 0))
         }),
       )
     }),

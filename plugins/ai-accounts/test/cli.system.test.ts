@@ -37,6 +37,9 @@ const profiles: FakeProfiles = {
     resetsAt,
     extra: { is_enabled: true, monthly_limit: 5000, used_credits: 100, utilization: 2 },
   },
+  // Two entries signed in as one login whose provider bills past the plan.
+  'claude-bills': { loggedIn: true, email: 'ana@example.test', fiveHour: 40, sevenDay: 10, resetsAt, extra: { is_enabled: true } },
+  'claude-bills-too': { loggedIn: true, email: 'ana@example.test', fiveHour: 40, sevenDay: 10, resetsAt, extra: { is_enabled: true } },
   'claude-fresh': { loggedIn: true, fiveHour: 5, sevenDay: 10, resetsAt },
   'codex-1': { loggedIn: true, method: 'ChatGPT', primary: 12, secondary: 40, resetsAtSeconds: 1_900_000_000 },
   'codex-2': { loggedIn: false },
@@ -258,6 +261,30 @@ describe('selection with fresh CLI readings', () => {
         assert.strictEqual(view?.auth?.state, 'authenticated')
         yield* select
         assert.strictEqual(cliRuns(spans), 1, 'within the TTL the second select starts no process')
+      }),
+    spawns,
+  )
+
+  it.live(
+    'an account whose provider bills past the plan is asked once who is signed in, so what one entry of a login reads stops the other',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel } = yield* kernelWithFakes({ probeOnSelect: true })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-bills', kind: 'claude' })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-bills-too', kind: 'claude' })
+        const select = kernel.invoke(accountsSelect, { kind: 'claude' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+        yield* select
+        assert.strictEqual(cliRuns(spans), 4, 'a usage read and one status read for each')
+        yield* select
+        assert.strictEqual(cliRuns(spans), 4, 'nobody is asked twice')
+        yield* kernel.invoke(accountsObserveRateLimits, {
+          account: 'claude-bills',
+          windows: [{ id: 'five_hour', usedPercent: 99, resetsAt: Date.parse(resetsAt), status: 'allowed' }],
+        })
+        const stopped = yield* Effect.flip(select)
+        assert(stopped._tag === 'NoAccountAvailable')
+        assert.deepStrictEqual(stopped.skipped.map(entry => entry.account).toSorted(), ['claude-bills', 'claude-bills-too'])
       }),
     spawns,
   )

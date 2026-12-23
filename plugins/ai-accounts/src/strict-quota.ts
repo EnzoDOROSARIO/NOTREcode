@@ -1,5 +1,6 @@
 import type { AccountView, Quota, QuotaWindow, Skipped } from './contracts.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
+import { PlanGuard } from './plan-guard.ts'
 import { QuotaLanes } from './quota-lanes.ts'
 
 /**
@@ -39,6 +40,8 @@ export interface StrictReading {
   readonly now: number
   /** Past this, a quota reading no longer proves headroom (the plugin's `quotaTtlMs`). */
   readonly quotaTtlMs: number
+  /** How many points before a full window an account stops when its provider would bill it (`stopBeforeFullPercent`). */
+  readonly stopBefore: number
   /**
    * The Vibe login the turn was claimed to run (`agent-runtimes.auth`), when the caller named one: `oidc` admits only a
    * profile whose own status names that browser sign-in, `cli` keeps a profile key. Absent: every kind's own rules.
@@ -51,6 +54,11 @@ export type StrictAccount =
   | { readonly _tag: 'Eligible'; readonly id: string; readonly quota: 'known' | 'unreported' | 'unknown' }
   /** Otherwise eligible, but every plan window is spent: this account is ready again at `resetAt`. */
   | { readonly _tag: 'Held'; readonly id: string; readonly resetAt: number; readonly reason: string }
+  /**
+   * Its plan could have filled since the last reading, and its provider bills a full plan instead of refusing the turn:
+   * the one unknown that does not run. A new reading decides.
+   */
+  | { readonly _tag: 'Unproven'; readonly id: string; readonly reason: string }
   | {
       readonly _tag: 'Ineligible'
       readonly skipped: Skipped
@@ -98,6 +106,12 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
       reason: `quota exhausted until ${quotaResetLabel(view.account.kind, resetAt)}${quota.reason === null ? '' : ` (${quota.reason})`}`,
     }
   }
+  const guard = PlanGuard.verdict({ account: view.account, quota, now, stopBefore: reading.stopBefore })
+  if (guard._tag === 'full') {
+    const reason = PlanGuard.reason(guard, now)
+    return guard.until === null ? skip(reason) : { _tag: 'Held', id, resetAt: guard.until, reason }
+  }
+  if (guard._tag === 'old') return { _tag: 'Unproven', id, reason: PlanGuard.reason(guard, now) }
   // A reading from before a reset, or past its TTL, says nothing about now: the spend it shows is unknown, not proven.
   if (quota.state === 'unknown' || pastAReset(quota, now) || now - quota.checkedAt >= reading.quotaTtlMs) return unknown
   if (quota.exhausted) return skip(quota.reason ?? 'quota exhausted and no reset is known; wait for a reset or add another account')
@@ -114,6 +128,8 @@ export interface StrictVerdict {
   readonly eligible: ReadonlyArray<string>
   /** Every account that is not eligible, with the reason a refusal lists. */
   readonly skipped: ReadonlyArray<Skipped>
+  /** The accounts a new reading could make eligible (`Unproven`); they are listed in `skipped` too. */
+  readonly unproven: ReadonlyArray<string>
   /**
    * The earliest moment an otherwise eligible account is ready again, or null while none is a confirmed finite quota
    * hold. Several spent accounts answer the soonest one; within one account the latest of its own blockers wins.
@@ -131,8 +147,9 @@ export const strictQuota = (readings: ReadonlyArray<StrictReading>): StrictVerdi
   return {
     eligible: proven.length > 0 ? proven : states.flatMap(state => (state._tag === 'Eligible' ? [state.id] : [])),
     skipped: states.flatMap(state =>
-      state._tag === 'Ineligible' ? [state.skipped] : state._tag === 'Held' ? [{ account: state.id, reason: state.reason }] : [],
+      state._tag === 'Ineligible' ? [state.skipped] : state._tag === 'Held' || state._tag === 'Unproven' ? [{ account: state.id, reason: state.reason }] : [],
     ),
+    unproven: states.flatMap(state => (state._tag === 'Unproven' ? [state.id] : [])),
     resetAt: holds.length === 0 ? null : Math.min(...holds),
     hint: states.flatMap(state => (state._tag === 'Ineligible' && state.hint !== undefined ? [state.hint] : []))[0] ?? null,
   }

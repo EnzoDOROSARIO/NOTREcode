@@ -98,6 +98,15 @@ export const AiAccountsOptions = Schema.Struct({
       'Whether the status bar draws a chip for an account that is turned off: `hide` (the default) leaves it out, `show` draws it as "off". The account cards list it either way, with its switch.',
     default: 'hide',
   }),
+  /**
+   * How many points before a full plan window an account stops, when its provider would bill extra usage and the account
+   * does not allow it: a full window no longer refuses a turn there, it bills it. Default 2.
+   */
+  stopBeforeFullPercent: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 50 }))).annotate({
+    description:
+      'How many points before a full plan window an account stops, when its provider would bill extra usage and the account does not allow it. A higher number leaves more of the plan unused and more room for a turn that is still running. Default 2.',
+    default: 2,
+  }),
   /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis).annotate({
     description: 'How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.',

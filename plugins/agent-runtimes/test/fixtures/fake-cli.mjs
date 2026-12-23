@@ -71,6 +71,20 @@ const claude = prompt => {
     process.exitCode = 1
     return
   }
+  // A profile named `billed` is past its plan with extra usage on: the CLI is not refused, it reports that the provider
+  // bills the turn, and goes on working. A prompt asking for `answer-first` has answered (with its pid) before that.
+  if (profile.endsWith('/billed')) {
+    write({ type: 'system', subtype: 'init', session_id: 'sess-billed', model: 'claude-sonnet-4-5' })
+    if (prompt.includes('answer-first'))
+      write({ type: 'assistant', session_id: 'sess-billed', message: { content: [{ type: 'text', text: `half done pid:${process.pid}` }] } })
+    write({
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: 1792833000, overageStatus: 'allowed', isUsingOverage: true },
+      session_id: 'sess-billed',
+    })
+    setInterval(() => {}, 1_000)
+    return
+  }
   // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line.
   if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
   // A prompt naming `wait-for:<file>` has read its prompt (it writes `<file>.started`), then holds until `<file>` exists:
