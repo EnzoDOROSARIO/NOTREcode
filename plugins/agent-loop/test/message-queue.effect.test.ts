@@ -12,7 +12,18 @@ import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/ui/message-
  * `page.thread.queue`, so a click, a key, a drag and a driver change the queue the same way.
  */
 
-const queued = (id: string, text: string) => ({ id, threadId: 't1', text, createdAt: 0, attachments: [], state: 'queued' as const, error: null, heldBy: null })
+const queued = (id: string, text: string) => ({
+  id,
+  threadId: 't1',
+  text,
+  createdAt: 0,
+  attachments: [],
+  state: 'queued' as const,
+  error: null,
+  heldBy: null,
+  retryAt: null,
+  posted: false,
+})
 const three = [queued('q1', 'first'), queued('q2', 'second'), queued('q3', 'third')]
 const row = (id: string) => Locator.attr('data-queued', id)
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
@@ -144,8 +155,7 @@ describe('the queue in the composer stack', () => {
         Subscription.keyOf('queue', ['t1', 'v1']),
         QueueMessage.Loaded({ messages: [failed, uncertain, queued('q3', 'third')], paused: false }),
       ).expectMount(DragQueued({}))
-      s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveText('Not sent')
-      s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveAttribute('data-tip', 'the turn could not start')
+      s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveText('the turn could not start')
       s.expect(Locator.inside(row('q2'), Locator.attr('data-state', 'uncertain'))).toHaveText('Maybe sent')
       // A waiting row says nothing about itself and offers neither action.
       s.expect(Locator.inside(row('q3'), Locator.attr('data-state'))).toBeAbsent()
@@ -153,6 +163,23 @@ describe('the queue in the composer stack', () => {
       s.expect(act('q1', 'send-again')).toBeAbsent()
       s.click(act('q1', 'retry')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Retry' } }))
       s.click(act('q2', 'send-again')).emitted(QueueEvents.Change({ id: 'q2', change: { _tag: 'SendAgain' } }))
+    }),
+  )
+
+  it.effect('a row refused for now says it tries again by itself, and words already in the thread are not edited', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false, paused: null, pending: [] })
+      const waiting = { ...queued('q1', 'first'), error: 'The server is restarting and starts no new turn', retryAt: 5_000, posted: true }
+      s.subscription(
+        Subscription.keyOf('queue', ['t1', 'v1']),
+        QueueMessage.Loaded({ messages: [waiting, queued('q2', 'second')], paused: false }),
+      ).expectMount(DragQueued({}))
+      const said = Locator.inside(row('q1'), Locator.attr('data-state', 'queued'))
+      s.expect(said).toHaveText('Tries again by itself')
+      s.expect(said).toHaveAttribute('data-tip', 'The server is restarting and starts no new turn')
+      s.expect(act('q1', 'retry')).toBeAbsent()
+      s.expect(act('q1', 'edit')).toBeAbsent()
+      s.expect(act('q2', 'edit')).toHaveCount(1)
     }),
   )
 

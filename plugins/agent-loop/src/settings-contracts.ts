@@ -363,9 +363,14 @@ export const AgentLoopSettings = Schema.Struct({
       'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 turns it off and the turn fails as before), never waiting longer than maxWaitSeconds (default 600): past either it fails with the provider’s reason; backoff starts at baseDelaySeconds (default 5). One attempt whose provider streamed nothing within firstPartTimeoutSeconds of its start (default 900; 0 turns it off) is ended as stalled and retried up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 turns it off) is ended as stalled and retried once.',
   }),
   /** The thread message queue (`agent.queue.*`): sent one per turn after the running turn completes. On by default. */
-  queue: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })).annotate({
+  queue: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      retryMillis: Schema.optionalKey(Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 })))),
+    }),
+  ).annotate({
     description:
-      'The thread message queue (`agent.queue.*`): messages sent one per turn after the running turn completes. On by default; `{ enabled: false }` removes it.',
+      'The thread message queue (`agent.queue.*`): messages sent one per turn after the running turn completes. On by default; `{ enabled: false }` removes it. `retryMillis` lists the waits before a message refused while the server restarts is sent again (default 5 s growing to 5 min, eight tries; `[]` never retries).',
   }),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type

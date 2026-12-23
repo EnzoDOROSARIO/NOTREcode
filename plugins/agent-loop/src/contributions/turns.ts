@@ -491,7 +491,8 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       // (plans/work/swarm.md G12). `follow` then finds the row and drives it.
       const created: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true }
       if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
-      yield* kernel.invoke(runsStart, created)
+      // A refused start gives the thread back: a claim left behind reads as a queued turn, and every later start joins it.
+      yield* kernel.invoke(runsStart, created).pipe(Effect.onError(() => Effect.sync(() => Turns.releaseClaim(sources, thread.id, claimed.runId))))
       yield* Effect.forkIn(follow(sources, withParent({ runId: claimed.runId, turn, agent }, input.parentRunId)), sources.forkScope)
       return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
     }

@@ -339,8 +339,10 @@ const styles = {
   carriedIcon: css.class({ width: '12px', height: '12px' }),
   imageRef: css.class({ color: 'accent', cursor: 'zoom-in', whiteSpace: 'nowrap' }),
   /** A row that did not go out: its state in words, the reason on hover and focus. */
+  /** A reason can be a sentence: it wraps in its half of the row, so a phone shows all of it without a tooltip. */
   state: css.class({
     flex: 'none',
+    maxWidth: '50%',
     fontSize: 'xs',
     color: 'fg-muted',
     '&[data-state="failed"]': { color: 'danger' },
@@ -377,8 +379,22 @@ const carriedGlyphs = (attachments: QueuedMessage['attachments']) => {
   ].filter(glyph => glyph.count > 0)
 }
 
-/** What a row that is not simply waiting says about itself: sending, not sent (with why) or maybe already sent. */
-const stateWords = { sending: 'Sending…', failed: 'Not sent', uncertain: 'Maybe sent' } as const
+/**
+ * What a row that is not simply waiting says about itself: sending, who refused it and why, that a send refused for now
+ * is tried again by itself, or maybe already sent. `null` for a row that only waits its turn.
+ */
+const stateWordsOf = (queued: QueuedMessage): string | null => {
+  switch (queued.state) {
+    case 'sending':
+      return 'Sending…'
+    case 'uncertain':
+      return 'Maybe sent'
+    case 'failed':
+      return queued.error ?? 'Not sent, and no reason was given'
+    case 'queued':
+      return queued.retryAt === null ? null : 'Tries again by itself'
+  }
+}
 
 /** One icon button: the glyph is decoration, the name is the label and the tooltip. */
 const iconButton = (
@@ -506,6 +522,7 @@ export const Queue = QueueDef.make({
       )
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
+      const stateWords = stateWordsOf(queued)
       return h.li
         .key(queued.id)
         .class(classes(styles.row, 'group'))
@@ -516,7 +533,7 @@ export const Queue = QueueDef.make({
         .attr('data-queue-state', queued.state)
         .attr(
           'aria-label',
-          `Queued ${index + 1} of ${count}${queued.state === 'queued' ? '' : ` (${stateWords[queued.state]})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`,
+          `Queued ${index + 1} of ${count}${stateWords === null ? '' : ` (${stateWords})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`,
         )
         .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
         .on(
@@ -556,12 +573,12 @@ export const Queue = QueueDef.make({
                   .attr('aria-label', `Open the pictures of: ${queued.text}`)
                   .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: null }))
                   .children(...glyphs(queued))),
-          queued.state !== 'queued' &&
+          stateWords !== null &&
             h.span
               .class(styles.state)
               .attr('data-state', queued.state)
-              .attr('data-tip', queued.error ?? undefined)
-              .children(stateWords[queued.state]),
+              .attr('data-tip', queued.state === 'failed' ? undefined : (queued.error ?? undefined))
+              .children(stateWords),
           // The running turn refused this message on Send now: the way out is to stop that turn and send it (DSH's steer).
           queued.heldBy !== null &&
             h.props.busy &&
@@ -607,13 +624,15 @@ export const Queue = QueueDef.make({
               disabled: index === last,
               className: styles.arrow,
             }),
-            iconButton(h, {
-              part: 'edit',
-              label: `Edit in the composer: ${queued.text}`,
-              tip: 'Edit in the composer',
-              icon: iconMasks.pencil,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
-            }),
+            // Words a refused send already put in the thread are not edited here: that would post a second message.
+            !queued.posted &&
+              iconButton(h, {
+                part: 'edit',
+                label: `Edit in the composer: ${queued.text}`,
+                tip: 'Edit in the composer',
+                icon: iconMasks.pencil,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
+              }),
             queued.state !== 'sending' &&
               iconButton(h, {
                 part: 'transfer',

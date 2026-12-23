@@ -12,7 +12,7 @@ export const queueDomain: ContributionDomain = {
   build: sources =>
     sources.queue.enabled
       ? Effect.gen(function* () {
-          const queue = yield* queueContributions
+          const queue = yield* queueContributions(sources.queue)
           yield* Effect.forkScoped(queue.follow.pipe(Effect.catchCause(cause => Effect.logWarning(`the message queue stopped: ${Cause.pretty(cause)}`))))
 
           return [...queue.contributions]

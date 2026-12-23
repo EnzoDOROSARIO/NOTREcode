@@ -11,6 +11,8 @@ import { Schema } from 'effect'
  * A row stays stored until its turn has started (plans/work/claude-runtime.md S6): `sending` while it is posted, `failed`
  * when the post or the start refused it (with the reason), and `uncertain` when the server stopped after it was posted
  * but before its turn was known to start. Nothing is re-sent on its own from `failed` or `uncertain`: Send now or Remove.
+ * A refusal that passes on its own (the server restarting) leaves the row `queued` with `retryAt`: it tries again by
+ * itself, with growing waits, and is `failed` once they run out.
  */
 
 export const QueuedState = Schema.Literals(['queued', 'sending', 'failed', 'uncertain'])
@@ -24,13 +26,17 @@ export const QueuedMessage = Schema.Struct({
   /** What the message carries besides its text (pictures, files, their `@ImageN` names): posted with it. */
   attachments: Schema.Array(MessagePart),
   state: QueuedState,
-  /** Why a `failed` or `uncertain` row did not go out; null otherwise. */
+  /** Why a `failed` or `uncertain` row did not go out, or why one with `retryAt` waits; null otherwise. */
   error: Schema.NullOr(Schema.String),
   /**
    * The running turn that refused this message on Send now (it reads none mid-turn, or the message carries pictures):
    * agent.interrupt that turn, then agent.queue.send, sends it now. Null otherwise, and cleared when the row is sent.
    */
   heldBy: Schema.NullOr(Schema.String),
+  /** When a message refused for now sends itself again (ms since the epoch); null otherwise. */
+  retryAt: Schema.NullOr(Schema.Number),
+  /** Its message is already in the thread and only its turn did not start: sending it again never posts it twice. */
+  posted: Schema.Boolean,
 })
 export type QueuedMessage = typeof QueuedMessage.Type
 
@@ -55,7 +61,7 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
+    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). Runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
