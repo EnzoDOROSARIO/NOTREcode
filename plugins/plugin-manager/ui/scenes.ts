@@ -65,7 +65,18 @@ const plugins: ReadonlyArray<PluginSummary> = [
   plugin({ id: 'greeter', name: 'Greeter', description: 'Greets people.', kind: 'installed', source: '/home/pat/greeter', area: null, version: '1.0.0' }),
 ]
 
-const noProfile = { operation: 'profiles.list', reply: { ok: true as const, output: { active: null } } }
+const noProfile = {
+  operation: 'profiles.list',
+  reply: {
+    ok: true as const,
+    output: {
+      active: null,
+      base: { name: 'notrecode', file: '/Users/me/dev/notrecode/profiles/notrecode.json', description: 'What the build ships.' },
+      chosen: false,
+      profiles: [],
+    },
+  },
+}
 
 const version: InstallationVersion = {
   version: '0.3.0',
