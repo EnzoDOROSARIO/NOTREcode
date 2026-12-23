@@ -14,7 +14,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
  * The turn under test is a real failover: `models.fallbacks` chains `scripted/default` to `scripted/alt`, the first
  * answer lands on the default, and the next call is rate-limited, so the chain answers on the fallback. Nothing is
  * mocked: the models plugin's fallback contribution and the agent loop record the change, and the TUI draws what
- * `threads.model` reads. `apps/web/test/model-change.browser.test.ts` is the same proof on the web app's header chip and
+ * `threads.model` reads. `plugins/threads/test/model-change.system.test.ts` is the same proof on the web app's header chip and
  * timeline at 1280 and 390 px, where the row is wide enough to carry the reason too.
  */
 

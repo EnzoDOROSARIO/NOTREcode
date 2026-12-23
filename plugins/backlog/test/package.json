@@ -20,6 +20,7 @@
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

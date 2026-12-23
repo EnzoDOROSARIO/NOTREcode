@@ -419,7 +419,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/model-change.system.test.ts",
+          "file": "plugins/threads/test/model-change.system.test.ts",
           "test": "names the model in the header chip, then draws the failover as a timeline notice at 1280 and 390 px"
         },
         {

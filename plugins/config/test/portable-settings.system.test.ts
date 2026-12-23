@@ -1,8 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
-import { openLiveSession } from './fixtures/live-app.ts'
+import { click, fill, liveTimeout, openLiveSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -20,7 +18,7 @@ describe('Settings > Export and import', () => {
       'exports the setup to a file and a share string, and previews that file as an import, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openLiveSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `portable-${viewport.name}-${name}.png`)

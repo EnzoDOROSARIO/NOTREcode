@@ -30,7 +30,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/backlog.system.test.ts",
+          "file": "plugins/backlog/test/backlog.system.test.ts",
           "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
         },
         {
@@ -85,7 +85,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/backlog.system.test.ts",
+          "file": "plugins/backlog/test/backlog.system.test.ts",
           "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
         },
         {

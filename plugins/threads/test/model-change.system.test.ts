@@ -1,9 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSettings, platform, press, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
-import { openLiveSession } from './fixtures/live-app.ts'
+import {
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openSettings,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  settingsTab,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * The model a thread runs on, and the swap that changed it, on the real app at 1280 and 390 px (owner ask, 2026-11-29
@@ -15,7 +25,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
  * the chain answers on the fallback. The chip keeps naming the model the thread asks for — the next turn tries it again —
  * while the notice row names the model that actually answered, so the two disagree for exactly one turn.
  * `apps/tui/test/model-change-frame.test.ts` is the same proof on an 80x24 frame.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/model-change-{desktop,phone}-0{1-model,2-failover}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/model-change-{desktop,phone}-0{1-model,2-failover}.png`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -93,7 +103,7 @@ describe('web: a thread shows the model it runs on and the failover that changed
       'names the model in the header chip, then draws the failover as a timeline notice at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openLiveSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script, { artifacts: new URL('../artifacts', import.meta.url).pathname })
           // The fallback chain is written once, on the desktop page, before any turn: a write swaps a generation, which
           // restarts the scripted provider, so the scripted turns are only spent once the configuration has settled.
           const first = yield* open(desktop)

@@ -136,7 +136,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/portable-settings.system.test.ts",
+          "file": "plugins/config/test/portable-settings.system.test.ts",
           "test": "exports the setup to a file and a share string, and previews that file as an import, at 1280 and 390 px"
         },
         {

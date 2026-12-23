@@ -4,15 +4,34 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
-import { KernelClient } from '../src/web/kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { bindReferences } from '@notrecode/threads/web/mention-references'
 import type { MentionLabel } from '@notrecode/threads/web/mention-chips'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { MentionCards, Timeline, TimelineMessage } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
-import { appeared } from './fixtures/appeared.ts'
-import { agentsMentionSource } from '@notrecode/agent-loop/ui-metadata'
+import { agentsMentionSource } from '../src/ui-metadata.ts'
+
+/**
+ * Resolves once `element` holds a node matching `selector` (and showing `text`, or text it matches, when given): an island's Commands answer
+ * on their own fiber, so a test waits on the DOM change itself rather than on a timer.
+ */
+const appeared = (element: Element, selector: string, text?: string | RegExp) =>
+  Effect.callback<Element>(resume => {
+    const shows = (node: Element) => (text === undefined ? true : typeof text === 'string' ? node.textContent === text : text.test(node.textContent ?? ''))
+    const find = () => [...element.querySelectorAll(selector)].find(shows) ?? null
+    const found = find()
+    if (found !== null) return resume(Effect.succeed(found))
+    const observer = new MutationObserver(() => {
+      const match = find()
+      if (match === null) return
+      observer.disconnect()
+      resume(Effect.succeed(match))
+    })
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+    return Effect.sync(() => observer.disconnect())
+  })
 
 /**
  * Owner rounds 11 and 13: a picked `@` reference reads as DSH's inline reference, not as `@thread:<uuid>` and not as a

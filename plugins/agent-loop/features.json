@@ -211,7 +211,7 @@
     {
       "id": "agents",
       "title": "Several agents, each with its own model and tools",
-      "summary": "agents.list and agents.get show the configured agents (the default one always exists) with the tools each may call and which of them are loaded and unary; agents.ofThread names a thread's own agent (id, name, glyph, tone only) to any reader of the thread, so a guest who may not list the agents still reads Queue for Builder. A turn names its agent or runs the thread's own, on the route it or its thread names; an agent's own model, approval mode, step limit and tool allowlist apply, and a missing model or agent fails with a hint naming the next step.",
+      "summary": "agents.list and agents.get show the configured agents (the default one always exists) with the tools each may call and which of them are loaded and unary; agents.ofThread names a thread's own agent (id, name, glyph, tone only) to any reader of the thread, so a guest who may not list the agents still reads Queue for Builder. A turn names its agent or runs the thread's own, on the route it or its thread names; an agent's own model, approval mode, step limit and tool allowlist apply, and a missing model or agent fails with a hint naming the next step. An agent's `@` chip wears its glyph in its tone, in the composer and in a sent message.",
       "surfaces": ["agent"],
       "operations": ["agents.list", "agents.get", "agents.ofThread"],
       "settings": ["agent-loop.agents", "agent-loop.agent"],
@@ -230,6 +230,11 @@
           "kind": "unit",
           "file": "plugins/agent-loop/test/agent-modes.test.ts",
           "test": "a profile without the MCP plugin boots: the exposure marks apply only when tools.exposed exists"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mention-chips.effect.test.ts",
+          "test": "the composer and a sent message draw the agent’s glyph before `@Name`, keep its tone, and an agent with none its name alone"
         }
       ]
     },

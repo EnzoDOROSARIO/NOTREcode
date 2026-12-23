@@ -5,7 +5,7 @@ same item, **item → thread + JJ workspace + agent run → review gate → done
 attempt spent, and two-way sync with GitHub issues (through `gh`) and Linear. Every behavior is a `backlog.*` operation,
 so the web board, agents (tools), MCP clients and `notre` call the same thing.
 
-![Board with an item in review (desktop)](../../apps/web/artifacts/backlog-desktop-03-in-review.png)
+![Board with an item in review (desktop)](artifacts/backlog-desktop-03-in-review.png)
 
 ## What we took, and from where
 
@@ -281,7 +281,7 @@ opens a row into its reasons, the items it depends on and its children.
 | Label or mention on a synced issue starts an isolated run, `maxActive` defers the rest, a second sync does not restart                                                                                                                                       | [test/auto-start.test.ts](test/auto-start.test.ts)                                                                                                                                                                                                                                                      |
 | The Ready work panel is one panel kind drawn by the plugin's own Effect UI island: three rows with their reasons, every reason wording, a row that opens its item, the empty state, a failed read and its retry, and two panels that keep their own open row | [test/ready-ui.effect.test.ts](test/ready-ui.effect.test.ts)                                                                                                                                                                                                                                            |
 | The Ready work panel lists a ready item, a claimed one, an in-progress one and a blocked one with the reason it waits, and opens a row, at 1280 and 390 px, light and dark                                                                                   | captures [desktop light](../../apps/web/artifacts/backlog-ready/desktop-light.png), [phone light](../../apps/web/artifacts/backlog-ready/phone-light.png), [desktop dark](../../apps/web/artifacts/backlog-ready/desktop-dark.png), [phone dark](../../apps/web/artifacts/backlog-ready/phone-dark.png) |
-| Web board: turn on, add, keyboard move, comment, start → review, drag/select done → confirm accepting the review → done (desktop + phone)                                                                                                                    | [apps/web/test/backlog.system.test.ts](../../apps/web/test/backlog.system.test.ts), screenshots `apps/web/artifacts/backlog-*.png`                                                                                                                                                                      |
+| Web board: turn on, add, keyboard move, comment, start → review, drag/select done → confirm accepting the review → done (desktop + phone)                                                                                                                    | [plugins/backlog/test/backlog.system.test.ts](../../plugins/backlog/test/backlog.system.test.ts), screenshots `artifacts/backlog-*.png`                                                                                                                                                                      |
 
 Breaking the review-mode finalize, the claim check or the "never mark done" rule fails 5 of these tests.
 

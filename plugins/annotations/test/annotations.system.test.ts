@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { composerValue, fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { composerValue, fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Annotations on the real dev app (the `annotations` plugin, DSH's Annotate): a person selects part of the agent's answer,
@@ -9,8 +9,10 @@ import { composerValue, fill, openSession, platform, press, seeText, seeVisible,
  * composer's attachment row shows "1 annotation". Sending the next message carries it: the sent message draws the quote,
  * and pressing that quote washes the passage in the timeline. On a phone the selection is a touch selection (the button
  * waits for it to settle, 44 px) and the underlined text itself opens the popover. Screenshots under
- * `apps/web/artifacts/annotations/` with `NOTRECODE_SCREENSHOTS=1`.
+ * `plugins/annotations/artifacts/annotations/` with `NOTRECODE_SCREENSHOTS=1`.
  */
+
+const artifacts = new URL('../artifacts', import.meta.url).pathname
 
 const answer = 'The retry loop runs three times before it gives up, then the job is marked failed.'
 const turns = [{ text: [answer] }, { text: ['Noted, I will make it configurable.'] }]
@@ -133,7 +135,7 @@ describe('web: annotations', () => {
       'select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openSession(script, { artifacts })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
           for (const viewport of viewports) {
@@ -201,7 +203,7 @@ describe('web: annotations', () => {
       'shows a 64px image preview with hover remove below the annotation chip',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: [answer] }, { text: [answer] }]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: [answer] }, { text: [answer] }]), { artifacts })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', `How does the retry work (${viewport.name})?`)
@@ -306,7 +308,7 @@ describe('web: annotations', () => {
       'drafts survive a reload, an empty draft sends them alone with no text bubble, and a reload after shows none left',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openSession(script, { artifacts })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
           for (const viewport of viewports) {

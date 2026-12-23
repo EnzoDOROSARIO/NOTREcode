@@ -16,7 +16,7 @@ import {
   seeVisible,
   settingsTab,
   type Viewport,
-} from '@notrecode/web-testing'
+} from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -104,7 +104,7 @@ describe('web: backlog board', () => {
       'the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openSession(script, { artifacts: new URL('../artifacts', import.meta.url).pathname })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `backlog-${viewport.name}-${name}.png`)

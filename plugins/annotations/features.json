@@ -50,12 +50,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/annotations.system.test.ts",
+          "file": "plugins/annotations/test/annotations.system.test.ts",
           "test": "select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/annotations.system.test.ts",
+          "file": "plugins/annotations/test/annotations.system.test.ts",
           "test": "drafts survive a reload, an empty draft sends them alone with no text bubble, and a reload after shows none left"
         },
         {
@@ -133,7 +133,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/annotations.system.test.ts",
+          "file": "plugins/annotations/test/annotations.system.test.ts",
           "test": "select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage"
         },
         {

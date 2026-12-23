@@ -33,7 +33,7 @@
     {
       "id": "agent-identity",
       "title": "One identity and one face per agent",
-      "summary": "An agent's profile carries its identity across installations (`agent:<handle>@<installation did>`), its glyph and its tone, the same in every turn and thread; the identity resolves back to that agent, and the timeline draws an agent author as its glyph on its tone in a rounded square beside people's round faces. The same square marks a thread an agent started (with Who started it on), its `@` chip wears its glyph in its tone, and presence's header stack, Here now and row avatars read the same profile, so one agent looks identical everywhere; a subagent run wears its lead's face and its tip says \"via\" whom (M35).",
+      "summary": "An agent's profile carries its identity across installations (`agent:<handle>@<installation did>`), its glyph and its tone, the same in every turn and thread; the identity resolves back to that agent, and the timeline draws an agent author as its glyph on its tone in a rounded square beside people's round faces. The same square marks a thread an agent started (with Who started it on), and presence's header stack, Here now and row avatars read the same profile, so one agent looks identical everywhere; a subagent run wears its lead's face and its tip says \"via\" whom (M35).",
       "surfaces": ["agent", "mcp"],
       "operations": ["participants.get", "participants.resolve"],
       "proof": [
@@ -51,11 +51,6 @@
           "kind": "unit",
           "file": "plugins/participants/test/participants.test.ts",
           "test": "a page of people never reads the installation key, and an unreadable key leaves an agent its bare id (M33)"
-        },
-        {
-          "kind": "unit",
-          "file": "apps/web/test/mention-chips.effect.test.ts",
-          "test": "the composer and a sent message draw the agent’s glyph before `@Name`, keep its tone, and an agent with none its name alone"
         }
       ]
     },

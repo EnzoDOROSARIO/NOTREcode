@@ -1,6 +1,6 @@
 ---
 readme: plugins/backlog/README.md
-screenshots: plugins/backlog/artifacts/backlog-desktop-01-board.png, apps/web/artifacts/backlog-desktop-02-item.png, apps/web/artifacts/backlog-desktop-03-in-review.png, plugins/backlog/artifacts/backlog-phone-01-board.png
+screenshots: plugins/backlog/artifacts/backlog-desktop-01-board.png, plugins/backlog/artifacts/backlog-desktop-02-item.png, plugins/backlog/artifacts/backlog-desktop-03-in-review.png, plugins/backlog/artifacts/backlog-phone-01-board.png
 recordings: plugins/backlog/artifacts/backlog-list.txt, plugins/backlog/artifacts/backlog-move.txt
 recommended: yes
 ---
