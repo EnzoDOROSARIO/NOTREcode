@@ -32,10 +32,10 @@ const box = (page: Page, selector: string) =>
 const dialog = '[data-add-account-dialog]'
 
 /** The account ids `accounts.list` answers, so the test sees what the store holds, not what the page draws. */
-const StoredAccounts = Schema.fromJsonString(Schema.Array(Schema.Struct({ account: Schema.Struct({ id: Schema.String }) })))
-const storedAccounts = (home: string) =>
-  notreCli(home, ['ops', 'run', 'accounts.list', '{}']).pipe(
-    Effect.flatMap(output => Schema.decodeUnknownEffect(StoredAccounts)(output.trim())),
+const StoredAccounts = Schema.Array(Schema.Struct({ account: Schema.Struct({ id: Schema.String }) }))
+const storedAccounts = (invoke: Effect.Success<ReturnType<typeof openSession>>['invoke']) =>
+  invoke('accounts.list', {}).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(StoredAccounts)),
     Effect.map(views => views.map(view => view.account.id)),
     Effect.orDie,
   )
@@ -46,8 +46,9 @@ describe("web: DSH's add-account flow", () => {
       'the panel lists only real accounts; Add account and the status bar + open the provider grid, then the connect form in both modes, and Cancel adds nothing',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
+          const { open, home, invoke, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
+          yield* invoke('accounts.add', { id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })
+          // Internal, so not a page's to call: the one `notre` this file starts.
           yield* notreCli(home, [
             'ops',
             'run',
@@ -73,7 +74,7 @@ describe("web: DSH's add-account flow", () => {
           yield* seeText(page, `${dialog} [data-add-command]`, 'claude')
           yield* paths.shoot(page, 'ai-accounts-add/add-desktop-02-connect-subscription.png')
           // The prepared account exists, disabled, until Verify or Cancel.
-          assert.include(yield* storedAccounts(home), 'claude')
+          assert.include(yield* storedAccounts(invoke), 'claude')
 
           yield* press(page, `${dialog} [data-add-mode="key"]`)
           yield* seeAttached(page, `${dialog} [data-add-current-mode="key"] [data-add-key]`)
@@ -85,7 +86,7 @@ describe("web: DSH's add-account flow", () => {
           yield* seeText(page, `${dialog} [data-add-error]`, 'notre accounts login')
           yield* press(page, `${dialog} [data-add-cancel]`)
           yield* seeGone(page, dialog)
-          assert.deepStrictEqual(yield* storedAccounts(home), ['codex-mine'], 'Cancel removed the prepared accounts')
+          assert.deepStrictEqual(yield* storedAccounts(invoke), ['codex-mine'], 'Cancel removed the prepared accounts')
 
           // The status bar's + opens the same dialog.
           yield* press(page, '[data-account-chip="codex-mine"]')
@@ -109,10 +110,10 @@ describe("web: DSH's add-account flow", () => {
           yield* paths.shoot(small, 'ai-accounts-add/add-phone-02-connect.png')
           yield* press(small, `${dialog} [data-add-cancel]`)
           yield* seeGone(small, dialog)
-          assert.deepStrictEqual(yield* storedAccounts(home), ['codex-mine'])
+          assert.deepStrictEqual(yield* storedAccounts(invoke), ['codex-mine'])
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, two viewports, and the CLI read between steps.
+      // Justified: one dev process and Chromium, two viewports, and one CLI start.
       180_000,
     )
   })
