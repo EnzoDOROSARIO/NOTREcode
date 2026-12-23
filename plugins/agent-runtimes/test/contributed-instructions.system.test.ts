@@ -8,6 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Effect, FileSystem } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { McpGatewayServers } from '../src/index.ts'
 import { firstBootInSetup, live, messagesOf, type RuntimeMode, scratch, session, sessionMarkers, spawns, textOf, threadWith } from './harness.ts'
 
 /**
@@ -62,6 +63,8 @@ const withDocuments = <A>(
       {
         ...dirs,
         mode,
+        // The gateway is part of a real launch: its server name and allow rule stand before the instructions.
+        mcpGateway: McpGatewayServers.for({ home: dirs.home, host: { execPath: '/opt/notre/bin/notre', script: undefined } }),
         plugins: [instructionsPlugin({ home: dirs.home }), ...contributors(documents)],
         spawner: real =>
           ChildProcessSpawner.make(command =>
@@ -104,6 +107,16 @@ const appendedIn = (args: ReadonlyArray<string> | undefined) => {
   return at < 0 ? null : (args?.[at + 1] ?? null)
 }
 
+/**
+ * A launch without its two parts that change per turn and never enter the prompt: the session to continue, and the run
+ * id in the gateway's environment. What is left decides the prompt's cached prefix.
+ */
+const withoutTurn = (args: ReadonlyArray<string>) => {
+  const at = args.indexOf('--resume')
+  const rest = at < 0 ? args : args.toSpliced(at, 2)
+  return rest.map(arg => arg.replace(/"NOTRE_RUN_ID":"[^"]*"/, '"NOTRE_RUN_ID":"any"'))
+}
+
 /** The launches of the CLI itself, by a word every one of them carries. */
 const of = (launches: ReadonlyArray<ReadonlyArray<string>>, word: string) => launches.filter(args => args.some(arg => arg.includes(word)))
 
@@ -133,6 +146,23 @@ describe.concurrent('the documents plugins contribute, in a thread an external C
       )
     },
     spawns(2),
+  )
+
+  live(
+    'three turns of one Claude session launch the CLI with the same arguments, so the cached prefix stays the same',
+    () =>
+      withDocuments('claude', new Map([['cards', 'DRAW-A-CARD']]), ({ turn, launches }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          assert.include(yield* turn('second'), 'prompt:second resume:sess-1')
+          assert.include(yield* turn('third'), 'prompt:third resume:sess-1')
+          const [opened, ...later] = of(launches, 'fake-cli.mjs').map(withoutTurn)
+          assert.include(opened ?? [], '--mcp-config', 'the launch carries the gateway, as a real one does')
+          assert.isNotEmpty(later)
+          for (const args of later) assert.deepStrictEqual(args, opened)
+        }),
+      ),
+    spawns(3),
   )
 
   live(

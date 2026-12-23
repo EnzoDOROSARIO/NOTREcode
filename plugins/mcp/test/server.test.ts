@@ -109,6 +109,24 @@ describe('MCP server', () => {
     ).pipe(Effect.provide(services())),
   )
 
+  it.live('two sessions read the same tools/list, byte for byte, and a reload of the same plugins keeps it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const plugins = [mcpPlugin({ defaultExposures: false }), notesPlugin, extraPlugin]
+        const kernel = yield* makeKernel(plugins)
+        // The tool list heads every prompt: another order or another word there writes the whole prompt to the cache again.
+        const listed = (client: McpTest.Client) => Effect.map(client.listTools(), answer => JSON.stringify(answer.tools))
+        const first = yield* connect(kernel)
+        const before = yield* listed(first)
+        assert.include(before, 'notes.count')
+        assert.strictEqual(yield* listed(yield* connect(kernel)), before)
+        yield* kernel.reload(plugins)
+        assert.strictEqual(yield* listed(first), before)
+        assert.strictEqual(yield* listed(yield* connect(kernel)), before)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
   it.live('a reload that drops a plugin announces the tools and the resource it took away', () =>
     Effect.scoped(
       Effect.gen(function* () {
