@@ -66,3 +66,24 @@ describe('AbsentOperation', () => {
     }),
   )
 })
+
+describe('KernelOptions.watch', () => {
+  it.live('hears each contribution, each call that reaches an operation, and each call and contribution that finds none', () =>
+    Effect.gen(function* () {
+      const contributed: Array<string> = []
+      const reached: Array<string> = []
+      const absent: Array<string> = []
+      const kernel = yield* makeKernel([counter], {
+        watch: {
+          contributed: each => contributed.push(`${each.pluginId} -> ${each.operationId}`),
+          reached: id => reached.push(id),
+          absent: id => absent.push(id),
+        },
+      })
+      assert.include(contributed, `counter -> ${count.id}`)
+      assert.deepStrictEqual([reached, absent], [[], []])
+      assert.strictEqual(yield* kernel.invoke(count, {}), -1)
+      assert.deepStrictEqual([reached, absent], [[count.id], [threadsList.id]])
+    }),
+  )
+})

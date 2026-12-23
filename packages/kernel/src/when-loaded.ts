@@ -7,4 +7,8 @@ import { type Contribution, contributeEach, type EachContribution } from './cont
  * when the generation is built, an unmatched declaration is skipped instead.
  */
 export const whenLoaded = (contribution: Contribution): EachContribution =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
+  contributeEach({
+    only: contribution.operationId,
+    select: operation => operation.id === contribution.operationId,
+    build: () => contribution.spec,
+  })

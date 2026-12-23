@@ -16,6 +16,7 @@ import {
   KernelHandle,
   KernelNotReady,
   type KernelOptions,
+  type KernelWatch,
   type EncodedStream,
   type KernelShape,
   type PinRef,
@@ -226,6 +227,7 @@ interface BuildSettings {
   readonly scopes: ScopeRanking
   readonly approvals: { readonly issuer: ApprovalIssuerShape; readonly trusted: ReadonlySet<string> }
   readonly arrangers: ReadonlySet<string>
+  readonly watch: KernelWatch | undefined
 }
 
 const buildGeneration = Effect.fn('generation build')(function* (
@@ -267,7 +269,8 @@ const buildGeneration = Effect.fn('generation build')(function* (
   const errors: Array<ResolutionError> = []
   const loaded: Array<{ readonly id: string; readonly version: string }> = []
   const crossCutting: Array<{ readonly pluginId: string; readonly each: EachContribution }> = []
-  const register = (pluginId: string, operationId: string, spec: Contribution['spec']) => {
+  const register = (pluginId: string, operationId: string, spec: Contribution['spec'], each: boolean) => {
+    settings.watch?.contributed?.({ pluginId, operationId, name: spec.name, each })
     const list = registered.get(operationId) ?? []
     list.push({ id: `${pluginId}/${spec.name}`, pluginId, spec })
     registered.set(operationId, list)
@@ -317,7 +320,7 @@ const buildGeneration = Effect.fn('generation build')(function* (
         crossCutting.push({ pluginId: plugin.id, each: contribution })
         continue
       }
-      register(plugin.id, contribution.operationId, contribution.spec)
+      register(plugin.id, contribution.operationId, contribution.spec, false)
     }
   }
   const registration = yield* BootTrace.phase(
@@ -326,7 +329,9 @@ const buildGeneration = Effect.fn('generation build')(function* (
       // Before cross-cutting contributions: those depend on which other plugins loaded, not on this plugin.
       const hashes = pluginHashes(loaded, plugins, registered)
       for (const { pluginId, each } of crossCutting) {
-        for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
+        const target = each.only === undefined ? undefined : operations.get(each.only)
+        const candidates = each.only === undefined ? operations.values() : target === undefined ? [] : [target]
+        for (const operation of candidates) if (each.select(operation)) register(pluginId, operation.id, each.build(operation), true)
       }
       const arrangements = [...offered]
         .filter(([pluginId]) => loaded.some(plugin => plugin.id === pluginId))
@@ -336,6 +341,8 @@ const buildGeneration = Effect.fn('generation build')(function* (
         arrangements.map(([, spec]) => spec),
       )
       errors.push(...validate(operations, contributions, settings.scopes))
+      if (settings.watch?.absent !== undefined)
+        for (const operationId of contributions.keys()) if (!operations.has(operationId)) settings.watch.absent(operationId)
       for (const operationId of operations.keys()) {
         if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
       }
@@ -464,6 +471,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
     scopes,
     approvals: { issuer, trusted: new Set(options?.approvalIssuers ?? []) },
     arrangers: new Set(options?.arrangers ?? []),
+    watch: options?.watch,
   }
   // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
   const reloadLock = yield* Semaphore.make(1)
@@ -574,9 +582,11 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
 
   /** Fails with `error`, after telling the caller that watches for it (`AbsentOperation`) which operation is not here. */
   const absent = (error: ResolutionError): Effect.Effect<never, ResolutionError> =>
-    Effect.flatMap(Effect.service(AbsentOperation), report =>
-      report === undefined ? Effect.fail(error) : Effect.andThen(report(error.operationId), Effect.fail(error)),
-    )
+    Effect.flatMap(Effect.service(AbsentOperation), report => {
+      settings.watch?.absent?.(error.operationId)
+
+      return report === undefined ? Effect.fail(error) : Effect.andThen(report(error.operationId), Effect.fail(error))
+    })
 
   /** The generation serving a pin: the current one if its identity matches, else the newest retained one that does. */
   const generationFor = (pin: PinRef | undefined): Generation | PlanDrift => {
@@ -740,6 +750,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         context: Context.Context<never>,
       ): Effect.Effect<O, E | InvokeError> => {
         if (plan instanceof ResolutionError) return Effect.fail(plan)
+        settings.watch?.reached?.(plan.explanation.operationId)
         Context.get(context, PlanObserver)?.(plan.explanation)
         const run: Effect.Effect<O, E | InvokeError, Kernel> = erase(plan.run(input))
         const provided = run.pipe(Effect.provideService(Kernel, kernel))
@@ -792,6 +803,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
             if (!generation.operations.has(operation.id)) return absent(unknownOperation(operation))
             const plan = resolve(generation, operation, Context.get(context, CurrentInvocation), input)
             if (plan instanceof ResolutionError) return Effect.fail(plan)
+            settings.watch?.reached?.(operation.id)
             Context.get(context, PlanObserver)?.(plan.explanation)
             const stream: Stream.Stream<O, E | InvokeError, Kernel> = erase(plan.run(input))
             const provided = stream.pipe(Stream.provideService(Kernel, kernel))

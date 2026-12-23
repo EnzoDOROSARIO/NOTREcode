@@ -57,7 +57,7 @@ export const makeDefectMeter = Effect.gen(function* () {
   /** Every contribution of the plugin version `owner` (`id@version`), metered. */
   const instrument = (owner: string, contribution: Contribution | EachContribution): Contribution | EachContribution =>
     'select' in contribution
-      ? { select: contribution.select, build: operation => instrumentSpec(owner, contribution.build(operation)) }
+      ? { ...contribution, build: operation => instrumentSpec(owner, contribution.build(operation)) }
       : { operationId: contribution.operationId, spec: instrumentSpec(owner, contribution.spec) }
 
   return { counts, instrument }

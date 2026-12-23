@@ -41,6 +41,20 @@ export interface GenerationInfo {
   readonly diagnostics: ReadonlyArray<string>
 }
 
+/**
+ * What a kernel tells whoever composed it, for a composition that holds only some plugins and must know when one it left
+ * out would have taken part (`packages/runtime/src/boot-scope.ts`). Unlike `PlanObserver` and `AbsentOperation`, which a
+ * caller sets on its own fiber and a nested call may replace, it hears every call, a plugin's background fibers included.
+ */
+export interface KernelWatch {
+  /** A plugin contributes to an operation of the generation being built; `each` when `contributeEach` picked it. */
+  readonly contributed?: (contribution: { readonly pluginId: string; readonly operationId: string; readonly name: string; readonly each: boolean }) => void
+  /** An operation the generation holds is called. */
+  readonly reached?: (operationId: string) => void
+  /** An operation nobody registers is looked up, called, or contributed to by a generation the kernel then rejects. */
+  readonly absent?: (operationId: string) => void
+}
+
 export interface KernelOptions {
   /**
    * Keyed plans (scoped or matched contributions) each generation keeps, one per scope chain × participant × match key;
@@ -81,6 +95,8 @@ export interface KernelOptions {
    * `awaitRetired` and of the kernel's own shutdown on a finalizer that never finishes. Default 10 seconds.
    */
   readonly generationCloseTimeout?: Duration.Input
+  /** Default: none, and a call pays one undefined check. */
+  readonly watch?: KernelWatch
 }
 
 export interface ReloadOptions {

@@ -88,6 +88,8 @@ export interface Contribution {
  * rate limits). Expanded when a generation is built, so it also covers operations from other plugins.
  */
 export interface EachContribution {
+  /** The only operation `select` can accept, when there is one: the kernel looks it up instead of trying every operation. */
+  readonly only?: string
   readonly select: (operation: AnyOperation) => boolean
   readonly build: (operation: AnyOperation) => Contribution['spec']
 }
