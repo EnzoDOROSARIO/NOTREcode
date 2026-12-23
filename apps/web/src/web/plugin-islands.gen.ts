@@ -95,7 +95,6 @@ export const pluginIslands = {
   '@notrecode/leftovers/ui/panel': () => import('@notrecode/leftovers/ui/panel'),
   '@notrecode/leftovers/ui/settings': () => import('@notrecode/leftovers/ui/settings'),
   '@notrecode/mcp/ui/servers': () => import('@notrecode/mcp/ui/servers'),
-  '@notrecode/members/ui/audience-signal': () => import('@notrecode/members/ui/audience-signal'),
   '@notrecode/members/ui/composer-audience': () => import('@notrecode/members/ui/composer-audience'),
   '@notrecode/members/ui/header-audience': () => import('@notrecode/members/ui/header-audience'),
   '@notrecode/members/ui/members': () => import('@notrecode/members/ui/members'),

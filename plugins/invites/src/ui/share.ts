@@ -12,7 +12,7 @@ import {
   threadsShare,
   threadsUnshare,
 } from '@notrecode/members/contracts'
-import { ownThreadChanges } from '@notrecode/members/ui/audience-signal'
+import { ownThreadChanges } from '@notrecode/members/audience-signal'
 import { ProfileAgent, participantsResolve } from '@notrecode/participants/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
