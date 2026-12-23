@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { HeavyQueue } from './tooling/heavy-queue/admit.ts'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
+import { CacheKey } from './tooling/vitest/cache-key.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
 import { FullRunGuard } from './tooling/vitest/full-run-guard.ts'
 import { RedFirst } from './tooling/vitest/red-first.ts'
@@ -108,6 +109,9 @@ const workers = {
   }),
 }
 
+/** Each project needs it: an inline project does not take the plugins of the root config. */
+const plugins = [CacheKey.plugin()]
+
 export default defineConfig({
   // Vitest's results cache and the per-test-file record `tooling/test-select` answers from live here. Inside
   // `node_modules`, the cache belongs to the workspace that recorded it (a `jj workspace` has its own), and `git clean`
@@ -128,6 +132,7 @@ export default defineConfig({
     ...(redFirst.length > 0 ? { sequence: { sequencer: RedFirst.sequencer(redFirst) } } : {}),
     projects: [
       {
+        plugins,
         test: {
           ...shared,
           ...workers,
@@ -151,6 +156,7 @@ export default defineConfig({
         },
       },
       {
+        plugins,
         test: {
           ...shared,
           ...workers,
@@ -180,6 +186,7 @@ export default defineConfig({
       // A system test lands here too: it runs with this run's served-bundle home and the leak teardown, like the
       // `system` project, because that is the harness the case needs.
       {
+        plugins,
         test: {
           ...shared,
           ...workers,
@@ -191,6 +198,7 @@ export default defineConfig({
       },
       // End-to-end milestone proofs over built bundles and real processes: `pnpm run test:acceptance`.
       {
+        plugins,
         test: {
           ...shared,
           ...workers,

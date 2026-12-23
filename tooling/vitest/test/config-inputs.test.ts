@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { parseSync } from 'oxc-parser'
+import { Tree } from '../../composition/tree.ts'
+import { CacheKey } from '../cache-key.ts'
 
 /**
  * Every workspace module `vitest.config.ts` and the unit project's global setup load. Vitest records them as the project's
@@ -16,6 +18,9 @@ const expected = [
   'packages/host/src/test-owner.ts',
   'packages/runtime-contracts/src/wall-clock.ts',
 ]
+
+/** The folders a tsconfig can sit in, besides the root. */
+const sourceRoots = ['apps', 'packages', 'plugins', 'tooling', 'deploy', 'poc', 'docs', 'verification']
 
 const entries = ['vitest.config.ts', 'tooling/test-leaks/global.ts', 'apps/web/test/production-build-global.ts']
 
@@ -33,6 +38,19 @@ const loadedBy = (path: string, text: string): ReadonlyArray<string> => {
 }
 
 describe('the unit project config', () => {
+  it.effect('names every tsconfig in the cache key, so a changed one never serves an old compiled module', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* path.fromFileUrl(new URL('../../../', import.meta.url))
+      const keep = (file: string) => /(?:^|\/)tsconfig[^/]*\.json$/u.test(file)
+      const walked = yield* Effect.forEach(sourceRoots, directory => Tree.files({ root, directory, keep, unlisted: () => {} }), { concurrency: 4 })
+      const atRoot = (yield* fs.readDirectory(root)).filter(keep)
+
+      expect([...CacheKey.tsconfigs].toSorted()).toStrictEqual([...atRoot, ...walked.flat()].toSorted())
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('loads only the workspace modules named here', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
