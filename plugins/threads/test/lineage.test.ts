@@ -104,6 +104,52 @@ describe('threads.tree', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // 2026-12-23: the tree asks for the children of every node it draws, and each ask read every thread of the installation.
+  it.live('finds the children of a node by index, never by reading every thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const root = yield* createThread(kernel, { title: 'Root' })
+      yield* kernel.invoke(threadsFork, { threadId: root.id })
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (
+              key === 'db.query.text' &&
+              typeof value === 'string' &&
+              value.includes('link_parent') &&
+              value.includes("json_extract(forked_from, '$.threadId')")
+            )
+              statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      yield* kernel.invoke(threadsTree, { threadId: root.id }).pipe(Effect.provideService(Tracer.Tracer, recording))
+      const [statement] = statements
+      assert.isString(statement)
+      const sql = yield* SqlClient.SqlClient
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement ?? ''}`,
+        Array.from({ length: (statement ?? '').split('?').length - 1 }, () => root.id),
+      )
+      const details = plan.map(step => step.detail)
+      assert.deepStrictEqual(
+        details.filter(detail => detail.startsWith('SCAN threads')),
+        [],
+        details.join('\n'),
+      )
+      for (const index of ['thread_links_by_parent', 'threads_by_fork_source', 'threads_by_import_source'])
+        assert.isTrue(
+          details.some(detail => detail.includes(index)),
+          `${index} answers part of it`,
+        )
+    }).pipe(Effect.provide(database)),
+  )
+
   // Owner 2026-12-17: a root with 297 sub-threads listed none of the running ones: the limit cut the newest children and
   // the thread being read, and kept the 199 oldest.
   it.live('a cut keeps the newest children and the thread it was asked from', () =>

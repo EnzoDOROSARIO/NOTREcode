@@ -939,9 +939,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     childCandidates: (parent: string) =>
       sql`SELECT ${joinedThreadFields}, thread_links.parent_thread AS link_parent, thread_links.kind AS link_kind, thread_links.seq AS link_seq
           FROM threads LEFT JOIN thread_links ON thread_links.thread_id = threads.id
-          WHERE thread_links.parent_thread = ${parent}
-            OR json_extract(threads.forked_from, '$.threadId') = ${parent}
-            OR json_extract(threads.imported_from, '$.threadId') = ${parent}
+          WHERE threads.id IN (
+            SELECT thread_id FROM thread_links WHERE parent_thread = ${parent}
+            UNION ALL SELECT id FROM threads WHERE json_extract(forked_from, '$.threadId') = ${parent}
+            UNION ALL SELECT id FROM threads WHERE json_extract(imported_from, '$.threadId') = ${parent})
           ORDER BY threads.created_at ASC, threads.rowid ASC`.pipe(
         Effect.flatMap(decodeLinkedRows),
         Effect.mapError(storageFailure),
