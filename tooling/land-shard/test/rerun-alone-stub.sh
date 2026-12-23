@@ -142,7 +142,7 @@ kids_left() { local p n=0; while read -r p; do kill -0 "$p" 2>/dev/null && n=$((
 check "none of a run's 60 children outlives the client" '[ "$(grep -c . "$S/kids")" = 60 ] && until_ok 5 "[ \"\$(kids_left)\" = 0 ]"'
 xargs kill -TERM <"$S/kids" 2>/dev/null
 
-# 4d. main-check's rerun of a time limit (--main): one try on the quietest host. A gate here and one on build-box, the
+# 4d. main-check's rerun of its reds (--main): one try on the quietest host. A gate here and one on build-box, the
 # least loaded, leave wsl-box; it gives way to a gate and runs without Vitest's shortcuts, as main's shards do.
 mkdir -p "$S/lock"; echo $$ >"$S/lock/pid"; echo 1 >"$S/hosts/me@build-box/gate"
 again() { : >"$S/calls"; : >"$S/calls.how"; out=$(SHARD_LAND_LOCK=$S/lock node "$RA" --main "$S/tree" "$1" "${@:2}"); rc=$?; }

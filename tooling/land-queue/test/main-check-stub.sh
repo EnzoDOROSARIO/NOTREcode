@@ -61,12 +61,13 @@ fs.writeFileSync(out + '/results.json', '{}')
 if (process.env.FAKE_SHARD_SECONDS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SHARD_SECONDS) * 1000)
 process.exitCode = Number(process.env.FAKE_SHARD_RC ?? 0)
 JS
-# The rerun of the time limits: it keeps what it was asked and what had been told by then, and answers STUB_RERUN_LOG.
+# The rerun of the reds: it keeps what it was asked and what had been told or recorded by then, and answers STUB_RERUN_LOG.
 cat >"$T/src/tooling/land-shard/rerun-alone.ts" <<'JS'
 import fs from 'node:fs'
 const [main, , out, ...files] = process.argv.slice(2)
 fs.appendFileSync(process.env.STUB_RERUNS, `${main} ${files.join(' ')}\n`)
 fs.writeFileSync(`${process.env.STUB_RERUNS}.told`, fs.existsSync(process.env.STUB_NOTIFY) ? fs.readFileSync(process.env.STUB_NOTIFY) : '')
+fs.copyFileSync(process.env.STUB_KNOWN_REDS, `${process.env.STUB_RERUNS}.known`)
 fs.writeFileSync(out, process.env.STUB_RERUN_LOG ? fs.readFileSync(process.env.STUB_RERUN_LOG) : ' Test Files  1 passed (1)\n')
 console.log('RERAN quiet-box')
 process.exitCode = Number(process.env.STUB_RERUN_RC ?? 0)
@@ -182,7 +183,7 @@ cat >"$L/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
   tooling/land-shard/shard-unit.ts) git rev-parse HEAD >.git-head; exec $REAL_NODE "\$@" ;;
-  plugins/integration-queue/src/lander-main.ts) case "\$2" in failing-ids | timed-out-ids) shift; exec $REAL_NODE "$SETUPDIR/../../plugins/integration-queue/src/lander-main.ts" "\$@" ;; esac ;;
+  plugins/integration-queue/src/lander-main.ts) case "\$2" in failing-ids | test-times) shift; exec $REAL_NODE "$SETUPDIR/../../plugins/integration-queue/src/lander-main.ts" "\$@" ;; esac ;;
   -e | tooling/land-shard/rerun-alone.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
   tooling/land-queue/static-diff-main.ts)
     step=""; prev=""
@@ -333,31 +334,35 @@ sed -i.bak 's/^main_check_hold_until=.*/main_check_hold_until=tomorrow/' "$T/lan
 advance held4; rm -f "$STUB_UNIT_RUNS"; run3 landq-held.conf
 check "a value that is no time warns and holds nothing" 'grep -q "WARNING main-check: main_check_hold_until=.tomorrow. .* nothing is held" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$NEW" ]'
 
-# --- A red that is only a time limit gets one rerun, alone, before anyone is told.
+# --- The files of every red run once more, alone, before a red is written or told.
 echo "main_check_notify=$STUB_NOTIFY" >>"$T/landq3.conf"
-reds() { # reds <file> <id>=<late|wrong>...: a Vitest log with those failures
+export STUB_KNOWN_REDS=$L/known-reds.txt
+reds() { # reds <file> <id>=<ms>...: a Vitest log with those failures, each in its file's report with its time
   local file=$1; shift
-  { echo "⎯⎯⎯ Failed Tests $# ⎯⎯⎯"
-    for r in "$@"; do echo " FAIL  unit  ${r%=*}"; case $r in *=late) echo 'TestTimeoutError: Test timed out in 10000ms.' ;; *) echo 'AssertionError: expected 1 to be 2' ;; esac; echo; done
+  { for r in "$@"; do case $r in *' > '*) printf ' ❯ |unit| %s (3 tests | 1 failed) 20000ms\n   × %s %sms\n' "${r%% > *}" "$(n=${r#* > }; echo "${n%=*}")" "${r##*=}" ;; esac; done
+    echo "⎯⎯⎯ Failed Tests $# ⎯⎯⎯"
+    for r in "$@"; do echo " FAIL  unit  ${r%=*}"; echo 'AssertionError: expected 1 to be 2'; echo; done
     echo " Test Files  1 failed (1)"; echo "      Tests  $# failed ($#)"; } >"$file"
 }
-export STUB_UNIT_LOG=$T/unit.log FAKE_SHARD_RC=1
-reds "$STUB_UNIT_LOG" 'x/a.test.ts > adds=wrong' 'x/b.test.ts > waits=late'
-advance late; run3 landq3.conf
-check "the rerun gets the timed-out file only, once" '[ "$(cat "$STUB_RERUNS")" = "--main x/b.test.ts" ]'
-check "a failed assertion is told at once, before the rerun" 'grep -q "MAIN-RED x/a.test.ts > adds after ${NEW:0:12}" "$STUB_RERUNS.told"'
-check "green alone: one line in the log, no alarm, no known red; the assertion stays red" 'grep -q "main-check ${NEW:0:12}: time limit, green alone (RERAN quiet-box): x/b.test.ts > waits" "$T/out3" && ! grep -q "x/b.test.ts" "$STUB_NOTIFY" && ! grep -q "x/b.test.ts" "$L/known-reds.txt" && grep -qx "red x/a.test.ts > adds" "$L/known-reds.txt" && [ "$(cat "$MCD/reds-$NEW.txt")" = "x/a.test.ts > adds" ] && [ -s "$MCD/rerun-$NEW.log" ]'
-reds "$T/rerun.log" 'x/b.test.ts > waits=late'; export STUB_RERUN_LOG=$T/rerun.log STUB_RERUN_RC=1
+FLAKY=$MCD/flaky.txt
+export STUB_UNIT_LOG=$T/unit.log FAKE_SHARD_RC=1 STUB_RERUN_LOG=$T/rerun.log STUB_RERUN_RC=0
+reds "$STUB_UNIT_LOG" 'x/a.test.ts > adds=12' 'x/b.test.ts > waits=10301'
+printf ' ✓ |unit| x/a.test.ts (3 tests) 40ms\n ✓ |unit| x/b.test.ts (3 tests) 3400ms\n     ✓ waits 3200ms\n Test Files  2 passed (2)\n' >"$STUB_RERUN_LOG"
+advance loaded; run3 landq3.conf
+check "every red file is rerun, once, before a red is told or written" '[ "$(cat "$STUB_RERUNS")" = "--main x/a.test.ts x/b.test.ts" ] && ! grep -q . "$STUB_RERUNS.told" && ! grep -q "x/a.test.ts\|x/b.test.ts" "$STUB_RERUNS.known"'
+check "red first and green alone: no alarm and no known red" '! grep -q . "$STUB_NOTIFY" 2>/dev/null && ! grep -q "x/[ab].test.ts" "$L/known-reds.txt" && [ ! -s "$MCD/reds-$NEW.txt" ] && grep -q "main-check ${NEW:0:12}: 0 red, 0 new, 2 of 2 red first and green alone," "$T/out3"'
+check "it stays in sight: one line each with both times and the host, kept in flaky.txt" 'grep -q "^FLAKY main-check ${NEW:0:12}: red first (10.3s), green alone (3.2s), RERAN quiet-box, 1x in flaky.txt: x/b.test.ts > waits$" "$T/out3" && grep -q "red first (0.0s), green alone (whole file 0.0s), .*: x/a.test.ts > adds$" "$T/out3" && [ "$(grep -c "${NEW:0:12} red first" "$FLAKY")" = 2 ]'
+reds "$STUB_RERUN_LOG" 'x/a.test.ts > adds=12'; export STUB_RERUN_RC=1
 advance again; : >"$STUB_RERUNS"; run3 landq3.conf
-check "red again alone: MAIN-RED, a known red, and both runs in the log" 'grep -q "MAIN-RED x/b.test.ts > waits after ${NEW:0:12}" "$STUB_NOTIFY" && grep -qx "red x/b.test.ts > waits" "$L/known-reds.txt" && grep -q "time limit, red again alone (RERAN quiet-box): x/b.test.ts > waits" "$T/out3" && grep -q "2 red, 1 new" "$T/out3"'
+check "red twice: MAIN-RED and a known red; the other one is counted a second time" 'grep -q "MAIN-RED x/a.test.ts > adds after ${NEW:0:12}" "$STUB_NOTIFY" && grep -qx "red x/a.test.ts > adds" "$L/known-reds.txt" && [ "$(cat "$MCD/reds-$NEW.txt")" = "x/a.test.ts > adds" ] && grep -q "1 red, 1 new, 1 of 2 red first and green alone" "$T/out3" && grep -q "2x in flaky.txt: x/b.test.ts > waits$" "$T/out3" && [ -s "$MCD/rerun-$NEW.log" ]'
 advance known; : >"$STUB_RERUNS"; run3 landq3.conf
-check "a time limit that was red before is no new red: no rerun, no second alarm" '[ ! -s "$STUB_RERUNS" ] && [ "$(grep -c "x/b.test.ts" "$STUB_NOTIFY")" = 1 ]'
-reds "$STUB_UNIT_LOG" 'x/b.test.ts > waits=late' 'x/b.test.ts > waits more=late'; export STUB_RERUN_RC=75
+check "a red that was red before is rerun too, and told once only" '[ "$(cat "$STUB_RERUNS")" = "--main x/a.test.ts x/b.test.ts" ] && [ "$(grep -c "MAIN-RED x/a.test.ts" "$STUB_NOTIFY")" = 1 ] && grep -qx "red x/a.test.ts > adds" "$L/known-reds.txt"'
+printf ' Test Files  1 passed (1)\n' >"$STUB_RERUN_LOG"; export STUB_RERUN_RC=75
 advance nohost; run3 landq3.conf
-check "no host could rerun it: it stays red and is told" 'grep -q "NOT RERUN, stays red" "$T/out3" && grep -q "MAIN-RED x/b.test.ts > waits more after ${NEW:0:12}" "$STUB_NOTIFY"'
-reds "$STUB_UNIT_LOG" 'x/a.test.ts > waits=late'; reds "$T/rerun.log" 'x/a.test.ts=wrong' 'x/a.test.ts > other=wrong'; export STUB_RERUN_RC=1
+check "no host could rerun them: every red stays and is told" 'grep -q "NOT RERUN, every red stays (RERAN quiet-box)" "$T/out3" && grep -q "MAIN-RED x/b.test.ts > waits after ${NEW:0:12}" "$STUB_NOTIFY" && [ "$(wc -l <"$MCD/reds-$NEW.txt")" -eq 2 ]'
+reds "$STUB_UNIT_LOG" 'x/a.test.ts > waits=10001' 'x/b.test.ts=1'; reds "$STUB_RERUN_LOG" 'x/a.test.ts=1' 'x/a.test.ts > other=1' 'x/b.test.ts > late=1'; export STUB_RERUN_RC=1
 advance suite; run3 landq3.conf
-check "a rerun whose file fails as a whole clears no test in it, and what it finds is told too" 'grep -q "MAIN-RED x/a.test.ts > waits after ${NEW:0:12}" "$STUB_NOTIFY" && grep -q "MAIN-RED x/a.test.ts > other after ${NEW:0:12}" "$STUB_NOTIFY"'
+check "a file that fails as a whole in either run clears no test in it, and what the rerun finds is told too" 'for id in "x/a.test.ts > waits" "x/a.test.ts > other" "x/b.test.ts" "x/b.test.ts > late"; do grep -q "MAIN-RED $id after ${NEW:0:12}" "$STUB_NOTIFY" || MISSING=$id; done; [ -z "${MISSING:-}" ]'
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"

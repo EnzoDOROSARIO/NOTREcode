@@ -65,75 +65,70 @@ const failureLines = (log: string) => {
 
 const failingIds = (log: string) => sortedUnique(failureLines(log).flatMap(failingId))
 
-/** Vitest's own words for a test or a hook that ran out of time, and nothing an assertion says. */
-const timeoutError = /^(?:\w*Error: )?(?:Test|Hook) timed out in \d+ms/u
-
-/**
- * The failing ids whose every failure is a time limit: a loaded host alone gives those. Vitest prints one or more FAIL
- * lines, then their error; an id with one other error anywhere, or with no error read, is not one of them.
- */
-const timedOutIds = (log: string) => {
-  const late = new Set<string>()
-  const other = new Set<string>()
-  let block: Array<string> = []
-  for (const line of failureLines(log)) {
-    if (line.startsWith(' FAIL ')) {
-      block.push(...failingId(line))
-      continue
-    }
-    if (block.length === 0 || line.trim() === '') continue
-    for (const id of block) (timeoutError.test(line) ? late : other).add(id)
-    block = []
-  }
-  for (const id of block) other.add(id)
-
-  return sortedUnique([...late].filter(id => !other.has(id)))
-}
-
 /** A file's line in vitest's per-file report: its state symbol (`❯` a red suite, `×` a red task), project badge, path. */
 const fileLine = /^ (✓|❯|×|↓) +(?:\|?[a-z]+\|? +)?([^ ]+\.test\.[cm]?[jt]sx?)(?: |$)/u
 /** A suite or test under it, two spaces deeper per level: a suite ends in `(n)`, a test in its time. */
 const taskLine = /^((?:  )+) (✓|❯|×|↓) (.+?)(?: \([0-9]+\)| [0-9.]+m?s)?$/u
 
-/**
- * The reds of the files a run finished, from the per-file report vitest prints as each file ends: a run the deadline
- * killed never prints its summary, but the files it finished before the cut already said which of their tests failed
- * (bd84b1eb, 2026-12-22: 2871 lost 6 such reds and landed). A red file whose report names no failed test (a hook or an
- * import that threw) is its own id. Finished summaries (a shard's chunk that ended) count too.
- */
-const finishedRedIds = (log: string) => {
-  const ids: Array<string> = []
-  let file: string | undefined
-  let named = false
+const lineTime = / ([0-9]+(?:\.[0-9]+)?)(m?s)$/u
+
+const milliseconds = (line: string) => {
+  const [, amount, unit] = lineTime.exec(line) ?? []
+
+  return amount === undefined ? undefined : Math.round(Number(amount) * (unit === 's' ? 1000 : 1))
+}
+
+interface ReportedTest {
+  readonly id: string
+  readonly red: boolean
+  readonly ms: number | undefined
+}
+
+/** The per-file report vitest prints as each file ends: each file with the suites and tests listed under it. */
+const reportedFiles = (log: string) => {
+  const files: Array<ReportedTest & { readonly tests: Array<ReportedTest> }> = []
+  let open = false
   let suites: Array<string> = []
-  const close = () => {
-    if (file !== undefined && !named) ids.push(file)
-    file = undefined
-  }
   for (const line of plainLines(log)) {
     const header = fileLine.exec(line)
-    const task = header === null && file !== undefined ? taskLine.exec(line) : null
+    const file = files.at(-1)
+    const task = header === null && open && file !== undefined ? taskLine.exec(line) : null
     if (task !== null && file !== undefined) {
-      const depth = (task[1] ?? '').length / 2
-      const name = task[3] ?? ''
-      suites = [...suites.slice(0, depth - 1), name]
-      if (task[2] === '×') {
-        ids.push([file, ...suites].join(' > '))
-        named = true
-      }
+      suites = [...suites.slice(0, (task[1] ?? '').length / 2 - 1), task[3] ?? '']
+      file.tests.push({ id: [file.id, ...suites].join(' > '), red: task[2] === '×', ms: milliseconds(line) })
       continue
     }
-    close()
-    if (header !== null && (header[1] === '❯' || header[1] === '×')) {
-      file = header[2]
-      named = false
-      suites = []
-    }
+    open = header !== null
+    suites = []
+    if (header !== null) files.push({ id: header[2] ?? '', red: header[1] === '❯' || header[1] === '×', ms: milliseconds(line), tests: [] })
   }
-  close()
 
-  return sortedUnique([...ids, ...failingIds(log)])
+  return files
 }
+
+/**
+ * The reds of the files a run finished, from the per-file report: a run the deadline killed never prints its summary, but
+ * the files it finished before the cut already said which of their tests failed (bd84b1eb, 2026-12-22: 2871 lost 6 such
+ * reds and landed). A red file whose report names no failed test (a hook or an import that threw) is its own id. Finished
+ * summaries (a shard's chunk that ended) count too.
+ */
+const finishedRedIds = (log: string) =>
+  sortedUnique([
+    ...reportedFiles(log)
+      .filter(file => file.red)
+      .flatMap(file => {
+        const red = file.tests.filter(test => test.red).map(test => test.id)
+
+        return red.length === 0 ? [file.id] : red
+      }),
+    ...failingIds(log),
+  ])
+
+/** How long each file took, and each test the report lists: vitest lists a green file's slow tests only. */
+const testTimes = (log: string) =>
+  reportedFiles(log)
+    .flatMap(file => [file, ...file.tests])
+    .flatMap(({ id, ms }) => (ms === undefined ? [] : [{ id, ms }]))
 
 /** The failure summary a deadline-cut run never printed, for the reds its finished files named; nothing for none. */
 const cutSummary = (ids: ReadonlyArray<string>) =>
@@ -150,8 +145,8 @@ const cutSummary = (ids: ReadonlyArray<string>) =>
 
 export const LanderTestLog = {
   failingIds,
-  timedOutIds,
   finishedRedIds,
+  testTimes,
   cutSummary,
   ranFiles: (log: string) => sortedUnique(plainLines(log).flatMap(line => ranFile.exec(line)?.[1] ?? [])),
   complete: (log: string) => plainLines(log).some(line => /^ +Test Files /u.test(line)),

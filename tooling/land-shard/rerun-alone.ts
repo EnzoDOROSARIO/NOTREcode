@@ -26,7 +26,7 @@ import { ShardPlan } from './shard-plan.ts'
  * tests step ended or ran no shard (a file of the `:`-separated `$RERUN_SHARDS_OVER` exists). A host whose shard failed,
  * or ran no test within `$RERUN_SHARDS_WAIT` seconds (120), is no try.
  *
- * `--main <tree> <out-log> <file>...` is main-check's one rerun of the unit files that timed out: one try
+ * `--main <tree> <out-log> <file>...` is main-check's one rerun of the unit files with a red: one try
  * (`RERUN_TRIES`), on the quietest host, this one included. A host with no landing gate goes before one with a gate, then
  * the lower load1 / cores. It uses the folder of main's own shards (`shard-main-check`), Vitest without its shortcuts as
  * they do, and gives way to a gate like them (gate-clock.sh): a gate that starts meanwhile holds the next file.

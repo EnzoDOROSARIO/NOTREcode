@@ -174,9 +174,11 @@ flags, or from an explicit variable. A missing file or key is an error that name
    It competes with nothing. Its shards start no new test file while a landing gate holds their host, and go on when the
    gate ends. One main-check runs at a time: `<fleet>/main-check/.lock` and `<main_check_out>.lock` on the lander hold the
    runner's pid, and a dead one is cleared. A commit main has left by the time its tree is installed is skipped for the
-   newest one. A new red that is only a time limit (`Test timed out` / `Hook timed out`, `lander-main.ts timed-out-ids`)
-   is rerun once, alone, on the quieter host before anyone is told: red again, or no host for it, is `MAIN-RED` like any
-   red; green is one line in `<fleet>/main-check.log`. The rerun's output is `<fleet>/main-check/rerun-<sha>.log`.
+   newest one. The files of every red are
+   rerun once, alone, on the quieter host before a red is written or told. Red twice, or no host for it: a known red, and
+   `MAIN-RED` when it is new. Red first and green alone: no red, but a `FLAKY` line in `<fleet>/main-check.log` with the
+   seconds of both runs and how often `<fleet>/main-check/flaky.txt` has named that test, so a race that only shows under
+   load stays in sight. The rerun's output is `<fleet>/main-check/rerun-<sha>.log`.
    `main_check_hold_until=<ISO time>` in `landq.conf` (`--main-check-hold-until`; `2026-12-24T07:00` is the queue host's
    clock) holds this full run only: the system files and the static steps after a push go on. The log says `held until …`
    with the commits left unchecked, once per new commit; the consumer's first tick after that time checks the newest main.

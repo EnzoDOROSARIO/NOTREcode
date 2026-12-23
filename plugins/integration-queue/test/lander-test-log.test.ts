@@ -54,32 +54,25 @@ const lander = (input: { readonly args: ReadonlyArray<string>; readonly cwd?: st
   }).pipe(Effect.scoped)
 
 describe('the lander reads a vitest log', () => {
-  it('a time limit is told apart from a red that is one anywhere else too', () => {
-    const file = 'tooling/x/test/slow.test.ts'
+  it('times each file, and each test the report lists under it', () => {
     const log = [
-      '⎯⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯',
-      failLine('tooling/x/test/hook.test.ts'),
-      `${esc}[31m${esc}[1mHookTimeoutError${esc}[22m: Hook timed out in 2000ms.${esc}[39m`,
-      '',
-      '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯',
-      failLine(`${file} > late`),
-      failLine(`${file} > late too`),
-      'TestTimeoutError: Test timed out in 10000ms.',
-      'If this is a long-running test, pass a timeout value as the last argument.',
-      '',
-      failLine(`${file} > wrong`),
-      "AssertionError: expected 'Test timed out in 5ms' to be 'x'",
-      '',
-      failLine(`${file} > late, then wrong`),
-      'Error: Test timed out in 10000ms.',
-      failLine(`${file} > late, then wrong`),
-      'AssertionError: expected 1 to be 2',
-      '',
-      failLine(`${file} > cut off`),
-      ' Test Files  2 failed (2)',
+      'stdout | tooling/x/test/a.test.ts > a prints 5ms',
+      ` ${esc}[31m❯${esc}[39m ${badge('unit')} tooling/x/test/a.test.ts ${esc}[2m(${esc}[22m3 tests | 1 failed)${esc}[33m 23872${esc}[2mms${esc}[22m`,
+      '   ❯ a (2)',
+      '     ✓ is quick 1ms',
+      '     × goes red 10045ms',
+      '   ✓ stands alone 1.5s',
+      '   ↓ is skipped',
+      ` ✓ ${badge('unit')} plugins/y/test/b.test.ts (1 test) 12ms`,
     ].join('\n')
-    assert.deepStrictEqual(LanderTestLog.timedOutIds(log), ['tooling/x/test/hook.test.ts', `${file} > late`, `${file} > late too`])
-    assert.strictEqual(LanderTestLog.failingIds(log).length, 6)
+    assert.deepStrictEqual(LanderTestLog.testTimes(log), [
+      { id: 'tooling/x/test/a.test.ts', ms: 23_872 },
+      { id: 'tooling/x/test/a.test.ts > a > is quick', ms: 1 },
+      { id: 'tooling/x/test/a.test.ts > a > goes red', ms: 10_045 },
+      { id: 'tooling/x/test/a.test.ts > stands alone', ms: 1500 },
+      { id: 'plugins/y/test/b.test.ts', ms: 12 },
+    ])
+    assert.deepStrictEqual(LanderTestLog.finishedRedIds(log), ['tooling/x/test/a.test.ts > a > goes red'])
   })
 
   it('names each failing test id once, sorted, and nothing that is not a test file', () => {

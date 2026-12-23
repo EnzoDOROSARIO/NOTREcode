@@ -19,10 +19,10 @@ import { type DeferredList, SystemDeferred } from './system-deferred.ts'
  *               holder's pid, so a run whose connection broke still counts until it ends; a dead holder is cleared. A push
  *               meanwhile leaves a `.pending` mark and the loop takes the newest main next
  *   old commits once its tree is installed it asks origin again: a sha main has left is dropped for the newest one
- *   load        a NEW red that is only a time limit is rerun once, alone, on the quieter host (rerun-alone.ts --main).
- *               Red again, or no rerun: MAIN-RED. Green: one line here with the host, no alarm, and the red leaves the
- *               record. Any other new red is told at once, before the rerun. The rerun's output is kept as
- *               `rerun-<sha>.log`
+ *   load        the files of every red run once more, alone, on the quieter host (rerun-alone.ts --main), before a red is
+ *               written or told. Red twice, or no rerun: a red of main. Red first and green alone: no red and no alarm,
+ *               but a `FLAKY` line here with both times and how often this list has named it (`main-check/flaky.txt`), so
+ *               a real race stays in sight. The rerun's output is kept as `rerun-<sha>.log`
  *
  * Every location comes from landq.conf (`LANDQ_CONFIG`, which `landq.sh` passes; `setup-lander.ts --queue`):
  *   fleet, repo                the queue host's folder (state goes to `<fleet>/main-check`) and the bare repo it pushes from
@@ -377,29 +377,45 @@ const program = Effect.gen(function* () {
      * prints the reports of what it runs, and `tooling/land-shard`'s fake fleet prints `FAIL  |unit| b.test.ts > it works`,
      * which `LanderTestLog.failingIds` cannot tell from a red of its own once a quoted ` Test Files ` line has closed the
      * summary: main-check named `b.test.ts > it works` as a red of main, a file no run has (2026-12-22, 63cc1af3).
-     * `late` are those among them that are only a time limit (`timed-out-ids`).
+     * `times` are the milliseconds its report gives a file or a test (`test-times`).
      */
-    const parseReds = Effect.gen(function* () {
-      const answer = yield* onLander(
-        `cd ${QueueConfRules.quote(mwt)} 2>/dev/null || exit 0; node plugins/integration-queue/src/lander-main.ts failing-ids ${QueueConfRules.quote(path.join(mout, 'tests.log'))}; echo LATE; node plugins/integration-queue/src/lander-main.ts timed-out-ids ${QueueConfRules.quote(path.join(mout, 'tests.log'))}`,
-      )
-      const lines = answer.stdout
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line !== '')
-      const end = lines.indexOf('LATE')
+    const readLog = (log: string) => {
+      const reader = (command: string) => `node plugins/integration-queue/src/lander-main.ts ${command} ${QueueConfRules.quote(log)}`
 
-      return end === -1 ? { reds: lines, late: [] } : { reds: lines.slice(0, end), late: lines.slice(end + 1) }
-    })
+      return `${reader('failing-ids')} | sed 's/^/RED /'; ${reader('test-times')} | sed 's/^/TIME /'`
+    }
+    const logAnswer = (stdout: string) => {
+      const after = (mark: string) =>
+        stdout
+          .split('\n')
+          .filter(line => line.startsWith(mark))
+          .map(line => line.slice(mark.length).trim())
+          .filter(line => line !== '')
+      const times = new Map(
+        after('TIME ').map((line): [string, number] => {
+          const [ms = '', id = ''] = line.split('\t')
+          return [id, Number(ms)]
+        }),
+      )
+
+      return { reds: after('RED '), times }
+    }
+    const parseReds = onLander(`cd ${QueueConfRules.quote(mwt)} 2>/dev/null || exit 0; ${readLog(path.join(mout, 'tests.log'))}`).pipe(
+      Effect.map(answer => logAnswer(answer.stdout)),
+    )
 
     /**
-     * The one rerun of the files whose new reds are only time limits. `red` says whether an id is still red: a failed
-     * hook or suite skips its tests, so a red above an id counts for it, and a rerun nobody could read clears nothing.
+     * The one rerun of the files with a red, alone (2026-12-23: every full run reported two to six reds that were only a
+     * loaded host, one of them in the test's own words and not Vitest's). `flaky` are the reds that passed alone, `reds`
+     * the ones that stay. A failed hook or suite skips its tests, so a red above an id counts for it; a rerun nobody could
+     * read clears nothing.
      */
-    const rerunLate = (sha: string, late: ReadonlyArray<string>) =>
+    const rerunReds = (sha: string, first: ReturnType<typeof logAnswer>) =>
       Effect.gen(function* () {
-        const files = [...new Set(late.map(id => id.split(' > ')[0] ?? id))]
-        yield* Console.log(`main-check ${sha.slice(0, 12)}: ${String(late.length)} new red(s) are time limits only; one rerun, alone: ${files.join(' ')}`)
+        const short = sha.slice(0, 12)
+        const fileOf = (id: string) => id.split(' > ')[0] ?? id
+        const files = [...new Set(first.reds.map(fileOf))]
+        yield* Console.log(`main-check ${short}: ${String(first.reds.length)} red(s); one rerun, alone: ${files.join(' ')}`)
         const log = path.join(mout, 'rerun.log')
         const ran = yield* onLander(
           [
@@ -407,27 +423,36 @@ const program = Effect.gen(function* () {
             `cd ${QueueConfRules.quote(mwt)} || exit 0; [ "$(git rev-parse HEAD)" = ${QueueConfRules.quote(sha)} ] || { echo 'the worktree left the commit'; exit 0; }`,
             `L=${QueueConfRules.quote(log)}; rm -f "$L"`,
             `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_LAND_LOCK=${landLock} node tooling/land-shard/rerun-alone.ts --main ${QueueConfRules.quote(mwt)} "$L" ${files.map(QueueConfRules.quote).join(' ')} 2>&1; rc=$?`,
-            `node plugins/integration-queue/src/lander-main.ts failing-ids "$L" | sed 's/^/RED /'`,
+            readLog(log),
             `echo "RERUN $rc"`,
           ].join('\n'),
         )
         yield* exec('scp', ['-q', `${lander}:${log}`, path.join(outDir, `rerun-${sha}.log`)], { cwd: fleetPath })
         const lines = ran.stdout.split('\n')
         const code = lines.find(line => line.startsWith('RERUN '))?.slice('RERUN '.length)
-        const again = lines.filter(line => line.startsWith('RED ')).map(line => line.slice('RED '.length))
+        const again = logAnswer(ran.stdout)
         const where = lines.find(line => line.startsWith('RERAN ')) ?? (trimAll(`${ran.stdout}\n${ran.stderr}`).split('\n').at(-1) || 'the connection ended')
-        const red = (id: string) =>
-          code === '0' ? false : code !== '1' || again.length === 0 || again.some(other => id === other || id.startsWith(`${other} > `))
-        yield* Effect.forEach(
-          late,
-          id =>
-            Console.log(
-              `main-check ${sha.slice(0, 12)}: time limit, ${code !== '0' && code !== '1' ? 'NOT RERUN, stays red' : red(id) ? 'red again alone' : 'green alone'} (${where}): ${id}`,
-            ),
-          { discard: true },
-        )
+        if (code !== '0' && (code !== '1' || again.reds.length === 0)) {
+          yield* Console.log(`main-check ${short}: NOT RERUN, every red stays (${where})`)
+          return { reds: first.reds, flaky: [] }
+        }
+        const red = (id: string) => again.reds.some(other => id === other || id.startsWith(`${other} > `) || other.startsWith(`${id} > `))
+        const flaky = first.reds.filter(id => !red(id))
+        const flakyFile = path.join(outDir, 'flaky.txt')
+        const seen = (yield* readText(flakyFile)).split('\n')
+        const at = stamp(yield* Clock.currentTimeMillis)
+        const took = (ms: number | undefined) => (ms === undefined ? '?' : `${(ms / 1000).toFixed(1)}s`)
+        const listed = flaky.map(id => {
+          const alone = again.times.get(id)
+          const times = `red first (${took(first.times.get(id))}), green alone (${alone === undefined ? `whole file ${took(again.times.get(fileOf(id)))}` : took(alone)})`
+          const count = seen.filter(line => line.endsWith(`: ${id}`)).length + 1
 
-        return { green: late.filter(id => !red(id)), stillRed: late.filter(red), found: again }
+          return { file: `${at} ${short} ${times}: ${id}\n`, log: `FLAKY main-check ${short}: ${times}, ${where}, ${String(count)}x in flaky.txt: ${id}` }
+        })
+        yield* fs.writeFileString(flakyFile, listed.map(line => line.file).join(''), { flag: 'a' })
+        yield* Effect.forEach(listed, line => Console.log(line.log), { discard: true })
+
+        return { reds: [...new Set([...first.reds.filter(red), ...again.reds])], flaky }
       })
 
     /** The static run's log and diagnostics; a diagnostics file the run did not write (interrupted) stays absent. */
@@ -960,67 +985,50 @@ Fix or quarantine today (AGENTS.md toolchain 9). Logs: ${free.host.name}:${o}/lo
       for (const line of installed.stdout.split('\n').filter(text => text.startsWith('durations ')))
         yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
 
-      const parsedReds = yield* parseReds
-      let reds = parsedReds.reds
-      if (reds.length === 0 && total.includes('failed')) {
+      const firstRun = yield* parseReds
+      if (firstRun.reds.length === 0 && total.includes('failed')) {
         yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), '')
         yield* Console.log(`main-check ${sha.slice(0, 12)}: summary says failed but no test id was read (${total}); known reds kept`)
         continue
       }
 
+      const { reds, flaky } = firstRun.reds.length === 0 ? { reds: [], flaky: [] } : yield* rerunReds(sha, firstRun)
       const now = yield* Clock.currentTimeMillis
-      const recordReds = Effect.gen(function* () {
-        yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), reds.map(id => `${id}\n`).join(''))
-        const systemReds = (yield* readText(systemRedsBaseline)).split('\n').filter(line => line !== '')
-        const knownNext = `main ${sha} ${stamp(now)}\nchecked *\n${[...new Set([...reds, ...systemReds])].map(line => `red ${line}\n`).join('')}`
-        yield* fs.writeFileString(path.join(outDir, 'known-reds.next'), knownNext)
-        const knownInstalled = yield* onLander('[ -n "${LANDER_KNOWN_REDS:-}" ] && cat >"$LANDER_KNOWN_REDS"', knownNext)
-        if (knownInstalled.code === 0) {
-          yield* fs.writeFileString(path.join(outDir, 'known-reds.txt'), knownNext)
-        } else {
-          yield* Console.log(`main-check: no LANDER_KNOWN_REDS in ${lander}:${landerConf} (tooling/land-queue/setup-lander.ts); known reds not installed`)
-        }
-      })
-      yield* recordReds
+      yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), reds.map(id => `${id}\n`).join(''))
+      const systemReds = (yield* readText(systemRedsBaseline)).split('\n').filter(line => line !== '')
+      const knownNext = `main ${sha} ${stamp(now)}\nchecked *\n${[...new Set([...reds, ...systemReds])].map(line => `red ${line}\n`).join('')}`
+      yield* fs.writeFileString(path.join(outDir, 'known-reds.next'), knownNext)
+      const knownInstalled = yield* onLander('[ -n "${LANDER_KNOWN_REDS:-}" ] && cat >"$LANDER_KNOWN_REDS"', knownNext)
+      if (knownInstalled.code === 0) {
+        yield* fs.writeFileString(path.join(outDir, 'known-reds.txt'), knownNext)
+      } else {
+        yield* Console.log(`main-check: no LANDER_KNOWN_REDS in ${lander}:${landerConf} (tooling/land-queue/setup-lander.ts); known reds not installed`)
+      }
 
       const prev = trimAll(yield* readText(path.join(outDir, 'last-sha')))
       const green = trimAll(yield* readText(path.join(outDir, 'last-green')))
       const prevReds = prev === '' ? Option.none<string>() : yield* readOptional(path.join(outDir, `reds-${prev}.txt`))
       const before = Option.map(prevReds, value => value.split('\n'))
       const isNew = (id: string) => Option.isSome(before) && !before.value.includes(id)
-      let told = 0
-      const alarm = (ids: ReadonlyArray<string>) =>
-        Effect.gen(function* () {
-          if (ids.length === 0) return
-          const base = green !== '' ? green : prev
-          const landed = yield* exec('git', [`--git-dir=${repo}`, 'log', '--format=%h %s', `${base}..${sha}`], { cwd: fleetPath })
-          const landedLines = landed.stdout
-            .split('\n')
-            .filter(line => line !== '')
-            .slice(0, 30)
-            .join('\n')
-          const message = `main-check: NEW red on main ${sha.slice(0, 12)} (full unit project, sharded: ${total}):
-${ids.slice(0, 15).join('\n')}
+      const fresh = reds.filter(isNew)
+      if (fresh.length > 0) {
+        const base = green !== '' ? green : prev
+        const landed = yield* exec('git', [`--git-dir=${repo}`, 'log', '--format=%h %s', `${base}..${sha}`], { cwd: fleetPath })
+        const landedLines = landed.stdout
+          .split('\n')
+          .filter(line => line !== '')
+          .slice(0, 30)
+          .join('\n')
+        const message = `main-check: NEW red on main ${sha.slice(0, 12)} (full unit project, sharded: ${total}):
+${fresh.slice(0, 15).join('\n')}
 Landings since the last green run (${base.slice(0, 12)}):
 ${landedLines}
 Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `unit-${sha}.log`)}`
-          yield* tellLeads(message)
-          const at = clockMinutes(yield* Clock.currentTimeMillis)
-          const linesText = ids.map(id => `${at} MAIN-RED ${id} after ${sha.slice(0, 12)}\n`).join('')
-          yield* fs.writeFileString(path.join(outDir, 'main-red.lines'), linesText, { flag: told === 0 ? 'w' : 'a' })
-          if (notify !== '') yield* fs.writeFileString(notify, linesText, { flag: 'a' }).pipe(Effect.ignore)
-          told += ids.length
-        })
-      const late = parsedReds.late.filter(isNew)
-      yield* alarm(reds.filter(id => isNew(id) && !late.includes(id)))
-      let cleared = 0
-      if (late.length > 0) {
-        const rerun = yield* rerunLate(sha, late)
-        const found = rerun.found.filter(id => !reds.includes(id))
-        cleared = rerun.green.length
-        reds = [...reds.filter(id => !rerun.green.includes(id)), ...found]
-        yield* recordReds
-        yield* alarm([...rerun.stillRed, ...found.filter(isNew)])
+        yield* tellLeads(message)
+        const at = clockMinutes(yield* Clock.currentTimeMillis)
+        const linesText = fresh.map(id => `${at} MAIN-RED ${id} after ${sha.slice(0, 12)}\n`).join('')
+        yield* fs.writeFileString(path.join(outDir, 'main-red.lines'), linesText)
+        if (notify !== '') yield* fs.writeFileString(notify, linesText, { flag: 'a' }).pipe(Effect.ignore)
       }
       if (reds.length === 0) yield* fs.writeFileString(path.join(outDir, 'last-green'), `${sha}\n`)
       yield* fs.writeFileString(path.join(outDir, 'last-sha'), `${sha}\n`)
@@ -1028,7 +1036,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
       const done = yield* Clock.currentTimeMillis
       const note = trimAll(yield* readText(path.join(outDir, 'shards.note')))
       yield* Console.log(
-        `main-check ${sha.slice(0, 12)}: ${String(reds.length)} red, ${String(told)} new,${late.length === 0 ? '' : ` ${String(late.length)} time limit(s) rerun (${String(cleared)} green),`} ${String(Math.floor((done - start) / 1000))}s, ${total} ${note}`,
+        `main-check ${sha.slice(0, 12)}: ${String(reds.length)} red, ${String(fresh.length)} new,${firstRun.reds.length === 0 ? '' : ` ${String(flaky.length)} of ${String(firstRun.reds.length)} red first and green alone,`} ${String(Math.floor((done - start) / 1000))}s, ${total} ${note}`,
       )
       yield* cleanup
     }

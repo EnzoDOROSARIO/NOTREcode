@@ -143,7 +143,7 @@ every failure stands (exit 75). The VERDICT says where: `tests: FLAKY n passed a
 `… first new: <id>; reran alone on m1,cachyos`.
 The system gate still reruns on the lander (its bundle tests need the lander's build).
 
-`--main` in front is main-check's one rerun of the files whose new reds are only time limits: one try, on the quietest
+`--main` in front is main-check's one rerun of the files with a red: one try, on the quietest
 host, this one included (no landing gate first, then load1 / cores), in main's own shard folder, giving way to gates as
 main's shards do.
 
