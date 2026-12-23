@@ -14,7 +14,7 @@ import { Array, Cause, Clock, Duration, Effect, Exit, Option, Result, Schedule, 
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, turnRunKind } from './contracts.ts'
 import { deliveryUncertain } from './delivery-uncertain.ts'
-import { postOnce } from './engine.ts'
+import { postOnce } from './post-once.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
 import { joinsTurn, turnClosedTo } from './own-turn.ts'
 import {

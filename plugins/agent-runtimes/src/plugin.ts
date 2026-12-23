@@ -1,3 +1,4 @@
+import { publishAgentEvent } from '@notrecode/agent-loop/agent-events'
 import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { resolveModelDefaults } from '@notrecode/runtime-contracts/model-defaults'
 import {
@@ -7,11 +8,13 @@ import {
   agentRun,
   agentsGet,
   agentsList,
+  liveGoalRounds,
   NothingToRun,
-  postOnce,
-  publishAgentEvent,
-} from '@notrecode/agent-loop'
-import { liveGoalRounds, nothingToRunHint, ThreadModelRoute, turnRunKind } from '@notrecode/agent-loop/contracts'
+  nothingToRunHint,
+  ThreadModelRoute,
+  turnRunKind,
+} from '@notrecode/agent-loop/contracts'
+import { postOnce } from '@notrecode/agent-loop/post-once'
 import { agentQueueAdd, agentTurnRoom } from '@notrecode/agent-loop/queue'
 import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
