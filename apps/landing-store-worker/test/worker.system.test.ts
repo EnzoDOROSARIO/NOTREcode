@@ -103,6 +103,11 @@ describe('landing store Worker in workerd', () => {
           const store = yield* makeHttpLandingStore({ url: queue, token: Redacted.make(token) })
           yield* store.enqueue({ branch: 'a', by: 'me' })
           yield* store.cancel({ key: 'a', by: 'me' })
+          assert.deepStrictEqual(
+            (yield* store.events(1)).map(event => [event.id, event.seq, event.state, event.detail]),
+            [[2, 1, 'cancelled', 'by me']],
+            'a host reads on from the last row it has',
+          )
           const ledger = yield* Effect.promise(async () => {
             const response = await fetch(`${queue}/ledger`, { headers: { authorization: `Bearer ${token}` } })
             return response.text()

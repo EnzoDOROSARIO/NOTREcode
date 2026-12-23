@@ -102,6 +102,21 @@ export const SettleInput = Schema.Struct({
 })
 export const CancelInput = Schema.Struct({ key: Schema.String, by: Schema.String })
 
+export const ReleaseTurnInput = Schema.Struct({ lease: LeaseId, host: LeaseHost })
+/** A word about a line no lease runs: hold it, queue it again (moved, excused, reopened), refuse it, let it go. */
+export const MarkInput = Schema.Struct({
+  seq: Seq,
+  branch: Schema.NonEmptyString,
+  state: Schema.Literals(['queued', 'held', 'pushed', 'refused', 'cancelled']),
+  detail: Schema.String,
+})
+/** A queue that moves to this store: its next number and its waiting lines, as its own ledger has them. */
+export const AdoptInput = Schema.Struct({
+  by: Schema.String,
+  nextSeq: Seq,
+  lines: Schema.Array(Schema.Struct({ seq: Seq, branch: Schema.NonEmptyString, state: Schema.Literals(['queued', 'held']), detail: Schema.String })),
+})
+
 export const EnqueueResult = Schema.Union([Schema.TaggedStruct('Queued', { seq: Seq }), Schema.TaggedStruct('Already', { seq: Seq, state: LineState })])
 export const ClaimResult = Schema.Union([
   Schema.TaggedStruct('Claimed', { lease: Schema.String, lines: Schema.Array(StoreLine), expiresAt: Schema.Int }),
@@ -120,6 +135,27 @@ export const CancelResult = Schema.Union([
   Schema.TaggedStruct('NotQueued', {}),
   Schema.TaggedStruct('Running', { seq: Seq }),
 ])
+export const ReleaseTurnResult = Schema.Union([Schema.TaggedStruct('Released', {}), Schema.TaggedStruct('NotHeld', {})])
+export const MarkResult = Schema.Union([
+  Schema.TaggedStruct('Marked', {}),
+  Schema.TaggedStruct('Running', { seq: Seq }),
+  Schema.TaggedStruct('Already', { seq: Seq, state: LineState }),
+  Schema.TaggedStruct('Unknown', { nextSeq: Seq }),
+])
+export const AdoptResult = Schema.Union([Schema.TaggedStruct('Adopted', {}), Schema.TaggedStruct('InUse', { nextSeq: Seq, leases: Schema.Int })])
+/** One stored ledger row, with the id a reader asks the next ones after. */
+export const StoredEvent = Schema.Struct({
+  id: Schema.Int,
+  at: Schema.Int,
+  seq: Seq,
+  branch: Schema.String,
+  state: Schema.Literals(['queued', 'held', 'running', 'pushed', 'refused', 'host-failed', 'cancelled']),
+  detail: Schema.String,
+})
+export type StoredEvent = typeof StoredEvent.Type
+/** The rows after an id, oldest first, `eventPage` at most: a full page says there may be more. */
+export const StoredEvents = Schema.Array(StoredEvent)
+export const eventPage = 500
 export const StoreSnapshot = Schema.Struct({ lines: Schema.Array(StoreLine), leases: Schema.Array(Lease), push: Schema.NullOr(PushTurn), fence: Schema.Int })
 
 /** One command on the wire: the HTTP adapter posts it, a Durable Object decodes it and applies it. */
@@ -130,6 +166,9 @@ export const StoreCommand = Schema.Union([
   Schema.TaggedStruct('PushTurn', PushTurnInput.fields),
   Schema.TaggedStruct('Settle', SettleInput.fields),
   Schema.TaggedStruct('Cancel', CancelInput.fields),
+  Schema.TaggedStruct('ReleaseTurn', ReleaseTurnInput.fields),
+  Schema.TaggedStruct('Mark', MarkInput.fields),
+  Schema.TaggedStruct('Adopt', AdoptInput.fields),
   Schema.TaggedStruct('Snapshot', {}),
 ])
 export type StoreCommand = typeof StoreCommand.Type
@@ -239,6 +278,61 @@ const pushTurn = (state: StoreState, input: typeof PushTurnInput.Type): Step<typ
   return { state: { ...state, book: { ...state.book, fence, push: { lease: input.lease, fence } } }, events: [], result: { _tag: 'Granted', fence } }
 }
 
+/**
+ * The push turn given back without a verdict: the push failed or main moved, and the batch gates again under the same
+ * lease while another host pushes. The fence stays spent, so a push recorded under it later is refused.
+ */
+const releaseTurn = (state: StoreState, input: typeof ReleaseTurnInput.Type): Step<typeof ReleaseTurnResult.Type> => {
+  if (leaseOf(state, input.lease, input.host) === undefined || state.book.push?.lease !== input.lease) return { state, events: [], result: { _tag: 'NotHeld' } }
+
+  return { state: { ...state, book: { ...state.book, push: null } }, events: [], result: { _tag: 'Released' } }
+}
+
+/**
+ * One row for a line no lease runs. A waiting line moves to the row's state. A line that ended opens again on `queued` or
+ * `held`, at its own place, unless its branch has another open line; any other row only joins its history. A running line
+ * is its lease's alone: nothing is written.
+ */
+const mark = (state: StoreState, input: typeof MarkInput.Type): Step<typeof MarkResult.Type> => {
+  if (input.seq >= state.nextSeq) return { state, events: [], result: { _tag: 'Unknown', nextSeq: state.nextSeq } }
+  const event: StoreEvent = { seq: input.seq, branch: input.branch, state: input.state, detail: input.detail }
+  const line = state.lines.find(entry => entry.seq === input.seq)
+  if (line?.state === 'running') return { state, events: [], result: { _tag: 'Running', seq: line.seq } }
+  if (line !== undefined) return { state: { ...state, lines: moveLines(state, [event]) }, events: [event], result: { _tag: 'Marked' } }
+  if (input.state !== 'queued' && input.state !== 'held') return { state, events: [event], result: { _tag: 'Marked' } }
+  const newer = state.lines.find(entry => entry.branch === input.branch)
+  if (newer !== undefined) return { state, events: [], result: { _tag: 'Already', seq: newer.seq, state: newer.state } }
+  const after = state.lines.findIndex(entry => entry.seq > input.seq)
+  const at = after === -1 ? state.lines.length : after
+  const reopened: StoreLine = { seq: input.seq, branch: input.branch, state: input.state, detail: input.detail }
+
+  return {
+    state: { ...state, lines: [...state.lines.slice(0, at), reopened, ...state.lines.slice(at)] },
+    events: [event],
+    result: { _tag: 'Marked' },
+  }
+}
+
+/**
+ * A queue that ran on its own ledger moves here with its waiting lines and its next number, so a sequence never names two
+ * landings. Refused while a lease lives, or when this store has given out numbers the ledger does not know: that ledger is
+ * behind, not the one to move. Lines an earlier move left open here end, named as what they are.
+ */
+const adopt = (state: StoreState, input: typeof AdoptInput.Type): Step<typeof AdoptResult.Type> => {
+  if (state.book.leases.length > 0 || input.nextSeq < state.nextSeq)
+    return { state, events: [], result: { _tag: 'InUse', nextSeq: state.nextSeq, leases: state.book.leases.length } }
+  const kept = new Set(input.lines.map(line => line.seq))
+  const superseded = state.lines
+    .filter(line => !kept.has(line.seq))
+    .map((line): StoreEvent => ({ seq: line.seq, branch: line.branch, state: 'cancelled', detail: `superseded: the queue came back from ${input.by}` }))
+
+  return {
+    state: { ...state, lines: input.lines, nextSeq: input.nextSeq },
+    events: [...superseded, ...input.lines],
+    result: { _tag: 'Adopted' },
+  }
+}
+
 /** One line's settled rows: a host failure, a line left running and a line without a row all end in a requeue. */
 const settledRows = (line: StoreLine, host: string, rows: ReadonlyArray<typeof SettledRow.Type>): ReadonlyArray<StoreEvent> => {
   const events = rows.filter(row => row.seq === line.seq).map(row => ({ seq: line.seq, branch: line.branch, state: row.state, detail: row.detail }))
@@ -308,6 +402,9 @@ const applyCommand = (state: StoreState, now: number, command: StoreCommand): St
     PushTurn: input => encoded(PushTurnResult, recovered => pushTurn(recovered, input)),
     Settle: input => encoded(SettleResult, recovered => settle(recovered, input)),
     Cancel: input => encoded(CancelResult, recovered => cancel(recovered, input)),
+    ReleaseTurn: input => encoded(ReleaseTurnResult, recovered => releaseTurn(recovered, input)),
+    Mark: input => encoded(MarkResult, recovered => mark(recovered, input)),
+    Adopt: input => encoded(AdoptResult, recovered => adopt(recovered, input)),
     Snapshot: () => encoded(StoreSnapshot, recovered => ({ state: recovered, events: [], result: snapshot(recovered) })),
   })
 }
@@ -321,6 +418,9 @@ export class StoreModel {
   static readonly pushTurn = pushTurn
   static readonly settle = settle
   static readonly cancel = cancel
+  static readonly releaseTurn = releaseTurn
+  static readonly mark = mark
+  static readonly adopt = adopt
   static readonly snapshot = snapshot
   static readonly applyAt = applyAt
   static readonly applyCommand = applyCommand

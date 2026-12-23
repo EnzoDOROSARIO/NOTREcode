@@ -192,6 +192,67 @@ describe('landing store (local ledger)', () => {
     ),
   )
 
+  it.effect('a turn given back goes to the next host, and its old fence can no longer record a push', () =>
+    run(
+      Effect.gen(function* () {
+        const { store } = yield* fixture
+        for (const branch of ['a', 'b']) yield* store.enqueue({ branch, by: 'me' })
+        yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000 })
+        yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
+        yield* store.pushTurn({ lease: 'L1', host: 'm1' })
+        assert.deepStrictEqual(yield* store.releaseTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'NotHeld' }, 'only the holder gives it back')
+        assert.deepStrictEqual(yield* store.releaseTurn({ lease: 'L1', host: 'm1' }), { _tag: 'Released' })
+        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
+        const late = yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED abc' }], fence: 1 })
+        assert.deepStrictEqual(late, { _tag: 'Fenced', fence: 2 })
+        assert.strictEqual((yield* store.renew({ lease: 'L1', host: 'm1', leaseMillis: 60_000 }))._tag, 'Renewed', 'the batch keeps its lease')
+      }),
+    ),
+  )
+
+  it.effect('a refused line opens again at its own place, unless its branch is queued under a newer number', () =>
+    run(
+      Effect.gen(function* () {
+        const { store } = yield* fixture
+        for (const branch of ['a', 'b', 'c']) yield* store.enqueue({ branch, by: 'me' })
+        yield* store.mark({ seq: 1, branch: 'a', state: 'refused', detail: 'red' })
+        yield* store.mark({ seq: 2, branch: 'b', state: 'refused', detail: 'red' })
+        yield* store.enqueue({ branch: 'b', by: 'me' })
+        assert.deepStrictEqual(yield* store.mark({ seq: 1, branch: 'a', state: 'queued', detail: 'reopened' }), { _tag: 'Marked' })
+        assert.deepStrictEqual(yield* store.mark({ seq: 2, branch: 'b', state: 'queued', detail: 'reopened' }), {
+          _tag: 'Already',
+          seq: 4,
+          state: 'queued',
+        })
+        assert.deepStrictEqual(
+          (yield* store.snapshot).lines.map(line => line.seq),
+          [1, 3, 4],
+        )
+        assert.deepStrictEqual(yield* store.mark({ seq: 9, branch: 'z', state: 'queued', detail: 'x' }), { _tag: 'Unknown', nextSeq: 5 })
+      }),
+    ),
+  )
+
+  it.effect('a queue moves in with its numbers, and a ledger that is behind or a live lease refuses it', () =>
+    run(
+      Effect.gen(function* () {
+        const { store } = yield* fixture
+        yield* store.enqueue({ branch: 'old', by: 'me' })
+        const lines = [{ seq: 7, branch: 'a', state: 'queued', detail: 'by=me' }] as const
+        assert.deepStrictEqual(yield* store.adopt({ by: 'm4', nextSeq: 1, lines: [] }), { _tag: 'InUse', nextSeq: 2, leases: 0 })
+        assert.deepStrictEqual(yield* store.adopt({ by: 'm4', nextSeq: 8, lines }), { _tag: 'Adopted' })
+        assert.deepStrictEqual(
+          (yield* store.snapshot).lines.map(line => [line.seq, line.branch]),
+          [[7, 'a']],
+          'a line an earlier move left open is ended, not landed beside its successor',
+        )
+        assert.deepStrictEqual(yield* store.enqueue({ branch: 'b', by: 'me' }), { _tag: 'Queued', seq: 8 })
+        yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000 })
+        assert.deepStrictEqual(yield* store.adopt({ by: 'm4', nextSeq: 9, lines }), { _tag: 'InUse', nextSeq: 9, leases: 1 })
+      }),
+    ),
+  )
+
   it.effect("leaves the legacy consumer's running lines alone", () =>
     run(
       Effect.gen(function* () {

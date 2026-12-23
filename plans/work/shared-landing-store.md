@@ -54,6 +54,10 @@ command at the store's `now`, persists the new state and the ledger events, atom
 | `pushTurn`  | lease, host                              | `Granted{fence}`, `Busy{holder}` or `Lost`                                |
 | `settle`    | lease, host, rows (seq, state, detail), fence? | `Settled`, `Lost` or `Fenced` (`pushed` needs the fence)                   |
 | `cancel`    | key (seq or branch), by                  | `Cancelled`, `NotQueued` or `Running`                                      |
+| `releaseTurn` | lease, host                            | `Released` or `NotHeld`: the push failed, the batch gates again on its lease |
+| `mark`      | seq, branch, state, detail               | `Marked`, `Running`, `Already{seq}` or `Unknown`: one row for a line no lease runs |
+| `adopt`     | by, nextSeq, lines                       | `Adopted` or `InUse`: a queue moves here with its numbers and waiting lines |
+| `events`    | after                                    | the ledger rows after an id, 500 at most: each host's copy of the ledger   |
 | `snapshot`  | —                                        | open lines, leases, push turn, fence                                      |
 
 `claim` with `seqs` grants exactly those lines still queued: the worker reads `snapshot` and picks them with

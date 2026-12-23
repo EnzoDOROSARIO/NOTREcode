@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Option, Redacted } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { makeHttpLandingStore } from '../src/landing-store-http.ts'
+import { eventPage, type StoredEvent } from '../src/landing-store-model.ts'
 import { answerCommand, type StoreCell } from '../src/landing-store-wire.ts'
 
 /**
@@ -11,15 +12,20 @@ import { answerCommand, type StoreCell } from '../src/landing-store-wire.ts'
 const server = () => {
   const clock = { now: 0 }
   const stored = { state: Option.none<string>() }
+  const events: Array<StoredEvent> = []
   const cell: StoreCell = {
     load: () => Option.getOrUndefined(stored.state),
     save: input => {
       stored.state = Option.some(input.state)
+      for (const event of input.events) events.push({ id: events.length + 1, at: input.now, ...event })
     },
   }
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
     if (request.headers.get('authorization') !== 'Bearer secret') return new Response('{}', { status: 401 })
+    const url = new URL(request.url)
+    // The Durable Object's own route reads its table: `apps/landing-store-worker/test/worker.system.test.ts` proves that one.
+    if (url.pathname.endsWith('/events')) return Response.json(events.filter(event => event.id > Number(url.searchParams.get('after'))).slice(0, eventPage))
     const answer = answerCommand({ cell, now: clock.now, body: await request.text() })
     return new Response(answer.body, { status: answer.status })
   }
@@ -45,6 +51,30 @@ describe('landing store (HTTP)', () => {
       assert.deepStrictEqual(
         snapshot.leases.map(lease => [lease.id, lease.host, lease.seqs]),
         [['L2', 'cachyos', [1, 2]]],
+      )
+    }).pipe(Effect.provide(remote.layer))
+  })
+
+  it.effect('reads the rows after an id, and moves a line it runs only through its lease', () => {
+    const remote = server()
+    return Effect.gen(function* () {
+      const store = yield* makeHttpLandingStore({ url: 'http://store.test/queues/q', token: Redacted.make('secret') })
+      assert.deepStrictEqual(yield* store.adopt({ by: 'm4', nextSeq: 41, lines: [{ seq: 40, branch: 'a', state: 'queued', detail: 'by=me' }] }), {
+        _tag: 'Adopted',
+      })
+      assert.deepStrictEqual(yield* store.enqueue({ branch: 'b', by: 'me' }), { _tag: 'Queued', seq: 41 })
+      yield* store.claim({ host: 'm1', max: 1, leaseMillis: 1_000, seqs: [41] })
+      assert.deepStrictEqual(yield* store.mark({ seq: 41, branch: 'b', state: 'refused', detail: 'x' }), { _tag: 'Running', seq: 41 })
+      assert.deepStrictEqual(yield* store.mark({ seq: 40, branch: 'a', state: 'held', detail: 'main is red' }), { _tag: 'Marked' })
+      yield* store.pushTurn({ lease: 'L1', host: 'm1' })
+      assert.deepStrictEqual(yield* store.releaseTurn({ lease: 'L1', host: 'm1' }), { _tag: 'Released' })
+      assert.deepStrictEqual(
+        (yield* store.events(1)).map(event => [event.id, event.seq, event.state]),
+        [
+          [2, 41, 'queued'],
+          [3, 41, 'running'],
+          [4, 40, 'held'],
+        ],
       )
     }).pipe(Effect.provide(remote.layer))
   })

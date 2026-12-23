@@ -1,6 +1,6 @@
 import type { DurableObjectNamespace, DurableObjectState, Response as WorkerResponse } from '@cloudflare/workers-types'
 import { Clock, Schema } from 'effect'
-import { StoreModel } from '@notrecode/integration-queue/landing-store-model'
+import { eventPage, StoreModel } from '@notrecode/integration-queue/landing-store-model'
 import { answerCommand, type StoreCell } from '@notrecode/integration-queue/landing-store-wire'
 
 declare const Response: typeof WorkerResponse
@@ -53,10 +53,16 @@ export class LandingStoreObject {
   }
 
   async fetch(request: Request): Promise<WorkerResponse> {
-    const path = new URL(request.url).pathname
+    const url = new URL(request.url)
+    const path = url.pathname
     if (path === '/command' && request.method === 'POST') {
       const answer = answerCommand({ cell: this.cell, now: currentTimeMillis(), body: await request.text() })
       return new Response(answer.body, { status: answer.status, headers: { 'content-type': 'application/json' } })
+    }
+    if (path === '/events' && request.method === 'GET') {
+      const after = Number(url.searchParams.get('after') ?? '0')
+      if (!Number.isSafeInteger(after) || after < 0) return Response.json({ message: '`after` is the id of the last row read, 0 for all' }, { status: 400 })
+      return Response.json(this.sql.exec('SELECT id, at, seq, branch, state, detail FROM events WHERE id > ? ORDER BY id LIMIT ?', after, eventPage).toArray())
     }
     if (path === '/ledger' && request.method === 'GET') {
       const rows = decodeEventRows(this.sql.exec('SELECT at, seq, branch, state, detail FROM events ORDER BY id').toArray())

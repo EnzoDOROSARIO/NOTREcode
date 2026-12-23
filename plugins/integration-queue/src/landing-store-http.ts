@@ -18,21 +18,22 @@ export const makeHttpLandingStore = Effect.fnUntraced(function* (input: {
 }) {
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
 
-  const call = <A, I>(schema: Schema.Codec<A, I>, command: Model.StoreCommand) =>
-    HttpClientRequest.post(`${input.url}/command`).pipe(
+  const ask = <A, I>(what: string, schema: Schema.Codec<A, I>, request: HttpClientRequest.HttpClientRequest) =>
+    request.pipe(
       HttpClientRequest.bearerToken(input.token),
-      HttpClientRequest.bodyJsonUnsafe(encodeCommand(command)),
       client.execute,
       Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
       Effect.mapError(
         error =>
           new LandingStoreUnavailable({
-            message: `The landing store at ${input.url} did not answer ${command._tag}: ${error.message}`,
+            message: `The landing store at ${input.url} did not answer ${what}: ${error.message}`,
             hint: 'Check the store URL and its token (LANDING_STORE_TOKEN); a lease keeps running on the store while this host retries.',
           }),
       ),
-      Effect.withSpan('landing store http', { attributes: { command: command._tag } }),
+      Effect.withSpan('landing store http', { attributes: { command: what } }),
     )
+  const call = <A, I>(schema: Schema.Codec<A, I>, command: Model.StoreCommand) =>
+    ask(command._tag, schema, HttpClientRequest.post(`${input.url}/command`).pipe(HttpClientRequest.bodyJsonUnsafe(encodeCommand(command))))
 
   return {
     enqueue: request => call(Model.EnqueueResult, { _tag: 'Enqueue', branch: request.branch, by: request.by }),
@@ -55,6 +56,11 @@ export const makeHttpLandingStore = Effect.fnUntraced(function* (input: {
         ...(request.fence === undefined ? {} : { fence: request.fence }),
       }),
     cancel: request => call(Model.CancelResult, { _tag: 'Cancel', key: request.key, by: request.by }),
+    releaseTurn: request => call(Model.ReleaseTurnResult, { _tag: 'ReleaseTurn', lease: request.lease, host: request.host }),
+    mark: request => call(Model.MarkResult, { _tag: 'Mark', seq: request.seq, branch: request.branch, state: request.state, detail: request.detail }),
+    adopt: request => call(Model.AdoptResult, { _tag: 'Adopt', by: request.by, nextSeq: request.nextSeq, lines: request.lines }),
+    events: after =>
+      ask('events', Model.StoredEvents, HttpClientRequest.get(`${input.url}/events`).pipe(HttpClientRequest.setUrlParams({ after: String(after) }))),
     snapshot: call(Model.StoreSnapshot, { _tag: 'Snapshot' }),
   } satisfies LandingStore
 })

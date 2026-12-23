@@ -68,6 +68,12 @@ export const makeLocalLandingStore = Effect.fnUntraced(function* (input: {
     yield* fs.rename(`${bookFile}.tmp`, bookFile)
   })
 
+  const unavailable = (error: { readonly message: string }) =>
+    new LandingStoreUnavailable({
+      message: `The local landing store in ${input.directory} failed: ${error.message}`,
+      hint: 'Check that the queue folder is writable; a held .seq.lock older than a minute is taken over on its own.',
+    })
+
   const transact = <A>(command: (state: Model.StoreState, now: number) => Model.Step<A>) =>
     ledger
       .withSeqLock(
@@ -80,16 +86,7 @@ export const makeLocalLandingStore = Effect.fnUntraced(function* (input: {
           return step.result
         }),
       )
-      .pipe(
-        Effect.mapError(
-          error =>
-            new LandingStoreUnavailable({
-              message: `The local landing store in ${input.directory} failed: ${error.message}`,
-              hint: 'Check that the queue folder is writable; a held .seq.lock older than a minute is taken over on its own.',
-            }),
-        ),
-        Effect.withSpan('landing store local'),
-      )
+      .pipe(Effect.mapError(unavailable), Effect.withSpan('landing store local'))
 
   return {
     enqueue: request => transact(state => Model.StoreModel.enqueue(state, request)),
@@ -98,6 +95,24 @@ export const makeLocalLandingStore = Effect.fnUntraced(function* (input: {
     pushTurn: request => transact(state => Model.StoreModel.pushTurn(state, request)),
     settle: request => transact(state => Model.StoreModel.settle(state, request)),
     cancel: request => transact(state => Model.StoreModel.cancel(state, request)),
+    releaseTurn: request => transact(state => Model.StoreModel.releaseTurn(state, request)),
+    mark: request => transact(state => Model.StoreModel.mark(state, request)),
+    adopt: request => transact(state => Model.StoreModel.adopt(state, request)),
+    // The ledger only grows, so a row's place in it is the id its readers continue from.
+    events: after =>
+      (input.stored?.ledger.rows ?? files.rows).pipe(
+        Effect.map(rows =>
+          rows.slice(after, after + Model.eventPage).map((row, index) => ({
+            id: after + index + 1,
+            at: Date.parse(row.at.replace(' ', 'T')),
+            seq: row.seq,
+            branch: row.branch,
+            state: row.state,
+            detail: row.detail,
+          })),
+        ),
+        Effect.mapError(unavailable),
+      ),
     snapshot: transact(state => ({ state, events: [], result: Model.StoreModel.snapshot(state) })),
   } satisfies LandingStore
 })

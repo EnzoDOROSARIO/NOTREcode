@@ -8,7 +8,7 @@ central consumer. The state machine is `@notrecode/integration-queue/landing-sto
 ## Layout
 
 ```
-src/worker.ts   /health, /queues/<name>/command and /queues/<name>/ledger behind the bearer token → the queue's object
+src/worker.ts   /health, /queues/<name>/command, /events?after=<id> and /ledger behind the bearer token → the queue's object
 src/object.ts   LandingStoreObject: state in one SQLite row, ledger rows in an append-only table, TSV export
 alchemy.run.ts  the deploy: Worker, Durable Object namespace, the token from the environment
 wrangler.jsonc  the local workerd config (no secrets)

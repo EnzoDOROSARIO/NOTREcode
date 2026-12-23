@@ -6,8 +6,8 @@ export { LandingStoreObject } from './object.ts'
 
 declare const Response: typeof WorkerResponse
 
-/** `/queues/<name>/command` and `/queues/<name>/ledger`: one Durable Object per queue name. */
-const queueRoute = /^\/queues\/([a-z0-9][a-z0-9-]{0,62})\/(command|ledger)$/u
+/** `/queues/<name>/command`, `/queues/<name>/events?after=<id>` and `/queues/<name>/ledger`: one Durable Object per queue name. */
+const queueRoute = /^\/queues\/([a-z0-9][a-z0-9-]{0,62})\/(command|events|ledger)$/u
 
 const bearer = (request: WorkerRequest) => {
   const header = request.headers.get('authorization')
