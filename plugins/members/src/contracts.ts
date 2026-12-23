@@ -1,6 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { ApprovalPolicy, MembersFailure, Millis, OrgId, Right, thread, ThreadAccess, threadsAccess } from './thread-access.ts'
+import { ApprovalPolicy, MembersFailure, Millis, OrgId, Right, thread, ThreadAccess, threadsAccess, threadsRuleShared } from './thread-access.ts'
 
 /** The part the page starts with (`thread-access.ts`), under the contract's one name. */
 export {
@@ -13,6 +13,7 @@ export {
   ThreadAccess,
   ThreadGrant,
   threadsAccess,
+  threadsRuleShared,
   Visibility,
 } from './thread-access.ts'
 
@@ -773,6 +774,7 @@ export const operations = [
   membersWithdraw,
   membersHire,
   threadsAccess,
+  threadsRuleShared,
   threadsShare,
   threadsUnshare,
   threadsApprovalsSet,
