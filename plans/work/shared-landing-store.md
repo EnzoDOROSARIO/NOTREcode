@@ -32,7 +32,7 @@ delete-landed hook, and waits for a quiet window agreed with 6e762a32.
    time. Each grant increments a monotonic fence token.
 5. **No double push.** Three layers:
    1. The push turn is exclusive: a second `pushTurn` gets `Busy` until the holder settles or its lease expires.
-   2. `settle pushed` needs the live lease and the current fence. A holder whose lease expired gets `Lost`, a stale fence
+   2. a `settle` with a `pushed` row needs the live lease and the current fence. A holder whose lease expired gets `Lost`, a stale fence
       gets `Fenced`; its lines stay with whoever has them now.
    3. git itself: the push is a CAS against the main sha the gate ran on (`landing-push.ts`). A stale holder that pushes
       after expiry fails the CAS because the new holder moved main, or main did not move and the line is an ancestor of
@@ -91,16 +91,17 @@ Adapters:
 | S2 | `feat(integration-queue): a landing store port with leases, a push turn and a local ledger adapter` | `plugins/integration-queue/test/landing-store.test.ts`: lease expiry requeues, push turn exclusive, stale fence and lost lease refused, legacy running rows untouched, ledger rows byte-compatible |
 | S3 | `feat(landing-store-worker): the landing store as a Cloudflare Durable Object` | `plugins/integration-queue/test/landing-store-http.test.ts`: the HTTP client against the object's own `fetch`, same scenarios; deploy is a separate owner-approved step |
 | S4 | `feat(integration-queue): landing.claim/renew/pushTurn/settle operations over the configured store` | `plugins/integration-queue/test/landing-leases.test.ts`; the store is the fleet setting `integration-queue.fleet.leases` (`"local"` or `{url, token: "secret:LANDING_STORE_TOKEN"}`, absent by default) |
-| S5 | `feat(integration-queue): a per-host landing worker that claims, gates and pushes through the store` | system test with two workers on one scratch origin: both gate, one push at a time, a killed worker's lines land on the other. **Needs a quiet window from 6e762a32.** |
-| S6 | retire the central consumer once every lander runs S5 | `complete-plan` |
+| S5 | one landing worker per host: `landing_store` in landq.conf, `landq.sh share` / `unshare`, `ssh=local` | `plugins/integration-queue/test/landing-shared-queue.test.ts` (two hosts on one scratch origin, a dead worker's lines land on the other, the way back), `landing-store*.test.ts`, `fleet-push.test.ts`, `fleet-launcher.test.ts` |
+| S6 | the queue host drives only itself once every lander runs its own worker: a landq.conf change, no code | this file is deleted |
 
 ## 5. Open
 
-1. (`OPEN`) Deploying the worker spends the owner's Cloudflare account: outward-facing, waits for the owner's go and the
-   bearer secret name (`LANDING_STORE_TOKEN`).
-2. (`OPEN`) Batch shape across hosts: S5 starts with each worker claiming FIFO batches sized by `landing-lanes.ts`'s budget;
-   file-disjointness between concurrent leases (today's lane 2 rule) moves into `claim` only if parallel pushes refuse
-   often in practice.
+1. (`OPEN`, owner) The switch: deploy the Worker again (it dates from 2026-12-20, before `settle` took rows), then follow
+   [the recipe](../../plugins/integration-queue/README.md#recipe-land-from-several-hosts). It costs Cloudflare requests
+   (about 17 000 a day per idle host) and changes how everyone's work lands. Never on emi-fixe.
+2. (`DECIDED` 2026-12-23, orchestrator's thread; the owner may veto) Batch shape across hosts: each worker reads the
+   store's lines and picks its batch with today's `LaneRules.batch`; a line that touches a file another host's running
+   lines touch waits, the same rule lane 2 has on one host. The rule stays in the worker: the store knows no files.
 
 ## Progress
 
@@ -110,5 +111,6 @@ Adapters:
 | S2 | port, model, local adapter: `test/landing-store.test.ts` |
 | S3 | Worker + HTTP adapter: `test/landing-store-http.test.ts`, `apps/landing-store-worker/test/worker.system.test.ts`; deployed 2026-12-20 to `notrecode-landing-store.astahmer.workers.dev`, live drill on queue `drill-20261220` |
 | S4 | `landing.claim/renew/pushTurn/settle` on `leases: "local"` or `{url, token: "secret:LANDING_STORE_TOKEN"}` (off by default): `test/landing-leases.test.ts` |
+| S5 | code, tests and the written switch-over: 2026-12-23, not switched on |
 
-Resume here: S5 (per-host landing worker) on the main megaland e2c6d4cc pushes, thread 6e762a32 pinged; switch one host (never emi-fixe) to the shared store and prove a land before the rest.
+Resume here: the owner's switch (§5.1), then S6 and delete this file.

@@ -55,8 +55,8 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 ## Landing leases (the shared landing store)
 
 A fleet host can take its own lines from the queue on a time-limited lease and push in one fenced turn, instead of
-waiting for the central consumer ([plan](../../plans/work/shared-landing-store.md); the per-host worker that uses this
-is not built yet). The store is a port with two adapters on one state machine (`src/landing-store-model.ts`): a local
+waiting for the central consumer ([plan](../../plans/work/shared-landing-store.md)). `landq.sh run` on each host does
+it once the queue is shared ([the recipe](#recipe-land-from-several-hosts)). The store is a port with two adapters on one state machine (`src/landing-store-model.ts`): a local
 one that keeps leases in `leases.json` beside the ledger, and an HTTP one (`makeHttpLandingStore`) for the Cloudflare
 Durable Object in [`apps/landing-store-worker`](../../apps/landing-store-worker/README.md).
 
@@ -259,6 +259,47 @@ The recipe is not created for you: a wake spends model tokens, so it is yours to
 unless you set `rateLimit`) stops the waking. Leave `firstLine` in the message: it is the one line that answers "what do
 I fix", and the full check output stays in the thread and `notre checks get <id>`.
 
+## Recipe: land from several hosts
+
+One host normally runs the queue and gates on the others over ssh. With a shared store each host runs its own
+`landq.sh run`: it takes lines on a lease, gates them on itself, takes the one push turn, pushes, and writes the lines'
+rows. A host that dies loses nothing: its lease runs out and its lines wait again for the next host. Every host keeps a
+copy of the ledger in its own `landq/`, so `status`, `wait` and the panel read as before.
+
+`landq.conf` needs two keys, written by `node tooling/land-queue/setup-lander.ts --queue --landing-store <url>
+--landing-store-token <file>`:
+
+| Key                   | What                                                                                                                              |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `landing_store`       | `https://<worker>/queues/<name>`, or `file:///<folder>` for hosts that share a disk (no server, nothing to pay).                  |
+| `landing_store_token` | The file holding the store's bearer token, readable by the queue's user only. Never the token itself. A `file://` store has none. |
+
+The keys alone change nothing: `landq.sh share` does, and `landq.sh unshare` undoes it. A `host` line with `ssh=local`
+is the host the worker runs on: it is asked in its own shell, without ssh.
+
+**Switch over**, one step at a time, each with its way back:
+
+1. Deploy the store's Worker again if it is older than `landing.settle` with rows
+   ([its README](../../apps/landing-store-worker/README.md)): an old one answers 400 to a settle and has no
+   `/events`. `share` asks `/events` first, so an old store refuses it and nothing changes.
+2. On the queue host, let the running gates end, stop the consumer, add the two keys and run `landq.sh share`. The waiting
+   lines and the next number move to the store. Start `landq.sh run` and land one line. Nothing else is different yet: this
+   host still drives the landers its conf names.
+3. On one more host, write a `landq.conf` with the same two keys and one `host` line, itself, with `ssh=local`. Remove
+   that host from the queue host's `landers`: one worker drives a lander, never two. Run `landq.sh share` there (an empty
+   ledger joins the queue), then `landq.sh run`. Land lines on both and read `landq.sh status`.
+4. Repeat step 3 for each host you want. A host in `never` stays out.
+
+**Way back**, at any step: stop every host's `landq.sh run` and let the gates end, run `landq.sh unshare` on the queue
+host, remove the two keys and put the hosts back in its `landers`, then start `landq.sh run` there. Its own ledger holds
+every row, so numbers and history go on. When the store does not answer, `landq.sh unshare --offline` leaves with the
+copy as it stands, and a line that read as running waits again; the push itself is still guarded by git, so a line that
+did land is seen on main and not pushed twice.
+
+Main-check, the hooks after a push, `hold_on_red`, the base status and the post-merge backstop stay on the queue host:
+leave their keys out of the other hosts' conf. An idle host asks the store about once every 5 seconds, some 17 000
+requests a day.
+
 ## The landing queue CLI
 
 `tooling/land-queue/landq.sh` is a launcher: it finds landq.conf (`LANDQ_CONFIG`, default beside it) and the main
@@ -326,6 +367,9 @@ wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown e
 status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in
                                    --json carries its last gate record's `repro` and `tail`
 unlock                             remove a consumer lock whose owner is gone; exit 1 while it is alive
+share [--replace]                  put this queue on the store `landing_store` names (the recipe above); --replace
+                                   ends the open lines the store has and this ledger does not
+unshare [--offline]                this host's copy of the ledger is the queue again; --offline does not ask the store
 run                                the consumer: the lease and the loop (the launcher passes --pid, node's own); it
                                    drains, then idles (LANDQ_STOP_WHEN_EMPTY=1 ends it once the queue is empty)
 landers                            each candidate probed now: can-land, stale (older land-git.sh), skipped, never-lands

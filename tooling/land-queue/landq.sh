@@ -9,6 +9,7 @@
 #   landq.sh log <seq>                          the full output of each red step of an entry's last refusal
 #   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
+#   landq.sh share | unshare                    several hosts land from one queue, through landq.conf's landing_store
 #   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
 #   landq.sh landers                            probe each candidate and print whether it can land, and why not
 #   landq.sh system-run                         one system-test run on main (tooling/land-queue/main-system.ts)

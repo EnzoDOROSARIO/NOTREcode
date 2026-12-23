@@ -30,6 +30,11 @@ LANDING_STORE_TOKEN="$(secret get LANDING_STORE_TOKEN)" node --run plan
 LANDING_STORE_TOKEN="$(secret get LANDING_STORE_TOKEN)" node --run deploy -- --yes
 ```
 
-A fleet host opts in with `leases: {"url": "https://notrecode-landing-store.astahmer.workers.dev/queues/notrecode",
+Deploy it again after a change to `landing-store-model.ts` or `src/`: a Worker from before 2026-12-23 has no
+`/queues/<name>/events` and refuses a `settle` with rows.
+
+The landing queue uses it through `landing_store` in landq.conf and `landq.sh share`; the switch-over and its way back are
+in [the plugin README](../../plugins/integration-queue/README.md#recipe-land-from-several-hosts). The `landing.*` lease
+operations of a NOTREcode server opt in with `leases: {"url": "https://notrecode-landing-store.astahmer.workers.dev/queues/notrecode",
 "token": "secret:LANDING_STORE_TOKEN"}` in `integration-queue.fleet`, and maps the alias to its vault with
 `secret-vaults.secret-cli.names` (`{"LANDING_STORE_TOKEN": "LANDING_STORE_TOKEN"}`).
