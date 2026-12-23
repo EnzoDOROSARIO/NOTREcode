@@ -1443,7 +1443,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly after: number
       readonly uuids: ReadonlyArray<string>
       readonly retry?: boolean | undefined
-    }) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids], retry: at.retry === true })
+    }) =>
+      Effect.flatMap(Ref.get(currentAccount), account =>
+        scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids], account, retry: at.retry === true }),
+      )
     /**
      * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
      * unbound turn, and only while the account seam still leases that very account (not refused, spent or disabled).
@@ -1532,7 +1535,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       if (input.wake !== undefined) {
         const keeper = yield* KeeperClient.find({ home, runId: input.wake.keeperId }).pipe(withPlatform)
         if (Option.isSome(keeper))
-          return Option.some(yield* resumedWarm(home, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [], retry: false }, input.wake))
+          return Option.some(
+            yield* resumedWarm(home, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [], account: null, retry: false }, input.wake),
+          )
         // The keeper is gone too: post what its spool still holds for this wake and settle quietly, never a failure for
         // a background notification.
         const spool = yield* KeeperClient.readSpool({ home, runId: input.wake.keeperId }).pipe(withPlatform)
@@ -1613,7 +1618,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /**
      * A warm-session turn resumed by a new drive: the session's keeper, if it still runs, is read from the line the turn
      * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
-     * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again.
+     * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again, and no CLI starts
+     * here: a turn the spool left unanswered comes back `cut`, and `attempts` resumes its session with a whole launch.
      */
     const resumedWarm = (
       home: string,
@@ -1622,7 +1628,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     ) =>
       Effect.gen(function* () {
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
-        const account = Option.isSome(record) ? record.value.account : null
+        const account = Option.isSome(record) ? record.value.account : start.account
         yield* Ref.set(currentAccount, account)
         yield* Ref.set(currentHost, 'local')
         const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, unansweredMs: 900_000, maxWarmIdle: 1 }
@@ -1704,7 +1710,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * One CLI process per account, until one is not refused or the attempts run out. A warm session whose CLI ended by
      * itself mid-turn (a crash, an out-of-memory kill) runs once more on the account it lives in, with the whole launch
      * of this turn, so its session goes on instead of the run failing. `ended` is that end when a drive that re-attached
-     * to the session saw it.
+     * to the session saw it, or found its keeper gone with the turn unanswered.
      */
     const attempts = Effect.fnUntraced(function* (ended: RanProcess | null) {
       let cut = ended

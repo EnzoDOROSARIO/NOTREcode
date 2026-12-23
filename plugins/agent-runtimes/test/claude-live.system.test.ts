@@ -1052,6 +1052,7 @@ const filesOf = (dirs: Scratch) =>
       report: beside('report-gate'),
       inputs: beside('inputs.log'),
       tool: beside('tool.pid'),
+      profiles: beside('profiles.log'),
     }
   })
 
@@ -1356,14 +1357,18 @@ describe('a warm Claude Code turn across a server crash', () => {
   )
 
   /** The server, then keeper and CLI, die before the answer (a reboot after a hand-over): the next drive resumes the run. */
-  const keeperDiesBeforeAnswer = (dirs: Scratch, environment: Readonly<Record<string, string>>) =>
+  const keeperDiesBeforeAnswer = (
+    dirs: Scratch,
+    environment: Readonly<Record<string, string>>,
+    accounts?: { readonly before: ReturnType<typeof leasingOnly>; readonly after: ReturnType<typeof leasingOnly> },
+  ) =>
     Effect.gen(function* () {
       const host = yield* Host
       const fs = yield* FileSystem.FileSystem
       const files = yield* filesOf(dirs)
       const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs, ...environment })
       const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
-      const crashed = yield* session(options, serverDiesMidTurn('lost', 'never answered'))
+      const crashed = yield* session({ ...options, plugins: accounts === undefined ? [] : [accounts.before] }, serverDiesMidTurn('lost', 'never answered'))
       const record = yield* sessionKeeper(dirs.home)
       // The CLI started the message and printed part of its answer before it died: its session holds it, and the
       // next drive replaces this keeper.
@@ -1377,7 +1382,7 @@ describe('a warm Claude Code turn across a server crash', () => {
       yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
       yield* fs.writeFileString(files.gate, '')
       const resumed = yield* session(
-        options,
+        { ...options, plugins: accounts === undefined ? [] : [accounts.after] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
@@ -1416,6 +1421,45 @@ describe('a warm Claude Code turn across a server crash', () => {
         "only the dead CLI's partial answer: the held message was not answered again",
       )
       assert.strictEqual(resumed.text.split(`echo: ${heldContinuation}`).length - 1, 1, 'the continuation was answered once')
+    }),
+  )
+
+  live('a turn whose session keeper died before the answer resumes on the account its session lives in, in that profile', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const both = ['claude-first', 'claude-second']
+      const resumed = yield* keeperDiesBeforeAnswer(
+        dirs,
+        { FAKE_WARM_PROFILES: files.profiles },
+        {
+          before: leasingOnly({ home: dirs.home, leases: 'claude-first', admits: both }),
+          after: leasingOnly({ home: dirs.home, leases: 'claude-second', admits: both }),
+        },
+      )
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      assert.include(resumed.spawns[1] ?? '', '--resume warm-1')
+      const profile = `${dirs.home}/claude-first`
+      assert.deepStrictEqual(yield* spawnsOf(files.profiles), [profile, profile], 'the session lives in the profile of the account that opened it')
+    }),
+  )
+
+  live('a turn whose session keeper died before the answer starts no CLI when its account may not run now', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const resumed = yield* keeperDiesBeforeAnswer(
+        dirs,
+        {},
+        {
+          before: leasingOnly({ home: dirs.home, leases: 'claude-first', admits: ['claude-first'] }),
+          after: leasingOnly({ home: dirs.home, leases: 'claude-second', admits: ['claude-second'] }),
+        },
+      )
+      assert.strictEqual(resumed.run.state, 'failed')
+      assert.include(resumed.run.reason ?? '', 'the warm session and its keeper ended before this turn was answered')
+      assert.lengthOf(resumed.spawns, 1, 'no claude ran without the account its session lives in')
     }),
   )
 

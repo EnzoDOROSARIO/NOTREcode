@@ -4,6 +4,7 @@
 // test can drive any number of turns, reaps and resumes.
 //
 // FAKE_CLI_SPAWNS=<file>  one line per start: the pid and the arguments (a resume shows as `--resume <id>`)
+// FAKE_WARM_PROFILES=<file> one line per start: the profile it runs in (`CLAUDE_CONFIG_DIR`, `default` when unset)
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
 // FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
@@ -49,6 +50,8 @@ import { basename, dirname } from 'node:path'
 
 const spawns = process.env.FAKE_CLI_SPAWNS
 if (spawns !== undefined) appendFileSync(spawns, `${process.pid} ${process.argv.slice(2).join(' ')}\n`)
+const profiles = process.env.FAKE_WARM_PROFILES
+if (profiles !== undefined) appendFileSync(profiles, `${process.env.CLAUDE_CONFIG_DIR ?? 'default'}\n`)
 const resumed = process.argv.indexOf('--resume')
 const session = resumed >= 0 ? process.argv[resumed + 1] : 'warm-1'
 const toolFile = process.env.FAKE_WARM_TOOL
