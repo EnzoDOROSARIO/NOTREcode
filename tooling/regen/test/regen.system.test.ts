@@ -23,20 +23,32 @@ const regen = (args: ReadonlyArray<string>) =>
     }),
   )
 
+// One fixture file, not the repository: a cold whole-repository check outlasts any sane limit on a busy host. The cache,
+// the incremental state and the machine lock are this test's own, so it neither waits for another typecheck nor
+// overwrites this checkout's verdict.
 describe('typecheck cache', () => {
   it.live(
     'does not skip compiler flags after a green default run',
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const host = yield* Host
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const repo = path.resolve(import.meta.dirname, '..', '..', '..')
-        const main = path.join(repo, 'tooling', 'typecheck', 'main.ts')
+        const store = path.join(repo, 'node_modules', '.cache')
+        yield* fs.makeDirectory(store, { recursive: true })
+        const scratch = yield* fs.makeTempDirectoryScoped({ directory: store, prefix: 'typecheck-flags-' })
+        const env = {
+          NOTRECODE_GATE_CACHE_DIR: path.relative(repo, path.join(scratch, 'gates')),
+          NOTRECODE_TYPECHECK_LOCK_DIR: path.join(scratch, 'lock'),
+          NOTRECODE_TYPECHECK_STATE_DIR: path.join(scratch, 'state'),
+        }
         const run = (args: ReadonlyArray<string>) =>
           Effect.scoped(
             Effect.gen(function* () {
-              const handle = yield* spawner.spawn(ChildProcess.make(host.execPath, [main, ...args], { cwd: repo, stdin: 'ignore' }))
+              const command = [path.join(repo, 'tooling', 'typecheck', 'main.ts'), '--include', 'tooling/typecheck/test/fixtures/one-file', ...args]
+              const handle = yield* spawner.spawn(ChildProcess.make(host.execPath, command, { cwd: repo, env, extendEnv: true, stdin: 'ignore' }))
               const output = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
                 concurrency: 2,
               })
@@ -46,10 +58,12 @@ describe('typecheck cache', () => {
           )
         const first = yield* run([])
         assert.strictEqual(first.code, 0, first.output)
+        const again = yield* run([])
+        assert.include(again.output, 'typecheck: skipped', 'the green verdict is cached')
         const flagged = yield* run(['--', '--definitely-invalid-flag'])
         assert.strictEqual(flagged.code, 1, flagged.output)
         assert.include(flagged.output, 'TS5023')
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
 })

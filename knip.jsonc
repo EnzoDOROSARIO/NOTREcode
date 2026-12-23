@@ -25,6 +25,8 @@
         "tooling/test-leaks/global.ts",
         // `boot-set.system.test.ts` runs `node tooling/composition/test/boot-set-probe.ts` once per built command: a process it spawns by path.
         "tooling/composition/test/boot-set-probe.ts",
+        // `regen.system.test.ts` runs the typecheck over this one file by path: compiler input, so no module imports it.
+        "tooling/typecheck/test/fixtures/one-file/answer.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
         // The enqueue runs it on a host by path (`LANDQ_PREFLIGHT_COMMAND`).
