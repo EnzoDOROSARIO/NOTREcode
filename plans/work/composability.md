@@ -91,7 +91,7 @@ Each slice names the test that fails before it and passes after, and the gates i
 | P7 | Read boots (D7) | `apps/cli/test/chat-follow-closure.test.ts`: `chat --follow` evaluates only the closure the plugin index records (today: the full profile) | `threads list` RSS back under 65 MB | composition F5 | open |
 | P8 | Web: island and decoration fallback to `ui.module` (D5) | `apps/web/test/theme-painter.test.ts`: a `Module` decoration absent from the gen map paints (today: returns false) | web entry/initial gzip unchanged | — | landed: a prebuilt island is read with `ui.module` (`plugins/docklayout/src/ui/sources.ts`), a decoration with themes-v2 T6 (`packages/web-plugin/src/theme-painter.ts`) |
 | P9 | Web: docklayout interaction layer on demand (D8) | `apps/web/test/bundle-budget.test.ts`: the drag/split module is not in the initial set | initial gzip down; thread switch unchanged | P0 | open (new case in existing test) |
-| P10 | Slim distributions built and booted end to end ([composition A23](composition-from-profiles.md#104-open-items-carried-over)): `minimal` (see [solo-and-team](solo-and-team.md) M1) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/slim-distribution.test.ts` | slim ≤ full on every row | P1–P4 | open |
+| P10 | Slim distributions built and booted end to end ([composition A23](composition-from-profiles.md#104-open-items-carried-over)): `minimal` (see [solo-and-team](solo-and-team.md) M1) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/slim-distribution.system.test.ts` (what a start loads); `verification/bench/slim-distribution/` (time and memory) | slim ≤ full on every row | P1–P4 | open |
 
 ## 5. Ranked build order (top 10, 2026-12-06)
 

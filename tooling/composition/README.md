@@ -70,7 +70,7 @@ A distribution is not a new format. It is two things, and the file keeps them se
       --no-binaries --profile <surface> --out-dir <dir>` builds any slim surface: its built-in entries and plugin index name
       only that surface's packages, and every other plugin package stays out of the bundle (`slimDistribution` in
       `distribution-entries.ts`). `test/slim-distribution.system.test.ts` boots each one beside the full build and fails
-      when it is slower or heavier than the noise band allows.
+      when a start loads more of the bundle than the full build's does; `verification/bench/slim-distribution/` times both.
 
 `packages/runtime/src/builtins.ts` declares the runtime's own entries and reads that profile; the entries a plugin
 package carries (`./builtin`) come from the plugin index (`packages/runtime/src/distribution-entries.ts`): a source run

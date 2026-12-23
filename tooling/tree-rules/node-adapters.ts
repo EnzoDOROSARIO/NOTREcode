@@ -343,6 +343,9 @@ export const processReaders: ReadonlyArray<string> = [
   // A Vitest setup file, loaded in the test worker before any Effect runs: it reads the lock folder from its environment
   // and asks with signal 0 whether the gate's pid lives, synchronously (its `node:fs` entry above says why).
   'tooling/vitest/yield-to-gate.ts',
+  // A measured CLI child prints its own resident memory as it exits, from the hook this bench gives it on its command line:
+  // no Effect runtime of ours lives in that child, and Linux carries the parent's peak into `resourceUsage().maxRSS`.
+  'verification/bench/slim-distribution/measure.ts',
 ]
 
 /**

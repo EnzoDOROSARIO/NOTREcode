@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { readDistribution } from '../distribution.ts'
 import { PluginIndexBuild } from '../plugin-index-build.ts'
@@ -9,7 +9,8 @@ import { PluginIndexBuild } from '../plugin-index-build.ts'
  * plans/work/composition-from-profiles.md A23 (composability P10): each slim surface is built from its profile document
  * (`node apps/cli/build.ts --profile <surface>`) into a bundle whose plugin index names only that surface's packages, the
  * bundle boots from a directory with no `node_modules` (a left-out package is exactly one that is not installed), and on
- * each CLI row of composability §3 it is no slower and no heavier than the full build beside it.
+ * each CLI row of composability §3 it loads no more of itself than the full build beside it. How long that takes and how much
+ * memory it holds depends on the machine's load: `verification/bench/slim-distribution/measure.ts` measures both.
  *
  * Rows M1 (plans/work/solo-and-team.md) adds or redefines go in `surfaces`.
  */
@@ -18,40 +19,25 @@ import { PluginIndexBuild } from '../plugin-index-build.ts'
  * yet: the chunk it loads imports `@notrecode/relay` statically, which neither surface names (the `static imports outside
  * the surface` row lists every such package).
  */
-const start = [['--version'], ['--help']] as const
+const starts = [['--version'], ['--help']] as const
 
 const surfaces = [
-  { name: 'core', boots: start },
-  { name: 'minimal-distribution', boots: start },
+  { name: 'core', boots: starts },
+  { name: 'minimal-distribution', boots: starts },
 ] as const
-
-/** Composability §3's noise band for the closure-graph rows. */
-const noiseBand = 1.1
-const runs = 9
 
 /** A static `import … from "@notrecode/x…"` or bare `import "@notrecode/x…"` in minified output; `import("…")` is not one. */
 const staticImport = /(?:\bfrom|\bimport)\s*"(@notrecode\/[a-z0-9-]+)[/"]/gu
 
 const decodeIndex = Schema.decodeUnknownEffect(Schema.fromJsonString(PluginIndexBuild.ReleaseIndex))
 
-/**
- * Printed by the child as it exits: its resident set then. Not `resourceUsage().maxRSS`: Linux carries that peak across
- * exec, so every child would report the spawning test worker's own.
- */
-const exitRss = `data:text/javascript,process.on('exit',()=>process.stderr.write('\\nexit-rss\\t'+Math.round(process.memoryUsage.rss()/1024)+'\\n'))`
-
-interface Sample {
-  readonly wallMs: number
-  readonly rssKiB: number
-}
-
-const median = (values: ReadonlyArray<number>) => [...values].sort((left, right) => left - right)[Math.floor(values.length / 2)] ?? 0
+/** What Node writes to `NODE_V8_COVERAGE` as a process ends: every script it ran, by URL. */
+const decodeScripts = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Schema.Struct({ url: Schema.String })) })))
 
 const node = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env?: Record<string, string> }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const started = yield* Clock.currentTimeMillis
       const child = yield* spawner.spawn(
         ChildProcess.make(globalThis.process.execPath, [...options.args], { cwd: options.cwd, env: options.env, extendEnv: true, stdin: 'ignore' }),
       )
@@ -59,18 +45,15 @@ const node = (options: { readonly args: ReadonlyArray<string>; readonly cwd: str
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
-      const wallMs = (yield* Clock.currentTimeMillis) - started
-      const rssKiB = Number(/exit-rss\t(\d+)/u.exec(stderr)?.[1] ?? Number.NaN)
 
-      return { stdout, stderr, exitCode: Number(exitCode), wallMs, rssKiB }
+      return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
 
 describe('a slim distribution built from its profile document', () => {
-  // reason: bundles the CLI with rolldown once per surface plus the full build, then boots each bundle
-  // runs × boots × 2 times; a loaded fleet host takes several times the 4 s a bundle takes on an idle one
+  // reason: bundles the CLI with rolldown once per surface plus the full build, then boots each one; a loaded fleet host takes several times the 4 s a bundle takes on an idle one
   it.live(
-    'ships only its surface, boots, and is no slower or heavier than the full build',
+    'ships only its surface, boots, and loads no more of itself at a start than the full build',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -108,20 +91,51 @@ describe('a slim distribution built from its profile document', () => {
           })
           type Bundle = Effect.Success<ReturnType<typeof build>>
 
-          const notre = (bundle: Bundle, args: ReadonlyArray<string>) =>
-            node({
-              args: ['--import', exitRss, path.join(bundle.dist, 'notre.mjs'), ...args],
+          /** The files of its own a bundle ran for one command, and their bytes: the same on an idle host and a loaded one. */
+          const start = Effect.fn('slim distribution start')(function* (bundle: Bundle, args: ReadonlyArray<string>) {
+            const said = `${bundle.name} notre ${args.join(' ')}`
+            const coverage = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: 'scripts-' })
+            const ran = yield* node({
+              args: [path.join(bundle.dist, 'notre.mjs'), ...args],
               cwd,
-              env: { NOTRECODE_HOME: path.join(scratch, `home-${bundle.name}`), NOTRECODE_PROJECT: cwd, NOTRECODE_LKG_ID: '', NO_COLOR: '1' },
+              env: {
+                NOTRECODE_HOME: path.join(scratch, `home-${bundle.name}`),
+                NOTRECODE_PROJECT: cwd,
+                NOTRECODE_LKG_ID: '',
+                NO_COLOR: '1',
+                NODE_V8_COVERAGE: coverage,
+              },
             })
+            assert.strictEqual(ran.exitCode, 0, `${said}: ${ran.stderr}`)
+            assert.notInclude(ran.stderr, 'Cannot find package', `${said} reached a package it does not ship`)
+            const reports = yield* Effect.forEach(yield* fs.readDirectory(coverage), file =>
+              Effect.flatMap(fs.readFileString(path.join(coverage, file)), decodeScripts),
+            )
+            const own = yield* path.toFileUrl(`${yield* fs.realPath(bundle.dist)}${path.sep}`)
+            const urls = new Set(reports.flatMap(report => report.result.map(script => script.url)).filter(url => url.startsWith(own.href)))
+            assert.isNotEmpty([...urls], `${said}: Node reports the files it ran`)
+            const sizes = yield* Effect.forEach(urls, url =>
+              Effect.flatMap(path.fromFileUrl(new URL(url)), file => Effect.map(fs.stat(file), info => Number(info.size))),
+            )
+
+            // `apps/cli/src/main.ts` answers it from its arguments alone: `notre.mjs`, then the build's own entry.
+            if (args[0] === '--version')
+              assert.deepStrictEqual(
+                [...urls].filter(url => url.includes('/chunks/')),
+                [],
+                `${said} loads no chunk`,
+              )
+
+            return { files: urls.size, bytes: sizes.reduce((sum, size) => sum + size, 0) }
+          })
 
           const full = yield* build('full', [])
           // Every row is measured before any is judged, so one run reports the whole table.
           const rows = Array.of<string>()
-          const slower = Array.of<string>()
+          const heavier = Array.of<string>()
           const judge = (row: string, measure: string, slim: number, full: number) => {
             rows.push(`${row}\t${measure} ${slim} / ${full}`)
-            if (slim > full * noiseBand) slower.push(`${row}: ${measure} ${slim} against the full build's ${full}`)
+            if (slim > full) heavier.push(`${row}: ${measure} ${slim} against the full build's ${full}`)
           }
           for (const { name: surface, boots } of surfaces) {
             const keep = new Set(distribution.surfaces.get(surface) ?? [])
@@ -142,26 +156,14 @@ describe('a slim distribution built from its profile document', () => {
             rows.push(`${surface}: bundle\tchunks ${slim.chunks} / ${full.chunks}\tbytes ${slim.bytes} / ${full.bytes}`)
 
             for (const args of boots) {
-              const samples = { full: Array.of<Sample>(), slim: Array.of<Sample>() }
-              // Interleaved, so a load spike on the host lands on both bundles rather than on one.
-              for (let run = 0; run < runs; run++)
-                for (const [side, bundle] of [
-                  ['full', full],
-                  ['slim', slim],
-                ] as const) {
-                  const ran = yield* notre(bundle, args)
-                  assert.strictEqual(ran.exitCode, 0, `${surface} (${side}) notre ${args.join(' ')}: ${ran.stderr}`)
-                  assert.notInclude(ran.stderr, 'Cannot find package', `${surface} (${side}) notre ${args.join(' ')} reached a package it does not ship`)
-                  assert.isTrue(Number.isFinite(ran.rssKiB), `${surface} (${side}) notre ${args.join(' ')} printed its exit RSS`)
-                  samples[side].push({ wallMs: ran.wallMs, rssKiB: ran.rssKiB })
-                }
+              const loaded = { slim: yield* start(slim, args), full: yield* start(full, args) }
               const row = `${surface}: notre ${args.join(' ')}`
-              judge(row, 'median wall ms', median(samples.slim.map(sample => sample.wallMs)), median(samples.full.map(sample => sample.wallMs)))
-              judge(row, 'median exit RSS KiB', median(samples.slim.map(sample => sample.rssKiB)), median(samples.full.map(sample => sample.rssKiB)))
+              judge(row, 'files loaded', loaded.slim.files, loaded.full.files)
+              judge(row, 'bytes loaded', loaded.slim.bytes, loaded.full.bytes)
             }
           }
           console.log(rows.map(row => `slim-distribution\t${row}`).join('\n'))
-          assert.deepStrictEqual(slower, [], 'a slim build is slower or heavier than the full build beyond the noise band')
+          assert.deepStrictEqual(heavier, [], 'a slim build loads more at a start than the full build')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     600_000,
