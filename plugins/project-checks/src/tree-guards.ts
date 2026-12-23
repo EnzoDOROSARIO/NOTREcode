@@ -39,6 +39,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/web/test/theme-tokens.test.ts',
   // QA 2026-12-12 #4: the turn rail's narrow reset, read from the source YumCSS folds.
   'apps/web/test/turn-rail-narrow.test.ts',
+  // A module that reads the address bar itself: found only by a full gate run (2026-12-23).
+  'apps/web/test/url-state-guard.test.ts',
   'apps/web/test/vite-optimize-deps.test.ts',
   'packages/kernel/test/hash.test.ts',
   'packages/runtime/test/builtin-imports.test.ts',
