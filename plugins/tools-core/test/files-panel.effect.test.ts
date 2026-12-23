@@ -162,6 +162,11 @@ describe('the Files panel', () => {
 
   it.effect('downloads the open file from its bar, and a binary file from where it says it has no text', () =>
     Effect.gen(function* () {
+      // The page's own openers, Download among them: the notice offers it once, as its own button, never as a view to open in.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => pagePathOpeners.provide(() => [downloadPathOpener, filesPathOpener])),
+        () => Effect.sync(() => pagePathOpeners.provide(() => [])),
+      )
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'dist/site.zip', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
@@ -170,7 +175,9 @@ describe('the Files panel', () => {
         .resolve(ListFolder, FilesMessage.Listed({ path: 'dist', entries: [{ name: 'site.zip', kind: 'file', ignored: true }], truncated: false }))
         .resolve(OpenFile, FilesMessage.OpenedBinary({ path: 'dist/site.zip' }))
         .expect(Locator.attr('data-files-binary'))
-        .toHaveText(/Binary file/u)
+        .toHaveText(/Binary file: it has no text to show/u)
+        .expect(Locator.attr('data-files-action', 'binary-opener'))
+        .toBeAbsent()
         .expect(Locator.attr('data-files-action', 'download'))
         .toHaveAttribute('aria-label', 'Download site.zip')
         .click(Locator.attr('data-files-action', 'download-binary'))

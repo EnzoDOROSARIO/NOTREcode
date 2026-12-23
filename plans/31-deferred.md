@@ -1150,3 +1150,11 @@ The imports rule of `tooling/tree-rules` reads a type's `import('x')` since 2026
 | Item                                                          | Status   | Why                                                                                                                                                                                            | Date       |
 | ------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | A wake armed on an idle subagent reaches an open card at once | DEFERRED | The open Subagents card reads again when a run or a message of the subagent moves. Arming a wake on one that is already idle moves neither, so the card says "Waiting" only at the next change | 2026-12-23 |
+
+## Downloading a file (2026-12-23)
+
+| Item                                                     | Status   | Why                                                                                                                                                                 | Date       |
+| -------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| A whole folder as one download                           | DEFERRED | `fs.download` refuses a folder and says to ask for an archive; zipping on the fly needs a size limit and a streaming archiver                                       | 2026-12-23 |
+| A pinned link downloads the file as its revision held it | DEFERRED | Download serves the copy on disk; reading bytes at a revision needs a binary read in the VCS plugin, whose reads are text today                                     | 2026-12-23 |
+| Download from a workspace placed on another machine      | DEFERRED | A placement routes the file and shell tools only, and the link would live on the worker while the browser asks the home server; the file reads as missing meanwhile | 2026-12-23 |

@@ -117,7 +117,22 @@ const readText = (path: string, body: string) => ({
   reply: { ok: true as const, output: { path, text: body, bytes: body.length, modifiedAt: 1_796_489_400_000 } },
 })
 
-const opened = [list(root), mentions, readText('retry.ts', text), threadDiff]
+/** Download pressed: the short-lived link `fs.download` answers for the open file. */
+const download = {
+  operation: 'fs.download',
+  reply: {
+    ok: true as const,
+    output: {
+      url: '/plugins/tools-core/download/retry.ts?ticket=scene',
+      name: 'retry.ts',
+      path: '/home/pat/notrecode-threads/t1/retry.ts',
+      bytes: text.length,
+      expiresAt: 1_796_489_700_000,
+    },
+  },
+}
+
+const opened = [list(root), mentions, readText('retry.ts', text), threadDiff, download]
 
 /** The workspace's README: headings, a list, a table, a fenced block and links, as a person's project writes one. */
 const readme = [

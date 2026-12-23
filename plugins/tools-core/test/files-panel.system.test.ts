@@ -8,7 +8,7 @@ const { captureLink, capturePicture, captureViewport, capturing, sceneClock, ser
 
 /**
  * The Files panel's gestures in Chromium, on the `tools-core-files-populated` and `-phone` scenes: a scene draws a state,
- * so this one types in Go to file, edits over the drawn lines, finds with ⌘F and draws the change inline, checks what each
+ * so this one types in Go to file, edits over the drawn lines, finds with ⌘F, draws the change inline and downloads the file, checks what each
  * shows, and photographs each at both widths under `NOTRECODE_SCREENSHOTS=1`. The edit is the one that can go wrong in a
  * way only a browser shows: the text box must lie exactly over the drawn lines, or the caret lands beside the text.
  */
@@ -36,7 +36,7 @@ const open = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string,
 describe('web: the Files panel', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
     it.effect(
-      'goes to a file, edits over the drawn lines, finds in the file and draws its change, at 1280 and 390',
+      'goes to a file, edits over the drawn lines, finds in the file, draws its change and downloads it, at 1280 and 390',
       () =>
         Effect.gen(function* () {
           const pages = yield* serveSandbox()
@@ -102,9 +102,26 @@ describe('web: the Files panel', () => {
               await changes.locator('[data-files-deleted="4"]').waitFor()
             })
             yield* shot(changes, viewport, '04-changes')
+
+            // Download: the browser itself saves the link `fs.download` answered, and the page stays where it was.
+            // A download is the browser's own request, which no route intercepts: `fs-download.test.ts` proves its bytes.
+            const saving = yield* open(browser, pages.url, viewport)
+            const saved = yield* Effect.promise(async () => {
+              const button = saving.locator('[data-files-action="download"]')
+              const [file] = await Promise.all([saving.waitForEvent('download'), button.click()])
+              // Seen, not only in the page: a narrow pane hides the size, never what a download answered.
+              await saving.locator('[data-files-state]', { hasText: 'Downloading retry.ts' }).waitFor({ timeout: 5_000 })
+              const link = new URL(file.url())
+              await file.cancel()
+              return { link: `${link.pathname}${link.search}`, box: await button.boundingBox() }
+            })
+            assert.strictEqual(saved.link, '/plugins/tools-core/download/retry.ts?ticket=scene')
+            assert.isNotNull(saved.box)
+            if (viewport === '390') assert.isAtLeast(Math.min(saved.box.width, saved.box.height), 44, 'a finger-sized button on a phone')
+            yield* shot(saving, viewport, '05-download')
           }
         }).pipe(Effect.scoped),
-      // Builds and serves the sandbox, then Chromium at two widths, four pages each.
+      // Builds and serves the sandbox, then Chromium at two widths, five pages each.
       120_000,
     )
   })

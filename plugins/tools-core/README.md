@@ -178,7 +178,7 @@ history, links that outlive a restart or another browser.
   edits, gitignore (nested, negation), grep include/case, patch add/update/move/delete, atomicity, syntax errors, approval
   modes and mode changes.
 - `test/fs-download.test.ts`: a 200 KB archive streams back byte for byte in several chunks; absolute and `~` paths; a
-  folder, a `.env`, a hidden folder of home and a stranger are refused; an unknown or five-minute-old ticket opens
+  folder, a `.env`, a hidden folder of home, a stranger and a file since replaced by a link are refused; an unknown or five-minute-old ticket opens
   nothing (`TestClock`); the route it declares.
 - `test/shell.system.test.ts`: real shells: exit code and streams, cwd, secret stripping, tail truncation, timeout
   killing a grandchild, background output and kill, spawn failure; terminal notification escapes (OSC 9 on stdout, OSC

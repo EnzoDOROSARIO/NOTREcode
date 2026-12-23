@@ -179,27 +179,27 @@
         {
           "kind": "system",
           "file": "plugins/tools-core/test/files-panel.system.test.ts",
-          "test": "goes to a file, edits over the drawn lines, finds in the file and draws its change, at 1280 and 390"
+          "test": "goes to a file, edits over the drawn lines, finds in the file, draws its change and downloads it, at 1280 and 390"
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/tools-core/artifacts/desktop-files-01-go-to-file.png",
-          "phone": "plugins/tools-core/artifacts/phone-files-01-go-to-file.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-01-go-to-file.webp",
+          "phone": "plugins/tools-core/artifacts/phone-files-01-go-to-file.webp"
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/tools-core/artifacts/desktop-files-02-edit.png",
-          "phone": "plugins/tools-core/artifacts/phone-files-02-edit.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-02-edit.webp",
+          "phone": "plugins/tools-core/artifacts/phone-files-02-edit.webp"
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/tools-core/artifacts/desktop-files-03-find.png",
-          "phone": "plugins/tools-core/artifacts/phone-files-03-find.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-03-find.webp",
+          "phone": "plugins/tools-core/artifacts/phone-files-03-find.webp"
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/tools-core/artifacts/desktop-files-04-changes.png",
-          "phone": "plugins/tools-core/artifacts/phone-files-04-changes.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-04-changes.webp",
+          "phone": "plugins/tools-core/artifacts/phone-files-04-changes.webp"
         },
         {
           "kind": "unit",
@@ -211,14 +211,14 @@
         "web": {
           "scenes": ["tools-core-files-populated", "tools-core-files-phone"],
           "screenshots": [
-            "plugins/tools-core/artifacts/desktop-files-01-go-to-file.png",
-            "plugins/tools-core/artifacts/phone-files-01-go-to-file.png",
-            "plugins/tools-core/artifacts/desktop-files-02-edit.png",
-            "plugins/tools-core/artifacts/phone-files-02-edit.png",
-            "plugins/tools-core/artifacts/desktop-files-03-find.png",
-            "plugins/tools-core/artifacts/phone-files-03-find.png",
-            "plugins/tools-core/artifacts/desktop-files-04-changes.png",
-            "plugins/tools-core/artifacts/phone-files-04-changes.png"
+            "plugins/tools-core/artifacts/desktop-files-01-go-to-file.webp",
+            "plugins/tools-core/artifacts/phone-files-01-go-to-file.webp",
+            "plugins/tools-core/artifacts/desktop-files-02-edit.webp",
+            "plugins/tools-core/artifacts/phone-files-02-edit.webp",
+            "plugins/tools-core/artifacts/desktop-files-03-find.webp",
+            "plugins/tools-core/artifacts/phone-files-03-find.webp",
+            "plugins/tools-core/artifacts/desktop-files-04-changes.webp",
+            "plugins/tools-core/artifacts/phone-files-04-changes.webp"
           ],
           "recordings": []
         }
@@ -262,6 +262,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/tools-core/test/fs-download.test.ts",
+          "test": "refuses a file replaced by a link to another one since the download link was made"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
           "test": "downloads an archive a page links, and still opens a source file in Files"
         },
@@ -272,18 +277,13 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/threads/test/timeline.effect.test.ts",
-          "test": "in an anchored answer, offers a file the revision did not hold to an opener that takes unversioned files"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
           "test": "downloads the open file from its bar, and a binary file from where it says it has no text"
         },
         {
-          "kind": "unit",
-          "file": "packages/web-plugin/test/download.test.ts",
-          "test": "clicks a saving link to a plugin stream once and leaves nothing behind in the page"
+          "kind": "screenshot",
+          "desktop": "plugins/tools-core/artifacts/desktop-files-05-download.webp",
+          "phone": "plugins/tools-core/artifacts/phone-files-05-download.webp"
         }
       ]
     }

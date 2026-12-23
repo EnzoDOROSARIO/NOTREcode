@@ -1335,7 +1335,7 @@ const styles = {
     shown: css.class(column, { position: 'relative', flex: '1 1 0px' }),
     wideOnly: css.class(column, { position: 'relative', flex: '1 1 0px', paneCompact: { display: 'none' } }),
   },
-  bar: css.class(bar),
+  bar: css.class({ ...bar, height: 'auto', minHeight: '40px', phone: { minHeight: '52px' }, paneNarrow: { flexWrap: 'wrap' } }),
   treeBar: css.class(bar),
   /** Back to the tree: only a narrow pane has one, the wide tree is always beside the file. */
   back: css.class({ display: 'none', flex: 'none', paneCompact: { display: 'inline-flex' } }),
@@ -1767,6 +1767,15 @@ const styles = {
   changesBar: css.class({ display: 'flex', alignItems: 'center', flex: 'none', paddingInline: 1, paddingTop: 1 }),
   resultFolder: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'sm', color: 'fg-subtle' }),
   meta: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', paneNarrow: { display: 'none' } }),
+  /** What a press answered (saved, downloading, why it failed): a narrow pane hides the size, never this, so it takes a line of its own. */
+  notice: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    fontSize: 'xs',
+    color: 'fg-muted',
+    overflowWrap: 'anywhere',
+    paneNarrow: { order: 1, flexBasis: '100%', paddingInline: 1, paddingBottom: 1 },
+  }),
   /** Read-only, where the size line gives way to a narrow pane: a phone still says the file cannot be edited. */
   narrowMeta: css.class({ display: 'none', flex: 'none', fontSize: 'xs', color: 'fg-subtle', paneNarrow: { display: 'inline' } }),
   /** `..`'s arrow points up, in the chevron's slot, so the row lines up with the entries under it. */
@@ -2369,16 +2378,17 @@ const viewer = (h: H, model: FilesModel) => {
 
 /** Files' own `PathOpener` command (`filesPathOpener` in `ui-metadata.ts`). */
 const filesOpenCommandId = 'page.toolscore.files.open'
+const filesDownloadCommandId = 'page.toolscore.files.download'
 
 /**
  * The opener a plugin declares for the open file's kind (`PathOpener` with `extensions`: print3d's 3D view for a `.stl`),
- * the same one a linked path in an answer runs; Files' own opener is not offered on itself. Only for the file on disk: a
- * file read at a revision is not what the opener would open.
+ * the same one a linked path in an answer runs; Files' own openers are not offered here (this is Files, and Download has its
+ * own button). Only for the file on disk: a file read at a revision is not what the opener would open.
  */
 const openerOf = (model: FilesModel) => {
   if (model.file === '' || model.revision !== '') return undefined
   const opening = pagePathOpeners.opening({ path: model.file, line: undefined, threadId: model.thread })
-  return opening === undefined || opening.command === filesOpenCommandId ? undefined : opening
+  return opening === undefined || opening.command === filesOpenCommandId || opening.command === filesDownloadCommandId ? undefined : opening
 }
 
 const content = (h: H, model: FilesModel) => {
@@ -3091,8 +3101,9 @@ const crumbs = (h: H, model: FilesModel) => {
     )
 }
 
-const fileBar = (h: H, model: FilesModel) =>
-  h.div.class(classes(styles.bar, phoneTargets)).children(
+const fileBar = (h: H, model: FilesModel) => {
+  const status = statusOf(model)
+  return h.div.class(classes(styles.bar, phoneTargets)).children(
     h.span
       .class(styles.back)
       .children(
@@ -3116,7 +3127,11 @@ const fileBar = (h: H, model: FilesModel) =>
         .children(h.span.attr('aria-hidden', 'true').class(iconMasks.sidebar)),
     ),
     crumbs(h, model),
-    h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
+    h.span
+      .attr('role', 'status')
+      .attr('data-files-state', '')
+      .class(status === model.notice && status !== '' ? styles.notice : styles.meta)
+      .children(status),
     model.readOnly &&
       (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary') &&
       h.span.attr('data-files-readonly', '').attr('aria-hidden', 'true').class(styles.narrowMeta).children('Read-only'),
@@ -3125,6 +3140,7 @@ const fileBar = (h: H, model: FilesModel) =>
     downloadButton(h, model),
     ...actions(h, model),
   )
+}
 
 /** A file the panel shows as the disk holds it now, not being edited: one the browser can save. */
 const downloadable = (model: FilesModel) =>
