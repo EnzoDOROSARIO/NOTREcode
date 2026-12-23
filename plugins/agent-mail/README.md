@@ -11,7 +11,7 @@ Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendat
 | ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agents.send`       | mutation     | `{ to?, body, replyTo?, wake? }` → the message (`Mail`). `to`: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a peer's `notre://…/agent/<name>`, a bare agent id. |
 | `agents.read`       | query        | `{ box?: in \| out \| all, thread?, state?, limit? }`: the caller's messages, newest first, with their states.                                                            |
-| `agents.mail`       | query        | `{ id }`: one message with the time it reached each state.                                                                                                                |
+| `agents.mail`       | query        | `{ id }` (whole, or its first 8 characters or more): one message with the time it reached each state.                                                                     |
 | `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                         |
 
 Exposed once with `exposeTools`: agent tools `agents_send` / `agents_read` (the "send_message / read_messages" pair, in
@@ -39,6 +39,9 @@ The post is authored by `mail:<sender>` (kind `automation`, on behalf of the sen
 agent id still gives the recipient input (a turn never reads its own messages). The text names the message id and how
 to answer (`agents_send { replyTo }`); an `Extension` part `agent-mail` carries `{ mailId, from, replyTo }` when the
 mail is posted directly (a steer posts text only).
+
+Sending takes whole ids. A shortened `replyTo` or `thread:<id>` is refused, and the refusal names the whole id to use; an
+address that names no thread here is refused before a message is stored.
 
 A reply (`replyTo`, no `to`) goes to the thread the original came from (`fromThread`, the sender's scope thread), else
 to the person's inbox; it marks the original `answered` with `answerId`. When the message is a **peer's** (not in this

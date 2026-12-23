@@ -14,6 +14,7 @@ import {
 } from '@notrecode/federation/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -21,7 +22,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { inboxReadCommitted, type InboxReadReceipt } from '@notrecode/inbox/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   agentsMail,
@@ -233,6 +234,24 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           selfDid,
           self => participant.installation !== undefined && participant.installation !== null && Option.getOrUndefined(self) !== participant.installation,
         )
+
+      /** A peer sees a message only when it sent or received it; others do not learn it exists. */
+      const visibleTo = (participant: Participant) =>
+        Effect.map(
+          isForeign(participant),
+          foreign => (mail: Mail) => !foreign || mail.from.id === participant.id || mail.to === `human:${participant.id}`,
+        )
+
+      /** What a mail id that names no row stands for, among the mails this participant may see: a list shows ids shortened. */
+      const mailNamed = (raw: string, participant: Participant) =>
+        Effect.gen(function* () {
+          const visible = yield* visibleTo(participant)
+
+          return yield* resolveIdPrefix({
+            raw,
+            candidates: prefix => Effect.map(store.matching(prefix), mails => mails.filter(visible).map(mail => mail.id)),
+          })
+        })
 
       /** The thread a turn runs in when it belongs to another installation: where a reply to an unknown message is pushed. */
       const peerThreadOf = (invocation: Invocation) =>
@@ -752,7 +771,16 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 answers: undefined,
               })
             }
-            return yield* new MailNotFound({ id: input.replyTo, hint: 'List your messages with agents.read to find the id to answer.' })
+            const named = yield* mailNamed(input.replyTo, from)
+            return yield* new MailNotFound({
+              id: input.replyTo,
+              hint:
+                named._tag === 'Found'
+                  ? `A reply needs the whole id: pass replyTo ${named.id}.`
+                  : named._tag === 'Ambiguous'
+                    ? `Several messages start with it: ${named.candidates.join(', ')}. Pass one whole id as replyTo.`
+                    : 'List your messages with agents.read to find the id to answer.',
+            })
           }
           // A peer's mail named where its answer goes: push the answer there instead of treating it as local.
           const addressedToPeer = Option.flatMap(original, mail => Option.fromNullishOr(mail.reply ?? null))
@@ -874,7 +902,26 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               }
             }
 
-            if (target.kind === 'thread') return { thread: Option.some(target.ref), agent: undefined }
+            if (target.kind === 'thread') {
+              // A thread of another installation is not in this store: its delivery decides.
+              if (ResourceIds.parseAny(target.ref) === undefined) {
+                // Only an answer that the thread is not here refuses; a read this sender may not make leaves it to the delivery.
+                const named = yield* kernel.invoke(threadsGet, { thread: target.ref }).pipe(
+                  Effect.map(thread => thread.id),
+                  Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)),
+                  Effect.orElseSucceed(() => target.ref),
+                )
+                if (named !== target.ref)
+                  return yield* refused(
+                    'unknownRecipient',
+                    `no thread ${target.ref} here`,
+                    named === null
+                      ? 'Find its whole id with threads.search or threads.list, then address thread:<id>.'
+                      : `A message needs the whole id: send it to thread:${named}.`,
+                  )
+              }
+              return { thread: Option.some(target.ref), agent: undefined }
+            }
             return { thread: Option.none<string>(), agent: undefined }
           })
 
@@ -1001,12 +1048,18 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const participant = (yield* CurrentInvocation).participant
-              const found = yield* store.get(input.id)
-              const missing = new MailNotFound({ id: input.id, hint: 'List messages with agents.read.' })
+              const named = yield* mailNamed(input.id, participant)
+              const missing = new MailNotFound({
+                id: input.id,
+                hint:
+                  named._tag === 'Ambiguous'
+                    ? `Several messages start with it: ${named.candidates.join(', ')}. Pass one whole id.`
+                    : 'List messages with agents.read.',
+              })
+              if (named._tag !== 'Found') return yield* missing
+              const found = yield* store.get(named.id)
               if (Option.isNone(found)) return yield* missing
               const mail = found.value
-              // A peer sees a message only when it sent or received it; others do not learn it exists.
-              if ((yield* isForeign(participant)) && mail.from.id !== participant.id && mail.to !== `human:${participant.id}`) return yield* missing
               const [settled] = yield* settle([mail])
 
               return settled ?? mail

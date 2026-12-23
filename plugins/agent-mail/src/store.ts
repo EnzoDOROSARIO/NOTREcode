@@ -178,6 +178,13 @@ export const makeStore = Effect.gen(function* () {
       Effect.mapError(storage('read mail')),
     )
 
+  /** The mails whose id starts with `prefix`: what a shortened id may name. */
+  const matching = (prefix: string) =>
+    Effect.flatMap(sql`SELECT * FROM agent_mail WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`} ORDER BY id LIMIT 20`, decodeRows).pipe(
+      Effect.map(rows => rows.map(toMail)),
+      Effect.mapError(storage('read mail')),
+    )
+
   /** Re-reads the row after a write and publishes it, so watchers see the committed state. */
   const publish = (id: string) =>
     Effect.flatMap(get(id), mail =>
@@ -334,6 +341,7 @@ export const makeStore = Effect.gen(function* () {
 
   return {
     get,
+    matching,
     insert,
     delivered,
     read,

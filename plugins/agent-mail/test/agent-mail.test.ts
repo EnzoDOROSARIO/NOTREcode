@@ -615,6 +615,42 @@ describe('agent mail', () => {
     // Boots the local runtime (SQLite, every built-in).
     15_000,
   )
+  // Replays the week's refused calls: ids copied from a list that shows their first 8 characters.
+  it.live(
+    'a shortened id: reading takes it, while a reply or a thread address is refused with the whole id to use',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const mail = yield* kernel.invoke(agentsSend, { to: `thread:${thread.id}`, body: 'report', wake: false })
+          const short = mail.id.slice(0, 8)
+          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: short })).id, mail.id)
+
+          const reply = yield* Effect.flip(kernel.invoke(agentsSend, { replyTo: short, body: 'answer', wake: false }))
+          assert.deepInclude(reply, { _tag: 'MailNotFound', id: short, hint: `A reply needs the whole id: pass replyTo ${mail.id}.` })
+
+          const address = yield* Effect.flip(kernel.invoke(agentsSend, { to: `thread:${thread.id.slice(0, 8)}`, body: 'report', wake: false }))
+          assert.deepInclude(address, {
+            _tag: 'MailRefused',
+            reason: 'unknownRecipient',
+            hint: `A message needs the whole id: send it to thread:${thread.id}.`,
+          })
+          const nowhere = yield* Effect.flip(kernel.invoke(agentsSend, { to: 'thread:no-such-thread', body: 'report', wake: false }))
+          assert.deepInclude(nowhere, { _tag: 'MailRefused', reason: 'unknownRecipient' })
+
+          const kept = yield* kernel.invoke(agentsRead, { box: 'all', limit: 10 })
+          assert.deepStrictEqual(
+            kept.map(row => row.id),
+            [mail.id],
+            'a refused address leaves no message behind',
+          )
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
   it.live(
     'the rate limit counts each sending thread apart; a refused report reaches its recipient once as a notice',
     () =>
