@@ -6,7 +6,19 @@ import * as Terminal from 'effect/Terminal'
 import { tuiReplay } from '../src/tui/player.ts'
 import { startTuiRecording } from '../src/tui/recorder.ts'
 import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '../src/tui/scene.ts'
-import { tuiLoop, loopFrame, runTui, makeFrames, makeTestTerminal, scratchHome, localConnection } from '@notrecode/cli-plugin/testing/tui'
+import {
+  tuiLoop,
+  loopFrame,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
+} from '@notrecode/cli-plugin/testing/tui'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 /**
  * A message and ctrl+q in one batch: the loop applies both, the first forks a command and the second ends the session.
@@ -21,7 +33,13 @@ describe('a session that quits in the batch that asked for a command', () => {
       const home = yield* scratchHome({
         plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default', tools: [], approvalMode: 'ask' }] } } } },
       })
-      const live = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['never shown'] }] })
+      const live = yield* bootedConnection({
+        home,
+        project: null,
+        capabilities: ['models', 'agent-loop'],
+        onlyBuiltins: builtins,
+        scripted: [{ text: ['never shown'] }],
+      })
       yield* Effect.addFinalizer(() => live.close)
       const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
       const frames = yield* makeFrames

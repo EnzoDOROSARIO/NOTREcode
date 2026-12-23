@@ -1,11 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { threadsFork } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 const record = (name: string, seen: Seen) =>
   Effect.gen(function* () {
@@ -22,10 +24,11 @@ describe('branches', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-          const connection = localConnection({
+          const connection = yield* bootedConnection({
             home,
             project: null,
             capabilities: ['models', 'agent-loop'],
+            onlyBuiltins: builtins,
             scripted: [{ text: ['Looking at the cookie path.'] }],
           })
           yield* Effect.addFinalizer(() => connection.close)

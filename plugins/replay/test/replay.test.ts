@@ -20,8 +20,12 @@ import {
   scratchHome,
   demoPlugin,
   type Seen,
-  localConnection,
+  bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
 } from '@notrecode/cli-plugin/testing/tui'
+
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'starters'])
 
 /**
  * A session recorded through the real loop (`runTui`, a real kernel, a real SQLite home) and replayed through the TUI's
@@ -99,10 +103,11 @@ const recordSession = Effect.gen(function* () {
     },
   })
   const gate = yield* Deferred.make<void>()
-  const live = localConnection({
+  const live = yield* bootedConnection({
     home,
     project: null,
     capabilities: ['models', 'agent-loop'],
+    onlyBuiltins: builtins,
     plugins: [demoPlugin(gate)],
     scripted: [{ text: ['Hello ', 'from the agent.'] }],
     platform: Layer.merge(NodeServices.layer, maskedMachine),
@@ -134,13 +139,10 @@ const recordSession = Effect.gen(function* () {
   yield* term.resize(120, 40)
   yield* frames.until(seen => seen.model.width === 120 && seen.text.includes('Hello from the agent.'))
 
-  // A click on the sidebar's first row, as a real SGR mouse report: the fold resolves it against the frame it drew.
-  // Opening a thread resets its context, so a context object that is not the one before the click is the reload the
-  // click caused — waiting on "a context exists" would pass on the frame the click has not reached yet.
-  const before = (yield* frames.latest)?.model.context
+  // A click on the sidebar's top border, as a real SGR mouse report: the fold resolves it against the frame it drew, and
+  // the sidebar takes the focus.
   yield* term.bytes('\u001b[<0;2;1M')
-  // Selecting reads the thread's context, budget, goal, review and questions: all of them land before the archive ends.
-  yield* frames.until(seen => seen.model.selected !== null && seen.model.context !== null && seen.model.context !== before)
+  yield* frames.until(seen => seen.model.focus === 'sidebar')
   // Paste: a bracketed paste is one recorded input, not bytes a replay would decode again to a different event.
   yield* term.bytes('\u000e')
   yield* frames.until(seen => seen.model.selected === null && seen.text.includes('new thread'))
@@ -200,10 +202,11 @@ const recordInterruption = Effect.gen(function* () {
   })
   const gate = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const live = localConnection({
+  const live = yield* bootedConnection({
     home,
     project: null,
     capabilities: ['models', 'agent-loop'],
+    onlyBuiltins: builtins,
     plugins: [demoPlugin(gate), heldInterrupt(release)],
     scripted: [{ toolCalls: [{ name: 'demo_wait', params: {} }] }, { text: ['Gate opened.'] }],
   })
@@ -235,6 +238,9 @@ const recordInterruption = Effect.gen(function* () {
   yield* term.resize(90, 30)
   yield* frames.until(seen => seen.model.width === 90 && seen.model.notice === 'interrupting')
   yield* Deferred.succeed(release, undefined)
+  yield* frames.until(seen => seen.model.notice === 'interrupted')
+  // A running tool finishes before its turn ends (`agent.interrupt`), so the gate opens once the answer is on screen.
+  yield* Deferred.succeed(gate, undefined)
   yield* frames.until(seen => seen.model.run === null)
   yield* recording.settled({ timeoutMs: 15_000 })
 

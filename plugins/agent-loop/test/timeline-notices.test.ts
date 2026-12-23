@@ -15,8 +15,12 @@ import {
   makeTestTerminal,
   scratchHome,
   type Seen,
-  localConnection,
+  bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
 } from '@notrecode/cli-plugin/testing/tui'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 /**
  * The two notice rows a thread carries besides its messages: the model change a call recorded, and the turn that failed.
@@ -153,10 +157,11 @@ const scene = (width: number, height: number) =>
         },
       },
     })
-    const connection = localConnection({
+    const connection = yield* bootedConnection({
       home,
       project: null,
       capabilities: ['models', 'agent-loop'],
+      onlyBuiltins: builtins,
       scripted: [{ text: ['The primary answered.'] }, { fail: 'rate-limited' }, { text: ['The backup answered.'] }, { fail: 'auth' }],
     })
     yield* Effect.addFinalizer(() => connection.close)
@@ -191,7 +196,7 @@ const scene = (width: number, height: number) =>
     // The third call is refused and nothing fails over: the turn ends failed, its reason recorded.
     yield* term.type('and now break')
     yield* term.press('return')
-    const failed = yield* frames.until(seen => seen.model.lastRun?.state === 'failed')
+    const failed = yield* frames.until(seen => seen.model.run === null && seen.model.lastRun?.state === 'failed')
     assert.include(folded(failed), '✗ scripted rejected the credentials (InvalidKey)', 'the row is the reason, without its error tag')
     assert.include(folded(failed), '→ Check the secret the scripted account', 'and the recovery hint the failure carries')
     yield* snapshot('failure', failed)

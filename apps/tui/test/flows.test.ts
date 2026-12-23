@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { view } from '../src/app/view.ts'
@@ -9,7 +8,10 @@ import { darkTheme } from '../src/app/theme.ts'
 import { Paint } from '../src/render/paint.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, replay, scratchHome, type Seen } from './harness.ts'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 /**
  * Key-driven flows against a real local runtime (SQLite, runs, the agent loop) with a scripted model: every call the
@@ -53,7 +55,8 @@ const longMachine = Layer.effect(
   }),
 )
 
-const settled = (seen: Seen) => seen.model.run === null && seen.text.includes('✓ done') && contextCurrent(seen)
+/** The run ended and its stored reply is drawn: until the message arrives the live text stands in for it, with the caret. */
+const settled = (seen: Seen) => seen.model.run === null && seen.text.includes('✓ done') && !seen.text.includes('▍') && contextCurrent(seen)
 
 describe('flows', () => {
   it.layer(NodeServices.layer)(it => {
@@ -74,10 +77,11 @@ describe('flows', () => {
             },
           })
           const gate = yield* Deferred.make<void>()
-          const connection = localConnection({
+          const connection = yield* bootedConnection({
             home,
             project: null,
             capabilities: ['models', 'agent-loop'],
+            onlyBuiltins: builtins,
             plugins: [demoPlugin(gate)],
             scripted: [
               { text: ['Hello ', 'from the agent.'] },

@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 /**
  * The model a thread runs on, and every change of it, on the frame a person sees at 80x24 (owner ask, 2026-11-29 15:58:
@@ -38,10 +40,11 @@ describe('the TUI names the model a thread runs on, and the swap that changed it
               },
             },
           })
-          const connection = localConnection({
+          const connection = yield* bootedConnection({
             home,
             project: null,
             capabilities: ['models', 'agent-loop'],
+            onlyBuiltins: builtins,
             scripted: [{ text: ['The primary answered.'] }, { fail: 'rate-limited' }, { text: ['The backup answered.'] }],
           })
           yield* Effect.addFinalizer(() => connection.close)
@@ -69,7 +72,7 @@ describe('the TUI names the model a thread runs on, and the swap that changed it
           // The next call is rate-limited: the chain answers on the fallback, and both rows follow it.
           yield* term.type('now fail over')
           yield* term.press('return')
-          const swapped = yield* frames.until(seen => seen.model.run === null && folded(seen).includes('The backup answered.'), {
+          const swapped = yield* frames.until(seen => seen.model.run === null && !seen.text.includes('▍') && folded(seen).includes('The backup answered.'), {
             timeoutMs: 20_000,
           })
           assert.include(folded(swapped), '── Model scripted/default → scripted/alt', 'the notice row says old → new')
