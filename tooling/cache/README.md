@@ -52,7 +52,9 @@ ended and its passes are stored.
    sources did not move is skipped, and the units that moved run through one `tsrs` call over their include directories
    (`run typecheck`, `tooling/cache/packages.ts`). The `outside` unit covers every tsconfig include directory no package
    owns (`tooling/`, `docs/`, `deploy/*.ts`, the root configs) and hashes the packages its sources import, so a plugin's
-   change rechecks the tooling that uses it and nothing else.
+   change rechecks the tooling that uses it and nothing else. Its passes are stored 16 at a time, in this machine's store
+   first; the uploads to one endpoint get 15 s together, and the report's detail names the passes one did not take. That
+   is a note, never a red: another host checks those units again.
 6. Only passes are stored, and only when the inputs did not change while the task ran — the project inputs are recomputed
    after the run, so a lane that rewrote a fixture stores nothing and the report says `global inputs changed` — no test
    was retried or flaky and the run had no unhandled error. A machine that cannot sign (no cache env on a lander) keeps

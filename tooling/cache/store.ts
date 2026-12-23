@@ -82,7 +82,8 @@ const signerFromSeed = (input: { readonly name: string; readonly seed: string })
 export interface Store {
   readonly name: string
   readonly get: (key: string) => Effect.Effect<Option.Option<Entry>, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
-  readonly put: (entry: Entry) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
+  /** Keep one entry, and say whether it was kept: a full disk, a refusal or a timeout answers `false`, never an error. */
+  readonly put: (entry: Entry) => Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
   /**
    * Remove one key, and say whether it is gone afterwards: `true` also covers a key this store never held. A store that
    * cannot delete (a read-only token, a server whose wire API has no `DELETE`) answers `false` rather than pretending,
@@ -113,7 +114,9 @@ const localStore = (dir: string): Store => {
         const temporary = `${file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
         yield* fs.writeFileString(temporary, JSON.stringify(entry))
         yield* fs.rename(temporary, file)
-      }).pipe(Effect.ignore),
+
+        return true
+      }).pipe(Effect.orElseSucceed(() => false)),
     del: key =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -158,15 +161,20 @@ const httpStore = (input: {
       input.canWrite
         ? Effect.gen(function* () {
             const client = yield* HttpClient.HttpClient
-            yield* client.execute(
+            const response = yield* client.execute(
               HttpClientRequest.put(urlOf(entry.key)).pipe(
                 HttpClientRequest.bearerToken(input.token),
                 HttpClientRequest.setHeader('x-artifact-duration', String(Math.round(entry.millis))),
                 HttpClientRequest.bodyUint8Array(encoder.encode(JSON.stringify(entry)), 'application/octet-stream'),
               ),
             )
-          }).pipe(Effect.timeout('10 seconds'), Effect.ignore)
-        : Effect.void,
+
+            return response.status >= 200 && response.status < 300
+          }).pipe(
+            Effect.timeout('10 seconds'),
+            Effect.orElseSucceed(() => false),
+          )
+        : Effect.succeed(false),
     // `DELETE /v8/artifacts/:hash` is the one verb Turborepo's API does not fix: a store that answers `405` (the R2
     // Worker and the mounted route do today) is reported as a refusal, never as a removal.
     del: key =>

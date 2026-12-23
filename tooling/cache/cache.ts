@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import type { Links } from '@notrecode/project-checks/tracked-links'
-import { Clock, Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import type { Reporter, TestModule, TestSpecification } from 'vitest/node'
 import { createVitest } from 'vitest/node'
 import { traceOf, recordOf, type CheckoutClosure, type FileTrace } from '../../plugins/project-checks/src/test-select.ts'
@@ -96,6 +96,39 @@ export const taskKey = Effect.fn('cache task key')(function* (input: { readonly 
 const store = Effect.fn('cache store')(function* (input: { readonly context: CacheContext; readonly entry: Entry }) {
   const entry = input.context.signer === undefined ? input.entry : yield* Stores.sign({ entry: input.entry, signer: input.context.signer })
   yield* Effect.forEach(input.context.stores, target => target.put(entry), { concurrency: 'unbounded', discard: true })
+})
+
+/**
+ * How long one endpoint's uploads may hold a verdict that is already known. One after another, the 246 passes of a gate
+ * on m1 took 48 s after an 81 s check (2026-12-23); an upload that has not finished by then costs another host a check.
+ */
+const uploadBudget = Duration.seconds(15)
+
+/**
+ * Store the passes of one run, as wide as the lookups. This machine's own store is written first and whole, so an upload
+ * that fails or is cut loses only the shared copy. Returns what to tell the reader: a missing upload is never a red.
+ */
+const storePasses = Effect.fn('cache passes store')(function* (input: { readonly context: CacheContext; readonly entries: ReadonlyArray<Entry> }) {
+  const started = yield* Clock.currentTimeMillis
+  const { signer, stores } = input.context
+  const signed = yield* Effect.forEach(input.entries, entry => (signer === undefined ? Effect.succeed(entry) : Stores.sign({ entry, signer })), {
+    concurrency: 16,
+  })
+  const keepIn = Effect.fn('cache passes keep')(function* (target: Store) {
+    const kept = yield* Ref.make(0)
+    yield* Effect.forEach(signed, entry => target.put(entry).pipe(Effect.flatMap(done => (done ? Ref.update(kept, count => count + 1) : Effect.void))), {
+      concurrency: 16,
+      discard: true,
+    }).pipe(target === stores[0] ? Effect.asVoid : effect => Effect.asVoid(Effect.timeoutOption(effect, uploadBudget)))
+    const missing = signed.length - (yield* Ref.get(kept))
+
+    return missing === 0 ? [] : [`${missing} of ${signed.length} passes not kept in ${target.name}: a later run there checks those units again`]
+  })
+  const [local, ...remotes] = stores
+  const notes = [...(local === undefined ? [] : yield* keepIn(local)), ...(yield* Effect.forEach(remotes, keepIn, { concurrency: 'unbounded' })).flat()]
+  const seconds = Math.round(((yield* Clock.currentTimeMillis) - started) / 1000)
+
+  return [`${signed.length} passes stored in ${seconds} s`, ...notes].join('; ')
 })
 
 const tail = (text: string, lines = 40) => text.split('\n').slice(-lines).join('\n')
@@ -527,11 +560,15 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started
   if (!ok) return { task: 'typecheck', units: outcomes, ok, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
+  const ran = `${misses.length} of ${units.length} units ran`
   if (input.context.signer !== undefined) {
     const at = new Date().toISOString()
-    for (const miss of misses)
-      yield* store({ context: input.context, entry: { version: 1, key: miss.key, task: `typecheck ${miss.unit.id}`, ok: true, millis, at, log: '' } })
+    const stored = yield* storePasses({
+      context: input.context,
+      entries: misses.map(miss => ({ version: 1, key: miss.key, task: `typecheck ${miss.unit.id}`, ok: true, millis, at, log: '' })),
+    })
+    return { task: 'typecheck', units: outcomes, ok, millis, detail: `${ran}; ${stored}` }
   }
 
-  return { task: 'typecheck', units: outcomes, ok, millis, detail: `${misses.length} of ${units.length} units ran` }
+  return { task: 'typecheck', units: outcomes, ok, millis, detail: ran }
 })
