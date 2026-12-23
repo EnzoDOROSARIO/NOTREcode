@@ -221,7 +221,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
     const ok = result.code === 0 && !result.timedOut
     const output = `${result.stdout}\n${result.stderr}`.trim()
     return {
-      task: 'typecheck',
+      task: 'typecheck' as const,
       units: [],
       ok,
       millis: (yield* Clock.currentTimeMillis) - started,
@@ -262,7 +262,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   if (input.plan === true) return skipped(true, `${misses.length} of ${units.length} units would run`)
   const include = [...new Set(misses.flatMap(miss => miss.unit.include))].sort()
   if (misses.length === 0) {
-    return { task: 'typecheck', units: outcomes, ok: true, millis: (yield* Clock.currentTimeMillis) - started, detail: `${units.length} units served` }
+    return { task: 'typecheck' as const, units: outcomes, ok: true, millis: (yield* Clock.currentTimeMillis) - started, detail: `${units.length} units served` }
   }
   // This machine can store or read a pass, so the units that did not move are served and the rest run together.
   // `--no-state`: these units moved, and a previous landing's tsbuildinfo costs more than it saves (measured, tooling/typecheck/README.md).
@@ -270,7 +270,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   const result = yield* Gates.runCommand({ command: 'node', args, cwd, timeout: '1800 seconds' })
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started
-  if (!ok) return { task: 'typecheck', units: outcomes, ok, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
+  if (!ok) return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
   const ran = `${misses.length} of ${units.length} units ran`
   if (input.context.signer !== undefined) {
     const at = new Date().toISOString()
@@ -278,8 +278,8 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
       context: input.context,
       entries: misses.map(miss => ({ version: 1, key: miss.key, task: `typecheck ${miss.unit.id}`, ok: true, millis, at, log: '' })),
     })
-    return { task: 'typecheck', units: outcomes, ok, millis, detail: `${ran}; ${stored}` }
+    return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: `${ran}; ${stored}` }
   }
 
-  return { task: 'typecheck', units: outcomes, ok, millis, detail: ran }
+  return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: ran }
 })

@@ -2,7 +2,7 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layerNode } from '@notrecode/host'
-import { Effect, FileSystem, Layer, Option, Path, Ref, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, type PlatformError, Ref, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -145,7 +145,7 @@ const builder =
         yield* fs.writeFileString(full, text)
       }
       if (link !== undefined) yield* fs.symlink(link.target, path.join(input.outDir, link.name))
-    })
+    }).pipe(Effect.orDie)
 
 /** A builder that must never run: reaching it means a warm reader rebuilt from source. */
 const forbidden: RunBuild = () => Effect.fail(new BundleFailed({ message: 'a warm reader spawned a builder', hint: 'restore from the cache' }))
@@ -156,7 +156,7 @@ const hashes = (directory: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const entries = new Map<string, string>()
-    const walk = (relative: string): Effect.Effect<void> =>
+    const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError, Digest.Digest> =>
       Effect.gen(function* () {
         for (const name of (yield* fs.readDirectory(path.join(directory, relative))).sort()) {
           const next = relative === '' ? name : `${relative}/${name}`

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, type PlatformError, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -136,7 +136,7 @@ const mirrorInstalled = (input: { readonly root: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const visit = (relative: string): Effect.Effect<void> =>
+    const visit = (relative: string): Effect.Effect<void, PlatformError.PlatformError> =>
       Effect.gen(function* () {
         const entries = yield* fs.readDirectory(relative === '' ? repository : path.join(repository, relative)).pipe(Effect.orElseSucceed(() => []))
         // Only the packages this machine's checkout holds: another one's folder would be an untracked file.

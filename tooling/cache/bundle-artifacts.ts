@@ -146,8 +146,10 @@ export const localBlobs = (directory: string): BlobStore => {
             'Delete the artifact store and run the build once: a blob that big is not this build output.',
           )
 
-        return Option.some(yield* fs.readFile(file))
-      }).pipe(Effect.mapError(platform(`cannot read ${key}`, 'Check the artifact store directory and its permissions.'))),
+        const bytes = yield* fs.readFile(file).pipe(Effect.mapError(platform(`cannot read ${key}`, 'Check the artifact store directory and its permissions.')))
+
+        return Option.some(bytes)
+      }),
     put: (key, bytes) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -178,10 +180,7 @@ export const httpBlobs = (input: { readonly url: string; readonly token: string;
       }).pipe(
         Effect.timeout('120 seconds'),
         // A transport failure, a timeout or an empty answer is a miss; a bound the body broke is a refusal.
-        Effect.catchIf(
-          error => !(error instanceof BundleFailed),
-          () => Effect.succeed(Option.none<Uint8Array>()),
-        ),
+        Effect.catch(error => (error instanceof BundleFailed ? Effect.fail(error) : Effect.succeed(Option.none<Uint8Array>()))),
       ),
     put: (key, bytes) =>
       Effect.gen(function* () {
@@ -319,7 +318,7 @@ export const collectBundleFiles = Effect.fn('cache bundle collect')(function* (d
   const path = yield* Path.Path
   const files: Array<BundleFile> = []
   let total = 0
-  const walk = (relative: string): Effect.Effect<void, BundleFailed> =>
+  const walk = (relative: string): Effect.Effect<void, BundleFailed, Digest.Digest> =>
     Effect.gen(function* () {
       const names = yield* fs
         .readDirectory(path.join(directory, relative))
@@ -605,7 +604,11 @@ const controlledEnvironment = (environment: Readonly<Record<string, string | und
 }
 
 /** One lane's builder: the fixed argv plus `--out-dir`, run in the checkout with the controlled environment. */
-export type RunBuild = (input: { readonly lane: BundleLane; readonly cwd: string; readonly outDir: string }) => Effect.Effect<void, BundleFailed>
+export type RunBuild = (input: {
+  readonly lane: BundleLane
+  readonly cwd: string
+  readonly outDir: string
+}) => Effect.Effect<void, BundleFailed, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 
 const runProductionBuild: RunBuild = input =>
   Effect.scoped(
@@ -626,7 +629,9 @@ const runProductionBuild: RunBuild = input =>
           }),
         )
         .pipe(Effect.mapError(platform(`cannot start the ${input.lane} build`, `Run \`${command}\` in the checkout to see the failure.`)))
-      const [code, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr))], { concurrency: 2 })
+      const [code, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr))], { concurrency: 2 }).pipe(
+        Effect.mapError(platform(`lost the ${input.lane} build`, `Run \`${command}\` in the checkout to see the failure.`)),
+      )
       if (Number(code) !== 0) {
         const tail = stderr.trim().split('\n').slice(-12).join('\n')
         return yield* refuse(

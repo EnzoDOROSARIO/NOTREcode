@@ -5,7 +5,7 @@ import { Host, layerNode } from '@notrecode/host'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
-import { audit, type AuditOutcome, type AuditRow, exitCodeOf } from './audit.ts'
+import { audit, type AuditRow, exitCodeOf } from './audit.ts'
 import { type CacheContext, runTask, runTypecheck, type TaskOutcome, taskKey, type TypecheckOutcome, type VitestOutcome, vitestOk } from './cache.ts'
 import { readTree } from './inputs.ts'
 import { runVitest } from './run-unit.ts'
@@ -164,7 +164,7 @@ type Report =
   | (TypecheckOutcome & { readonly task: 'typecheck' })
   | { readonly task: string; readonly key: string; readonly inputs: number }
   | (AuditRow & { readonly audit: 'disagreement' })
-  | (AuditOutcome & { readonly audit: 'summary' })
+  | { readonly audit: 'summary'; readonly checked: number; readonly skipped: number; readonly rows: number }
   | { readonly name: string; readonly publicKey: string; readonly file?: string }
   | { readonly enrolled: string; readonly changed: boolean; readonly file?: string }
   | { readonly signer: string | null; readonly trusted: boolean }
@@ -202,25 +202,16 @@ const enroll = Effect.fn('cache enroll')(function* (args: ReadonlyArray<string>)
   const path = yield* Path.Path
   const host = yield* Host
   const files = yield* filesOf()
-  const existing = yield* readSignerFile(files.signer).pipe(
-    Effect.mapError(
-      () =>
-        new CacheUsage({
-          message: `no machine key at ${files.signer}`,
-          hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enrol it.',
-        }),
-    ),
-  )
-  const stored = yield* Effect.fromNullishOr(existing).pipe(
-    Effect.mapError(() => new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Run `node tooling/cache/main.ts keygen` first.' })),
-  )
+  const stored = yield* readSignerFile(files.signer)
+  if (Option.isNone(stored))
+    return yield* new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enrol it.' })
   const name = flag(args, '--name') ?? stored.value.name
   const trusted = yield* fs.readFileString(files.trusted).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))),
     Effect.orElseSucceed(() => ({ keys: [] })),
   )
   const verdict = enrollKey({ trusted, name, publicKey: stored.value.publicKey })
-  if ('refused' in verdict) return yield* new CacheUsage({ message: verdict.refused, hint: verdict.hint })
+  if (verdict.refused !== undefined) return yield* new CacheUsage({ message: verdict.refused, hint: verdict.hint })
   if (args.includes('--write') && verdict.changed) yield* fs.writeFileString(files.trusted, trustedKeysJson(verdict.trusted))
   yield* report(args.includes('--write') ? { enrolled: name, changed: verdict.changed, file: files.trusted } : { enrolled: name, changed: verdict.changed })
   if (verdict.changed)

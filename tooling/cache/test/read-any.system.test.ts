@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, FileSystem, Layer, Option, Path, Ref } from 'effect'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Ref, type Scope } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -230,7 +230,7 @@ const boundedEndpoints = Effect.gen(function* () {
   yield* Deferred.succeed(slow.release, undefined)
 })
 
-const provide = <A>(effect: Effect.Effect<A, never, never>) => Effect.scoped(effect).pipe(Effect.provide(layer))
+const provide = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof layer> | Scope.Scope>) => Effect.scoped(effect).pipe(Effect.provide(layer))
 
 describe('a cache client configured with a list of endpoints', () => {
   it.live('reads a signed pass from a later endpoint while the first one is down, and copies it locally', () => provide(readFromLaterEndpoint), 60_000)
