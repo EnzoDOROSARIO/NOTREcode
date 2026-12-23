@@ -316,6 +316,19 @@ against a scratch bare origin; deploy the script beside `landq.sh`. With `delete
 (`node tooling/land-queue/setup-lander.ts --queue --delete-landed-jj <dir>`, or `LANDQ_DELETE_LANDED_JJ`), the same names' local bookmarks in that
 checkout are forgotten once origin no longer has them (`FORGOT …` in the log); unset, local bookmarks are left alone.
 
+Then the hook sweeps the pieces: a landed line is often a merge of many pushed branches, and only the merged line's name is in
+the queue. Every other branch whose work main holds (merging it changes nothing, or each commit is there by patch-id or title,
+the rule the queue page uses) is deleted too, leased on the commit that was judged. `main`, `keep/…`, every pull request's head
+and the lines still open in the queue stay. Each swept tip is kept in the queue host's clone as `refs/landed/<branch>`; to put
+one back: `git push origin refs/landed/<branch>:refs/heads/<branch>`. The log says `SWEPT <branch>@<sha> …`.
+
+| Variable                      | Default | What it does                                                                              |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `DELETE_LANDED_SWEEP_SECONDS` | `30`    | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off   |
+| `DELETE_LANDED_BRANCH_BUDGET` | `20`    | Past this many branches the log names them (`OVER_BUDGET …`) and `land-queue.log` points there |
+
+A fleet test run never adds a branch: `test:remote` sends its commit to the host's own store as `refs/runs/<id>`.
+
 ## Gate records
 
 Every gate leaves one JSON line in the lander's `~/fleet/gates.jsonl` (`gates.ts`, schema `GateRecord`): the lines it

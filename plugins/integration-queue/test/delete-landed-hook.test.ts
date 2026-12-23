@@ -17,7 +17,7 @@ const runHook = (body: string) =>
     const script = path.join(dir, 'delete-landed.ts')
     const log = path.join(dir, 'delete-landed.log')
     yield* fs.writeFileString(script, body)
-    const argv = LaneGate.deleteLandedArgv({ script, repo: dir, log, jjRepo: '', branches: ['l-one', 'l-two'] })
+    const argv = LaneGate.deleteLandedArgv({ script, repo: dir, log, jjRepo: '', keep: ['l-open', 'l-held'], branches: ['l-one', 'l-two'] })
     const handle = yield* spawner.spawn(ChildProcess.make('bash', argv, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
     const code = yield* handle.exitCode
 
@@ -44,7 +44,15 @@ describe('delete-landed hook', () => {
   it.effect('fails when the hook could not delete a branch, even though it exited 0', () =>
     Effect.gen(function* () {
       const ran = yield* runHook("console.log('DELETE_FAILED l-two')\n")
-      assert.notStrictEqual(ran.code, 0)
+      assert.strictEqual(ran.code, 1)
+    }),
+  )
+
+  it.effect('hands the hook the open lines, and tells too many branches apart from a failure', () =>
+    Effect.gen(function* () {
+      const ran = yield* runHook("console.log(`OVER_BUDGET origin holds 21 branches, over 20: ${process.env.DELETE_LANDED_KEEP}`)\n")
+      assert.strictEqual(ran.code, LaneGate.overBudgetExit)
+      assert.match(ran.log, /OVER_BUDGET origin holds 21 branches, over 20: l-open l-held\n$/u)
     }),
   )
 })

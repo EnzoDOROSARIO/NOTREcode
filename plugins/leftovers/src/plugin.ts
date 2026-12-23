@@ -94,7 +94,7 @@ interface Gated {
 
 const defaultOlderThanDays = 7
 const defaultAutoReapAfterDays = 7
-const defaultBranchBudget = 50
+const defaultBranchBudget = 20
 const dayMillis = 86_400_000
 
 /**

@@ -83,16 +83,30 @@ const fixture = Effect.gen(function* () {
     })
   const push = (branches: ReadonlyArray<string>) =>
     Effect.forEach(branches, branch => git(seed, ['push', '-q', 'origin', `main:refs/heads/${branch}`]), { discard: true })
+  /** Pushes `branch` holding one commit main does not have, titled `title` and writing `text` to `file`. */
+  const pushWork = (input: { readonly branch: string; readonly title: string; readonly file: string; readonly text: string }) =>
+    Effect.gen(function* () {
+      yield* git(seed, ['switch', '-q', '-c', input.branch, 'main'])
+      yield* fs.writeFileString(path.join(seed, input.file), input.text)
+      yield* git(seed, ['add', '-A'])
+      yield* git(seed, ['commit', '-qm', input.title])
+      yield* git(seed, ['push', '-q', 'origin', input.branch])
+      yield* git(seed, ['switch', '-q', 'main'])
 
-  return { fs, path, root, seed, git, jj, run, heads, push }
+      return (yield* git(seed, ['rev-parse', input.branch])).stdout.trim()
+    })
+
+  return { fs, path, root, seed, origin, git, jj, run, heads, push, pushWork }
 })
 
 describe('delete-landed', () => {
   it.effect('deletes the landed line and its companions and skips missing, main and unreachable remotes', () =>
     live(
       Effect.gen(function* () {
-        const { fs, path, seed, run, heads, push } = yield* fixture
-        yield* push(['l-one', 'autofix-l-one', 'agent-imp-l-one', 'relay-autofix-l-one', 'l-two', 'autofix-l-two'])
+        const { fs, path, seed, run, heads, push, pushWork } = yield* fixture
+        yield* push(['l-one', 'autofix-l-one', 'agent-imp-l-one', 'relay-autofix-l-one'])
+        yield* pushWork({ branch: 'l-two', title: 'feat: two', file: 'two', text: 'two\n' })
+        yield* pushWork({ branch: 'autofix-l-two', title: 'fix: two', file: 'two', text: 'two, fixed\n' })
         const deleted = yield* run(['origin', 'l-one', 'l-gone', 'main'])
         assert.strictEqual(deleted.exitCode, 0, deleted.stderr)
         assert.strictEqual(deleted.stdout.trim(), 'DELETED l-one autofix-l-one agent-imp-l-one relay-autofix-l-one')
@@ -117,8 +131,9 @@ describe('delete-landed', () => {
   it.live('forgets the same local jj bookmarks once the remote side is clean, leaving other lines alone', () =>
     live(
       Effect.gen(function* () {
-        const { fs, path, root, seed, git, jj, run, heads, push } = yield* fixture
-        yield* push(['l-a', 'autofix-l-a', 'l-other'])
+        const { fs, path, root, seed, git, jj, run, heads, push, pushWork } = yield* fixture
+        yield* push(['l-a', 'autofix-l-a'])
+        yield* pushWork({ branch: 'l-other', title: 'feat: other', file: 'other', text: 'other\n' })
         const local = path.join(root, 'local')
         yield* fs.makeDirectory(local)
         const init = yield* jj(local, ['git', 'init'])
@@ -137,6 +152,40 @@ describe('delete-landed', () => {
         const remote = yield* git(seed, ['ls-remote', '--heads', 'origin'])
         assert.strictEqual(remote.exitCode, 0, remote.stderr)
         assert.notInclude(remote.stdout, 'refs/heads/l-a')
+      }),
+    ),
+  )
+
+  it.live('sweeps the pieces a landed line merged, and keeps open lines, pull request heads, keep/ and unlanded work', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, seed, origin, git, run, heads, push, pushWork } = yield* fixture
+        const same = yield* pushWork({ branch: 'l-piece', title: 'feat: piece', file: 'piece', text: 'piece\n' })
+        const revised = yield* pushWork({ branch: 'l-piece-old', title: 'feat: revised', file: 'revised', text: 'first try\n' })
+        yield* pushWork({ branch: 'l-open', title: 'feat: open', file: 'open', text: 'open\n' })
+        yield* pushWork({ branch: 'l-pull', title: 'feat: pull', file: 'pull', text: 'pull\n' })
+        yield* pushWork({ branch: 'l-real', title: 'feat: real work', file: 'real', text: 'real\n' })
+        yield* git(origin, ['update-ref', 'refs/pull/7/head', 'refs/heads/l-pull'])
+        // The merged line lands: three pieces as they were, one revised under its title.
+        yield* fs.writeFileString(path.join(seed, 'before'), 'main moved\n')
+        yield* git(seed, ['add', '-A'])
+        yield* git(seed, ['commit', '-qm', 'chore: main moved'])
+        yield* git(seed, ['cherry-pick', 'l-piece', 'l-open', 'l-pull'])
+        yield* fs.writeFileString(path.join(seed, 'revised'), 'second try\n')
+        yield* git(seed, ['add', '-A'])
+        yield* git(seed, ['commit', '-qm', 'feat: revised'])
+        yield* git(seed, ['push', '-q', 'origin', 'main'])
+        yield* push(['l-merged', 'keep/mine'])
+
+        const swept = yield* run(['origin', 'l-merged'], { env: { DELETE_LANDED_KEEP: 'l-open l-elsewhere' } })
+        assert.strictEqual(swept.exitCode, 0, swept.stderr)
+        assert.deepStrictEqual(yield* heads(), ['keep/mine', 'l-open', 'l-pull', 'l-real', 'main'])
+        assert.match(swept.stdout, /^DELETED l-merged\nSWEPT /u)
+        assert.include(swept.stdout, `l-piece@${same.slice(0, 12)}`)
+        assert.strictEqual((yield* git(seed, ['rev-parse', 'refs/landed/l-piece-old'])).stdout.trim(), revised, 'a swept tip stays in the clone')
+
+        const over = yield* run(['origin', 'l-merged'], { env: { DELETE_LANDED_KEEP: 'l-open', DELETE_LANDED_BRANCH_BUDGET: '4' } })
+        assert.strictEqual(over.stdout.trim(), 'OVER_BUDGET origin holds 5 branches, over 4: keep/mine l-open l-pull l-real main')
       }),
     ),
   )

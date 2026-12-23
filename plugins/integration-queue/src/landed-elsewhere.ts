@@ -22,6 +22,17 @@ for l in "$@"; do
 done
 exit 0`
 
+/** The rule over a git store the caller already knows: the queue host's clone has no jj to ask for it. */
+export const landedAmong = Effect.fn('fleet landed among')(function* (input: {
+  readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
+  readonly gitDir: string
+  readonly bookmarks: ReadonlyArray<string>
+}) {
+  const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', script, 'bash', input.gitDir, ...input.bookmarks] })
+
+  return new Set(ran.stdout.split('\n').filter(line => input.bookmarks.includes(line)))
+})
+
 /**
  * Which of `bookmarks` main@origin already holds, in one run over all of them: the refused lines a landing elsewhere
  * moved. Empty when the repo or git cannot answer. The caller names the lines (`refusalBookmarks`), one answer per
@@ -35,9 +46,8 @@ export const landedElsewhere = Effect.fn('fleet landed elsewhere')(
   }) {
     if (input.bookmarks.length === 0) return new Set<string>()
     const gitDir = yield* gitDirOf({ spawner: input.spawner, repo: input.repo })
-    const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', script, 'bash', gitDir, ...input.bookmarks] })
 
-    return new Set(ran.stdout.split('\n').filter(line => input.bookmarks.includes(line)))
+    return yield* landedAmong({ spawner: input.spawner, gitDir, bookmarks: input.bookmarks })
   },
   Effect.orElseSucceed((): ReadonlySet<string> => new Set<string>()),
 )

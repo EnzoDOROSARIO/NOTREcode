@@ -113,25 +113,32 @@ interface LaneInput {
 export class LaneGate {
   /**
    * `bash` argv of the delete-landed hook: its output goes to `log`, and it exits non-zero when the hook failed or reported a
-   * branch it could not delete (`; true` hid every failure, so a broken hook looked like a quiet one).
+   * branch it could not delete (`; true` hid every failure, so a broken hook looked like a quiet one). Exit
+   * `overBudgetExit` is no failure: origin still holds more branches than the budget. `keep` names the open lines, whose
+   * branches the hook's sweep leaves alone.
    */
   static deleteLandedArgv(input: {
     readonly script: string
     readonly repo: string
     readonly log: string
     readonly jjRepo: string
+    readonly keep: ReadonlyArray<string>
     readonly branches: ReadonlyArray<string>
   }) {
     return [
       '-c',
-      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 60"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" $tm ${HookRules.command(input.script)} origin "\${@:4}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -qE 'DELETE_FAILED|FORGET_FAILED'`,
+      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" $tm ${HookRules.command(input.script)} origin "\${@:5}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
       'landq-delete-landed',
       input.repo,
       input.log,
       input.jjRepo,
+      input.keep.join(' '),
       ...input.branches,
     ]
   }
+
+  /** The delete-landed hook's exit when it did its work and origin still holds more branches than the budget. */
+  static readonly overBudgetExit = 3
 
   /**
    * The lander script naming the steps a gate killed at its budget was still in: each `<step>.cmd` land-git wrote at the
@@ -681,8 +688,21 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const hook = input.deleteLanded.value
           // Only what the push carried: a peer the stack dropped is requeued and still needs its branch.
           const branches = lines.filter(line => VerdictRules.of(verified.output, line.branch).kind === 'PUSHED').map(line => line.branch)
-          const code = yield* shell(LaneGate.deleteLandedArgv({ script: hook.script, repo: hook.repo, log: hook.log, jjRepo: hook.jjRepo, branches }))
-          if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
+          const open = (yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))).filter(
+            row => (row.state === 'queued' || row.state === 'held' || row.state === 'running') && !branches.includes(row.branch),
+          )
+          const code = yield* shell(
+            LaneGate.deleteLandedArgv({
+              script: hook.script,
+              repo: hook.repo,
+              log: hook.log,
+              jjRepo: hook.jjRepo,
+              keep: open.map(row => row.branch),
+              branches,
+            }),
+          )
+          if (code === LaneGate.overBudgetExit) yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
+          else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
         }
         result = yield* record(verified.output, lines, '', ran.over, trailer)
         break
