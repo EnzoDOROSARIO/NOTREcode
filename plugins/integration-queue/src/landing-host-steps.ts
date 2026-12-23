@@ -2,7 +2,7 @@ import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream }
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { FleetVersionRules } from './fleet-versions.ts'
-import { choosePass, DownRules, SpareRules } from './landing-choose.ts'
+import { ChooseRules, choosePass, DownRules, SpareRules } from './landing-choose.ts'
 import type { QueueConfig } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
 import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
@@ -513,12 +513,20 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       },
     )
 
+  /** The lander the pass asks first, probed while the drift check runs: the pass then reads the answer kept for it. */
+  const probeAhead = (affinity: Option.Option<string>, exclude: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const first = Array.findFirst(ChooseRules.order(config.landers, affinity), host => !config.never.includes(host) && !exclude.includes(host))
+      if (Option.isNone(first) || (yield* down(first.value)) || (yield* disabled(first.value))) return
+      yield* hosts.probe(landerOf(first.value), false)
+    })
+
   /** `choose_lander`: the first lane's lander (never one another lane holds), an auto-deploy when none runs main's land-git.sh, then the stale fallback. */
   const chooseFirst: ConsumerPorts['chooseFirst'] = (seq, branch, affinity, exclude) =>
     local(
       Effect.gen(function* () {
         const base = { seq, branch, exclude, requireIdle: false, affinity }
-        let seen = yield* drift
+        let [seen] = yield* Effect.all([drift, probeAhead(affinity, exclude)], { concurrency: 2 })
         const late = yield* behind
         let chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late), allowDrift: false, quiet: false })
         if (Option.isNone(chosen.lander) && seen.stale && config.autoDeploy && (yield* exists(config.deployLander))) {

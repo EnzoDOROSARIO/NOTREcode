@@ -260,6 +260,46 @@ describe('fleet launcher host steps', () => {
   )
 })
 
+describe('fleet launcher drift check and probe', () => {
+  /** A drift check that ends only once the first lander's probe has answered: run one after the other, it gives up. */
+  const waitsForProbe = (probe: string) =>
+    [
+      "const fs = process.getBuiltinModule('fs')",
+      `const probe = ${JSON.stringify(probe)}`,
+      "const answer = () => { if (fs.existsSync(probe + '/m1')) { console.log('main abc'); console.log('ok m1'); process.exit(0) } }",
+      'fs.mkdirSync(probe, { recursive: true })',
+      'fs.watch(probe, answer)',
+      'answer()',
+      "setTimeout(() => { console.log('no probe while the drift check ran'); process.exit(1) }, 3000)",
+    ].join('\n')
+
+  it.live('asks the first lander whether it can land while the drift check runs, and still refuses one that cannot', () =>
+    run(
+      Effect.gen(function* () {
+        const { fs, path, fleet, config, ledger } = yield* scratch
+        const deployLander = path.join(fleet, 'deploy-lander.mjs')
+        yield* fs.writeFileString(deployLander, waitsForProbe(path.join(config.directory, 'probe')))
+        // Port 1 of this machine refuses at once: a lander that does not answer, with no network.
+        const m1 = { name: 'm1', ssh: 'ssh://127.0.0.1:1', config: '/m1/lander.conf', command: 'bash /m1/land-git.sh' }
+        const steps = yield* makeLandingHostSteps({
+          config: { ...config, landGitDrift: true, deployLander, landers: ['m1'], hosts: new Map([['m1', m1]]) },
+          ledger,
+          pid: '4242',
+          hostname: 'queue-host',
+        })
+        const chosen = yield* steps.ports.chooseFirst(7, 'l-x', Option.none(), [])
+        const log = yield* fs.readFileString(path.join(fleet, 'land-queue.log')).pipe(Effect.orElseSucceed(() => ''))
+        assert.notInclude(log, 'no probe while the drift check ran')
+        assert.isTrue(Option.isNone(chosen))
+        assert.deepStrictEqual(
+          (yield* ledger.rows).map(row => row.detail),
+          ['lander m1 skipped: unreachable'],
+        )
+      }),
+    ),
+  )
+})
+
 describe('fleet launcher notre versions', () => {
   const probated = (fleet: { m1: string; cachy: string }) =>
     `probated\t${'2'.repeat(40)}\t2026-12-17 23:00:00\tok\nm1\t${fleet.m1}\t2026-12-17 23:01:00\tok\ncachy\t${fleet.cachy}\t2026-12-17 23:02:00\tok\n`
