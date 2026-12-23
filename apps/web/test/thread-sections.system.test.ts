@@ -124,14 +124,16 @@ describe('web: the thread list sections', () => {
           yield* sectionIs(page, 'pinned', 'Pinned 2')
           yield* paths.shoot(page, 'thread-list/marks-desktop.png')
 
-          // The View menu: every preset with every thread's count, and Working narrows to the turn under way.
+          // The View menu: every preset with every thread's count, and Needs you narrows to the turn waiting on its approval, which is not at work.
           yield* seeText(page, '#thread-filters', 'All threads')
           // Held like a hand's click: the menu opens on the press, and the release over the button must not close it.
           yield* Effect.promise(() => page.locator('#thread-filters').click({ delay: 120 }))
           // The kit keeps the outside-press layer off its active trigger: without that mark the release lands on the layer.
           yield* Effect.promise(() => page.locator('#thread-filters[data-menu-active]').waitFor({ state: 'attached', timeout: 5_000 }))
-          yield* seeText(page, '[data-list-option="filter:working"]', 'Working1')
+          yield* seeText(page, '[data-list-option="filter:needs-you"]', 'Needs you1')
           yield* seeText(page, '[data-list-option="filter:all"]', 'All threads4')
+          const working = yield* Effect.promise(() => page.locator('[data-list-option="filter:working"]').innerText())
+          assert.notMatch(working, /[1-9]/u, 'a turn waiting on the person is not counted as working')
           yield* filtersPlaced(page)
           // DSH opens it outside the sidebar, on its right, top-aligned with the button: the list stays in view.
           const placement = yield* Effect.promise(() =>
@@ -165,10 +167,10 @@ describe('web: the thread list sections', () => {
           yield* paths.shoot(page, 'thread-list/filters-phone.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
-          yield* listOption(page, 'filter:working')
+          yield* listOption(page, 'filter:needs-you')
           yield* Effect.promise(() => page.locator('#threads [data-thread]', { hasText: 'Idle idea' }).waitFor({ state: 'detached', timeout: 10_000 }))
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 1, 'only the working thread')
-          assert.include(decodeURIComponent(page.url()), 'filter=working')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 1, 'only the thread that needs the person')
+          assert.include(decodeURIComponent(page.url()), 'filter=needs-you')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, a parked turn, two viewports.
