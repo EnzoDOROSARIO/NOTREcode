@@ -145,6 +145,21 @@ const claude = prompt => {
     process.stdout.write('', () => process.exit(0))
     return
   }
+  // A prompt asking for it runs a shell line whose glob zsh refuses while a later command succeeds: not flagged as an error.
+  if (prompt.includes('shell-no-match')) {
+    write({
+      type: 'assistant',
+      session_id: session,
+      message: { content: [{ type: 'tool_use', id: 'toolu-shell', name: 'Bash', input: { command: 'ls private-name-*; true' } }] },
+    })
+    write({
+      type: 'user',
+      session_id: session,
+      message: {
+        content: [{ type: 'tool_result', tool_use_id: 'toolu-shell', content: '(eval):1: no matches found: private-name-*', is_error: false }],
+      },
+    })
+  }
   const rest = () => {
     write({
       type: 'user',

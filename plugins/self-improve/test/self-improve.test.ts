@@ -651,6 +651,23 @@ describe('contracts and pure rules', () => {
     assert.strictEqual(Friction.deletedLinesOf('*** Begin Patch\n--- a\n-1. old\n+1. new\n*** End Patch'), 1)
   })
 
+  it("proposes a fix of the shell's environment for a CLI's shell failures, not a test of an operation", () => {
+    const rule = Friction.ruleProposalFor({
+      key: 'failure:shell:no-matches-found',
+      kind: 'failure',
+      operationId: 'shell',
+      hits: 12,
+      threads: 3,
+      firstAt: 1,
+      lastAt: 2,
+      recurring: true,
+      samples: [],
+      evidence: [],
+    })
+    assert.strictEqual(rule.target, 'plugin-fix')
+    assert.strictEqual(rule.title, "Stop agents' shell commands failing with no-matches-found")
+  })
+
   it('scores only pushback at the start of a message', () => {
     assert.deepStrictEqual(Friction.correctionThemesOf('Investigate again and confirm everything'), [])
     assert.deepStrictEqual(Friction.correctionThemesOf('still broken after your change'), ['incomplete-or-unfixed'])

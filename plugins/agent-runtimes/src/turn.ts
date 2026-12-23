@@ -84,6 +84,7 @@ import {
 } from './process.ts'
 import { SessionLines } from './session-lines.ts'
 import { SessionSpool } from './session-spool.ts'
+import { ShellFailures } from './shell-failures.ts'
 import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
@@ -983,6 +984,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const subagentThreads = new Map<string, string>()
     const startedByLaunch = new Map<string, { readonly name: string | null; readonly model: string | null }>()
     const launches = new SubagentLaunches()
+    const shellFailures = new ShellFailures()
     // Read once, the first time a subagent reports: a long thread's whole history is hundreds of MB of decoded parts, and
     // most turns launch no subagent.
     const launchedBefore = yield* Effect.cached(
@@ -1246,6 +1248,19 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'ToolCall') launches.noteCall(event.callId, event.tool, event.input)
           if (event._tag === 'ToolResult') launches.noteResult(event.callId, event.output)
+          if (event._tag === 'ToolCall') shellFailures.noteCall(event.callId, event.tool)
+          const shellFailure = event._tag === 'ToolResult' ? shellFailures.failureOf(event.callId, event.output, event.isError) : undefined
+          if (shellFailure !== undefined)
+            yield* effect(
+              kernel
+                .invokeEncoded('improve.record', { kind: 'failure', key: shellFailure.key, excerpt: shellFailure.label, operationId: 'shell' })
+                .pipe(
+                  withInvocation(as),
+                  Effect.asVoid,
+                  // Self-improve can be switched off, and a count that was not kept must never touch the turn.
+                  Effect.catch(error => Effect.logDebug('a shell failure was not counted', { key: shellFailure.key, error: String(error) })),
+                ),
+            )
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }
         // Each subagent's own thread: made the first time it has something to say (this message names it), then given

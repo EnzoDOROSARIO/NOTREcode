@@ -44,6 +44,9 @@ A proposal carries `proof: { before, after }` and `evidence` (the friction event
 | `slow`        | `slow:<operation>`                                                              | the same wrapper; a success slower than `slowMs` (default 30 s, kernel `Clock`, so `TestClock` drives it)             |
 | `runs`        | `approval-rejected:runs.reject:<run kind>`, `run-retried:runs.retry:<run kind>` | `around` on `runs.reject` / `runs.retry`, only when the runs plugin is loaded                                         |
 | `corrections` | `correction:messages.send:<theme>`                                              | `around` on `messages.send`: a human message right after an agent's, lexical themes on its first 400 chars            |
+| (no switch)   | `failure:shell:<kind>`                                                          | `agent-runtimes` reports the shell calls of a CLI turn: the kind only, never the command or its output                |
+
+A shell kind is one of `no-matches-found`, `command-not-found`, `no-such-column`, `unknown-option`, `parse-error` and `no-such-file` (`plugins/agent-runtimes/src/shell-failures.ts`). The first is counted even when the CLI reports success, because a later command of the same line hides it. The calls of a CLI's own subagents are not counted. Switching this plugin off stops the counting.
 
 Collectors are synchronous `around` taps, not `observe`: observers run detached and never see admit denials, so tests could not wait on them without polling. A recording failure is logged and never fails the call. Control-flow errors (`ignoreErrors`, default `RunSuspended`) are not friction. Operations another plugin owns are bound with `contributeEach` by id, so a missing runs/threads/MCP plugin skips the collector instead of rejecting the generation.
 

@@ -141,6 +141,14 @@ const ruleProposalFor = (signal: Signal): RuleProposal => {
   const detail = signal.key.split(':').slice(2).join(':')
   switch (signal.kind) {
     case 'failure':
+      // A CLI's own shell call has no operation to put a regression test on: the fix is in what the shell is given.
+      if (signal.key.startsWith('failure:shell:'))
+        return {
+          target: 'plugin-fix',
+          title: `Stop agents' shell commands failing with ${detail}`,
+          rationale: `Shell commands of agent CLIs failed ${seen}. Make the mistake impossible in the environment the CLI starts with, or make the error name the right command; a line in a skill comes last.`,
+          proof: proofForTarget('plugin-fix'),
+        }
       return {
         target: 'test',
         title: `Add a regression test for ${operation} failing with ${detail || 'an error'}`,
