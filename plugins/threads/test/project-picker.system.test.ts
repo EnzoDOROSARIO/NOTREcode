@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { openFolds } from '@notrecode/web-testing/folds'
-import { fill, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
-import { openLiveSession } from './fixtures/live-app.ts'
+import { fill, liveTimeout, openFolds, openLiveSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = `${import.meta.dirname}/../artifacts`
 
 /**
  * t3code's projects (owner round 12, item 15): Add project browses the server's folders by typed path, the folder joins
  * the thread list as a project with its own `+`, and a thread started there runs in it — the scripted turn reads a file
  * only that folder holds. The new-thread page's folder chip shows where a thread will run and picks another.
+ * Screenshots under `plugins/threads/artifacts/project-picker/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -40,7 +40,7 @@ describe('web: start a thread in any folder', () => {
           // The server's own project, which holds no ACME.md: a read that finds it ran in the thread's folder.
           const server = path.join(home, 'server-root')
           yield* fs.makeDirectory(server, { recursive: true })
-          const session = yield* openLiveSession(JSON.stringify(turns), { devArgs: ['--project', server], env: { HOME: home } })
+          const session = yield* openLiveSession(JSON.stringify(turns), { artifacts, devArgs: ['--project', server], env: { HOME: home } })
           const page = yield* session.open(desktop)
 
           // A server with a project opens its sidebar on Version control: `?view=threads` names the thread list.
@@ -99,7 +99,7 @@ describe('web: start a thread in any folder', () => {
           const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'project-picker-phone-' }))
           const project = path.join(home, 'dev', 'acme-app')
           yield* fs.makeDirectory(project, { recursive: true })
-          const session = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { env: { HOME: home } })
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts, env: { HOME: home } })
           yield* session.invoke('projects.add', { path: project })
           const page = yield* session.open(phone)
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))

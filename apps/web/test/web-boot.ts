@@ -1,5 +1,6 @@
 import * as WebTesting from '@notrecode/web-testing'
 import { checkout } from '@notrecode/web-testing/checkout'
+import { openFolds } from '@notrecode/web-testing/folds'
 import { liveTimeout, type LiveOptions } from '@notrecode/web-testing/live'
 import { registerWebBoot, type WebBoot, type WebSceneCapture, type WebPaletteTools } from '@notrecode/web-plugin/testing-registry'
 import { seePopoverContract } from '@notrecode/web-testing/popover-contract'
@@ -38,4 +39,4 @@ const openLiveSession = (script: string, options?: LiveOptions) =>
  * the first import of it loads this module by path. It is not imported statically by anything, which is the point
  * (knip.jsonc lists it as an entry): the app keeps its own assembly, and no package depends on it.
  */
-registerWebBoot({ ...WebTesting, checkout, scriptedTurns, openLiveSession, liveTimeout, paletteTools, sceneCapture, seePopoverContract })
+registerWebBoot({ ...WebTesting, checkout, scriptedTurns, openLiveSession, liveTimeout, openFolds, paletteTools, sceneCapture, seePopoverContract })

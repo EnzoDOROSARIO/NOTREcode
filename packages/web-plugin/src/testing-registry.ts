@@ -175,6 +175,8 @@ export interface WebBoot {
   readonly letGuestIn: <E, R>(page: Page, approve: (code: string) => Effect.Effect<unknown, E, R>) => Effect.Effect<void, E, R>
   /** Folds the context column on this device and reloads, so a header's bar draws as on a device that folded it. */
   readonly foldContextColumn: (page: Page) => WebEffect<void>
+  /** Opens a finished run's "Worked for" folds and the call groups in them, so a case can read its tool rows. */
+  readonly openFolds: (page: Page) => WebEffect<void>
   readonly waitStep: (options: {
     readonly page: Page
     readonly step: string

@@ -42,6 +42,7 @@ export const seeAttached = boot.seeAttached
 export const seeVisible = boot.seeVisible
 export const letGuestIn = boot.letGuestIn
 export const foldContextColumn = boot.foldContextColumn
+export const openFolds = boot.openFolds
 export const pairedTools = boot.pairedTools
 export const notreCli = boot.notreCli
 export const stubCli = boot.stubCli

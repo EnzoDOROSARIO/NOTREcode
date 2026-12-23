@@ -554,12 +554,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/project-picker.system.test.ts",
+          "file": "plugins/threads/test/project-picker.system.test.ts",
           "test": "adds a folder through the picker, starts a thread in it from its project, and the thread works there"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/project-picker.system.test.ts",
+          "file": "plugins/threads/test/project-picker.system.test.ts",
           "test": "on a phone the folder chip opens a sheet with the recent projects, and a tap picks one"
         },
         {
