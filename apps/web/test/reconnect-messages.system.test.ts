@@ -83,7 +83,12 @@ describe('a message sent while this tab was offline', () => {
           link.down = false
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeText(page, 'Second reply', 25_000)
-          // The live reply is drawn before the stored messages are read again; the one sent meanwhile comes with them.
+          // The live reply is drawn before the stored messages are read again: what was drawn before the drop stays above it.
+          const order = yield* Effect.promise(() => conversation(page).innerText())
+          assert.isAtLeast(order.indexOf('First reply'), 0, `the reply drawn before the drop is still there: ${order}`)
+          assert.isBelow(order.indexOf('First message'), order.indexOf('First reply'), `the message is above its reply: ${order}`)
+          assert.isBelow(order.indexOf('First reply'), order.indexOf('Second reply'), `the newest reply comes last: ${order}`)
+          // The one sent meanwhile comes with the stored messages.
           yield* seeText(page, 'Sent while offline', 25_000)
           // The message drawn before the drop stays exactly once, and nothing is drawn as a failure.
           for (const text of ['First reply', 'Sent while offline', 'Second reply'])

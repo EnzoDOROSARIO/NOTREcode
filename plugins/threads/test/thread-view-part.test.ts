@@ -366,6 +366,69 @@ describe('thread view messages', () => {
     assert.isTrue(send(started, { ...snapshot, runId: 'older', active: false }).model.busy)
   })
 
+  // Owner: no jumps in the thread. After a reconnect the next turn's first event took the finished reply off the page
+  // until the stored messages were read, a quarter of a second later.
+  describe('a reply that finished before its stored copy was read', () => {
+    const event = (event: Extract<ThreadViewMessage, { _tag: 'ReceivedAgentEvent' }>['event']): ThreadViewMessage => ({ _tag: 'ReceivedAgentEvent', event })
+    const step = (model: ThreadViewModel, runId: string, at: number, delta: string) =>
+      send(
+        send(model, event({ _tag: 'StepStarted', threadId: 't1', runId, step: at })).model,
+        event({ _tag: 'TextDelta', threadId: 't1', runId, step: at, delta }),
+      ).model
+    const said = (model: ThreadViewModel) => ThreadViewPart.rows(model).flatMap(item => (item._tag === 'User' || item._tag === 'Prose' ? [item.text] : []))
+    const reply = (seq: number, runId: string, at: number, text: string): ThreadMessage => ({
+      ...message(seq),
+      author: { id: 'agent:default', kind: 'agent', installation: null },
+      parts: [
+        { _tag: 'Text', text },
+        { _tag: 'Extension', kind: 'agent.step', data: { runId, step: at } },
+      ],
+    })
+    const answered = step(threadViewInitial('t1', 'Fix login'), 'r1', 1, 'First reply')
+
+    it('stays while the next turn streams, and gives way to the stored messages', () => {
+      const next = step(answered, 'r2', 1, 'Second reply')
+      assert.deepStrictEqual(said(next), ['First reply', 'Second reply'])
+      const read = send(
+        next,
+        received({ _tag: 'Snapshot', thread: 't1', cursor: 3, messages: [message(1), reply(2, 'r1', 1, 'First reply'), message(3)] }),
+      ).model
+      assert.deepStrictEqual(said(read), ['#1', 'First reply', '#3', 'Second reply'])
+      assert.deepStrictEqual(read.unposted, [], 'the stored messages are the whole story again')
+    })
+
+    it('stays when its turn settles before the messages were ever read, and only then', () => {
+      const settled = send(answered, { _tag: 'RunSettled', runId: 'r1' }).model
+      assert.deepStrictEqual(said(settled), ['First reply'])
+      const late = send(answered, { _tag: 'ReceivedLastRun', runId: 'r1', active: false, agent: '', model: '' }).model
+      assert.deepStrictEqual(said(late), ['First reply'])
+      const read = step(
+        send(threadViewInitial('t1', 'Fix login'), received({ _tag: 'Snapshot', thread: 't1', cursor: 1, messages: [message(1)] })).model,
+        'r1',
+        1,
+        'Cut short',
+      )
+      assert.deepStrictEqual(said(send(read, { _tag: 'RunSettled', runId: 'r1' }).model), ['#1'], 'words a stopped turn never stored do not linger')
+    })
+
+    it('leaves one step at a time as each is posted, and is no part of another thread', () => {
+      const third = step(step(answered, 'r1', 2, 'Second step'), 'r1', 3, 'Third step')
+      assert.deepStrictEqual(said(third), ['First reply', 'Second step', 'Third step'])
+      const first = send(third, received({ _tag: 'Delta', cursor: 1, message: reply(1, 'r1', 1, 'First reply') })).model
+      assert.deepStrictEqual(said(first), ['First reply', 'Second step', 'Third step'])
+      assert.deepStrictEqual(
+        first.unposted.map(each => each.step),
+        [2],
+      )
+      assert.deepStrictEqual(
+        send(first, received({ _tag: 'Delta', cursor: 2, message: reply(2, 'r9', 1, 'Later') })).model.unposted,
+        [],
+        'a later turn is stored after it',
+      )
+      assert.deepStrictEqual(said(openThread(third, 't2', 'Other', undefined)), [])
+    })
+  })
+
   it('a warm turn ends even when the CLI keeps background calls open', () => {
     const busy = { ...threadViewInitial('t1', 'Landing'), busy: true, runId: 'r1', toolStatus: { task: 'running' as const } }
     const finished = send(busy, { _tag: 'ReceivedAgentEvent', event: { _tag: 'TurnFinished', threadId: 't1', runId: 'r1', step: 1, stopReason: 'stop' } }).model

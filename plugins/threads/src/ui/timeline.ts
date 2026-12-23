@@ -133,6 +133,8 @@ export const TimelineItem = Schema.Union([
     authorName: Schema.UndefinedOr(AuthorName),
     text: Schema.String,
     live: Schema.Boolean,
+    /** A streamed step that is over and waits for its posted copy (`TimelineInput.unposted`): nothing more arrives in it. */
+    over: Schema.optionalKey(Schema.Boolean),
     /** When it was posted; `0` for the streamed preview. */
     at: Schema.Number,
     /**
@@ -245,6 +247,8 @@ interface LiveStep {
 export interface TimelineInput {
   readonly messages: ReadonlyArray<ThreadMessage>
   readonly live: LiveStep
+  /** The steps streamed before `live` whose messages this page has not read yet, oldest first: drawn until it has. */
+  readonly unposted?: ReadonlyArray<LiveStep>
   readonly toolStatus: Readonly<Record<string, 'running' | 'approval' | 'done' | 'failed'>>
   /** The local participant: their messages carry no name. */
   readonly me: string
@@ -653,35 +657,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       }),
     input.partGroups,
   )
-  if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
-    if (input.live.text !== '')
-      shown.push({
-        _tag: 'Prose',
-        key: 'live',
-        messageId: '',
-        author: undefined,
-        authorName: undefined,
-        text: input.live.text,
-        live: true,
-        at: 0,
-        media: {},
-        unshown: {},
-        sizes: {},
-      })
-    for (const call of input.live.calls)
-      if (!drawn.has(callKey(input.live, call.callId)) && !drawn.has(call.callId))
-        shown.push({
-          _tag: 'Tool',
-          key: toolKey(input.live, call.callId, `live:${call.callId}`),
-          callId: call.callId,
-          tool: call.operationId,
-          input: call.input,
-          result: resultOf(callKey(input.live, call.callId), call.callId, input.live.runId),
-          status: statusOf(callKey(input.live, call.callId), call.callId, input.live.runId),
-          at: 0,
-        })
-  }
   const pending = sending !== undefined && !echoed
+  // Above the streamed steps: this page's last send started the turn they are of.
   if (pending) {
     shown.push({ _tag: 'Divider', key: `divider:${sentKey}`, at: 0, after: previousAt })
     shown.push({
@@ -700,6 +677,37 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       at: 0,
       pending: true,
     })
+  }
+  for (const step of [...(input.unposted ?? []), input.live]) {
+    if (step.runId === '' || livePosted(input.messages, step)) continue
+    if (step.text !== '')
+      shown.push({
+        _tag: 'Prose',
+        // One row per step, so a step that is over keeps the row it streamed in.
+        key: `live:${step.runId}:${step.step}`,
+        messageId: '',
+        author: undefined,
+        authorName: undefined,
+        text: step.text,
+        live: true,
+        ...(step === input.live ? {} : { over: true }),
+        at: 0,
+        media: {},
+        unshown: {},
+        sizes: {},
+      })
+    for (const call of step.calls)
+      if (!drawn.has(callKey(step, call.callId)) && !drawn.has(call.callId))
+        shown.push({
+          _tag: 'Tool',
+          key: toolKey(step, call.callId, `live:${call.callId}`),
+          callId: call.callId,
+          tool: call.operationId,
+          input: call.input,
+          result: resultOf(callKey(step, call.callId), call.callId, step.runId),
+          status: statusOf(callKey(step, call.callId), call.callId, step.runId),
+          at: 0,
+        })
   }
   // What the running turn is in the middle of, read before the Working line joins the rows (it is no call of its own): a
   // queued steer names it, and the Working line names it too once it has run a while.
@@ -993,6 +1001,8 @@ export class TimelineRead {
   static readonly unshown = unshownOf
   /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
   static readonly echoesSend = echoesSend
+  /** The run and step a posted message is of, if it says so. */
+  static readonly stampOf = stampOf
   /** A message posted at `at` after one posted at `before` (`0`: none) opens with a date line. */
   static readonly divides = (before: number, at: number): boolean => needsDivider(before, at)
   /** The turn waits on a person and on nothing else: a call is parked on an approval and none runs. */

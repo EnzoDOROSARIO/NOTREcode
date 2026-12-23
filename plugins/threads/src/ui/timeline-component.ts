@@ -2682,35 +2682,38 @@ export const Timeline = TimelineDef.make({
               ),
           ]
         },
-        Prose: item => [
-          h.div
-            .key(item.key)
-            .class(classes(styles.turnAgent, 'group'))
-            .attr('data-turn', 'agent')
-            .attr('data-message-id', item.live ? undefined : item.messageId)
-            .attr('id', item.live ? id('thread-streaming') : undefined)
-            .attr('aria-busy', item.live ? 'true' : undefined)
-            .children(
-              ...authorLine(item),
-              h.div.class(classes(prose, item.live && styles.liveCaret)).children(
-                ...markdownNodes(
-                  h,
-                  item.text,
-                  // An agent's single newlines are line breaks (QA 2026-12-12 #3: a 3-line answer drew on one line).
-                  {
-                    ...refsOf(
-                      item.key,
-                      triggerOf,
-                      { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes },
-                      { messageId: item.messageId, anchored: item.anchor !== undefined && !item.live },
-                    ),
-                    breaks: true,
-                  },
+        Prose: item => {
+          const streams = item.live && item.over !== true
+          return [
+            h.div
+              .key(item.key)
+              .class(classes(styles.turnAgent, 'group'))
+              .attr('data-turn', 'agent')
+              .attr('data-message-id', item.live ? undefined : item.messageId)
+              .attr('id', streams ? id('thread-streaming') : undefined)
+              .attr('aria-busy', streams ? 'true' : undefined)
+              .children(
+                ...authorLine(item),
+                h.div.class(classes(prose, streams && styles.liveCaret)).children(
+                  ...markdownNodes(
+                    h,
+                    item.text,
+                    // An agent's single newlines are line breaks (QA 2026-12-12 #3: a 3-line answer drew on one line).
+                    {
+                      ...refsOf(
+                        item.key,
+                        triggerOf,
+                        { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes },
+                        { messageId: item.messageId, anchored: item.anchor !== undefined && !item.live },
+                      ),
+                      breaks: true,
+                    },
+                  ),
                 ),
+                ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
-              ...(item.live ? [] : [actionsView(item, 'agent')]),
-            ),
-        ],
+          ]
+        },
         Tool: item => toolView(item),
         Calls: item => callsView(item, options?.sole === true),
         Part: item => {

@@ -411,6 +411,11 @@ export const ThreadViewModel = Schema.Struct({
   recall: ComposerRecall,
   /** The running step from `agent.events`: a preview drawn in place until the step's message is posted. */
   live: LiveStep,
+  /**
+   * The steps that streamed here and are over, whose messages this page has not read yet: drawn above `live` until it
+   * has. After a reconnect the next turn's events come before the stored messages do.
+   */
+  unposted: Schema.Array(LiveStep),
   toolStatus: Schema.Record(Schema.String, LiveToolStatus),
   /** The tool call the run is parked on, from `ApprovalNeeded`. */
   approvalCallId: Schema.String,
@@ -2232,7 +2237,41 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
 })
 
+/** The model with its live step kept among the unposted ones, unless it said nothing or its message is already read. */
+const keepingLive = (model: ThreadViewModel): ThreadViewModel['unposted'] => {
+  const { live, messages, unposted } = model
+  const posted = messages.some(message => {
+    const stamp = TimelineRead.stampOf(message)
+    return stamp?.runId === live.runId && stamp.step === live.step
+  })
+  return live.runId === '' || posted || (live.text === '' && live.calls.length === 0) ? unposted : [...unposted, live]
+}
+
+/**
+ * A turn that is over streams no more. Before the thread's messages were ever read, its last step stays until they are:
+ * that read replaces it. Afterwards a step its turn never stored (a stopped one) goes with it.
+ */
+const settledLive = (model: ThreadViewModel): ThreadViewModel => ({
+  ...model,
+  live: idleStep,
+  unposted: model.snapshotted ? model.unposted : keepingLive(model),
+})
+
+/** The unposted steps still waiting after `event`: a read of the thread has them all, a posted step those up to it. */
+const unpostedAfter = (unposted: ThreadViewModel['unposted'], event: MessagesEvent): ThreadViewModel['unposted'] => {
+  if (unposted.length === 0) return unposted
+  if (event._tag === 'Snapshot') return []
+  if (event.message.author.kind === 'human') return unposted
+  const stamp = TimelineRead.stampOf(event.message)
+  return stamp === undefined ? [] : unposted.filter(step => step.runId === stamp.runId && step.step > stamp.step)
+}
+
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
+  const next = afterAgentEvent(model, event)
+  return next.live.runId === model.live.runId && next.live.step === model.live.step ? next : { ...next, unposted: keepingLive(model) }
+}
+
+const afterAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
   return Match.valueTags(event, {
     StepStarted: (event): ThreadViewModel => ({ ...model, live: stepOf(idleStep, event) }),
     PartialDropped: (event): ThreadViewModel => {
@@ -2273,12 +2312,13 @@ const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewMode
 const itemsOf = (model: ThreadViewModel) => (model.scrub !== null && model.scrub.status === 'ready' ? replayItemsOf(model, model.scrub) : liveItemsOf(model))
 
 const replayItemsOf = (model: ThreadViewModel, scrub: ThreadReplayState) =>
-  liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), ownSend: null, live: idleStep, toolStatus: {}, busy: false, steers: {} })
+  liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), ownSend: null, live: idleStep, unposted: [], toolStatus: {}, busy: false, steers: {} })
 
 const liveItemsOf = (model: ThreadViewModel) => {
   const input: TimelineInput = {
     messages: model.messages,
     live: model.live,
+    unposted: model.unposted,
     runId: model.runId,
     toolStatus: model.toolStatus,
     me: model.me,
@@ -2580,7 +2620,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
   return {
     // The previous run is over: a run id set again means this send's run, or another page's that won the revision. Its
     // step goes too, or the finished turn reads as running until the new one starts and its footer blinks out and back.
-    model: { ...sendingFresh(model, named.key), peerSends: named.peerSends, busy: true, runId: '', live: idleStep },
+    model: { ...sendingFresh(model, named.key), peerSends: named.peerSends, busy: true, runId: '', live: idleStep, unposted: [] },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
@@ -2679,6 +2719,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
     {
       ...model,
       messages: upsertAll(kept, arrived),
+      unposted: unpostedAfter(model.unposted, event),
       earlier: event._tag === 'Snapshot' && !keepsCursor ? (event.earlier ?? null) : model.earlier,
       later: event._tag === 'Snapshot' ? null : model.later,
       thumbs: { ...sentThumbs(model, arrived), ...model.thumbs },
@@ -3502,7 +3543,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
       const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
       // The opening read may trail live events. Only a terminal snapshot of the same turn can advance them.
-      if (model.runId !== '' && model.runId === message.runId && !message.active) return only(idleTurn({ ...resumed, live: idleStep }))
+      if (model.runId !== '' && model.runId === message.runId && !message.active) return only(idleTurn(settledLive(resumed)))
       return message.runId === '' || model.busy || model.runId !== ''
         ? only(resumed)
         : { model: { ...resumed, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
@@ -3588,7 +3629,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     Replay: (message): ThreadViewStep => replayed(model, message.event),
     Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
     ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
-    RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn({ ...model, live: idleStep })) : only(model)),
+    RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn(settledLive(model))) : only(model)),
     Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
     Interrupted: (message): ThreadViewStep => {
       // A turn that has not reached a step boundary still runs: it stays busy until it settles, and its Stop becomes
@@ -4024,6 +4065,7 @@ const emptyModel: ThreadViewModel = {
   sendKey: '',
   recall: null,
   live: idleStep,
+  unposted: [],
   toolStatus: {},
   approvalCallId: '',
   expanded: [],
@@ -4216,6 +4258,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.runId,
     model.scrub,
     model.live,
+    model.unposted,
     model.toolStatus,
     model.me,
     model.agent.id,

@@ -103,6 +103,21 @@ describe('timeline', () => {
     assert.deepInclude(drawn[0], { text: 'Fix the banner', pending: true })
   })
 
+  // Owner: no jumps in the thread. A reply streamed before the message it answers was read back drew above that message.
+  it('draws the turn a message on its way started under that message, each step in order until its stored copy arrives', () => {
+    const step = (runId: string, text: string) => ({ runId, step: 1, text, calls: [] })
+    const sending = { after: 0, text: 'First message', files: [] }
+    const said = (overrides: Partial<TimelineInput>) =>
+      rows(input({ busy: true, sending, unposted: [step('r1', 'First reply')], live: step('r2', 'Second reply'), ...overrides })).flatMap(item =>
+        item._tag === 'User' || item._tag === 'Prose' ? [item.text] : [],
+      )
+    assert.deepStrictEqual(said({}), ['First message', 'First reply', 'Second reply'])
+    const messages = [message(1, me, [{ _tag: 'Text', text: 'First message' }]), stamped(2, 'r1', 1, 'First reply')]
+    assert.deepStrictEqual(said({ messages }), ['First message', 'First reply', 'Second reply'], 'the stored copy takes the place, never a second one')
+    const keys = rows(input({ busy: true, unposted: [step('r1', 'First reply')], live: step('r2', 'Second reply') })).map(item => item.key)
+    assert.strictEqual(new Set(keys).size, keys.length, 'each step has a row of its own')
+  })
+
   // Multiplayer M54: a message written in a thread another installation hosts comes back under the writer's peer key (a
   // did), never this page's `me`; the bubble stayed "Sending…" under the sent copy once its turn ran on the host.
   it('settles a message sent in a thread another installation hosts when its copy comes back under the peer key', () => {
