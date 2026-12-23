@@ -65,6 +65,9 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
     phone: { height: '44px' },
+    // Zen keeps the messages and the composer (RM-7): what failed or needs the person is on the composer's edge
+    // (`thread-edge.ts`), which reads the facts this line goes on reading.
+    '[data-wb-zen] &': { display: 'none' },
   }),
   /** Two facts, one on a phone or in a pane as narrow: each width draws its own pick, so "2 more" is right in both. */
   wide: css.class({

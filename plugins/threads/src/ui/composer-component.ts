@@ -125,6 +125,10 @@ const styles = {
     minHeight: 'var(--notre-composer-height, 44px)',
     maxHeight: 'var(--notre-composer-ceiling, max(var(--notre-composer-height, 0px), calc(7lh + 16px)))',
     phone: { maxHeight: '30dvh', minHeight: '36px', paddingTop: 1 },
+    // Zen's idle composer is one row, whatever height the field was dragged to.
+    '[data-wb-zen] [data-part="composer-card"]:not(:focus-within):not(:has([data-holds-draft])) &': { minHeight: '44px' },
+    // Its line sits in the middle of that row on a phone too, and stays there when the field opens.
+    '[data-wb-zen] &': { paddingTop: 1.5 },
     overflowY: 'auto',
     paddingTop: 1.5,
     paddingBottom: 0.5,
@@ -482,6 +486,8 @@ export const Composer = ComposerDef.make({
         .key('composer')
         .attr('id', id('composer'))
         .attr('data-part', 'composer')
+        // Words or files not sent yet: zen mode's one-row composer opens for them (`thread-panel-part.ts`).
+        .attr('data-holds-draft', model.draft !== '' || facts.pending.length > 0 ? '' : undefined)
         .class(styles.field)
         .on('submit', ComposerMessage.SubmittedForm())
         .children(
