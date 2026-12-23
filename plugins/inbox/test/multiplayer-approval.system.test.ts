@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -14,8 +14,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * read "Approved by Lee" where the buttons were, and the owner never pressed anything.
  * The second case is D22 and M6: a link's viewer reads the parked call redacted while the owner reads it bound to its
  * directory and approves it.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-approval-{phone-01-asked,phone-02-approved,desktop-02-receipt,phone-03-viewer-redacted,desktop-03-bound}.png`,
- * and M10's `apps/web/artifacts/multiplayer-inbox-{desktop-01-needs-action,phone-01-needs-action,phone-02-cleared}.png`: Sam at 1280 and
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/inbox/artifacts/multiplayer-approval-{phone-01-asked,phone-02-approved,desktop-02-receipt,phone-03-viewer-redacted,desktop-03-bound}.png`,
+ * and M10's `plugins/inbox/artifacts/multiplayer-inbox-{desktop-01-needs-action,phone-01-needs-action,phone-02-cleared}.png`: Sam at 1280 and
  * Lee at 390 (shared with approve) find the ask in Needs action, Carol (read only) never does, and Sam's answer clears it.
  */
 

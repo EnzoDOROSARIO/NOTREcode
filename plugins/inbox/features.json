@@ -521,7 +521,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/multiplayer-approval.system.test.ts",
+          "file": "plugins/inbox/test/multiplayer-approval.system.test.ts",
           "test": "Needs action reaches the people who may approve, never a reader, and clears for everyone once the owner answers"
         },
         {

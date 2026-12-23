@@ -2,7 +2,6 @@
   "regenerate": "node tooling/composition/guards.ts --write evidence-home",
   "offenders": {
     "plugins/config": 2,
-    "plugins/inbox": 1,
     "plugins/threads": 2
   }
 }
