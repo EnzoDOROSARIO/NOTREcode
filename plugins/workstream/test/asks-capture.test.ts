@@ -65,6 +65,29 @@ describe('workstream.asks.capture', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('keeps a sentence whole across a pause or an abbreviation, and still parts lines and sentences', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([workstreamPlugin()])
+        const proposed = (text: string) =>
+          Effect.map(kernel.invoke(workstreamAsksCapture, { root: scratch.root, messages: [{ seq: 1, text }], annotations: [] }), view =>
+            view.proposed.map(proposal => proposal.text),
+          )
+        const paused = 'you read the database by hand again.. just make a tool for it'
+        assert.deepStrictEqual(yield* proposed(paused), [paused])
+        const abbreviated = 'Show the slow calls, e.g. the runs list, in one report'
+        assert.deepStrictEqual(yield* proposed(abbreviated), [abbreviated])
+        assert.deepStrictEqual(yield* proposed('The list is slow... Make the page faster. Then fix the menu\nand rename the button'), [
+          'The list is slow...',
+          'Make the page faster.',
+          'Then fix the menu',
+          'and rename the button',
+        ])
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('writes the proposals into the asks file only with apply: true, and once', () =>
     Effect.gen(function* () {
       const scratch = yield* scratchRepository

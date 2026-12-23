@@ -1142,14 +1142,28 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           if (parentId === undefined) return yield* new DelegationRefused({ message: 'agent.children needs a thread', hint: 'Pass threadId.' })
           // A coordinator delegates hundreds of children over its life: their full tasks and results ran to 374K characters
           // in one answer (ae2be877, 87 children), past what an agent's tool result may hold.
-          const rows = (yield* byParent(parentId)).slice(-(input.limit ?? defaultChildrenLimit))
-          const watched = yield* summariesOf(rows.map(row => row.run_id))
+          const limit = input.limit ?? defaultChildrenLimit
+          const all = yield* byParent(parentId)
+          // The live ones are looked for among all of them: a child started long ago may be the one that is stuck.
+          const read = input.live === true ? all : all.slice(-limit)
+          const watched = yield* summariesOf(read.map(row => row.run_id))
+          const placements = yield* placementsOf(read.map(row => row.child_thread))
+          const now = yield* Clock.currentTimeMillis
+          const readings = new Map(
+            read.map(row => [
+              row.child_thread,
+              ChildState.of({ run: Option.fromUndefinedOr(watched.get(row.run_id)), placed: placements.get(row.child_thread), now }),
+            ]),
+          )
+          const rows = input.live === true ? read.filter(row => readings.get(row.child_thread)?.state === 'running') : read
           const recentRuns = yield* TurnRuns.recentOf({ threads: rows.map(row => row.child_thread), perThread: childRecentRuns }).pipe(
             Effect.orElseSucceed((): ReadonlyMap<string, ReadonlyArray<RunSummary>> => new Map()),
           )
-          return yield* Effect.forEach(rows, row =>
+          const statuses = yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const recent = recentRuns.get(row.child_thread) ?? []
+              const reading = readings.get(row.child_thread)
+              const steps = recent.flatMap(run => (run.lastActivityAt === undefined ? [] : [run.lastActivityAt]))
               const routed = recent.find(summary => summary.agent !== undefined)?.agent
               const answer = yield* lastAnswer(row.child_thread)
               const status: ChildStatus = {
@@ -1168,11 +1182,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 account: routed?.account ?? null,
                 model: routed?.model ?? null,
                 lastMessageAt: answer?.at ?? null,
+                current: ChildState.current(reading),
+                waitingOn: reading?.waitingOn ?? null,
+                lastStepAt: steps.length === 0 ? null : Math.max(...steps),
               }
 
               return status
             }),
           )
+
+          return input.live === true ? statuses.toSorted((left, right) => (left.lastStepAt ?? 0) - (right.lastStepAt ?? 0)).slice(0, limit) : statuses
         })
 
       const unresolved = (input: typeof delegationUnresolved.input.Type) =>

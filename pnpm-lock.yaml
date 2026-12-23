@@ -2500,6 +2500,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@notrecode/delegation':
+        specifier: workspace:*
+        version: link:../delegation
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design

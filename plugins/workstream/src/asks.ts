@@ -92,12 +92,18 @@ const bulletsOf = (text: string): ReadonlyArray<string> =>
     })
     .filter(chunk => chunk.length > 0)
 
+/**
+ * Where a sentence ends: at a line break, or after `.`, `!` or `?`. Two or three dots followed by a lowercase word are a
+ * pause in one sentence ("you do it by hand.. just make a tool"), and `e.g.`, `i.e.`, `vs.` and `cf.` never end one.
+ */
+const sentenceEnd = /(?<=[.!?])(?<!\b(?:[Ee]\.g|[Ii]\.e|vs|cf)\.)(?!(?<=\.\.)[^\S\r\n]+\p{Ll})\s+|\r?\n+/u
+
 /** One bullet is one ask; a message without bullets gives one ask per sentence (never per clause). */
 const chunksOf = (text: string): ReadonlyArray<string> => {
   const bullets = bulletsOf(text)
   if (bullets.length > 0) return bullets
   return text
-    .split(/(?<=[.!?])\s+|\r?\n+/u)
+    .split(sentenceEnd)
     .map(chunk => chunk.trim())
     .filter(chunk => chunk.length > 0)
 }

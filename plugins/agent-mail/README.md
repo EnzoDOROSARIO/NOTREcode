@@ -14,6 +14,9 @@ Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendat
 | `agents.mail`       | query        | `{ id }` (whole, or its first 8 characters or more): one message with the time it reached each state.                                                                     |
 | `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                         |
 
+With the delegation plugin on, each row of `agent.children` also carries `unreadMail`: the messages queued or delivered to that
+child's thread and not read yet. Without it, or when the count cannot be read, the field is left out, never 0.
+
 Exposed once with `exposeTools`: agent tools `agents_send` / `agents_read` (the "send_message / read_messages" pair, in
 the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP tools, `notre agents send <to> --body …`,
 `notre agents read`, `notre agents mail <id>`, web palette actions, and `@default` client exposure

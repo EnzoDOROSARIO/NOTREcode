@@ -3,7 +3,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { PlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Option } from 'effect'
-import type { TurnChild } from './contracts.ts'
+import type { ChildStatus, TurnChild } from './contracts.ts'
 
 type ChildRun = Pick<RunSummary, 'kind' | 'state' | 'createdAt' | 'updatedAt' | 'pendingWait'>
 type Placed = Pick<PlacementFacts, 'state' | 'waitingOn' | 'wake' | 'backgroundJobs' | 'startedAt' | 'endedAt'>
@@ -64,11 +64,20 @@ const childState = (input: { readonly run: Option.Option<ChildRun>; readonly pla
   }
 }
 
+/** One word for a reading: `waiting` is live with nothing of it working, and a child nothing was read of has failed. */
+const currentOf = (reading: Reading | undefined): ChildStatus['current'] => {
+  if (reading === undefined) return 'failed'
+  if (reading.state !== 'running') return reading.state
+
+  return reading.waitingOn === undefined ? 'working' : 'waiting'
+}
+
 /** Whether a finished child's kept row still holds: its thread is idle (or gone) and nothing ended on it since. */
 const settledSince = (input: { readonly finishedAt: number | null; readonly placed: Placed | undefined }): boolean =>
   input.placed === undefined || (input.placed.state === 'idle' && (input.placed.endedAt ?? 0) <= (input.finishedAt ?? 0))
 
 export class ChildState {
   static readonly of = childState
+  static readonly current = currentOf
   static readonly settledSince = settledSince
 }

@@ -242,6 +242,22 @@ export const makeStore = Effect.gen(function* () {
           Effect.mapError(storage('read mail')),
         )
 
+  /** The mails sent to these threads that no turn is known to have read: not posted yet, or posted and unread. */
+  const waitingIn = (threads: ReadonlyArray<string>) =>
+    threads.length === 0
+      ? Effect.succeed<ReadonlyArray<Mail>>([])
+      : Effect.flatMap(
+          sql`SELECT * FROM agent_mail WHERE state = 'delivered' AND to_kind != 'human' AND ${sql.in('thread', threads)}
+            UNION ALL SELECT * FROM agent_mail WHERE state = 'queued' AND ${sql.in(
+              'to_address',
+              threads.map(thread => `thread:${thread}`),
+            )}`,
+          decodeRows,
+        ).pipe(
+          Effect.map(rows => rows.map(toMail)),
+          Effect.mapError(storage('read waiting mail')),
+        )
+
   /**
    * A person read the notice for one mail: the mail is read, when it is theirs and still live. A read that lands between
    * the notice's publication and the mail's delivery is kept on the queued row, and `delivered` carries it forward, so
@@ -348,6 +364,7 @@ export const makeStore = Effect.gen(function* () {
     answered,
     failed,
     unread,
+    waitingIn,
     receipt,
     sentSince,
     rateRefusedSince,

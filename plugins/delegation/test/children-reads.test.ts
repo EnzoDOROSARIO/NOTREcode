@@ -164,6 +164,54 @@ describe("reading a coordinator's children in batches", () => {
     ),
   )
 
+  it.live('finds the live children among all of them, the longest without a step first', () =>
+    withKernel((kernel, calls) =>
+      Effect.gen(function* () {
+        const threads = yield* seed({ children: 40, states: ['completed'], runs: 1 })
+        const sql = yield* SqlClient.SqlClient
+        const goes = (thread: string, at: number) =>
+          Effect.gen(function* () {
+            const runId = `${thread}-live`
+            const row = {
+              run_id: runId,
+              kind: 'fixture.turn',
+              thread_id: thread,
+              input: '{}',
+              snapshot: JSON.stringify({ value: 'running', context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } }),
+              state: 'running',
+              pin_identity: 'pin',
+              pin_plugins: '[]',
+              created_at: 6_000,
+              updated_at: 6_000,
+              last_activity_at: at,
+            }
+            yield* sql`INSERT INTO runs ${sql.insert(row)}`
+            yield* sql`UPDATE delegations SET run_id = ${runId} WHERE child_thread = ${thread}`
+          })
+        const [first, second] = threads
+        assert.isDefined(first)
+        assert.isDefined(second)
+        yield* goes(first, 9_000)
+        yield* goes(second, 7_000)
+        calls.length = 0
+        const live = yield* kernel.invoke(agentChildren, { threadId: parent, live: true })
+        assert.deepStrictEqual(
+          live.map(child => [child.threadId, child.current, child.waitingOn, child.lastStepAt]),
+          [
+            [second, 'working', null, 7_000],
+            [first, 'working', null, 9_000],
+          ],
+        )
+        assert.strictEqual(calls.length, 2, 'the finished children cost no read of their own')
+        const newest = yield* kernel.invoke(agentChildren, { threadId: parent, limit: 40 })
+        assert.lengthOf(
+          newest.filter(child => child.current === 'working'),
+          2,
+        )
+      }),
+    ),
+  )
+
   it.live('names the same child threads in the same order as describing them does', () =>
     withKernel(kernel =>
       Effect.gen(function* () {

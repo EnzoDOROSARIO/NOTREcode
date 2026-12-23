@@ -28,6 +28,28 @@ const mail = (id: string, body: string, at: number): NewMail => ({
 })
 
 describe('the agent mail store', () => {
+  it.effect('lists what a thread was sent and has not read, posted or not, and nothing it read', () =>
+    Effect.gen(function* () {
+      const store = yield* makeStore
+      yield* Effect.forEach(['not-posted', 'posted', 'was-read'], id => store.insert(mail(id, id, 1_000)), { discard: true })
+      yield* store.insert({ ...mail('elsewhere', 'elsewhere', 1_000), to: 'thread:t2' })
+      yield* Effect.forEach(
+        ['posted', 'was-read'],
+        id => store.delivered({ id, thread: 't1', agent: null, messageId: `message-${id}`, messageSeq: 1, runId: null, at: 2_000 }),
+        { discard: true },
+      )
+      yield* store.read({ id: 'was-read', runId: null, at: 3_000 })
+
+      const waiting = yield* store.waitingIn(['t1'])
+
+      assert.deepStrictEqual(waiting.map(found => [found.id, found.state]).toSorted(), [
+        ['not-posted', 'queued'],
+        ['posted', 'delivered'],
+      ])
+      assert.deepStrictEqual(yield* store.waitingIn([]), [])
+    }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a same-millisecond burst lists newest first, the tie broken by the order the rows were written', () =>
     Effect.gen(function* () {
       const store = yield* makeStore

@@ -17,6 +17,7 @@
     "@effect/ui": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/delegation": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/inbox": "workspace:*",

@@ -44,6 +44,14 @@ export const ChildStatus = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   /** When the child's last agent message with text was posted. */
   lastMessageAt: Schema.NullOr(Schema.Number),
+  /** What the child does now, whichever turn does it: `waiting` is live with nothing of it working. */
+  current: Schema.Literals(['working', 'waiting', 'finished', 'failed']),
+  /** What a `waiting` child waits for, in words: a person, a wake, its quota, its background jobs. */
+  waitingOn: Schema.NullOr(Schema.String),
+  /** When a run of the child last reported a new step: a `working` child with an old one may be stuck. */
+  lastStepAt: Schema.NullOr(Schema.Number),
+  /** Messages sent to the child that no turn of it has read; absent when agent mail is off. */
+  unreadMail: Schema.optionalKey(Schema.Int),
 })
 export type ChildStatus = typeof ChildStatus.Type
 
@@ -100,11 +108,14 @@ export const agentChildren = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The subagents a thread delegated to, the newest `limit` (default 20) oldest first: their run state, whether they reported back, their task and latest result, clipped.',
+    'The subagents a thread delegated to, and what each does now: working, waiting (`waitingOn` says for what), finished or failed; when it last made a step, how many messages it has not read, its account and model, its task and latest result, clipped. The newest `limit` (default 20), oldest first. `live: true` gives only those working or waiting, out of all of them, the longest without a step first: the check for a stuck one. Read-only.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
       description: 'How many of the newest subagents to return. Default 20.',
+    }),
+    live: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Only the subagents working or waiting now, the longest without a step first.',
     }),
   }),
   output: Schema.Array(ChildStatus),

@@ -1,4 +1,5 @@
 import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { agentChildren } from '@notrecode/delegation/contracts'
 import {
   agentsRemoteDescribe,
   agentsRemoteRun,
@@ -1088,6 +1089,23 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           contribute(inboxReadCommitted).finalize({
             name: 'agent-mail-read',
             map: (output, input) => Effect.forEach(input.receipts, settleReceipt, { discard: true }).pipe(Effect.as(output)),
+          }),
+        ),
+        // A coordinator sees which of its subagents has not read what it was sent. Mail that cannot be read leaves the
+        // count out: a child is listed without it, never with a zero nobody checked.
+        whenLoaded(
+          contribute(agentChildren).finalize({
+            name: 'agent-mail-unread',
+            map: output =>
+              store.waitingIn(output.map(child => child.threadId)).pipe(
+                Effect.flatMap(settle),
+                Effect.map(mails => {
+                  const waiting = mails.filter(mail => mail.state === 'queued' || mail.state === 'delivered')
+                  const unread = Map.groupBy(waiting, mail => mail.thread ?? mail.to.slice('thread:'.length))
+                  return output.map(child => ({ ...child, unreadMail: unread.get(child.threadId)?.length ?? 0 }))
+                }),
+                Effect.catch(error => Effect.as(Effect.logWarning('agent mail: the unread count of subagents could not be read', error), output)),
+              ),
           }),
         ),
         // Peers may message an agent shared with them (the federation.agents.remote.run grant covers it) and read their own messages.

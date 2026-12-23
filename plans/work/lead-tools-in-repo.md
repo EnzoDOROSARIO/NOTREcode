@@ -42,6 +42,7 @@ names a machine or a personal path"), accounts from the installation's `ai-accou
 | `answers-*.md`, `council/` | council and outside-read answers | `ask-council`, `blind-council`, `research/` | the answers worth keeping → `research/<topic>-<date>.md`; the rest stays personal |
 | `incidents/` | postmortems of stuck runs | `plans/17-verification-debt.md`, no incidents home | `docs/incidents/<date>-<slug>.md`, one template; `AGENTS.md` says where a postmortem goes |
 | `executors.txt`, `executor-common.txt` | thread ids of executor threads; brief header | `plugins/delegation`, `plugins/workstream`, skill `plan-and-delegate/references/executor-brief.md` | skill/brief template; the id list stays personal |
+| hand-written SQL over `runs`, `messages` and `agent_mail` | which subagents still run, what they wait on, who has unread mail | `agent.children` answered run states only | `DECIDED` 2026-12-23: `agent.children { live: true }`, with `agent-mail` adding the unread count from its own plugin; ordered by the longest without a step, no "stuck" threshold because a long wait can be normal |
 
 Duplicates worth deleting before anything else: `classify.sh`/`resolve.sh`/`merge-tool.ts` (repo owns them),
 `stamps-*.py` (obsolete), `remote-test.sh` (repo owns it), and a dozen `.bak-*` of `land-line.sh`/`land-queue.txt`.
