@@ -3,9 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import type { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
 import { FirstFrame } from '../src/app/first-frame.ts'
+import { type Model, TuiModel } from '../src/app/model.ts'
+import { darkTheme } from '../src/app/theme.ts'
+import { view } from '../src/app/view.ts'
+import { rememberFrames } from '../src/remember-frames.ts'
 import { makeTestTerminal, scratchHome } from './harness.ts'
 
 /**
@@ -115,10 +120,37 @@ describe('the first frame', () => {
 
           // A cache another version wrote, or half of one, is not a start that fails: it reads as no cache at all.
           const file = path.join(home, 'tui', 'first-frame.json')
-          yield* fs.writeFileString(file, '{"version":2,"at":0,"threads":[]}')
+          yield* fs.writeFileString(file, '{"version":1,"at":0,"threads":[]}')
           assert.notInclude(yield* painted(undefined), earlier.title, 'a cache this version cannot read is no cache')
         }).pipe(Effect.scoped),
       30_000,
+    )
+
+    /** The whole list was 193 KB on the owner's home, written again up to several times a second (2026-12-24). */
+    it.effect('keeps only the rows it draws, and follows a list that keeps changing at most every ten seconds', () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome({})
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const file = path.join(home, 'tui', 'first-frame.json')
+        const remember = yield* rememberFrames({ home, env: {}, target: undefined })
+        const draw = (threads: ReadonlyArray<Thread>, quit = false) => {
+          const model: Model = { ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }), connection: 'ready', threads, quit }
+          return Effect.andThen(remember(view(model, darkTheme), model), fs.readFileString(file))
+        }
+        const list = (first: string): ReadonlyArray<Thread> =>
+          Array.from({ length: 300 }, (_, index) => ({ ...earlier, id: `thread-${index}`, title: index === 0 ? first : `thread ${index}` }))
+
+        const written = yield* draw(list('first title'))
+        assert.include(written, 'first title')
+        assert.isBelow(written.length, 1_000, 'three hundred threads leave the eight rows a frame draws')
+
+        yield* TestClock.adjust('9 seconds')
+        assert.strictEqual(yield* draw(list('second title')), written, 'a change within ten seconds waits')
+        yield* TestClock.adjust('1 second')
+        assert.include(yield* draw(list('second title')), 'second title')
+        assert.include(yield* draw(list('last title'), true), 'last title', 'the frame that leaves is always kept')
+      }).pipe(Effect.scoped),
     )
 
     it.effect(

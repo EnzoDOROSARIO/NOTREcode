@@ -1,5 +1,4 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { spawnPty } from './pty.ts'
 import { platform } from './shared-server.ts'
@@ -13,23 +12,13 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  */
 
 /** The row only the cache can put on screen: this home's kernel has never heard of it. */
-const cached: Thread = {
-  id: 'thread-from-the-last-session',
-  title: 'cached-q38-title',
-  project: null,
-  createdBy: { id: 'me', kind: 'human', installation: null },
-  createdAt: 1,
-  updatedAt: 2,
-  archivedAt: null,
-  forkedFrom: null,
-  importedFrom: null,
-}
+const cachedTitle = 'cached-q38-title'
 
 /** What a session writes to `<home>/tui/first-frame.json` (`FirstFrame.remember`, through the same document). */
 const CachedFrame = Schema.Struct({
-  version: Schema.Literal(1),
-  at: Schema.Number,
-  threads: Schema.Array(Thread),
+  version: Schema.Literal(2),
+  titles: Schema.Array(Schema.String),
+  total: Schema.Number,
 })
 const encodeCachedFrame = Schema.encodeSync(Schema.fromJsonString(CachedFrame))
 
@@ -52,7 +41,7 @@ describe('notre tui paints the cached first frame', () => {
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.makeDirectory(path.join(home, 'tui'), { recursive: true })
-        yield* fs.writeFileString(path.join(home, 'tui', 'first-frame.json'), encodeCachedFrame({ version: 1, at: 0, threads: [cached] }))
+        yield* fs.writeFileString(path.join(home, 'tui', 'first-frame.json'), encodeCachedFrame({ version: 2, titles: [cachedTitle], total: 1 }))
         yield* fs.writeFileString(path.join(home, 'plugins', 'hold.plugin.ts'), hold)
 
         const terminal = yield* Effect.acquireRelease(
@@ -73,7 +62,7 @@ describe('notre tui paints the cached first frame', () => {
           session => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
         const frame = yield* terminal.waitFor(
-          cached.title,
+          cachedTitle,
           '`notre tui` drew nothing while its boot was still running: the cached frame must not wait for a runtime',
           '20 seconds',
         )

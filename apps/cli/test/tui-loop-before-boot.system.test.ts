@@ -135,7 +135,7 @@ describe('notre tui runs its loop before a runtime answers', () => {
         yield* terminal.waitFor(shellScreen, 'leaving the TUI did not hand the terminal its screen back', '10 seconds')
         const left = yield* terminal.exitWithin('10 seconds')
         assert.isTrue(Option.isSome(left), 'the TUI was still running 10 s after ctrl+q')
-        assert.include(yield* fs.readFileString(cache), '"threads":[]')
+        assert.include(yield* fs.readFileString(cache), '"titles":[]')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     120_000,
   )
