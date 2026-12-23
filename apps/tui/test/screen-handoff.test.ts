@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -70,7 +71,7 @@ describe('the handoff screen', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome(config)
-        const inner = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['noted'] }] })
+        const inner = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['noted'] }] })
         yield* Effect.addFinalizer(() => inner.close)
         const connection = recorded(inner, calls)
 

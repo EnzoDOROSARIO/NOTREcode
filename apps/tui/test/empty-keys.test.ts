@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import activityScreen from '@notrecode/activity/tui/activity'
-import { localConnection } from '@notrecode/sdk'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'
@@ -12,6 +12,7 @@ import { view } from '../src/app/view.ts'
 import { makeInputDecoder } from '../src/input/keys.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { charInput, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -30,7 +31,7 @@ interface Call {
 }
 
 /** The connection the TUI really drives, plus the operations it asked for: a refused key must ask for nothing. */
-const recorded = (calls: Ref.Ref<ReadonlyArray<Call>>, connection: ReturnType<typeof localConnection>) => ({
+const recorded = (calls: Ref.Ref<ReadonlyArray<Call>>, connection: Connection) => ({
   ...connection,
   invokeEncoded: (operation: string, input: Schema.Json) =>
     connection.invokeEncoded(operation, input).pipe(Effect.tap(() => Ref.update(calls, all => [...all, { operation, input }]))),
@@ -67,7 +68,7 @@ describe('a key pressed on the goals screen when this installation has no goal',
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
-        const connection = recorded(calls, localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] }))
+        const connection = recorded(calls, yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'] }))
         yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

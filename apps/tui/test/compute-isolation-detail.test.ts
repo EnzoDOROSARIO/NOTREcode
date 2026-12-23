@@ -3,7 +3,6 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { computeGet, computeList, computeProviders, type Machine, operations, type ProviderInfo } from '@notrecode/compute/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -11,6 +10,7 @@ import { Paint } from '../src/render/paint.ts'
 import { view } from '../src/app/view.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -146,7 +146,7 @@ describe('the compute detail', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

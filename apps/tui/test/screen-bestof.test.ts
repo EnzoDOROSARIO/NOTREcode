@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Fiber, Schedule, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 import { RunStates } from '@notrecode/runs/contracts'
@@ -43,8 +44,6 @@ const shows = (seen: Seen, operation: string, text: string) =>
 const resultText = (seen: Seen) => (seen.model.overlay._tag === 'OpResult' ? seen.model.overlay.text : '')
 
 /** The in-process channel this test drives the TUI through. */
-type Local = ReturnType<typeof localConnection>
-
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
@@ -64,7 +63,7 @@ const Attempts = Schema.Struct({ candidates: Schema.Array(Schema.Struct({ state:
 const boot = (size: { readonly columns: number; readonly rows: number }) =>
   Effect.gen(function* () {
     const home = yield* scratchHome(config)
-    const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted })
+    const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal(size)
     const frames = yield* makeFrames
@@ -81,7 +80,7 @@ const boot = (size: { readonly columns: number; readonly rows: number }) =>
  * Waits until every attempt's run reached a terminal state, by asking the same `bestof.compare` the screen's `c` reads:
  * a comparison drawn while a turn still moves would make the frame depend on how fast this machine is.
  */
-const untilSettled = (connection: Local, batch: string): Effect.Effect<void> =>
+const untilSettled = (connection: Connection, batch: string): Effect.Effect<void> =>
   Effect.gen(function* () {
     const settled = (compared: typeof Attempts.Type) => compared.candidates.length > 0 && compared.candidates.every(entry => RunStates.isTerminal(entry.state))
     const compared = yield* connection
@@ -99,7 +98,7 @@ const untilSettled = (connection: Local, batch: string): Effect.Effect<void> =>
 const coordinatorThread = (
   term: Effect.Success<ReturnType<typeof boot>>['term'],
   frames: Effect.Success<ReturnType<typeof boot>>['frames'],
-  connection: Local,
+  connection: Connection,
 ) =>
   Effect.gen(function* () {
     yield* term.type('the parser drops the last line')
@@ -113,7 +112,7 @@ const coordinatorThread = (
   })
 
 /** The batch the screen works on, started through the same operation `notre best-of start` calls. */
-const startBatch = (connection: Local, threadId: string) =>
+const startBatch = (connection: Connection, threadId: string) =>
   Effect.gen(function* () {
     const started = yield* connection
       .invokeEncoded('bestof.start', { threadId, task, count: 2, workspace: 'shared', stagger: { enabled: false } })

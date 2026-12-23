@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Fiber, Layer, type Scope, Schema } from 'effect'
 import { KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64, Base64Url } from 'effect/encoding'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -67,7 +68,7 @@ const Thread = Schema.Struct({ id: Schema.String })
  * is stored as `DROP_KEY`, its public half registered, the secret stored under `DROP_VALUE` (so the plugin seals it to the
  * key that will open it), and three drops sent to the open thread.
  */
-const seeded = (options: { readonly connection: ReturnType<typeof localConnection>; readonly thread: string }) =>
+const seeded = (options: { readonly connection: Connection; readonly thread: string }) =>
   Effect.gen(function* () {
     const { connection, thread } = options
     const me = yield* connection.participant
@@ -104,7 +105,7 @@ const boot = (options: { readonly drop: boolean; readonly columns: number; reado
         },
       },
     })
-    const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
+    const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal({ columns: options.columns, rows: options.rows })
     const frames = yield* makeFrames

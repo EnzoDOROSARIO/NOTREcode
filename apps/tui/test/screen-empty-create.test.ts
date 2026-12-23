@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -45,7 +45,7 @@ describe('the first row of a screen that has none', () => {
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
-        const connection = localConnection({ home, project: null, capabilities: ['memory'] })
+        const connection = yield* bootedConnection({ home, project: null, capabilities: ['memory'] })
         yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
@@ -69,7 +69,7 @@ describe('the first row of a screen that has none', () => {
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
-        const connection = localConnection({ home, project: null })
+        const connection = yield* bootedConnection({ home, project: null })
         yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

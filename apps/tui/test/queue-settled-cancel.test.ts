@@ -3,13 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { type IntegrationEntry, IntegrationNotCancellable, integrationsCancel, integrationsList, isSettled } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -158,7 +158,7 @@ describe('the landing queue screen’s cancel key', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const store = yield* Ref.make<ReadonlyArray<Entry>>(entries)
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -247,7 +247,7 @@ describe('the landing queue screen’s cancel key', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const store = yield* Ref.make<ReadonlyArray<Entry>>(entries)
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

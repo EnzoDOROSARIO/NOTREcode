@@ -3,7 +3,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { localConnection } from '@notrecode/sdk'
 import { Clock, Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 // The contracts module the runtime loads through `@notrecode/activity`: this app does not depend on the package itself.
@@ -12,6 +11,7 @@ import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -110,7 +110,7 @@ describe('the activity level result beside an unreadable kind', () => {
       Effect.gen(function* () {
         const entries = yield* Ref.make<ReadonlyArray<Seed>>([])
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

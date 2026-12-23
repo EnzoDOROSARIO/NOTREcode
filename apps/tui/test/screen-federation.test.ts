@@ -3,10 +3,10 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { capabilitiesList, capabilitiesRevoke, type HeldCapability, type IssuedShare, sharesList } from '@notrecode/federation/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -112,7 +112,7 @@ describe('the federation screen', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const shares = yield* Ref.make<ReadonlyArray<IssuedShare>>(issued)
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

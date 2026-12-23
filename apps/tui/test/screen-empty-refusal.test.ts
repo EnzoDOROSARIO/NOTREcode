@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { skillsPlugin } from '@notrecode/skills'
 import { Effect, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -49,7 +49,7 @@ describe('a key pressed on a screen that holds nothing', () => {
         const otherHarnesses = path.join(home, 'harness-home')
         // The built-in skills plugin always lists the shipped pack, so an empty screen needs the plugin over empty
         // folders: the installation's own and the other harnesses', all under this scratch home.
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -82,7 +82,7 @@ describe('a key pressed on a screen that holds nothing', () => {
         // No setting changed: the screen lists the one row it shows when everything is at its default.
         const home = yield* scratchHome({})
         // `config: true` is what `notre tui` boots: the settings registry plugin, last, over every other built-in.
-        const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], config: true })
+        const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], config: true })
         yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

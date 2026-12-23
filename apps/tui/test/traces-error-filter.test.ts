@@ -3,13 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type TraceDetail, type TraceSummary, tracesGet, tracesList } from '@notrecode/tracing/contracts'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { Paint } from '../src/render/paint.ts'
 import { view } from '../src/app/view.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -171,7 +171,7 @@ describe('the traces screen’s error filter', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -274,7 +274,7 @@ describe('the traces screen’s error filter', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const healthy: ReadonlyArray<TraceSummary> = Array.from({ length: 50 }, (_, index) => cleanRead(index))
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

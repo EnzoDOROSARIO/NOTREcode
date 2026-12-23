@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Workspace, workspaceOperations, workspacesDiff, workspacesList, workspacesRemove, workspacesStatus } from '@notrecode/workspace/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { callsUntil, frameMatching, localConnection, makeFrames, makeTestTerminal, runTui, scratchHome, type Seen } from '@notrecode/cli-plugin/testing/tui'
+import { callsUntil, frameMatching, bootedConnection, makeFrames, makeTestTerminal, runTui, scratchHome, type Seen } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Workspaces screen (`plans/work/ui-parity.md` T1.2): every thread workspace from `workspaces.list`, Tab between projects,
@@ -111,7 +111,7 @@ describe('the workspaces screen', () => {
         // The screen stands in for the queue's rows and the workspace records: the built-in entry (and the `workspace`
         // and `tools` it requires) stays off here, or the generation is rejected for a second implementation.
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, 'integration-queue': { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

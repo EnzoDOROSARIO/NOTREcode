@@ -10,7 +10,7 @@ import {
   type Seen,
   atScratch,
   frameMatching,
-  localConnection,
+  bootedConnection,
   type Connection,
 } from '@notrecode/cli-plugin/testing/tui'
 
@@ -100,7 +100,7 @@ describe('the workstream screen', () => {
       Effect.gen(function* () {
         const dirs = yield* seed
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
-        const inner = localConnection({ home: dirs.home, project: dirs.root, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['noted'] }] })
+        const inner = yield* bootedConnection({ home: dirs.home, project: dirs.root, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['noted'] }] })
         yield* Effect.addFinalizer(() => inner.close)
         const connection = recorded(inner, calls)
 

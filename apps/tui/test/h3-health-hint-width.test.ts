@@ -4,10 +4,10 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type HealthEntry, healthList } from '@notrecode/health/contracts'
 import healthScreen from '@notrecode/health/tui/health'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -94,7 +94,7 @@ live(
   () =>
     Effect.gen(function* () {
       const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-      const connection = localConnection({
+      const connection = yield* bootedConnection({
         home,
         project: null,
         capabilities: ['models', 'agent-loop'],

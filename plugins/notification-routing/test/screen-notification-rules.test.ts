@@ -9,7 +9,7 @@ import {
   scratchHome,
   type Seen,
   frameMatching,
-  localConnection,
+  bootedConnection,
   type Connection,
 } from '@notrecode/cli-plugin/testing/tui'
 
@@ -58,7 +58,7 @@ const drive = (size: { readonly columns: number; readonly rows: number }) =>
   Effect.gen(function* () {
     const calls = yield* Ref.make<ReadonlyArray<Call>>([])
     const home = yield* scratchHome(config)
-    const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
+    const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal(size)
     const frames = yield* makeFrames

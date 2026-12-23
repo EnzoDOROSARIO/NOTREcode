@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { watchtowerPlugin } from '@notrecode/watchtower'
 import { Clock, Effect, Fiber, FileSystem, Layer, Path, Ref, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -12,6 +12,7 @@ import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
 import type { Commit } from '../../../plugins/watchtower/src/contracts.ts'
 import { type Snapshot, makeStore, migrations } from '../../../plugins/watchtower/src/store.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -166,7 +167,7 @@ describe('the watchtower screen', () => {
 
         const calls = yield* Ref.make<ReadonlyArray<string>>([])
         const connection = recorded(
-          localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], plugins: [watchtowerPlugin({ sources })] }),
+          yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], plugins: [watchtowerPlugin({ sources })] }),
           calls,
         )
         yield* Effect.addFinalizer(() => connection.close)

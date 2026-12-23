@@ -3,10 +3,10 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -168,7 +168,7 @@ describe('the landing queue screen', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

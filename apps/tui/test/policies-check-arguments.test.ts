@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { Paint } from '../src/render/paint.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -96,7 +97,7 @@ describe('the policies dry run with arguments', () => {
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome(config)
-        const inner = localConnection({ home, project: null })
+        const inner = yield* bootedConnection({ home, project: null })
         yield* Effect.addFinalizer(() => inner.close)
         const connection = recorded(inner, calls)
 

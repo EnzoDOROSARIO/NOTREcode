@@ -2,11 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { codeIntelPlugin } from '@notrecode/code-intel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching, settledFrame } from './screen-frames.ts'
 
@@ -87,7 +87,7 @@ describe('the problems screen', () => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-problems-' })
         yield* fs.makeDirectory(path.join(root, 'src', 'lib'), { recursive: true })
 
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -176,7 +176,7 @@ describe('the problems screen', () => {
         yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
 
         // Its one write comes back clean, so the screen has a file and nothing to report in it.
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

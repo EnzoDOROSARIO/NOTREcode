@@ -3,13 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type DecisionEntry, decisionsRecent } from '@notrecode/decisions/contracts'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -116,7 +116,7 @@ describe('the decisions screen’s details page', () => {
         // The ring's own plugin stays out: the fixture answers `decisions.recent`, so the verdicts stay the ones written
         // above rather than whatever this machine's guards refused while the test ran.
         const home = yield* scratchHome({ plugins: { builtin: { decisions: { enabled: false }, inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { type KindReport, type Leftover, leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, callsUntil, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, callsUntil, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Leftovers screen: the plugin's own `tui/leftovers` module, opened through `/leftovers` in the real TUI loop, over a
@@ -99,7 +99,7 @@ describe('the leftovers screen', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const items = yield* Ref.make<ReadonlyArray<Leftover>>(leftovers)
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

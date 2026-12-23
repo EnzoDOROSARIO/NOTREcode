@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { Slash } from '../src/app/slash.ts'
 import { Update } from '../src/app/update.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -121,7 +121,7 @@ describe('slash commands plugins contribute', () => {
         const home = yield* scratchHome({})
         // Every built-in a default installation boots. Outside a project checkpoints contributes no `/rewind`: the fixture test
         // above and apps/cli/test/composer-commands-terminal.test.ts (a project) cover it.
-        const connection = localConnection({ home, project: null, scripted: [{ text: ['noted'] }] })
+        const connection = yield* bootedConnection({ home, project: null, scripted: [{ text: ['noted'] }] })
         yield* Effect.addFinalizer(() => connection.close)
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const frames = yield* makeFrames

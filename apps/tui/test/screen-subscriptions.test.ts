@@ -2,11 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { threadsMute, threadsSubscriptions, threadsUnsubscribe } from '@notrecode/thread-notify/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -148,7 +149,7 @@ describe('the subscriptions screen', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const rows = yield* Ref.make<Rows>({ muted: [], stopped: [] })
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

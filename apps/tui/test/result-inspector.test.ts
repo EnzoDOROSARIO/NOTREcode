@@ -4,7 +4,6 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
-import { localConnection } from '@notrecode/sdk'
 import { processOperations, type Process, processesList, processesLogs } from '@notrecode/processes/contracts'
 import { workspaceOperations, type Workspace, workspacesDiff, workspacesList } from '@notrecode/workspace/contracts'
 import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
@@ -17,6 +16,7 @@ import { darkTheme, monoTheme } from '../src/app/theme.ts'
 import { type Frame, view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -230,7 +230,7 @@ describe('the result inspector', () => {
         const logs = yield* Ref.make(0)
         const expected = ['diff against main', patch].join('\n')
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -352,7 +352,7 @@ describe('the result inspector', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const logs = yield* Ref.make(0)
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

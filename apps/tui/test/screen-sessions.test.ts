@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { sessionsPlugin } from '../../../plugins/sessions/src/plugin.ts'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 import { contributedScreens } from '../src/app/screens.gen.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -68,7 +68,7 @@ describe('the sessions screen', () => {
         yield* writeFixtureHome(sessionsHome)
 
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: [],

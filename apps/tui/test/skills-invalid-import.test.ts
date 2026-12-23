@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { skillsPlugin } from '@notrecode/skills'
 import { Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -79,7 +80,7 @@ describe('the skills screen on an invalid candidate', () => {
         )
 
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, skills: { enabled: false } } } })
-        const inner = localConnection({
+        const inner = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -188,7 +189,7 @@ describe('the skills screen on a valid candidate', () => {
         )
 
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, skills: { enabled: false } } } })
-        const inner = localConnection({
+        const inner = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The `/sharing` screen (`plugins/plugin-manager/src/tui/sharing.ts`) over the real plugin manager on a scratch home that
@@ -30,7 +30,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const drive = (size: { readonly columns: number; readonly rows: number }) =>
   Effect.gen(function* () {
     const home = yield* scratchHome({})
-    const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
+    const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal(size)
     const frames = yield* makeFrames

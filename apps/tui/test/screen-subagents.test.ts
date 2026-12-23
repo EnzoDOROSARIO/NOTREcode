@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Fiber, Schema, type Scope, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 import { RunStates } from '@notrecode/runs/contracts'
@@ -79,7 +80,7 @@ const decodeLifecycle = Schema.decodeUnknownEffect(RunLifecycle)
  * The one child of the coordinator once its run settled: `runs.watch` on the child's run is the readiness signal, then
  * `agent.children` — the same read the screen makes — answers its row.
  */
-const childSettled = (connection: ReturnType<typeof localConnection>, input: { readonly threadId: string; readonly runId: string }) =>
+const childSettled = (connection: Connection, input: { readonly threadId: string; readonly runId: string }) =>
   Effect.gen(function* () {
     yield* connection.streamEncoded('runs.watch', { runId: input.runId }).pipe(
       Stream.mapEffect(event => decodeLifecycle(event)),
@@ -94,7 +95,7 @@ const childSettled = (connection: ReturnType<typeof localConnection>, input: { r
   })
 
 /** The one thread the composer's first message created. */
-const listedThread = (connection: ReturnType<typeof localConnection>) =>
+const listedThread = (connection: Connection) =>
   Effect.gen(function* () {
     // SAFETY: `threads.list` answers `{ threads: Thread[] }`; this test reads the one id it created.
     const listed = (yield* connection.invokeEncoded('threads.list', {})) as { readonly threads: ReadonlyArray<{ readonly id: string }> }
@@ -108,7 +109,7 @@ describe('the subagents screen', () => {
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

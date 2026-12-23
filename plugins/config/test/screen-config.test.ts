@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Config screen (channel parity 5, the TUI half): what this installation changed away from the defaults, one row per
@@ -33,7 +33,7 @@ const start = (config: typeof changed) =>
   Effect.gen(function* () {
     const home = yield* scratchHome(config)
     // `config: true` is what `notre tui` boots: the settings registry plugin, last, over every other built-in.
-    const connection = localConnection({
+    const connection = yield* bootedConnection({
       home,
       project: null,
       capabilities: ['models', 'agent-loop'],

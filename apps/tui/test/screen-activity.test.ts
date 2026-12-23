@@ -3,12 +3,13 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { Clock, Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 // The contracts module the runtime loads through `@notrecode/activity`: this app does not depend on the package itself.
 import { type ActivityEntry, activityScan } from '../../../plugins/activity/src/contracts.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -104,7 +105,7 @@ describe('the activity screen', () => {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const entries = yield* Ref.make<ReadonlyArray<Seed>>([])
         const home = yield* scratchHome(config)
-        const inner = localConnection({
+        const inner = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

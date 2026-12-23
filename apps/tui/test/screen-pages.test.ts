@@ -3,10 +3,10 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type ShareLink, shareLinksList, shareLinksReset, shareLinksRevoke } from '@notrecode/share-links/contracts'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, type Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -95,7 +95,7 @@ const boot = (size: { readonly columns: number; readonly rows: number }) =>
     const calls = yield* Ref.make<ReadonlyArray<Call>>([])
     const listed = yield* Ref.make<ReadonlyArray<ShareLink>>([page({ id: 'sl_1' }), page({ id: 'sl_2', scope: { kind: 'range', fromSeq: 2, toSeq: 4 } })])
     const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-    const connection = localConnection({
+    const connection = yield* bootedConnection({
       home,
       project: null,
       capabilities: ['models', 'agent-loop'],

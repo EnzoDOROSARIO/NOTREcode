@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
@@ -9,6 +8,7 @@ import { HttpClient, HttpClientResponse } from 'effect/http'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching, settledFrame } from './screen-frames.ts'
 
@@ -195,7 +195,7 @@ describe('the pull requests screen', () => {
         const { root, jj } = yield* initRepo
         const forge = stubForge()
         const home = yield* scratchHome(config)
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
@@ -284,7 +284,7 @@ describe('the pull requests screen', () => {
         const { root } = yield* initRepo
         const home = yield* scratchHome(config)
         // No `pullRequests`: publishing is off, exactly as a fresh installation has it.
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],

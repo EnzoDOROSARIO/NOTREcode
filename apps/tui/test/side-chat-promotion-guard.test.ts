@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@notrecode/sdk'
+import { type Connection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, type Scope, type Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { sideChatAskExtension } from '../../../plugins/side-chat/src/contracts.ts'
 import sideChatScreen from '../../../plugins/side-chat/src/tui/side-chat.ts'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -175,7 +176,7 @@ describe('the side chat screen copies only an answer', () => {
         const home = yield* scratchHome(config)
         const calls = yield* Ref.make<ReadonlyArray<string>>([])
         const connection = recorded(
-          localConnection({
+          yield* bootedConnection({
             home,
             project: null,
             capabilities: ['models', 'agent-loop'],

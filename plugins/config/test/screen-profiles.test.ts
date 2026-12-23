@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, type Scope, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Profiles screen (`profiles.tui` from `@notrecode/config`): the palette's way into the same read `notre profile list`
@@ -40,7 +40,7 @@ describe('the profiles screen', () => {
           }),
         )
         // `config: true` is what a full local client boots (the TUI): `profiles.*` and the settings registry.
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           config: true,

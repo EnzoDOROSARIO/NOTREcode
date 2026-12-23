@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Process, processOperations, processesList, processesLogs, processesRestart, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, callsUntil, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, callsUntil, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Processes screen (`plans/work/ui-parity.md` T1.3): the long-running commands this installation started, grouped by
@@ -117,7 +117,7 @@ describe('the processes screen', () => {
         const reads = yield* Ref.make(0)
         const statuses = yield* Ref.make<Statuses>({ web: 'running', migrate: 'stopped' })
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
-        const connection = localConnection({
+        const connection = yield* bootedConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
