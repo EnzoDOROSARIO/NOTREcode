@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "file": "apps/tui/test/screen-pairing.test.ts",
+      "name": "the pairing screen > lists the joiners waiting and the methods that can mint one, and allows or denies a picked request after a second press",
+      "owner": "l-scene-rest",
+      "since": "2026-12-23",
+      "reason": "the TUI is not connected within the 10 s its first frame wait allows: red in 5 of 5 runs of main 3433e87e0f0b on cachyos at load 15-19, and in 1 of 5 runs of a line on top of it at a similar load, so load alone is not shown to be the cause. Where the time goes is being measured; the wait is not raised and the assertions stay",
+      "issue": "plans/17-verification-debt.md Q22"
+    },
+    {
       "file": "apps/web/test/composer-keyboard.system.test.ts",
       "name": null,
       "owner": "web-ux lead",
