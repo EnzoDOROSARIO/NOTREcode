@@ -514,7 +514,9 @@ step, then a base/line pair per falsifiable case), driven by `test/static-diff.t
 
 **Who writes the record.** `landq.sh base-status` (`main-check.ts --static-only`), which the consumer starts when main's
 tip has no record, is its only writer; main-check itself runs the units, the test map and the known reds, so a fresh tip
-never waits for a unit run to get its record. It runs the gate's own six commands on main's tip in its own worktree
+never waits for a unit run to get its record. A landing gate goes first: while one holds that lander nothing starts and
+the consumer looks again every 60 s, and one that starts ends the steps within seconds (`give-way.sh`, the rule the
+deferred system files follow); the next start takes main's newest tip. It runs the gate's own six commands on main's tip in its own worktree
 (`tooling/land-queue/static-steps.ts`, in parallel and below a gate's test steps), lists their findings with
 `static-diff-main.ts --findings` (one `step<TAB>path<TAB>rule<TAB>message` line each) and writes them three places: the
 queue state's record for the hold (`base-status-main.ts write --source main-check --diagnostics`, on the queue host) and

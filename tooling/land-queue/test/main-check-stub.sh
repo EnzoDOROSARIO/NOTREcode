@@ -28,6 +28,13 @@ if (process.env.STUB_STATIC_INTERRUPT === '1') {
   console.error('static-steps: interrupted (fmt 137: timed out, killed or never started)')
   process.exit(75)
 }
+// STUB_STATIC_HOLD=<path>: the steps say they started, then run (60 s at most) until something ends them.
+const hold = process.env.STUB_STATIC_HOLD
+if (hold) {
+  fs.writeFileSync(`${hold}.tmp`, String(process.pid))
+  fs.renameSync(`${hold}.tmp`, `${hold}.pid`)
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000)
+}
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(diagnostics ?? `${out}/static-diagnostics`, 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n')
 console.log('static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)')
@@ -50,6 +57,7 @@ fs.writeFileSync(out + '/results.json', '{}')
 if (process.env.FAKE_SHARD_SECONDS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SHARD_SECONDS) * 1000)
 process.exitCode = Number(process.env.FAKE_SHARD_RC ?? 0)
 JS
+cp "$SETUPDIR/land-git.sh" "$SETUPDIR/give-way.sh" "$T/src/tooling/land-queue/"
 git -C "$T/src" add -A && git -C "$T/src" commit -q -m one && git -C "$T/src" push -q "$T/origin.git" main
 MAIN=$(git -C "$T/src" rev-parse HEAD)
 git init -q --bare "$T/push.git" && git -C "$T/push.git" remote add origin "$T/origin.git"
@@ -128,6 +136,12 @@ LANDER_KNOWN_REDS=$L/known-reds.txt
 LANDER_PATH=$L/bin
 LANDER_WT=$L/never
 LANDER_MAIN_WT=$L/never-main
+LANDER_GATES=$L/gates
+LANDER_GATE_LOGS=$L/gate-logs
+LANDER_FLAKES=$L/flakes.txt
+LANDER_GATES_FILE=$L/gates.jsonl
+LANDER_SHARD_HOSTS=$L/hosts.tsv
+SHARD_LAND_LOCK=$L/lock
 EOF
 cat >"$L/bin/ssh" <<EOF
 #!/usr/bin/env bash
@@ -231,6 +245,20 @@ static3
 check "a lock whose holder is gone is cleared and the sha gets its record" '[ -s "$MCD/base-status-$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
 advance killed; export STUB_STATIC_INTERRUPT=1; static3; unset STUB_STATIC_INTERRUPT
 check "an interrupted static run writes no record anywhere and drops its lock" 'grep -q "no base-status record" "$T/out3" && [ ! -e "$MCD/base-status-$NEW.json" ] && [ ! -e "$L/base-status/$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+# The steps were load beside every gate after each push (2026-12-23): a gate goes first, before and during the run.
+mkdir -p "$L/lock"; sleep 120 & gate=$!; echo "$gate" >"$L/lock/pid"
+advance gated; rm -f "$T/calls3"; static3
+check "a gate on the lander: the static-only run starts nothing, says so and asks for the next look soon" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "base-status ${NEW:0:12}: a landing gate runs on lander" "$T/out3" && ! grep -q static-steps "$T/calls3" && [ -e "$MCD/.static-waiting" ] && [ ! -e "$MCD/base-status-$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+kill "$gate"; wait "$gate" 2>/dev/null
+(export STUB_STATIC_HOLD="$T/steps"; static3) & held=$!
+for _ in $(seq 300); do [ -e "$T/steps.pid" ] && break; sleep 0.1; done
+check "no gate any more: the steps run and nothing waits" '[ -e "$T/steps.pid" ] && [ ! -e "$MCD/.static-waiting" ]'
+sleep 120 & gate=$!; echo "$gate" >"$L/lock/pid"
+wait "$held"
+check "a gate that starts ends the running steps, with no record and the gate untouched" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "ended for a landing gate that started" "$T/out3" && ! kill -0 "$(cat "$T/steps.pid")" 2>/dev/null && kill -0 "$gate" && [ -e "$MCD/.static-waiting" ] && [ ! -e "$MCD/base-status-$NEW.json" ] && [ ! -e "$L/base-status/$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+kill "$gate"; wait "$gate" 2>/dev/null
+SKIPPED=$NEW; advance ungated; static3
+check "once the gate is gone the next start records main's newest tip only" '[ -s "$MCD/base-status-$NEW.json" ] && [ ! -e "$MCD/base-status-$SKIPPED.json" ] && [ ! -e "$MCD/.static-waiting" ]'
 # Tonight's case (53bb474e): main-check took the tip first and the record waited for its unit run. Now the record is
 # written while main-check is still in its units.
 advance busy; rm -f "$T/hold.started" "$T/hold.release"

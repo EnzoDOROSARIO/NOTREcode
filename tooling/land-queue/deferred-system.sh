@@ -23,37 +23,19 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$out" ] && [ -n "$owner" ] && [ $# -gt 0 ] || { echo "usage: deferred-system.sh --out <dir> --owner <pid> <system test file>..." >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-rm -rf "$out/run"; mkdir -p "$out/run" "$out/logs" || exit 1
+mkdir -p "$out/logs" || exit 1
 find "$out/logs" -type f -mtime +7 -exec rm -f {} + 2>/dev/null
-# The gate's own process functions and host settings (stop_steps, proc_start, lander, TMPDIR), on this run's folders.
-export LAND_SOURCE_ONLY=1 LAND_W=$PWD LAND_G=$out/run LAND_STOP_GRACE=${LAND_STOP_GRACE:-5}
-. "$here/land-git.sh"
+. "$here/give-way.sh"
+give_way_from "$out" || exit 1
 say() { local IFS=$'\t'; echo "DEFERRED	$*"; }
-halt() { # halt → why this run must stop now, or nothing
-  if kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then echo gate; elif ! kill -0 "$owner" 2>/dev/null; then echo owner; fi
-}
 sweep() { # a server whose test died is reparented and stays: ended here, by the gates' own rule
   local p; for p in $(node "$here/orphan-sweep.ts" --root "$PWD" --budget-seconds 0 --pids 2>/dev/null); do
     kill -TERM -- "-$p" 2>/dev/null || kill -TERM -- "$p" 2>/dev/null
   done
 }
 run_file() { # run_file <file> <log> → RC: vitest's, 124 past the cap; WHY when interrupted
-  local t0=$SECONDS pid
-  WHY="" RC=0
-  set -m
-  pnpm exec vitest run --project system --maxWorkers=1 "$1" >"$2" 2>&1 </dev/null &
-  pid=$!
-  set +m
-  printf '%s\n%s\n' "$pid" "$(proc_start "$pid")" >"$LAND_G/file.pid"
-  while kill -0 "$pid" 2>/dev/null; do
-    WHY=$(halt)
-    [ -z "$WHY" ] && [ $((SECONDS - t0)) -ge "$cap" ] && RC=124
-    [ -n "$WHY$([ "$RC" = 0 ] || echo cap)" ] && { stop_steps; break; }
-    sleep 1
-  done
-  wait "$pid" 2>/dev/null; local ended=$?
-  [ "$RC" = 124 ] || RC=$ended
-  rm -f "$LAND_G/file.pid"; sweep
+  run_giving_way "$cap" pnpm exec vitest run --project system --maxWorkers=1 "$1" >"$2" 2>&1
+  sweep
 }
 started=$SECONDS
 for file in "$@"; do

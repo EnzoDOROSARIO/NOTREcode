@@ -26,7 +26,8 @@ import { type DeferredList, SystemDeferred } from './system-deferred.ts'
  * The lander's clone, test map, known reds and PATH come from its lander.conf.
  *
  * `--static-only` (`landq.sh base-status`, started by the consumer when main's tip has no base-status record): the
- * static steps alone on main's tip, niced, in `<main_check_wt>-static` beside any gate, and that sha's record. It is the
+ * static steps alone on main's tip, niced, in `<main_check_wt>-static`, and that sha's record. A landing gate on the
+ * lander goes first: none of it starts beside one, and one that starts ends it within seconds (give-way.sh). It is the
  * record's only writer: main-check runs the units, the test map and the known reds, never the static steps, so a fresh
  * tip gets its record without waiting for the unit run. Two starts take turns on `main-check/.static-lock` (a holder
  * whose pid is gone is cleared). A run that is interrupted, times out or fails on the host writes no record. Main moving
@@ -266,7 +267,10 @@ const program = Effect.gen(function* () {
       `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json" "$O/coverage.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
       `pnpm install --frozen-lockfile --prefer-offline ${input.install ?? ''} >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
     ]
-    const staticStepsLine = `node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1`
+    const landLock = `"\${SHARD_LAND_LOCK:-/tmp/land-git.lock}"`
+    /** Prints GATE while a landing gate holds this lander. */
+    const gateProbe = `kill -0 "$(cat ${landLock}/pid 2>/dev/null)" 2>/dev/null && printf 'GATE\\n'`
+    const staticStepsLine = `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} bash tooling/land-queue/give-way.sh --out "$O" --owner "$PPID" --lock ${landLock} -- node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1`
 
     // last-sha is written only once a record is installed: its age bounds how long shard-unit waits for idle hosts.
     const recordAge = Effect.gen(function* () {
@@ -476,14 +480,24 @@ const program = Effect.gen(function* () {
       Effect.map(listed => listed.stdout.split('\n')[0]?.split('\t')[0]?.trim() ?? ''),
     )
 
+    /**
+     * The static steps give way to the gates like the deferred system files: none starts while a gate holds the lander's
+     * lock, and one that takes it ends them within seconds. `.static-waiting` asks the consumer for the next look soon.
+     */
+    const staticWaiting = path.join(outDir, '.static-waiting')
     const staticRun = Effect.gen(function* () {
       const staticLock = path.join(outDir, '.static-lock')
       if (!(yield* take(staticLock))) {
         yield* Console.log(`base-status: another static-only run holds ${staticLock}`)
         return 0
       }
+      const waits = (sha: string, why: string) =>
+        fs
+          .writeFileString(staticWaiting, '')
+          .pipe(Effect.andThen(Console.log(`base-status ${sha.slice(0, 12)}: ${why} on ${lander}; main's newest tip runs once no gate does`)), Effect.as(0))
       return yield* Effect.gen(function* () {
         for (const pass of [1, 2, 3]) {
+          yield* fs.remove(staticWaiting, { force: true })
           const sha = yield* mainTip
           if (sha === '') {
             yield* Console.log(`base-status: ls-remote origin main failed in ${repo}; no record, the next tick retries`)
@@ -493,11 +507,22 @@ const program = Effect.gen(function* () {
             yield* Console.log(`base-status ${sha.slice(0, 12)}: the record is already written`)
             return 0
           }
+          if ((yield* onLander(gateProbe)).stdout.includes('GATE')) return yield* waits(sha, 'a landing gate runs')
           yield* Console.log(`=== ${stamp(yield* Clock.currentTimeMillis)} base-status ${sha} (static steps only, pass ${String(pass)})`)
           const from = `${mout}-static`
-          const ran = yield* onLander([...prepareScript({ sha, w: `${mwt}-static`, o: from }), staticStepsLine, `echo rc=$? >"$O/remote.rc"`].join('\n'))
+          const ran = yield* onLander(
+            [
+              ...prepareScript({ sha, w: `${mwt}-static`, o: from }),
+              staticStepsLine,
+              `echo rc=$? >"$O/remote.rc"`,
+              // Exit 75 is also the steps' own "interrupted": only this line says a gate ended them.
+              `grep -q '^give-way: ended for gate' "$O/static.log" && rm -f "$O/static-diagnostics" && echo GATE`,
+              ':',
+            ].join('\n'),
+          )
           if (ran.stdout !== '') yield* Console.log(trimTrailingNewlines(ran.stdout))
           if (ran.stderr !== '') yield* Console.error(trimTrailingNewlines(ran.stderr))
+          if (/^GATE$/mu.test(ran.stdout)) return yield* waits(sha, 'ended for a landing gate that started')
           yield* fetchStatic({ sha, from })
           yield* publishDiagnostics(sha)
           yield* cleanup
@@ -548,7 +573,7 @@ const program = Effect.gen(function* () {
         host,
         [
           `S=\${LANDER_KNOWN_REDS%/*}/system-deferred; printf 'WT\\t%s\\n' "$LANDER_WT"`,
-          `kill -0 "$(cat "\${SHARD_LAND_LOCK:-/tmp/land-git.lock}/pid" 2>/dev/null)" 2>/dev/null && printf 'GATE\\n'`,
+          gateProbe,
           `ls "$S" 2>/dev/null | grep -E '^[0-9a-f]{40}$' | while read -r n; do printf 'LIST\\t%s\\n' "$n"; cat "$S/$n"; done`,
           `printf 'READ\\n'`,
         ].join('\n'),
@@ -632,7 +657,7 @@ const program = Effect.gen(function* () {
           `rm -f ${QueueConfRules.quote(`${o}/remote.rc`)}; trap ${QueueConfRules.quote(`cat ${QueueConfRules.quote(`${o}/remote.rc`)} 2>/dev/null`)} EXIT`,
           // Linux file systems without clones would copy 2 GB of packages into this worktree.
           ...prepareScript({ sha: tip, w, o, install: '$([ "$(uname)" = Linux ] && echo --package-import-method=hardlink)' }),
-          `LANDER_CONFIG=${QueueConfRules.quote(free.host.config)} nice -n 15 bash tooling/land-queue/deferred-system.sh --out "$O" --owner "$PPID" --lock "\${SHARD_LAND_LOCK:-/tmp/land-git.lock}" ${files.map(QueueConfRules.quote).join(' ')}`,
+          `LANDER_CONFIG=${QueueConfRules.quote(free.host.config)} nice -n 15 bash tooling/land-queue/deferred-system.sh --out "$O" --owner "$PPID" --lock ${landLock} ${files.map(QueueConfRules.quote).join(' ')}`,
           `:`,
         ].join('\n'),
       )

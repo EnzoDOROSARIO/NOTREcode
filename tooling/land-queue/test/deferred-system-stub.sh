@@ -14,7 +14,7 @@ export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_C
 REAL_NODE=$(command -v node)
 git init -q --bare "$T/origin.git"; git init -q -b main "$T/src"
 mkdir -p "$T/src/tooling/land-queue" "$T/src/s" "$T/bin" "$T/behave" "$T/fleet/main-system"
-cp "$Q/land-git.sh" "$Q/deferred-system.sh" "$Q/orphan-sweep.ts" "$T/src/tooling/land-queue/"
+cp "$Q/land-git.sh" "$Q/deferred-system.sh" "$Q/give-way.sh" "$Q/orphan-sweep.ts" "$T/src/tooling/land-queue/"
 for f in green red flaky slow other later; do : >"$T/src/s/$f.system.test.ts"; done
 commit() { git -C "$T/src" add -A; git -C "$T/src" commit -q --allow-empty -m "$1"; git -C "$T/src" rev-parse HEAD; }
 push() { git -C "$T/src" push -q "$T/origin.git" main; }

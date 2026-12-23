@@ -91,7 +91,7 @@ export class MainCheckRules {
 export class BaseStatusRules {
   /**
    * The static-only base-status run (`landq.sh base-status`, 2026-12-22): due when main's tip has no record; one start
-   * per tip every `retry` seconds. The run itself takes the sha's claim, so a main-check already on that sha (or an
+   * per tip every `retry` seconds, or every `look` seconds while it waits for a lander with no gate. The run itself takes the sha's claim, so a main-check already on that sha (or an
    * earlier start still going) makes it end at once: one writer per sha.
    */
   static due(input: {
@@ -100,10 +100,13 @@ export class BaseStatusRules {
     readonly last: { readonly sha: string; readonly at: number }
     readonly now: number
     readonly retry: number
+    /** The last run left `.static-waiting`: a gate held the lander, so nothing is wrong and the next look comes soon. */
+    readonly waiting: boolean
+    readonly look: number
   }) {
     if (input.sha === '' || input.recorded) return false
 
-    return input.last.sha !== input.sha || input.now - input.last.at >= input.retry
+    return input.last.sha !== input.sha || input.now - input.last.at >= (input.waiting ? input.look : input.retry)
   }
 }
 
@@ -959,7 +962,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const names = yield* fs.readDirectory(path.join(config.fleet, 'main-check')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     const recorded = names.some(name => name.startsWith(`base-status-${sha}`) && name.endsWith('.json'))
     const now = yield* seconds
-    if (!BaseStatusRules.due({ sha, recorded, last: yield* Ref.get(lastBaseStatus), now, retry: 900 })) return
+    if (!BaseStatusRules.due({ sha, recorded, last: yield* Ref.get(lastBaseStatus), now, retry: 900, waiting: names.includes('.static-waiting'), look: 60 }))
+      return
     yield* Ref.set(lastBaseStatus, { sha, at: now })
     yield* background(`bash ${quoted(config.launcher.value)} base-status`, 'base-status.log')
   }).pipe(Effect.ignore)

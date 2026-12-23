@@ -151,14 +151,22 @@ describe('fleet launcher config', () => {
     assert.deepStrictEqual([due(0, 1000, 300), due(1000, 1299, 300), due(1000, 1300, 300), due(0, 1000, 300, 'off')], [true, false, true, false])
   })
 
-  it("starts the static-only base-status run when main's tip has no record, once per tip every retry", () => {
-    const due = (input: { readonly sha?: string; readonly recorded?: boolean; readonly last?: { sha: string; at: number }; readonly now?: number }) =>
+  it("starts the static-only base-status run when main's tip has no record, once per tip every retry, sooner while a gate holds it up", () => {
+    const due = (input: {
+      readonly sha?: string
+      readonly recorded?: boolean
+      readonly last?: { sha: string; at: number }
+      readonly now?: number
+      readonly waiting?: boolean
+    }) =>
       BaseStatusRules.due({
         sha: input.sha ?? 'abc',
         recorded: input.recorded ?? false,
         last: input.last ?? { sha: '', at: 0 },
         now: input.now ?? 1000,
         retry: 900,
+        waiting: input.waiting ?? false,
+        look: 60,
       })
     assert.deepStrictEqual(
       [
@@ -168,8 +176,10 @@ describe('fleet launcher config', () => {
         due({ last: { sha: 'abc', at: 500 } }),
         due({ last: { sha: 'abc', at: 100 } }),
         due({ last: { sha: 'old', at: 999 } }),
+        due({ waiting: true, last: { sha: 'abc', at: 941 } }),
+        due({ waiting: true, last: { sha: 'abc', at: 940 } }),
       ],
-      [true, false, false, false, true, true],
+      [true, false, false, false, true, true, false, true],
     )
   })
 
