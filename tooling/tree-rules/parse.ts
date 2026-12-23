@@ -1,4 +1,11 @@
-import { parseSync, type ParseResult } from 'oxc-parser'
+import { parseSync, type ParseResult, type ParserOptions, rawTransferSupported } from 'oxc-parser'
+
+/**
+ * The syntax tree is read from the parser's own memory instead of a JSON text: turning that text into objects was about
+ * half of what reading the repository cost. The parser calls the option experimental and has it on 64-bit Node only;
+ * without it the same tree comes as JSON. Its declared options leave this one out, so it is named here.
+ */
+const options: ParserOptions & { readonly experimentalRawTransfer: boolean } = { experimentalRawTransfer: rawTransferSupported() }
 
 let last: { readonly path: string; readonly text: string; readonly parsed: ParseResult } | undefined
 
@@ -8,7 +15,7 @@ let last: { readonly path: string; readonly text: string; readonly parsed: Parse
  */
 export const parseOnce = (path: string, text: string): ParseResult => {
   if (last !== undefined && last.path === path && last.text === text) return last.parsed
-  const parsed = parseSync(path, text)
+  const parsed = parseSync(path, text, options)
   last = { path, text, parsed }
   return parsed
 }
