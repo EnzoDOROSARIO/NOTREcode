@@ -187,6 +187,8 @@ export interface WebBoot {
   readonly clearApprovalsChoice: (home: string) => WebEffect<string>
   readonly runPageCommand: (options: { readonly page: Page; readonly command: string; readonly input?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly openPanel: (options: { readonly page: Page; readonly kind: string; readonly params?: Schema.Json }) => WebEffect<SeamToolResult>
+  /** Picks a palette row as a person does; any other proof runs the command (`runPageCommand`). */
+  readonly paletteRow: (options: { readonly page: Page; readonly query: string; readonly value: string }) => WebEffect<void>
   readonly servedBundle: WebEffect<string>
   /** The run's built `notre.mjs`, for a test that starts `notre` as a child without a claim about the start from source. */
   readonly builtCli: WebEffect<string>

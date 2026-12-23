@@ -2,7 +2,6 @@
   "regenerate": "node tooling/composition/guards.ts --write system-boots",
   "offenders": {
     "apps/web/test/accounts.system.test.ts": 2,
-    "apps/web/test/add-machine-suggestions.system.test.ts": 1,
     "apps/web/test/agent-presets.system.test.ts": 1,
     "apps/web/test/agents-one-list-r35.system.test.ts": 1,
     "apps/web/test/annotations.system.test.ts": 3,
@@ -20,7 +19,6 @@
     "apps/web/test/chat-refs.system.test.ts": 1,
     "apps/web/test/chat-typography.system.test.ts": 1,
     "apps/web/test/checkbox-paint.system.test.ts": 1,
-    "apps/web/test/checks-card.system.test.ts": 1,
     "apps/web/test/chrome-r28.system.test.ts": 1,
     "apps/web/test/chrome-radii.system.test.ts": 1,
     "apps/web/test/chrome-steady.system.test.ts": 1,
@@ -39,7 +37,6 @@
     "apps/web/test/compositions-panel.system.test.ts": 1,
     "apps/web/test/config.system.test.ts": 1,
     "apps/web/test/context-popover.system.test.ts": 1,
-    "apps/web/test/deliverables-panel.system.test.ts": 1,
     "apps/web/test/discover-index.system.test.ts": 2,
     "apps/web/test/discover.system.test.ts": 1,
     "apps/web/test/dock-fit.system.test.ts": 1,
@@ -118,11 +115,9 @@
     "apps/web/test/profile-edit-r35.system.test.ts": 1,
     "apps/web/test/profiles-create.system.test.ts": 1,
     "apps/web/test/project-picker.system.test.ts": 1,
-    "apps/web/test/prompts-panel.system.test.ts": 1,
     "apps/web/test/push.system.test.ts": 1,
     "apps/web/test/pwa.system.test.ts": 1,
     "apps/web/test/quality-short-viewport.system.test.ts": 3,
-    "apps/web/test/question-card.system.test.ts": 1,
     "apps/web/test/queue-panel.system.test.ts": 1,
     "apps/web/test/r51-agents.system.test.ts": 1,
     "apps/web/test/rail-drop.system.test.ts": 1,
@@ -219,6 +214,7 @@
     "apps/web/test/workbench.system.test.ts": 1,
     "apps/web/test/workspaces-design.system.test.ts": 1,
     "apps/web/test/workstream-width.system.test.ts": 1,
-    "apps/web/test/view-boxes.system.test.ts": 1
+    "apps/web/test/view-boxes.system.test.ts": 1,
+    "apps/web/test/card-boxes.system.test.ts": 1
   }
 }

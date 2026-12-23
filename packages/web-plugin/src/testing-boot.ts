@@ -52,6 +52,7 @@ export const builtCli = boot.builtCli
 export const setupLeft: typeof boot.setupLeft = boot.setupLeft
 export const runPageCommand = boot.runPageCommand
 export const openPanel = boot.openPanel
+export const paletteRow = boot.paletteRow
 export const openMenu = boot.openMenu
 export const pickOption = boot.pickOption
 export const seeGone = boot.seeGone
