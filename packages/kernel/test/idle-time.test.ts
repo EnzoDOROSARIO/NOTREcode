@@ -1,7 +1,7 @@
 /* oxlint-disable notrecode/no-wall-clock-in-tests -- every sleep here is on the idle clock under test, which jumps over it */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Ref, Scope, Stream } from 'effect'
+import { Clock, Console, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { IdleTime } from './idle-time.ts'
 
@@ -79,6 +79,24 @@ describe('the idle clock', () => {
       const first = yield* Effect.raceFirst(Effect.as(child, 'child'), Effect.as(Effect.sleep(second), 'clock'))
       assert.strictEqual(first, 'child')
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('names the program that holds it while something sleeps, without its arguments', () =>
+    Effect.gen(function* () {
+      const said = yield* Deferred.make<string>()
+      const heard: Console.Console = { ...globalThis.console, warn: line => void Deferred.doneUnsafe(said, Effect.succeed(String(line))) }
+      const program = Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        // Ends only when it is killed, as `systemd-inhibit` does: its input stays open and nobody writes to it.
+        yield* spawner.spawn(ChildProcess.make('cat', ['-', 'secret'], { stdin: 'pipe' }))
+        yield* Effect.forkScoped(Effect.sleep(second))
+
+        return yield* Deferred.await(said)
+      })
+      const quick = IdleTime.layerNaming('10 millis').pipe(Layer.provideMerge(NodeServices.layer))
+      const line = yield* program.pipe(Effect.scoped, Effect.provide(quick), Effect.provideService(Console.Console, heard))
+      assert.strictEqual(line, 'idle clock: the program cat is still running, so no sleep or timeout in this test can end')
+    }),
   )
 
   it.live('stands still while a file operation is in flight', () =>
