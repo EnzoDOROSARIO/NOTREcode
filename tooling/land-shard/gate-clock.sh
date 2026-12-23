@@ -34,9 +34,10 @@ set +m
 trap 'ended=143' TERM
 trap 'ended=130' INT
 trap 'ended=129' HUP
-at=$SECONDS
+at=$SECONDS polls=0
 while kill -0 "$child" 2>/dev/null; do
-  sleep 1
+  # A command that ends at once is not held for a whole second.
+  if [ $polls -lt 20 ]; then sleep 0.1; polls=$((polls + 1)); else sleep 1; fi
   now=$SECONDS
   if held; then waited=$((waited + now - at)); else ran=$((ran + now - at)); fi
   at=$now
