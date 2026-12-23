@@ -2,7 +2,6 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
-import { localConnection } from '@notrecode/sdk'
 import { type Thread, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -18,7 +17,10 @@ import { type Frame, view } from '../src/app/view.ts'
 import { makeInputDecoder } from '../src/input/keys.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { charInput, keyInput, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['threads'])
 
 /**
  * A thread row's own actions: rename, archive and restore act on the row under the cursor, so the operation input
@@ -297,7 +299,7 @@ describe('the archived filter against a full page of newer threads', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          const connection = yield* bootedConnection({ home, project: null, capabilities: [], onlyBuiltins: builtins })
           yield* Effect.addFinalizer(() => connection.close)
           const old = yield* connection.invoke(threadsCreate, { title: 'Old spike' })
           yield* connection.invoke(threadsArchive, { thread: old.id })

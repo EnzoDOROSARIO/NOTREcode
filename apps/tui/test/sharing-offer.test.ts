@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
-import { localConnection } from '@notrecode/sdk'
 import type { Thread } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { runCommand } from '../src/app/commands.ts'
@@ -10,7 +9,10 @@ import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.t
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { makeRawDriver, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['plugin-manager', 'ui-host'])
 
 /**
  * Solo, shared or team from a terminal (multiplayer M44). The status line draws the mode as a chip only when the person
@@ -55,7 +57,7 @@ describe('the solo, shared or team chip', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({ tui: { statusItems: [chip] } })
-          const connection = localConnection({ home, project: null, capabilities: [] })
+          const connection = yield* bootedConnection({ home, project: null, capabilities: [], onlyBuiltins: builtins })
           yield* Effect.addFinalizer(() => connection.close)
           const loaded = (statusItems: ReadonlyArray<string>) =>
             Effect.gen(function* () {
@@ -133,7 +135,7 @@ describe('the first Share from a thread', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: [] })
+          const connection = yield* bootedConnection({ home, project: null, capabilities: [], onlyBuiltins: builtins })
           yield* Effect.addFinalizer(() => connection.close)
           const messages: Array<Msg> = []
           yield* runCommand(connection, { _tag: 'LoadSharing' }, msg => Effect.sync(() => void messages.push(msg)))

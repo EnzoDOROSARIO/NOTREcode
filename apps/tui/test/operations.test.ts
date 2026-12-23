@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 describe('palette operations', () => {
   it.layer(NodeServices.layer)(it => {
@@ -13,10 +15,11 @@ describe('palette operations', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({
+          const connection = yield* bootedConnection({
             home,
             project: null,
             capabilities: ['models', 'agent-loop'],
+            onlyBuiltins: builtins,
             plugins: [demoPlugin(yield* Deferred.make<void>())],
           })
           yield* Effect.addFinalizer(() => connection.close)

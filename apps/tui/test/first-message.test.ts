@@ -1,11 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { runsGet } from '@notrecode/runs/contracts'
-import { localConnection } from '@notrecode/sdk'
 import { Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 /**
  * A fresh installation has no model account, and the offline demo is a test model that never loads there: the first
@@ -18,7 +20,7 @@ describe('a first message on a fresh install', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], onlyBuiltins: builtins })
           yield* Effect.addFinalizer(() => connection.close)
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
           const frames = yield* makeFrames
@@ -54,7 +56,13 @@ describe('the agent picked before the first message', () => {
             plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default' }, { id: 'second', model: 'offline/default' }] } } } },
           })
           // The offline demo (test-only) answers, so the run has a model to start on.
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], offlineModel: true })
+          const connection = yield* bootedConnection({
+            home,
+            project: null,
+            capabilities: ['models', 'agent-loop'],
+            onlyBuiltins: builtins,
+            offlineModel: true,
+          })
           yield* Effect.addFinalizer(() => connection.close)
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
           const frames = yield* makeFrames

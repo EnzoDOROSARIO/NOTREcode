@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { messagesList, messagesSend, type Thread, threadsCreate, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect } from 'effect'
 import { runCommand } from '../src/app/commands.ts'
 import { DraftHistory } from '../src/app/draft-history.ts'
@@ -11,7 +11,10 @@ import { TuiModel, type Model, type Msg } from '../src/app/model.ts'
 import { PromptHistory } from '../src/app/prompt-history.ts'
 import { Text } from '../src/render/text.ts'
 import { makeInputDecoder } from '../src/input/keys.ts'
+import { bootedConnection, loadedBuiltins } from './booted-connection.ts'
 import { charInput, keyInput, makeRawDriver, scratchHome } from './harness.ts'
+
+const builtins = await loadedBuiltins(['threads', 'runs'])
 
 /**
  * A send the kernel refuses gives the draft back: the composer cleared when the prompt went out holds exactly what it
@@ -79,10 +82,8 @@ const drive = (start: Model) => {
 }
 
 type Driven = ReturnType<typeof drive>
-type Local = ReturnType<typeof localConnection>
-
 /** Runs the commands one key asked for, and applies what the kernel answered, as the runtime does. */
-const deliver = (connection: Local, tui: Driven, commands: ReadonlyArray<Parameters<typeof runCommand>[1]>) =>
+const deliver = (connection: Connection, tui: Driven, commands: ReadonlyArray<Parameters<typeof runCommand>[1]>) =>
   Effect.gen(function* () {
     const answered: Array<Msg> = []
     for (const command of commands) yield* runCommand(connection, command, msg => Effect.sync(() => void answered.push(msg)))
@@ -92,7 +93,7 @@ const deliver = (connection: Local, tui: Driven, commands: ReadonlyArray<Paramet
   })
 
 interface Scene {
-  readonly connection: Local
+  readonly connection: Connection
   /** The first thread, the one every test types in. */
   readonly thread: Thread
   readonly threads: ReadonlyArray<Thread>
@@ -103,7 +104,7 @@ interface Scene {
 const scene = <A, E>(titles: ReadonlyArray<string>, use: (scene: Scene) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const home = yield* scratchHome({})
-    const connection = localConnection({ home, project: null, capabilities: [], plugins: [refusingSend] })
+    const connection = yield* bootedConnection({ home, project: null, capabilities: [], onlyBuiltins: builtins, plugins: [refusingSend] })
     yield* Effect.addFinalizer(() => connection.close)
     const threads: Array<Thread> = []
     for (const title of titles) threads.push(yield* connection.invoke(threadsCreate, { title }))
@@ -113,7 +114,7 @@ const scene = <A, E>(titles: ReadonlyArray<string>, use: (scene: Scene) => Effec
   }).pipe(Effect.scoped)
 
 /** Enter, then the kernel's answer: the one sequence every test here starts from. */
-const send = (connection: Local, tui: Driven) =>
+const send = (connection: Connection, tui: Driven) =>
   Effect.gen(function* () {
     tui.press('return')
     const commands = tui.take()
