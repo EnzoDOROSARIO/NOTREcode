@@ -1,9 +1,7 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { joins, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
+import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
   parseStatus(id, ['cores 10', `room ${String(room)}`, 'free-disk-mb 9000', 'min-disk-mb 3000', 'queued 0', ...lines].join('\n'))
@@ -59,7 +57,7 @@ describe('joining the run the hosts already hold', () => {
 
   it('repeats an ended run when asked for a fresh one, and never one that still runs', () => {
     assert.isFalse(joins({ hosts: [part('one', 4)], files: 4, fresh: true }))
-    assert.isTrue(joins({ hosts: [part('one', 4, ['known queued', 'joinable yes'])], files: 4, fresh: true }))
+    assert.isTrue(joins({ hosts: [part('one', 4, ['known waiting', 'joinable yes'])], files: 4, fresh: true }))
   })
 
   it('names the tool a host lacks', () => {
@@ -112,35 +110,25 @@ describe('the verdict of a detached run', () => {
   })
 })
 
-/** The stub's parts and their checks: about 40 client and host processes, too many for one row on a loaded host. */
-const parts = { verdict: 12, queue: 6, gate: 3, hosts: 9, verbs: 8, preflight: 5, record: 5, nightly: 3 }
+/** The stub's parts and their checks. The parts about processes are in `detached.system.test.ts`. */
+const parts = {
+  verdict: 8,
+  files: 5,
+  gate: 3,
+  hosts: 7,
+  limits: 4,
+  verbs: 7,
+  changed: 1,
+  preflight: 4,
+  'preflight-red': 3,
+  record: 5,
+  nightly: 3,
+  versions: 2,
+}
 
-describe.concurrent('the detached client and its host script', () => {
-  // `queue` has a real `stop` and a real time limit: each gives a run 2 s to end by itself.
-  for (const [part, checks] of Object.entries(parts)) {
-    it.effect(
-      `${part}: ${String(checks)} checks of the stub`,
-      () =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-            const handle = yield* spawner.spawn(
-              ChildProcess.make('bash', [new URL('./detached-stub.sh', import.meta.url).pathname, part], {
-                stdin: 'ignore',
-                stdout: 'pipe',
-                stderr: 'pipe',
-                extendEnv: true,
-              }),
-            )
-            const [code, stdout, stderr] = yield* Effect.all(
-              [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
-              { concurrency: 'unbounded' },
-            )
-            assert.strictEqual(Number(code), 0, `${stdout}\n${stderr}`)
-            assert.include(stdout, `pass=${String(checks)} fail=0`)
-          }),
-        ).pipe(Effect.provide(NodeServices.layer)),
-      90_000,
-    )
-  }
-})
+// Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
+const names = Object.entries(parts)
+for (let from = 0; from < names.length; from += 3)
+  describe.concurrent(`the detached client and its host script, parts ${String(from + 1)} to ${String(Math.min(from + 3, names.length))}`, () => {
+    for (const [part, checks] of names.slice(from, from + 3)) stubPart(part, checks)
+  })

@@ -1,4 +1,4 @@
-import { Clock, Config, Console, Effect, FileSystem, Path, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Option, Path, Ref, Schema, Semaphore, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess } from 'effect/process'
@@ -149,18 +149,21 @@ const snapshotCommit = Effect.fn('detached snapshot')(function* (merged: MergedT
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshotCommit>>
 
-const sshArgs = (worker: RemoteWorker, command: string) => [
+const sshArgs = (worker: RemoteWorker, command: string, connectSeconds: number) => [
   '-T',
   '-o',
   'BatchMode=yes',
   '-o',
-  'ConnectTimeout=10',
+  `ConnectTimeout=${String(connectSeconds)}`,
   '-o',
   'ForwardAgent=no',
   '--',
   worker.sshTarget,
   command,
 ]
+
+/** How long a host that took no connection is asked with a short one. */
+const offMillis = 600_000
 
 /** What an older verb asks for, `unit <files>` beside `typecheck`: every run is on the hosts before the first is waited for. */
 export interface HeldRuns {
@@ -202,6 +205,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     // The recording switches (golden rule 9): they travel with the run, and what it rewrites comes back as a patch.
     screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
     commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
+    cache: Config.String('XDG_CACHE_HOME').pipe(Config.withDefault('')),
+    userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // Under the 290 s an agent's shell command lives, so the wait always answers before it is cut.
     waitSeconds: Config.Number('NOTRECODE_TEST_DETACHED_WAIT_SECONDS').pipe(Config.withDefault(240)),
   })
@@ -223,12 +228,30 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const settings = `export NOTRECODE_TEST_DETACHED_ROOT="$R"${env.launcher === '' ? '' : ` NOTRECODE_TEST_DETACHED_LAUNCHER="${env.launcher}"`}`
   // The script travels with every first call of a command (12 KB on a connection that is open anyway) and is kept by hash.
   const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} my $t="$ARGV[0].$$"; open(F,">",$t); print F $d; close F; rename $t,$ARGV[0]' ${String(script.length)} "$R/${scriptName}"`
-  const callBytes = (worker: RemoteWorker, args: ReadonlyArray<string>, input?: Uint8Array) =>
-    exec({
+  // One empty file per host that is off, for every workspace of this machine: each call to it costs the whole connect time.
+  const off = path.join(env.cache === '' ? path.join(env.userHome, '.cache') : env.cache, 'notrecode', 'test-remote', 'off')
+  const callBytes = Effect.fnUntraced(function* (worker: RemoteWorker, args: ReadonlyArray<string>, input?: Uint8Array) {
+    const marker = path.join(off, worker.workerId)
+    const seen = yield* fs.stat(marker).pipe(
+      Effect.map(info => Option.getOrUndefined(info.mtime)?.getTime() ?? 0),
+      Effect.orElseSucceed(() => 0),
+    )
+    const wasOff = (yield* Clock.currentTimeMillis) - seen < offMillis
+
+    return yield* exec({
       binary: 'ssh',
-      args: sshArgs(worker, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`),
+      args: sshArgs(worker, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`, wasOff ? 2 : 10),
       stdin: concat(script, input ?? new Uint8Array(0)),
-    })
+    }).pipe(
+      Effect.tap(() => (wasOff ? Effect.ignore(fs.remove(marker)) : Effect.void)),
+      // Only a connection nobody took: a loaded host accepts one and is slow to greet, and it keeps its full time.
+      Effect.tapError(error =>
+        !wasOff && String(error.message).includes('connect to host')
+          ? Effect.ignore(fs.makeDirectory(off, { recursive: true }).pipe(Effect.andThen(fs.writeFileString(marker, ''))))
+          : Effect.void,
+      ),
+    )
+  })
   const call = (...asking: Parameters<typeof callBytes>) => callBytes(...asking).pipe(Effect.map(bytes => text.decode(bytes)))
   const everyWorker = <A, E, R>(workers: ReadonlyArray<RemoteWorker>, run: (worker: RemoteWorker) => Effect.Effect<A, E, R>) =>
     Effect.forEach(workers, worker => run(worker).pipe(Effect.timeout('12 seconds'), Effect.result), { concurrency: 'unbounded' })
@@ -385,7 +408,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     else {
       const held = hosts.flatMap(host => (host.known === undefined ? [] : [{ workerId: host.workerId, attempt: host.known.attempt }]))
       // Newer than any part a host nobody asked still holds (paused, or not answering): the verdict reads the newest only.
-      const attempt = Math.max(Math.floor(asked / 1000), ...held.map(part => part.attempt + 1))
+      // In milliseconds: a run sent again within the second of the one it replaces is another attempt.
+      const attempt = Math.max(asked, ...held.map(part => part.attempt + 1))
       if (held.length > 0)
         yield* Console.error(`[remote] replacing the earlier run of these files: ${fresh ? 'asked with --fresh' : 'it can give no whole answer'}`)
       const drop = (of: (workerId: string) => number | undefined) =>

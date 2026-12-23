@@ -40,9 +40,36 @@ const headOf = Effect.fn('preflight head')(function* (root: string) {
   return { commit, tree: yield* output({ root, command: 'git', args: ['rev-parse', '--verify', `${commit}^{tree}`] }) }
 })
 
+/** The line merged onto main@origin, the tree the landing gate would test: `@`'s own tree when `@` sits on main. */
+const merge = Effect.fn('preflight merge')(function* (root: string) {
+  const head = yield* headOf(root)
+  const base = yield* commitOf(root, 'main@origin')
+  const child = yield* ChildProcess.make('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', base, head.commit], {
+    cwd: root,
+    stdin: 'ignore',
+    stderr: 'inherit',
+  })
+  // The tree, then the paths in conflict: exit 1 says there are some.
+  const [tree = '', ...conflicts] = (yield* Stream.mkString(Stream.decodeText(child.stdout))).split('\0').filter(Boolean)
+  const code = Number(yield* child.exitCode)
+  if (code !== 0)
+    return yield* new RemoteTestFailure({
+      message:
+        code === 1
+          ? `line ${head.commit.slice(0, 12)} conflicts with main@origin ${base.slice(0, 12)} in: ${conflicts.join(', ')}`
+          : `git merge-tree exited ${String(code)}`,
+      hint: `Rebase it (\`jj rebase -b @ -d main@origin\`), resolve the conflict, then run \`${command}\` again.`,
+    })
+
+  return { commit: head.commit, head: head.tree, base, tree }
+}, Effect.scoped)
+
+type Line = Effect.Success<ReturnType<typeof merge>>
+
 /** What the stamp binds, read before the run so a working copy edited during it cannot borrow its verdict. */
 const identify = Effect.fn('preflight identify')(function* (input: {
   readonly root: string
+  readonly line: Line
   readonly plan: { readonly files: ReadonlyArray<string>; readonly guards: ReadonlyArray<string> }
 }) {
   const fs = yield* FileSystem.FileSystem
@@ -50,22 +77,13 @@ const identify = Effect.fn('preflight identify')(function* (input: {
   const digest = yield* Digest.Digest
   const text = (value: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(value))
   const file = (name: string) => fs.readFile(path.join(input.root, name)).pipe(Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes)))
-  const head = yield* headOf(input.root)
-  const base = yield* commitOf(input.root, 'main@origin')
-  // The tree the landing gate would test: the line merged onto main, which is @'s own tree when @ sits on main.
-  const merged = yield* output({
-    root: input.root,
-    command: 'git',
-    args: ['merge-tree', '--write-tree', base, head.commit],
-    hint: '@ does not merge cleanly onto main@origin: rebase it (`jj rebase -d main@origin`) and resolve the conflict first.',
-  })
   const plan = { files: [...input.plan.files].sort(), guards: [...input.plan.guards].sort(), steps: preflightSteps.map(step => step.name) }
   const toolchain = [yield* file('pnpm-lock.yaml'), yield* file('.node-version'), yield* file('package.json')].join('\n')
 
   return {
-    head: head.tree,
-    tree: merged.split('\n')[0] ?? merged,
-    base,
+    head: input.line.head,
+    tree: input.line.tree,
+    base: input.line.base,
     plan: yield* text(JSON.stringify(plan)),
     toolchain: yield* text(toolchain),
   }
@@ -84,7 +102,7 @@ const present = Effect.fn('preflight files present')(function* (input: {
 
 type Identity = Effect.Success<ReturnType<typeof identify>>
 
-/** Writes the stamp for a green run through the queue's writer, or says why not when `@` moved while it ran. */
+/** Writes the stamp for a green run through the queue's writer, or says why not when `@` or main@origin moved while it ran. */
 const write = Effect.fn('preflight stamp write')(function* (input: {
   readonly root: string
   readonly identity: Identity
@@ -97,6 +115,12 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
       hint: `Run \`${command}\` again on the tree you mean to queue.`,
     })
   const identity = input.identity
+  const main = yield* commitOf(input.root, 'main@origin')
+  if (main !== identity.base)
+    return yield* new RemoteTestFailure({
+      message: `main@origin moved while the preflight ran (${identity.base.slice(0, 12)} → ${main.slice(0, 12)}): no stamp written`,
+      hint: `Run \`${command}\` again: it tests the line on the new main.`,
+    })
 
   return yield* output({
     root: input.root,
@@ -120,4 +144,4 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
   })
 })
 
-export const PreflightStamp = { identify, present, write }
+export const PreflightStamp = { merge, identify, present, write }

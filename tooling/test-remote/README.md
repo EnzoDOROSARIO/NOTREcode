@@ -11,7 +11,9 @@ Beside it runs the gate's test plan: the unit files `checks.select` picks since
 `fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). When both are green it writes
 `.notrecode/preflight/<merged tree>.json` (keyed by `@` merged onto main@origin), the stamp `notre landing enqueue` asks for (`LANDQ_PREFLIGHT_STAMP=0` skips that check:
 the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
-Both run on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. Its
+Both run on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. The output
+names the line and the main@origin it was merged onto. A line that conflicts with main stops before anything is sent, with the files and the
+rebase to run, and when main or the line moved meanwhile no stamp is written. Its
 typecheck covers the packages the line can reach, as the landing gate's does.
 
 | File                   | What it owns                                                                                                                                                                                                                       |
@@ -49,7 +51,11 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
   20 s on a host that never gets idle starts with one worker at low priority.
 - **Only the difference travels**: a git pack from the newest commit the host has. Commits of this repository are sent, so
   name only hosts of your own. Files `snapshot.ts`'s rules deny are left out. A lane (a checkout with its packages) stays
-  on the host, and installs again only when a manifest or the lockfile changed.
+  on the host, and installs again only when a manifest or the lockfile changed. With under 15 GB of free disk
+  (`NOTRECODE_TEST_DETACHED_SPARE_DISK_MB`) the next queue start removes each lane but the first that nobody used for 4 hours
+  (`NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES`). A host nobody sends a run to removes nothing. One
+  process serves the runs of every checkout; each run is run by the `host.sh` it came with, so an older checkout's process
+  does not break a newer verb. A host that refuses the connection is asked with a 2 s limit for the next 10 minutes.
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.

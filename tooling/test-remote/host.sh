@@ -18,6 +18,9 @@ reserve_mb=${NOTRECODE_TEST_DETACHED_RESERVE_MB:-1500}
 starve_seconds=${NOTRECODE_TEST_DETACHED_STARVE_SECONDS:-20}
 # A lane is one checkout with its packages. Below the first, no further lane is made; below the second, nothing starts.
 lane_disk_mb=${NOTRECODE_TEST_DETACHED_LANE_DISK_MB:-12000}
+# Below this, a lane nobody used for this many minutes goes; the first one stays, the next run takes it.
+spare_disk_mb=${NOTRECODE_TEST_DETACHED_SPARE_DISK_MB:-15000}
+lane_idle_minutes=${NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES:-240}
 min_disk_mb=${NOTRECODE_TEST_DETACHED_MIN_DISK_MB:-3000}
 keep_days=${NOTRECODE_TEST_DETACHED_KEEP_DAYS:-3}
 # The landing gate's lock (land-git.sh): a folder with the gate's pid in it.
@@ -33,7 +36,10 @@ self=$root/$(basename "$0")
 
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
-state_of() { cat -- "$runs/$1/state" 2>/dev/null || echo unknown; }
+# One process serves the runs of every checkout, whatever version each has. A run is therefore run by the script it came with
+# (`script`), and it waits under a word of its own: until 2026-12-23 the word was `queued`, and a process of that age ran each
+# run with its own script, which took a `preflight` for a vitest project. It does not see these; this one serves both.
+state_of() { local s; s=$(cat -- "$runs/$1/state" 2>/dev/null || echo unknown); [[ $s = queued ]] && s=waiting; echo "$s"; }
 set_state() { printf '%s\n' "$2" >"$runs/$1/state.next" && mv -- "$runs/$1/state.next" "$runs/$1/state"; }
 # Opened read-write, a FIFO never blocks its writer when nothing reads it.
 wake() { [[ -p $root/wake ]] && { exec 7<>"$root/wake"; echo x >&7; exec 7>&-; }; return 0; }
@@ -52,7 +58,7 @@ joinable() {
   local dir=$runs/$1
   [[ -e $dir/stop ]] && return 1
   case $(state_of "$1") in
-    queued | running) return 0;;
+    waiting | running) return 0;;
     'done') [[ $(cat "$dir/rc") = [01] ]] || return 1
       perl -e 'my %h; open my $l, "<", "$ARGV[0]/log"; while (<$l>) { $h{$1} = 1 if /^\@\@notre-file \{"file":"([^"]*)","state":"(?:passed|failed)"/ }
         open my $f, "<", "$ARGV[0]/files" or exit 1; while (<$f>) { chomp; exit 1 unless $h{$_} }' "$dir";;
@@ -104,14 +110,14 @@ ids() {
   local d s
   for d in "$runs"/*/; do
     [[ -f ${d}state ]] || continue
-    read -r s <"${d}state"
+    read -r s <"${d}state"; [[ $s = queued ]] && s=waiting
     [[ $s = "$1" ]] && printf '%s\t%s\n' "$(cat "${d}order")" "$(basename "$d")"
   done | sort -n | cut -f2
 }
 # The fair next run: fewest running workers for its owner, then the owner served longest ago, then submit order.
 next_run() {
   local id owner busy r last
-  ids queued | while read -r id; do
+  ids waiting | while read -r id; do
     owner=$(cat "$runs/$id/owner"); busy=0
     for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
     last=$(cat "$root/served/$owner" 2>/dev/null || echo 0)
@@ -207,6 +213,21 @@ prune() {
   done
 }
 
+# Renamed first, so a run never takes a lane that is half gone.
+let_lanes_go() {
+  local lane used=" " id
+  [[ $(disk_mb) -lt $spare_disk_mb ]] || return 0
+  for id in $(ids running); do used="$used$(cat "$runs/$id/lane") "; done
+  for lane in "$root"/lanes/*/; do
+    lane=$(basename "$lane")
+    [[ $lane =~ ^[0-9]+$ && $lane != 1 && $used != *" $lane "* ]] || continue
+    [[ -n $(find "$root/lanes/$lane" -maxdepth 0 -mmin +"$lane_idle_minutes") ]] || continue
+    rm -f -- "$root/lanes/$lane.modules"; mv -- "$root/lanes/$lane" "$root/gone-$lane-$$" || continue
+    echo "$(date +%s) lane $lane went: idle, and the disk is short"
+  done
+  rm -rf -- "${root:?}"/gone-* &
+}
+
 drain() {
   exec 9>"$root/drain.lock"; flock -n 9 || return 0 # `submit` refused a host without flock, so this is "held"
   [[ -p $root/wake ]] || mkfifo "$root/wake"
@@ -215,13 +236,13 @@ drain() {
   sample_cpu 8>&- 9>&- & local sampler=$!
   trap 'pkill -P '"$sampler"' 2>/dev/null; kill '"$sampler"' 2>/dev/null' EXIT
   local id lane l r used free want waited oldest disk
-  prune
+  prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   while :; do
     # A run whose process died with the host (a reboot) goes back to the queue once.
     for id in $(ids running); do
       if ! alive "$(cat "$runs/$id/pid" 2>/dev/null)" && [[ $(state_of "$id") = running ]]; then
         if [[ -f $runs/$id/requeued ]]; then echo 72 >"$runs/$id/rc"; set_state "$id" done
-        else : >"$runs/$id/requeued"; set_state "$id" queued; fi
+        else : >"$runs/$id/requeued"; set_state "$id" waiting; fi
       fi
     done
     id=$(next_run)
@@ -243,10 +264,11 @@ drain() {
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"
+        [[ -d $root/lanes/$lane ]] && touch "$root/lanes/$lane"
         now_ms >"$root/served/$(cat "$runs/$id/owner")"
         mark "$id" picked
         set_state "$id" running
-        perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash "$self" _run "$id" "$lane" "$free" </dev/null >/dev/null 2>&1 8>&- 9>&- &
+        perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash "$root/$(cat "$runs/$id/script" 2>/dev/null || basename "$self")" _run "$id" "$lane" "$free" </dev/null >/dev/null 2>&1 8>&- 9>&- &
         echo $! >"$runs/$id/pid"
         continue
       fi
@@ -256,7 +278,7 @@ drain() {
   repack 8>&- 9>&- >>"$root/drain.log" 2>&1 &
   flock -u 9; exec 9>&-
   # A submit that lost the lock to this process just before it let go.
-  [[ -n $(ids queued) ]] && drain
+  [[ -n $(ids waiting) ]] && drain
   return 0
 }
 
@@ -280,7 +302,7 @@ report() { # ID
   [[ -f $dir/load ]] && echo "load $(sed 's/.*average[s]*: *//' "$dir/load")"
   echo "whole $(cat "$dir/whole")"; echo "attempt $(cat "$dir/attempt")"; echo "project $(cat "$dir/project")"; echo "note $(cat "$dir/note" 2>/dev/null || echo -)"
   sed 's/^/event /' "$dir/events"
-  echo "queued-before $(ids queued | grep -n -x "$id" | cut -d: -f1)"
+  echo "queued-before $(ids waiting | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
   [[ -s $dir/recorded ]] && echo "recorded $(grep -a -c '^diff --git ' "$dir/recorded")"
   grep -a -o '@@notre-file .*' "$dir/log" 2>/dev/null
@@ -296,7 +318,7 @@ report() { # ID
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
 case $verb in
   status)
-    echo "cores $(cores)"; echo "room $(room)"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids queued | wc -l | tr -d ' ')"
+    echo "cores $(cores)"; echo "room $(room)"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
     command -v flock >/dev/null || echo "lacks flock"
     if [[ -f $runs/${1:-none}/state ]]; then
@@ -323,7 +345,7 @@ case $verb in
     git -C "$root/repo.git" merge-base --is-ancestor refs/heads/main "$3" 2>/dev/null || ! git -C "$root/repo.git" rev-parse -q --verify refs/heads/main >/dev/null && git -C "$root/repo.git" update-ref refs/heads/main "$3"
     printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
     printf '%s\n' "${11:--}" | tr ',' '\n' | grep -v '^-$' >"$part/recording"
-    now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo queued >"$part/state"
+    now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo waiting >"$part/state"; basename "$self" >"$part/script"
     # The rename is the admission: a second identical request finds the folder and joins it. `mv -T` is GNU only.
     if perl -e 'exit(rename($ARGV[0], $ARGV[1]) ? 0 : 1)' "$part" "$dir"; then echo submitted
     elif joinable "$id"; then echo joined
@@ -333,12 +355,16 @@ case $verb in
     valid_id "$1"; end=$(( $(date +%s) + ${2:-0} ))
     [[ -d $runs/$1 ]] || { echo 'state unknown'; exit 0; }
     [[ $(state_of "$1") = done ]] || start_drain
-    while [[ $(state_of "$1") != done && $(date +%s) -lt $end ]]; do sleep 0.2; done
+    # A run still waiting may have been submitted to a process that has ended since, or that is of an older version.
+    turn=0
+    while [[ $(state_of "$1") != done && $(date +%s) -lt $end ]]; do
+      sleep 0.2; turn=$((turn + 1)); [[ $((turn % 25)) = 0 && $(state_of "$1") = waiting ]] && start_drain
+    done
     report "$1";;
   stop)
     # Written first: a run still fetching its tree has nothing to signal, and looks here before it starts a test.
     valid_id "$1"; [[ -d $runs/$1 && $(state_of "$1") != done ]] && : >"$runs/$1/stop"; pid=$(cat "$runs/$1/pid" 2>/dev/null || true)
-    if [[ $(state_of "$1") = queued ]]; then echo 143 >"$runs/$1/rc"; set_state "$1" done
+    if [[ $(state_of "$1") = waiting ]]; then echo 143 >"$runs/$1/rc"; set_state "$1" done
     elif [[ $(state_of "$1") = running ]] && ps -o command= -p "$pid" | grep -q -- "_run $1 "; then pkill -TERM -P "$pid" perl; fi
     state_of "$1";;
   recorded) valid_id "$1"; cat -- "$runs/$1/recorded";;
@@ -351,7 +377,7 @@ case $verb in
     state_of "$1";;
   ls)
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
-    for id in $(ids running) $(ids queued) $(ids 'done' | tail -n 10); do echo "$id $(state_of "$id") $(cat "$runs/$id/owner") $(wc -l <"$runs/$id/files" | tr -d ' ') files rc=$(cat "$runs/$id/rc" 2>/dev/null)"; done;;
+    for id in $(ids running) $(ids waiting) $(ids 'done' | tail -n 10); do echo "$id $(state_of "$id") $(cat "$runs/$id/owner") $(wc -l <"$runs/$id/files" | tr -d ' ') files rc=$(cat "$runs/$id/rc" 2>/dev/null)"; done;;
   drain) drain;;
   _run) run_one "$@";;
   *) echo "unknown verb $verb" >&2; exit 2;;

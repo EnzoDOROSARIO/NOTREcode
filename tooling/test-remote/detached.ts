@@ -154,7 +154,7 @@ const decodeFile = Schema.decodeUnknownOption(Schema.fromJsonString(FileResult))
 
 export interface PartReport {
   readonly workerId: string
-  readonly state: 'unknown' | 'queued' | 'running' | 'done'
+  readonly state: 'unknown' | 'waiting' | 'running' | 'done'
   readonly exitCode: number | undefined
   readonly workers: number
   readonly load: string
@@ -202,7 +202,7 @@ export const parseReport = (workerId: string, text: string): PartReport => {
 
   return {
     workerId,
-    state: state === 'queued' || state === 'running' || state === 'done' ? state : 'unknown',
+    state: state === 'waiting' || state === 'running' || state === 'done' ? state : 'unknown',
     exitCode: rc === undefined ? undefined : Number(rc),
     workers: Number(fields.get('workers') ?? 0),
     load: fields.get('load') ?? '',
