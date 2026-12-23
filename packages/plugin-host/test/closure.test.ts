@@ -118,7 +118,7 @@ describe.concurrent('import closure', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.effect('a plugin file that is gone is the one hard failure; a missing helper is simply not in the graph', () =>
+  it.effect('a plugin file that is gone is the one hard failure; a missing helper is not in the graph, and is named as missing until it exists', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -130,6 +130,12 @@ describe.concurrent('import closure', () => {
       yield* fs.writeFileString(entry, "import './gone.ts'\nexport const a = 'a'\n")
       const closure = yield* importClosure({ entry, read: file => fs.readFileString(file), hash })
       assert.deepStrictEqual(closure.files, ['a.plugin.ts'])
+      // What `notre serve --hot` reads to tell a deleted import from a file nothing imports.
+      assert.include(closure.missing, 'gone.ts')
+      yield* fs.writeFileString(path.join(root, 'gone.ts'), 'export {}\n')
+      const restored = yield* importClosure({ entry, read: file => fs.readFileString(file), hash })
+      assert.deepStrictEqual(restored.files, ['a.plugin.ts', 'gone.ts'])
+      assert.deepStrictEqual(restored.missing, [])
 
       const failure = yield* Effect.flip(importClosure({ entry: path.join(root, 'missing.plugin.ts'), read: file => fs.readFileString(file), hash }))
       assert.include(String(failure), 'missing.plugin.ts')

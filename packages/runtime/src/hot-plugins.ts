@@ -252,8 +252,8 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         }),
       )
 
-    /** The absolute paths of the files in one package's closure. */
-    const filesIn = (hot: HotPackage, closure: { readonly files: ReadonlyArray<string> }) => closure.files.map(file => path.join(path.dirname(hot.entry), file))
+    /** The absolute paths of files a package's closure names. */
+    const filesIn = (hot: HotPackage, files: ReadonlyArray<string>) => files.map(file => path.join(path.dirname(hot.entry), file))
 
     /** Those of `files` saved at or after `since` (epoch milliseconds). */
     const savedSince = (files: ReadonlyArray<string>, since: number) =>
@@ -277,7 +277,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       hot =>
         Effect.gen(function* () {
           const closure = yield* closureOf(hot)
-          if ((yield* savedSince(filesIn(hot, closure), globalThis.performance.timeOrigin - 2_000)).length > 0) return
+          if ((yield* savedSince(filesIn(hot, closure.files), globalThis.performance.timeOrigin - 2_000)).length > 0) return
           yield* Ref.update(running, all => (all.has(hot.name) ? all : new Map(all).set(hot.name, closure.hash)))
         }).pipe(Effect.ignore),
       { concurrency: 2, discard: true },
@@ -502,7 +502,8 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       closureOf(hot).pipe(
         Effect.flatMap(closure =>
           Effect.map(Ref.get(running), known => {
-            const graph = new Set(filesIn(hot, closure))
+            // A deleted file is no longer in the graph, but what imports it still names it: that is an edit, and it breaks.
+            const graph = new Set(filesIn(hot, [...closure.files, ...closure.missing]))
             if (!batch.some(event => event.hot === hot && graph.has(event.file))) return 'not-imported' as const
             return known.get(hot.name) === closure.hash ? ('unchanged' as const) : ('edited' as const)
           }),

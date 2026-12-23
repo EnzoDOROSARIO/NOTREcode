@@ -280,6 +280,37 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
       300_000,
     )
 
+    // Breaker round 5 follow-up: deleting a file the plugin imports was reported as "does not import it", since the graph
+    // is read after the file is gone. Planted fault: leave `closure.missing` out of `effectOf` and no entry is reported.
+    it.effect(
+      'deleting a file a built-in imports keeps the version serving and says so in health.list; putting it back answers it',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const metadata = yield* checkoutFile(launcherMetadata)
+          const served = yield* servedHome({ args: ['--hot'] })
+          const reported = Effect.map(
+            served.call('health.list', { source: 'hot:@notrecode/launcher' }),
+            body => Schema.decodeUnknownSync(HealthEntries)(body).entries,
+          )
+          assert.isTrue(yield* contributionsSay(served.call, launcherDescription), 'the launcher as booted')
+          yield* fs.remove(launcherMetadata)
+          yield* eventually(
+            Effect.map(reported, entries => entries.length > 0),
+            '30 seconds',
+            served.failure('the deleted import to be reported'),
+          )
+          assert.isTrue(yield* contributionsSay(served.call, launcherDescription), 'the version that served still answers')
+          yield* metadata.write(metadata.original)
+          yield* eventually(
+            Effect.map(reported, entries => entries.length === 0),
+            '30 seconds',
+            served.failure('the restored file to answer the entry'),
+          )
+        }).pipe(Effect.scoped),
+      300_000,
+    )
+
     // Finding B4 (plans/work/true-hmr.md): a package that carries its own built-in entry (`./builtin`, loaded outside
     // `loadPlugin`) was neither watched nor reloaded by --hot.
     it.effect(

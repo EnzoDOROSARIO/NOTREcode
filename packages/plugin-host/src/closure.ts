@@ -16,6 +16,11 @@ interface ImportClosure {
   readonly hash: string
   /** The files read, relative to the plugin file's directory, sorted: the plugin file itself and its whole graph. */
   readonly files: ReadonlyArray<string>
+  /**
+   * Where a relative import (or one by the package's own name) that no file answers was looked for, relative like
+   * `files`, sorted: a file that was deleted, or one that is still to be written. One of them appearing changes the graph.
+   */
+  readonly missing: ReadonlyArray<string>
 }
 
 /** A plugin's import graph is source a person wrote, not a data tree: past this many files it is not followed. */
@@ -94,6 +99,7 @@ export const importClosure = Effect.fn('import closure')(function* (options: Imp
   )
   const root = path.dirname(options.entry)
   const seen = new Set<string>([options.entry])
+  const missing = new Set<string>()
   const lines: Array<string> = [`.:${yield* options.hash(first)}`]
   /** Breadth-first, so a wide graph is bounded before a deep one. */
   let level: ReadonlyArray<Reached> = [{ file: options.entry, source: first, depth: 0 }]
@@ -116,7 +122,11 @@ export const importClosure = Effect.fn('import closure')(function* (options: Imp
             break
           }
         }
-        if (found === undefined || seen.has(found.file)) continue
+        if (found === undefined) {
+          for (const candidate of candidates(target)) missing.add(path.relative(root, path.resolve(directory, candidate)))
+          continue
+        }
+        if (seen.has(found.file)) continue
         seen.add(found.file)
         lines.push(`${path.relative(root, found.file)}:${yield* options.hash(found.source)}`)
         next.push({ ...found, depth: current.depth + 1 })
@@ -138,5 +148,5 @@ export const importClosure = Effect.fn('import closure')(function* (options: Imp
   }
 
   const files = [...seen].map(file => path.relative(root, file)).sort()
-  return { hash: yield* options.hash(lines.sort().join('\n')), files } satisfies ImportClosure
+  return { hash: yield* options.hash(lines.sort().join('\n')), files, missing: [...missing].sort() } satisfies ImportClosure
 })
