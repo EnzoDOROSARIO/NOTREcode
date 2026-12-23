@@ -8,7 +8,8 @@ import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
 import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
 import { type ProgramGate, programGates } from './program-gates.ts'
-import { gitRunner, readyRepositories } from './ready-repositories.ts'
+import { readyFolder, withoutMaintenance } from './ready-folder.ts'
+import { gitRunner, makeRepositories } from './ready-repositories.ts'
 
 /**
  * What one lane decides about its batch (integration-queue-step2 S6b): the budget, the grace, the verdict wait, the reds
@@ -19,7 +20,23 @@ import { gitRunner, readyRepositories } from './ready-repositories.ts'
 const consumer = '4242'
 const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 180, tickMillis: 30_000 }
 
-const copyRepositories = readyRepositories()
+/**
+ * The origin, the lander's clone and the consumer's own repository as an earlier landing left it (`fleet-push.test.ts` has
+ * the first push that makes it). The lander reads origin's objects where they are, so a gate builds on origin's main
+ * without a fetch of its own.
+ */
+const copyRepositories = readyFolder(root =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const git = yield* gitRunner
+    const { origin, lander } = yield* makeRepositories(root)
+    yield* fs.writeFileString(path.join(lander, '.git', 'objects', 'info', 'alternates'), '../../../origin.git/objects\n')
+    yield* git(root, ['init', '-q', '--bare', '--template=', 'q/git'])
+    yield* git(root, ['--git-dir', 'q/git', 'remote', 'add', 'origin', origin])
+    yield* withoutMaintenance(path.join(root, 'q', 'git', 'config'))
+  }),
+)
 
 const lateLine = 'gate over its budget alone: split the line'
 
@@ -53,6 +70,7 @@ const fixture = Effect.gen(function* () {
   )
   const ledger = yield* makeLandingLedger({ directory: queue })
   const sent: Array<string> = []
+  const answers: Array<string> = []
   const lane = (
     options: {
       readonly deleteLanded?: { readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }
@@ -85,6 +103,7 @@ const fixture = Effect.gen(function* () {
             const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', remote], { stdin: 'ignore' }))
             const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
             yield* handle.exitCode
+            answers.push(out.trim())
 
             return out.trim()
           }).pipe(
@@ -135,7 +154,8 @@ const fixture = Effect.gen(function* () {
     lane,
     events,
     sent,
-    spawner,
+    /** What the lander's scripts answered the lane, oldest first. */
+    answers,
     ledger,
     commit,
     main,
@@ -145,13 +165,7 @@ const fixture = Effect.gen(function* () {
       yield* setBranch(origin, 'refs/heads/main', yield* git(origin, ['commit-tree', '-p', before, '-m', 'other', `${before}^{tree}`]))
     }),
     step,
-    /** The lander reads origin's objects where they are, so a gate builds on origin's main without a fetch of its own. */
-    repositories: Effect.gen(function* () {
-      yield* copyRepositories(root)
-      yield* fs.writeFileString(path.join(lander, '.git', 'objects', 'info', 'alternates'), `${path.join(origin, 'objects')}\n`)
-      const quiet = '[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n'
-      yield* Effect.forEach([path.join(origin, 'config'), path.join(lander, '.git', 'config')], file => fs.writeFileString(file, quiet, { flag: 'a' }))
-    }),
+    repositories: copyRepositories(root),
     running: Effect.sync(() => running),
     gate: (program: (gate: ProgramGate) => Effect.Effect<number, unknown>) => Effect.sync(() => void (script = program)),
     lock: Effect.map(fs.readFileString(path.join(queue, 'push.lane1.lock')), text => {
@@ -185,6 +199,10 @@ const refusedRed = (seq: number, branch: string) => `refused NOT_PUSHED (full re
 /** Far past every limit: a gate that prints nothing until something ends it. */
 const forever = (gate: ProgramGate) => Effect.as(gate.wait(86_400), 0)
 
+/** The log of a system step that went red on two tests, and what of it `redSteps` answers. */
+const redLog =
+  'stdout | p/stub.system.test.ts > prints a fake run\n FAIL  p/stub.system.test.ts > what the stub printed\n\n⎯⎯⎯ Failed Tests 2 ⎯⎯⎯\n\n FAIL  |system| p/a.system.test.ts > a > b\n FAIL  p/c.system.test.ts > c 12ms\n\n Test Files  2 failed (2)\n'
+
 const scripts = {
   green: (t: Fixture) => (gate: ProgramGate) =>
     Effect.gen(function* () {
@@ -196,11 +214,7 @@ const scripts = {
   /** Its system step went red long before the budget; its tests step is green, and then nothing comes. */
   redSlow: (t: Fixture) => (gate: ProgramGate) =>
     Effect.gen(function* () {
-      yield* t.step(
-        'system',
-        1,
-        'stdout | p/stub.system.test.ts > prints a fake run\n FAIL  p/stub.system.test.ts > what the stub printed\n\n⎯⎯⎯ Failed Tests 2 ⎯⎯⎯\n\n FAIL  |system| p/a.system.test.ts > a > b\n FAIL  p/c.system.test.ts > c 12ms\n\n Test Files  2 failed (2)\n',
-      )
+      yield* t.step('system', 1, redLog)
       yield* t.step('tests', 0)
 
       return yield* forever(gate)
@@ -242,46 +256,6 @@ const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Pat
   effect.pipe(Effect.scoped, Effect.provide(platform))
 
 describe('fleet lane decisions', () => {
-  it.live('delete_landed deletes a pushed line on origin and, with delete_landed_jj, forgets its local jj bookmarks', () =>
-    live(
-      Effect.gen(function* () {
-        const t = yield* fixture
-        const { fs, path, root, git, origin, lander, lane, spawner } = t
-        yield* t.repositories
-        const jj = (cwd: string, args: ReadonlyArray<string>) =>
-          Effect.gen(function* () {
-            const handle = yield* spawner.spawn(
-              ChildProcess.make('jj', [...args], {
-                cwd,
-                stdin: 'ignore',
-                env: { JJ_USER: 't', JJ_EMAIL: 't@t', JJ_CONFIG: path.join(root, 'no-jj-config.toml') },
-                extendEnv: true,
-              }),
-            )
-            const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-            yield* handle.exitCode
-
-            return out.trim()
-          }).pipe(Effect.scoped)
-        yield* git(lander, ['push', '-q', 'origin', ...['l-a', 'autofix-l-a', 'l-other'].map(branch => `main:refs/heads/${branch}`)])
-        const local = path.join(root, 'local')
-        yield* fs.makeDirectory(local)
-        yield* jj(local, ['git', 'init'])
-        yield* jj(local, ['bookmark', 'create', 'l-a', 'autofix-l-a', 'l-other', '-r', '@'])
-        yield* t.gate(scripts.green(t))
-        const script = new URL('../../../tooling/land-queue/delete-landed.ts', import.meta.url).pathname
-        const log = path.join(root, 'delete-landed.log')
-        yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: local } })).land('selected', [{ seq: 9, branch: 'l-a' }])
-
-        const heads = yield* git(origin, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
-        assert.deepStrictEqual(heads.split('\n').toSorted(), ['l-other', 'main'])
-        const bookmarks = yield* jj(local, ['bookmark', 'list', '-T', 'name ++ "\\n"'])
-        assert.deepStrictEqual(bookmarks.split('\n'), ['l-other'], yield* fs.readFileString(log))
-        assert.include(yield* fs.readFileString(log), 'FORGOT l-a autofix-l-a')
-      }),
-    ),
-  )
-
   for (const batch of [
     { name: 'one of two lines left out by a peer conflict', peer: true, branches: ['l-a', 'l-b'], kept: ['l-b'] },
     { name: 'every line but one left out by a peer conflict', peer: true, branches: ['l-a', 'l-b', 'l-c'], kept: ['l-b', 'l-c'] },
@@ -313,11 +287,11 @@ describe('fleet lane decisions', () => {
               return 0
             }),
           )
-          // The hook only says what it was asked: the case above runs the real one.
+          // The hook only says what it was asked, and where: `delete-landed.system.test.ts` has what it does with that.
           const script = path.join(root, 'delete-landed.sh')
-          yield* fs.writeFileString(script, 'echo "asked: $*"\n')
+          yield* fs.writeFileString(script, 'echo "asked: $* in $(basename "$PWD") jj=$DELETE_LANDED_JJ_REPO"\n')
           const log = path.join(root, 'delete-landed.log')
-          yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: '' } })).land(
+          yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: '/l/jj' } })).land(
             'selected',
             batch.branches.map((branch, index) => ({ seq: 9 + index, branch })),
           )
@@ -328,7 +302,7 @@ describe('fleet lane decisions', () => {
               batch.kept.includes(branch) ? /^queued requeued after a conflict with its batch peer/u : /^pushed /u,
             )
           const pushed = batch.branches.filter(branch => !batch.kept.includes(branch))
-          assert.deepStrictEqual((yield* fs.readFileString(log)).match(/asked: .*/gu), [`asked: origin ${pushed.join(' ')}`])
+          assert.deepStrictEqual((yield* fs.readFileString(log)).match(/asked: .*/gu), [`asked: origin ${pushed.join(' ')} in lander jj=/l/jj`])
         }),
       ),
     )
@@ -496,77 +470,86 @@ describe('fleet lane decisions', () => {
     ),
   )
 
-  const redAtBudget = (input: {
-    readonly name: string
-    readonly gateMain?: string
-    readonly rerunning?: boolean
-    readonly knownReds?: ReadonlyArray<string>
-    readonly expected: ReadonlyArray<string>
-  }) =>
-    it.live(input.name, () =>
-      live(
-        Effect.gen(function* () {
-          const t = yield* fixture
-          const { fs, path, root, gates } = t
-          yield* t.gate(scripts.redSlow(t))
-          if (input.gateMain !== undefined) yield* fs.writeFileString(path.join(gates, 'main.sha'), `${input.gateMain}\n`)
-          if (input.rerunning === true) yield* fs.writeFileString(path.join(gates, 'main-rerun.pid'), `${String(process.pid)}\n`)
-          if (input.knownReds !== undefined)
-            yield* fs.writeFileString(path.join(root, 'known-reds.txt'), `${['main abc 2026-12-18 05:00:00', ...input.knownReds].join('\n')}\n`)
-          yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
-          const rows = yield* t.events(6)
-          assert.lengthOf(rows, input.expected.length, rows.join('\n'))
-          for (const [index, row] of rows.entries()) assert.isTrue(row.startsWith(input.expected[index] ?? '\n'), row)
-        }),
-      ),
-    )
-  const refusedFor = (red: string, against: string) => [
-    `refused red before its 600 s budget ran out: system ${red} (${red.includes('a.system') ? '+1 more, ' : ''}gate-logs/system.log on host-a; ${against})`,
-  ]
-  const overBudget = ['host-failed gate over its 600 s budget, ', `refused ${lateLine}`]
+  /** What the lander's `redSteps` script answers for `redLog`; the case with a rerun still going holds this text to the script's. */
+  const redAnswer = (input: { readonly main?: string; readonly rerun?: string; readonly known?: ReadonlyArray<string> }) =>
+    [
+      `@@landq-reds main ${input.main ?? ''}`,
+      `@@landq-reds run ${input.rerun ?? 'no'}`,
+      ...(input.known === undefined ? [''] : ['@@landq-reds known', knownReds(input.known)]),
+      '@@landq-reds step system',
+      ...redLog.split('\n').filter(line => /^ FAIL |Failed Tests| Test Files /u.test(line)),
+    ].join('\n')
+  const knownReds = (rows: ReadonlyArray<string>) => `${['main abc 2026-12-18 05:00:00', ...rows].join('\n')}\n`
+  const refusedFor = (red: string, against: string) =>
+    `red before its 600 s budget ran out: system ${red} (${red.includes('a.system') ? '+1 more, ' : ''}gate-logs/system.log on host-a; ${against})`
 
-  redAtBudget({
-    name: 'past its budget a lone line whose system or tests step already went red is refused naming the red test, not a host failure',
-    expected: refusedFor('p/a.system.test.ts > a > b', 'not checked against main'),
-  })
-  redAtBudget({
-    name: "past its budget a red already in main's known reds is dropped, and a test main's rerun passed is named not red on main",
-    gateMain: 'abc',
-    knownReds: ['checked p/a.system.test.ts', 'checked p/c.system.test.ts', 'red p/a.system.test.ts > a > b'],
-    expected: refusedFor('p/c.system.test.ts > c', 'not red on main'),
-  })
-  // 2026-12-22 (seq 2903): served-view-swap was refused as "not red on main" because a known-reds file existed; main's
-  // check had never run it, and the lander's own rerun on main found it red ten seconds after the refusal.
-  redAtBudget({
-    name: 'past its budget a test that never ran on main is not checked against main, whatever the known reds file holds',
-    gateMain: 'abc',
-    knownReds: ['checked *', 'checked p/x.test.ts', 'red p/a.system.test.ts > a > b'],
-    expected: refusedFor('p/c.system.test.ts > c', 'not checked against main'),
-  })
-  redAtBudget({
-    name: "past its budget a test checked on another main than the gate's is not checked against main",
-    gateMain: 'def',
-    knownReds: ['checked p/c.system.test.ts', 'red p/a.system.test.ts > a > b'],
-    expected: refusedFor('p/c.system.test.ts > c', 'not checked against main'),
-  })
-  redAtBudget({
-    name: 'past its budget a rerun on main still going is named, and its result is left to the known reds',
-    gateMain: 'abc',
-    rerunning: true,
-    knownReds: ['red p/a.system.test.ts > a > b'],
-    expected: refusedFor('p/c.system.test.ts > c', 'main rerun still running, its result goes to known reds'),
-  })
-  redAtBudget({
-    name: 'past its budget a lone line whose only red the rerun on main found red too is never refused for it: the budget split takes it',
-    gateMain: 'abc',
-    knownReds: ['checked p/a.system.test.ts', 'checked p/c.system.test.ts', 'red p/a.system.test.ts > a > b', 'red p/c.system.test.ts > c'],
-    expected: overBudget,
-  })
-  redAtBudget({
-    name: 'past its budget a lone line whose only reds are red on main is refused for its budget, never for them',
-    knownReds: ['red p/a.system.test.ts > a > b', 'red p/c.system.test.ts > c'],
-    expected: overBudget,
-  })
+  it.live('past its budget a lone line whose system or tests step already went red is refused naming the red test, not a host failure', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.gate(scripts.redSlow(t))
+        yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        assert.deepStrictEqual(yield* t.events(6), [`refused ${refusedFor('p/a.system.test.ts > a > b', 'not checked against main')}`])
+        assert.strictEqual(t.answers.at(-1), redAnswer({}).trim())
+      }),
+    ),
+  )
+
+  it.live('past its budget a rerun on main still going is named, and its result is left to the known reds', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const known = ['red p/a.system.test.ts > a > b']
+        yield* t.gate(scripts.redSlow(t))
+        yield* t.fs.writeFileString(t.path.join(t.gates, 'main.sha'), 'abc\n')
+        yield* t.fs.writeFileString(t.path.join(t.gates, 'main-rerun.pid'), `${String(process.pid)}\n`)
+        yield* t.fs.writeFileString(t.path.join(t.root, 'known-reds.txt'), knownReds(known))
+        yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        const against = 'main rerun still running, its result goes to known reds'
+        assert.deepStrictEqual(yield* t.events(6), [`refused ${refusedFor('p/c.system.test.ts > c', against)}`])
+        assert.strictEqual(t.answers.at(-1), redAnswer({ main: 'abc', rerun: 'running', known }).trim())
+      }),
+    ),
+  )
+
+  // The two cases above run the script and the lane; these hold what one answer decides. A line with no refusal here is
+  // told over its budget, as the lone line of `past its budget the gate is told to land what it has` is.
+  for (const { name, answer, expected } of [
+    {
+      name: "a red already in main's known reds is dropped, and a test main's rerun passed is named not red on main",
+      answer: { main: 'abc', known: ['checked p/a.system.test.ts', 'checked p/c.system.test.ts', 'red p/a.system.test.ts > a > b'] },
+      expected: refusedFor('p/c.system.test.ts > c', 'not red on main'),
+    },
+    {
+      // 2026-12-22 (seq 2903): served-view-swap was refused as "not red on main" because a known-reds file existed; main's
+      // check had never run it, and the lander's own rerun on main found it red ten seconds after the refusal.
+      name: 'a test that never ran on main is not checked against main, whatever the known reds file holds',
+      answer: { main: 'abc', known: ['checked *', 'checked p/x.test.ts', 'red p/a.system.test.ts > a > b'] },
+      expected: refusedFor('p/c.system.test.ts > c', 'not checked against main'),
+    },
+    {
+      name: "a test checked on another main than the gate's is not checked against main",
+      answer: { main: 'def', known: ['checked p/c.system.test.ts', 'red p/a.system.test.ts > a > b'] },
+      expected: refusedFor('p/c.system.test.ts > c', 'not checked against main'),
+    },
+    {
+      name: 'a lone line whose only red the rerun on main found red too is never refused for it: the budget split takes it',
+      answer: {
+        main: 'abc',
+        known: ['checked p/a.system.test.ts', 'checked p/c.system.test.ts', 'red p/a.system.test.ts > a > b', 'red p/c.system.test.ts > c'],
+      },
+      expected: undefined,
+    },
+    {
+      name: 'a lone line whose only reds are red on main is refused for its budget, never for them',
+      answer: { known: ['red p/a.system.test.ts > a > b', 'red p/c.system.test.ts > c'] },
+      expected: undefined,
+    },
+  ])
+    it(`past its budget ${name}`, () => {
+      const refused = LaneGate.redAtBudget({ budget: limits.budget, host: 'host-a', reds: LaneGate.redsOf(redAnswer(answer)) })
+      assert.strictEqual(Option.getOrUndefined(refused), expected)
+    })
 
   it.live('past its budget a batch with a red step still splits: the red cannot be pinned on one line', () =>
     live(
@@ -672,7 +655,7 @@ describe('fleet lane decisions', () => {
     live(
       Effect.gen(function* () {
         const t = yield* fixture
-        const { git, origin, lane, events } = t
+        const { fs, path, queue, git, origin, lane, events } = t
         yield* t.repositories
         // Another lane pushes while this gate runs, every time.
         yield* t.gate(gate =>
@@ -686,13 +669,15 @@ describe('fleet lane decisions', () => {
             return 0
           }),
         )
-        // Two landings: a second failure in a row is what refuses a line.
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- two landings of one line, one after the other
-        for (let round = 0; round < 2; round++) yield* (yield* lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        // One failure is on record already: a second in a row is what refuses a line, and a moved main is none.
+        const failures = path.join(queue, '.verify-fails.6')
+        yield* fs.writeFileString(failures, '1\n')
+        yield* (yield* lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        assert.strictEqual(yield* fs.readFileString(failures), '1\n')
         const regated = 'running re-gating on new main (lane 1, the other lane pushed first)'
         const requeued = 'queued verified commit not pushed: main-moved; re-gating'
-        assert.deepStrictEqual(yield* events(6), [regated, requeued, regated, requeued])
-        assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), [...Array.replicate('other', 4), 'base'].join('\n'))
+        assert.deepStrictEqual(yield* events(6), [regated, requeued])
+        assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), [...Array.replicate('other', 2), 'base'].join('\n'))
       }),
     ),
   )

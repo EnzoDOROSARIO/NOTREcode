@@ -459,13 +459,15 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   /**
    * Each green half of a split batch is pushed when its verdict is printed, not when the whole batch ended
    * (`pusher.publish`). A try in progress ends before the gate's scope closes, so it never overlaps the final verify. A
-   * re-attached gate is left to that verify: its lines may already be recorded.
+   * re-attached gate is left to that verify: its lines may already be recorded. So is a gate that ended (`done`): the
+   * verify is next, and a push here would only run git twice for one answer.
    */
-  const publishReady = Effect.fnUntraced(function* (token: string, out: string) {
+  const publishReady = Effect.fnUntraced(function* (token: string, out: string, done: Ref.Ref<Option.Option<number>>) {
     const remote = input.remote(yield* henv('LANDER_CLONE'))
     const tries = new Map<string, number>()
     while (true) {
       yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
+      if (Option.isSome(yield* Ref.get(done))) return
       const output = LandedOutput.whole(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
       for (const sha of LandedOutput.ready(output)) {
@@ -529,7 +531,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.gen(function* () {
         const done = yield* Ref.make(Option.none<number>())
         const follower = yield* Effect.forkScoped(follow.pipe(Effect.flatMap(code => Ref.set(done, Option.some(code)))))
-        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out))
+        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out, done))
         let polled = started
         let gateStarted = started
         let finished = 0
