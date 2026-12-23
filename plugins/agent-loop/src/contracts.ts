@@ -559,6 +559,9 @@ export const agentEvents = defineOperation({
     threadId: Schema.optionalKey(Schema.String),
     /** The `cursor` of the last delivery this client saw: everything after it is delivered first, then the turn live. */
     after: Schema.optionalKey(Count),
+    detail: Schema.optionalKey(Schema.Literal('steps')).annotate({
+      description: '`steps`: no text or reasoning deltas, and tool calls with a null input.',
+    }),
   }),
   output: AgentEventsOutput,
   /** The transport ends a shared watcher with it only when the run it followed died: a slow one is resumed (`resume`). */
