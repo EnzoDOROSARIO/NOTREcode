@@ -3,7 +3,7 @@ import { Subscription } from '@effect/ui'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { afterEach, assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
@@ -120,7 +120,8 @@ const loaded = (
 const cardIds = (scene: { readonly root: Parameters<typeof Locator.all>[0] }) =>
   Locator.all(scene.root, Locator.attr('data-context-card')).map(node => node.attrs?.['data-context-card'])
 
-afterEach(() => rememberedCards.clear())
+// Before each case, not after: an earlier file in the same worker may have left the cards of a thread named here.
+beforeEach(() => rememberedCards.clear())
 
 describe('the context column', () => {
   // Owner 2026-12-17: closing any other panel rebuilt the dock, mounted the column again empty and read every card again.

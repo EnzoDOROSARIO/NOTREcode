@@ -5,7 +5,8 @@ import { Effect } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { LiveSession, LiveSessionLayer } from './fixtures/live-app.ts'
 
-/** The app itself in the harness: the server `dev.ts` boots and the page `entry.ts` mounts, on one real connection. */
+/** The app itself in the harness: the server `dev.ts` boots and the page `entry.ts` mounts, on one real connection.
+ * A system file: the page's registries keep what its plugins added, and the unit files read those registries bare. */
 describe('web: the page drawn in the test process', () => {
   it.layer(LiveSessionLayer({ script: JSON.stringify([{ text: ['Hello from the script.'] }]) }), { excludeTestServices: true, timeout: '60 seconds' })(it => {
     it.effect(

@@ -6,7 +6,7 @@ import type { PageSocket } from '../src/live/sockets.ts'
 
 /**
  * The page a test draws in its own process, over a page of plain markup: what counts as seen and pressed, what it
- * refuses to answer, and what of the machine a session can reach. `apps/web/test/live-page.effect.test.ts` drives the app.
+ * refuses to answer, and what of the machine a session can reach. `apps/web/test/live-page.system.test.ts` drives the app.
  */
 
 const markup = `
