@@ -237,8 +237,11 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       const model = { ...shell, panels: { ...shell.panels, layout } }
       const goToFile = (from: ReturnType<typeof withThread>) =>
         opener?.run({ m: ShellMessage, model: from, input: { kind: 'test.files', params: { threadId: 't1' } }, correlationId: '' })
+      const open = Object.values(layout.panels).find(panel => panel.kind === 'test.files')?.id
+      assert.isDefined(open)
+      // By id: two Files panels may show one file, and the one chosen here is the one to focus.
       assert.deepStrictEqual(goToFile(model), [
-        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', params: { threadId: 't1', path: 'src/a.ts' } } }),
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', panel: open, params: { threadId: 't1', path: 'src/a.ts' } } }),
       ])
       const dock = Layouts.openPanel(layout, { kind: 'test.files', params: { threadId: 't1' }, to: { _tag: 'Dock', side: 'right', index: 0 } })
       const explorer = Object.values(dock.panels).find(panel => panel.kind === 'test.files' && !panel.params['path'])

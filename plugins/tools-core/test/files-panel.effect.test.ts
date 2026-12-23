@@ -187,6 +187,45 @@ describe('the Files panel', () => {
     }),
   )
 
+  // Owner, 2026-12-23: a link to a file opens that file, so a panel opened on one says when it shows another.
+  it.effect('tells the layout which file it moved to when it was opened on one; an explorer says nothing', () =>
+    Effect.gen(function* () {
+      const started = { thread: 't1', file: 'notes.yaml', line: 0, diff: false, view: 'preview', changesAs: 'list' } as const
+      const pick = (panelPath?: string) =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(FilesNoDeps, {})
+          const drawn = s.resolve(StartFiles, FilesMessage.Started(panelPath === undefined ? started : { ...started, panelPath }))
+          const answered = panelPath === undefined ? drawn : drawn.emitted(IslandEvents.PanelMoved({ params: { path: 'notes.yaml' } }))
+
+          return answered
+            .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
+            .resolve(LoadChanges, unchanged)
+            .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+            .resolve(OpenFile, FilesMessage.OpenFailed({ path: 'notes.yaml', message: 'Nothing exists at notes.yaml.' }))
+            .expect(Locator.attr('data-files-open-error', 'notes.yaml'))
+            .toHaveText(/Could not open notes\.yaml.*Nothing exists/u)
+            .type(Locator.attr('data-files-query'), '/other/b.ts:2')
+            .keydown(Locator.attr('data-files-query'), 'Enter')
+        })
+      const wrote = [
+        filesUrl.save({ file: '/other/b.ts', line: '2', diff: '', view: '' }, 'push'),
+        OpenPath.make({ thread: 't1', path: '/other/b.ts' }),
+      ] as const
+      const refused = FilesMessage.AnyFailed({ path: '/other/b.ts', message: 'Nothing exists at /other/b.ts.' })
+      const explorer = yield* pick()
+      explorer
+        .expectExact(...wrote)
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenPath, refused)
+      const panel = yield* pick('notes.yaml')
+      panel
+        .emitted(IslandEvents.PanelMoved({ params: { path: '/other/b.ts', line: '', revision: '', goto: '' } }))
+        .expectExact(...wrote)
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenPath, refused)
+    }),
+  )
+
   // GitHub's code view and VS Code put the tree beside the file; a narrow pane (a phone, a thin dock) shows one at a
   // time, as GitHub mobile does: a file replaces the tree, Back returns to it.
   // A plugin that declares a view for a kind of file (print3d's 3D view for `.stl`) is offered where Files cannot draw it.
@@ -1293,7 +1332,8 @@ describe('the Files panel anywhere on the machine', () => {
         .expect(Locator.attr('data-files-any-open', note))
         .toExist()
         .keydown(query, 'Enter')
-        .expectExact(OpenPath.make({ thread: 't1', path: note }))
+        .expectExact(filesUrl.save({ file: note, line: '', diff: '', view: '' }, 'push'), OpenPath.make({ thread: 't1', path: note }))
+        .resolve(filesUrl.writing, undefined)
         .resolve(
           OpenPath,
           FilesMessage.OpenedAny({
@@ -1326,7 +1366,8 @@ describe('the Files panel anywhere on the machine', () => {
       const note = '/home/me/notes/checklist.md'
       s.type(query, typed)
         .keydown(query, 'Enter')
-        .expectExact(OpenPath.make({ thread: 't1', path: typed }))
+        .expectExact(filesUrl.save({ file: typed, line: '', diff: '', view: '' }, 'push'), OpenPath.make({ thread: 't1', path: typed }))
+        .resolve(filesUrl.writing, undefined)
         .resolve(
           OpenPath,
           FilesMessage.OpenedAny({
@@ -1341,6 +1382,8 @@ describe('the Files panel anywhere on the machine', () => {
             bytes: 9,
           }),
         )
+        // The address bar names the file as the server answered it.
+        .resolve(filesUrl.writing, undefined)
         .resolve(HighlightFile, FilesMessage.Highlighted({ path: note, text: '# Today\n', lines: null }))
         .expect(Locator.attr('data-files-markdown', note))
         .toExist()
@@ -1396,7 +1439,11 @@ describe('the Files panel anywhere on the machine', () => {
         .expect(Locator.attr('data-files-browse-entry', '/Volumes/Work/.env'))
         .toHaveAttribute('data-tip', 'Kept closed: may hold secrets')
         .click(Locator.attr('data-files-browse-entry', '/Volumes/Work/plan.md'))
-        .expectExact(OpenPath.make({ thread: 't1', path: '/Volumes/Work/plan.md' }))
+        .expectExact(
+          filesUrl.save({ file: '/Volumes/Work/plan.md', line: '', diff: '', view: '' }, 'push'),
+          OpenPath.make({ thread: 't1', path: '/Volumes/Work/plan.md' }),
+        )
+        .resolve(filesUrl.writing, undefined)
         .resolve(
           OpenPath,
           FilesMessage.OpenedAny({
@@ -1428,7 +1475,11 @@ describe('the Files panel anywhere on the machine', () => {
       const query = Locator.attr('data-files-query')
       s.type(query, '/work/src/index.ts')
         .keydown(query, 'Enter')
-        .expectExact(OpenPath.make({ thread: 't1', path: '/work/src/index.ts' }))
+        .expectExact(
+          filesUrl.save({ file: '/work/src/index.ts', line: '', diff: '', view: '' }, 'push'),
+          OpenPath.make({ thread: 't1', path: '/work/src/index.ts' }),
+        )
+        .resolve(filesUrl.writing, undefined)
         .resolve(
           OpenPath,
           FilesMessage.OpenedAny({

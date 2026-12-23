@@ -20,6 +20,12 @@ export class IslandInstance extends Context.Service<
      * what only a panel that is gone named. Without it every id counts as held.
      */
     readonly live?: (panel: string) => boolean
+    /**
+     * Whether someone opened this panel on the page with the params it has (a link, a palette row), and it has not moved
+     * since. Those params then win over what the address bar carries for it; otherwise (a reload, Back, a panel that
+     * moved) the address bar wins. Without it, nobody asked.
+     */
+    readonly asked?: () => boolean
   }
 >()('notrecode/web/IslandInstance') {}
 
@@ -44,6 +50,12 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * preview's address). The body mounts again with them: send it for state worth a remount, not for every keystroke.
    */
   ParamsChanged: { params: Schema.Record(Schema.String, Schema.Json) },
+  /**
+   * The panel shows something else than it was opened on, and already draws it (a file picked in a Files panel): its
+   * params are merged as with `ParamsChanged`, `''` taking one out, but the body stays mounted. A link to what it showed
+   * before then opens that, instead of focusing a panel that has moved on.
+   */
+  PanelMoved: { params: Schema.Record(Schema.String, Schema.Json) },
   /**
    * A press on a row that stands for a panel (a thread list row): past the drag threshold the page drags it over its
    * drop targets, as a tab drag does, and a drop opens `kind` with `params` there.

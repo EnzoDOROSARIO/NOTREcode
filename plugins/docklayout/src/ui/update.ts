@@ -18,7 +18,7 @@ import {
 } from '@notrecode/runtime-contracts/layout'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
-import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
+import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, sameParams } from './model.ts'
 
 /** The preset's `phone` condition: below it the layout shows one panel at a time. */
 const phoneQuery = '(max-width: 767px)'
@@ -586,6 +586,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       menuText: '',
       dropped: null,
       opens: 0,
+      mounts: {},
       maxTabs: 8,
     },
     commands: [LoadLayout.make()],
@@ -607,6 +608,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             zen: stillZen(model, layout),
             alerts: model.alerts.filter(panel => outOfSight(layout, panel)),
             prompts: Record.filter(model.prompts, (_question, panel) => layout.panels[panel] !== undefined),
+            mounts: Record.filter(model.mounts, (_mount, panel) => layout.panels[panel] !== undefined),
           },
           commands,
         )
@@ -639,6 +641,21 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const into = group ?? openTarget(model)
     const panel = into === undefined ? undefined : model.layout.groups[into]?.active
     return panel === undefined ? step(model) : step({ ...model, zen: panel, menu: null })
+  }
+
+  /**
+   * A panel whose body shows something else now, drawn already: its params follow, its body stays. Two panels may come to
+   * show the same thing that way: the one that moved is then a copy, so a restore keeps both.
+   */
+  const movedTo = (model: LayoutModel, panel: Panel, changes: Panel['params']): LayoutStep => {
+    const params = Record.filter({ ...panel.params, ...changes }, value => value !== '')
+    const mounts = { ...model.mounts, [panel.id]: { ...mountOf(model.mounts, panel), now: params, asked: false } }
+    if (sameParams(params, panel.params)) return step({ ...model, mounts })
+    const { copy: _copy, ...rest } = panel
+    const key = identity({ kind: panel.kind, params })
+    const twin = key !== undefined && Object.values(model.layout.panels).some(other => other.id !== panel.id && identity(other) === key)
+    const moved: Panel = twin ? { ...rest, params, copy: true } : { ...rest, params }
+    return commit({ ...model, mounts }, { ...model.layout, panels: { ...model.layout.panels, [panel.id]: moved } })
   }
 
   /** Which open panel this one duplicates: its kind when single-instance, else its kind and instance key; a copy none. */
@@ -817,6 +834,21 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * a new preview tab opens. A phone has one tab visible, so it keeps its replace behaviour and opens no preview.
    */
   const open = (opened: LayoutModel, asked: Opened): LayoutStep => {
+    const next = placeOpened(opened, asked)
+    const before = opened.layout.panels
+    // The panel this open made, or gave other params: its body mounts on them, whatever it showed or the address bar says.
+    const given = Object.values(next.model.layout.panels).filter(panel => {
+      const was = before[panel.id]
+      return was === undefined || !sameParams(was.params, panel.params)
+    })
+    if (given.length === 0) return next
+    const mounts = Object.fromEntries(
+      given.map(panel => [panel.id, { params: panel.params, now: panel.params, asked: true, turn: (opened.mounts[panel.id]?.turn ?? 0) + 1 }]),
+    )
+    return { ...next, model: { ...next.model, mounts: { ...next.model.mounts, ...mounts } } }
+  }
+
+  const placeOpened = (opened: LayoutModel, asked: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
     const model = { ...opened, menu: null, opens: opened.opens + 1 }
     const message = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
@@ -825,7 +857,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     // A keyless view can still be reopened by id. Keep its dock and focus its search on every open.
     const named = message.panel === undefined ? undefined : model.layout.panels[message.panel]
     const reuse = named?.kind === message.kind && identity(named) === undefined && registry.kind(message.kind)?.instanceKey !== undefined
-    const existing = key === undefined ? (reuse ? named : docked) : Object.values(model.layout.panels).find(panel => identity(panel) === key)
+    // The panel the opener names by id, when it shows this very instance, before another showing the same.
+    const same = named?.kind === message.kind && key !== undefined && identity({ kind: named.kind, params: named.params }) === key ? named : undefined
+    const existing = same ?? (key === undefined ? (reuse ? named : docked) : Object.values(model.layout.panels).find(panel => identity(panel) === key))
     const moved =
       existing === undefined || message.to === undefined || message.move !== true
         ? model.layout
@@ -840,7 +874,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const merges = registry.kind(existing.kind)?.retargets === true
       const reopened = Number(existing.params['reopened'] ?? 0) + 1
       const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
-      const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
+      const retarget = merges || (Object.keys(params).length > 0 && !sameParams(existing.params, params))
       const shown = retarget ? Layouts.retargetPanel(kept, { panel: existing.id, params }) : kept
       // A phone draws no tab to focus. An explicit reopen can still focus the search in the visible body.
       return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone, reuse)])
@@ -1375,6 +1409,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (own !== undefined) {
           const panel = model.layout.panels[message.instance]
           if (panel === undefined) return step(model)
+          if (own._tag === 'PanelMoved') return movedTo(model, panel, own.params)
           const params = own._tag === 'ParamsChanged' ? { ...panel.params, ...own.params } : panel.params
           const title = own._tag === 'TitleChanged' ? own.title : (panel.title ?? '')
           return title === (panel.title ?? '') && JSON.stringify(params) === JSON.stringify(panel.params)

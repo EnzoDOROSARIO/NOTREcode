@@ -673,8 +673,8 @@ const openPanel = (
       call.m.GotPanelsMessage({
         message: LayoutMessage.OpenedPanel({
           kind: kind.id,
-          // An explorer without a path has no instance key for the layout to match.
-          ...(kind.instanceKey !== undefined && !reused.params[kind.instanceKey] ? { panel: reused.id } : {}),
+          // By id: an explorer without a path has no instance key for the layout to match, and two may show one file.
+          panel: reused.id,
           params: { ...reused.params, ...params },
           ...(extra.background === true ? { background: true } : {}),
         }),

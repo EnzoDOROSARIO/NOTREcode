@@ -6,7 +6,7 @@ import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '@notrecode/runtime-contracts/layout'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
-import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
+import { LayoutMessage, type LayoutModel, mountOf } from '../src/ui/model.ts'
 import { LayoutMenus, RailPopoversChunk } from '../src/ui/view.ts'
 import { ApplyPreset, FocusSelector, type LayoutStep, LoadLayout, LoadPresets, makeLayoutPart, SaveLayout, SavePreset } from '../src/ui/update.ts'
 import { appeared, emptyDocument, instanceBody, labelBody, layoutHost, mounted, registerDemoKinds } from './ui-host.ts'
@@ -160,6 +160,65 @@ describe('layout update', () => {
         .map(panel => panel.params),
       'a kind that does not declare it takes the new params as they are: no merge, no reopen count',
     ).toEqual([{ threadId: 't1', topic: 'b' }])
+  })
+
+  it('follows a panel that moved: a link to what it showed opens that, and its body stays mounted', async () => {
+    const { registry, send, current } = await setup()
+    registry.registerKind({ id: 'files', title: 'Files', params: ['threadId', 'path', 'line'], instanceKey: 'path' })
+    const link = (path: string, line?: string) =>
+      send(LayoutMessage.OpenedPanel({ kind: 'files', params: { threadId: 't1', path, ...(line === undefined ? {} : { line }) } }))
+    const moved = (instance: string, path: string) =>
+      send(LayoutMessage.BodyEmitted({ instance, body: 'files', event: { _tag: 'PanelMoved', params: { path, line: '' } } }))
+    const shown = () => Object.values(current().layout.panels).map(panel => [panel.id, panel.params['path'], panel.copy === true])
+    const active = () => current().layout.groups[current().layout.active ?? '']?.active
+
+    link('x.md', '4')
+    const mounted = current().mounts['p0']
+    expect(mounted, 'the body mounts on what the link named').toMatchObject({ params: { path: 'x.md', line: '4' }, asked: true })
+    moved('p0', 'y.md')
+    expect(current().layout.panels['p0']?.params).toEqual({ threadId: 't1', path: 'y.md' })
+    expect(current().mounts['p0'], 'the same body, no longer what a link asked for').toEqual({
+      ...mounted,
+      now: { threadId: 't1', path: 'y.md' },
+      asked: false,
+    })
+
+    link('y.md')
+    expect(shown(), 'a link to what it shows now focuses it').toEqual([['p0', 'y.md', false]])
+    link('x.md', '4')
+    expect(shown()).toHaveLength(2)
+    const second = active() ?? ''
+    expect(current().layout.panels[second]?.params, 'a link to what it showed before opens that').toMatchObject({ path: 'x.md' })
+
+    moved(second, 'y.md')
+    expect(shown(), 'two panels came to show one file: a restore keeps both').toEqual([
+      ['p0', 'y.md', false],
+      [second, 'y.md', true],
+    ])
+    moved(second, 'x.md')
+    expect(shown()).toEqual([
+      ['p0', 'y.md', false],
+      [second, 'x.md', false],
+    ])
+  })
+
+  it('mounts a moved panel again when a link takes it back to what it first showed', async () => {
+    const { registry, send, current } = await setup()
+    registry.registerKind({ id: 'files', title: 'Files', params: ['threadId', 'path', 'line'], instanceKey: 'path' })
+    const params = { threadId: 't1', path: 'x.md', line: '4' }
+    send(LayoutMessage.OpenedPanel({ kind: 'files', params }))
+    const first = current().mounts['p0']
+    send(LayoutMessage.BodyEmitted({ instance: 'p0', body: 'files', event: { _tag: 'PanelMoved', params: { line: '' } } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'files', params }))
+    expect(current().mounts['p0']).toEqual({ params, now: params, asked: true, turn: (first?.turn ?? 0) + 1 })
+    send(LayoutMessage.BodyEmitted({ instance: 'p0', body: 'files', event: { _tag: 'ParamsChanged', params: { line: '9' } } }))
+    const panel = current().layout.panels['p0']
+    expect(panel === undefined ? undefined : mountOf(current().mounts, panel), 'a body that asks for other params mounts on them').toMatchObject({
+      params: { ...params, line: '9' },
+      asked: false,
+    })
+    send(LayoutMessage.ClosedTab({ panel: 'p0' }))
+    expect(current().mounts, 'a closed panel leaves nothing behind').toEqual({})
   })
 
   it('reopens a named explorer in its dock even without an instance key', async () => {

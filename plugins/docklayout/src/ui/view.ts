@@ -23,7 +23,7 @@ import {
 } from '@notrecode/runtime-contracts/layout'
 import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
-import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
+import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
@@ -1140,8 +1140,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
   /** The panels the layout held at its last draw: what a body's `IslandInstance.live` answers from. */
   let held: LayoutModel['layout']['panels'] = {}
   const live = (panel: string) => Object.hasOwn(held, panel)
+  /** How the panels' bodies were mounted at the last draw: what a body's `IslandInstance.asked` answers from. */
+  let mounts: LayoutModel['mounts'] = {}
   /**
-   * Keep-alive bookkeeping (`LayoutH`): each kept body's key (`<panel> <body code> <params>`, so a plugin reload's next
+   * Keep-alive bookkeeping (`LayoutH`): each kept body's key (`<panel> <body code> <turn> <params>`, so a plugin reload's next
    * body or a retargeted panel is a new child and the one it replaces ends), newest drawn first, one per panel; and the
    * keys drawn for the layout model now (several draws of one model add up: the shell draws its slots with this view).
    */
@@ -1164,15 +1166,21 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     const rank = recent.filter(each => !drawn.has(each) && live(panelOf(each))).indexOf(key)
     return live(panelOf(key)) && (drawn.has(key) || (rank >= 0 && rank < keptBodies))
   }
-  const componentOf = (body: Body<R>, key: string, instance: string, params: Params) => {
+  const componentOf = (body: Body<R>, key: string, instance: string, params: Params, turn: number) => {
     const text = paramsText(params)
-    const cacheKey = JSON.stringify([instance, text])
+    const cacheKey = JSON.stringify([instance, text, turn])
     const known = provided.get(body.component) ?? new Map<string, Component.Mountable<{}, unknown, Hosted<R>, never>>()
     provided.set(body.component, known)
     const cached = known.get(cacheKey)
     if (cached !== undefined) return cached
     const made = body.component.pipe(
-      Component.provide([Layer.succeed(IslandParams, IslandParams.of(text)), Layer.succeed(IslandInstance, IslandInstance.of({ id: instance, live }))]),
+      Component.provide([
+        Layer.succeed(IslandParams, IslandParams.of(text)),
+        Layer.succeed(
+          IslandInstance,
+          IslandInstance.of({ id: instance, live, asked: () => held[instance] !== undefined && mountOf(mounts, held[instance]).asked }),
+        ),
+      ]),
     )
     // A swapped body mounts from a new component object; the new instance restores the scroll offsets its reload captured.
     const init = made.init
@@ -1191,6 +1199,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
   return <M, RV = never>(h: LayoutH<M>, model: LayoutModel, inputs: LayoutViewInputs<M, RV>) => {
     held = model.layout.panels
+    mounts = model.mounts
     const wrap = inputs.wrap
     type Out = LayoutChild<M, Hosted<R> | RV>
 
@@ -1252,6 +1261,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly loading?: string | undefined
       /** A panel's body (not a slot item's): kept alive when `h` can keep it. */
       readonly panel?: boolean
+      /** Which open of the panel this body answers (`LayoutModel.mounts`): the next one mounts another. */
+      readonly turn?: number | undefined
     }): Out => {
       const body = model.loaded.includes(options.key) ? registry.loaded(options.key) : undefined
       const failure = model.failed[options.key]
@@ -1271,7 +1282,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
           .children(options.loading ?? 'Loading…')
       const encode = Schema.encodeUnknownOption(body.events)
-      const component = componentOf(body, options.key, options.instance, options.input)
+      const component = componentOf(body, options.key, options.instance, options.input, options.turn ?? 0)
       // Given the `s` of an `h.keepAlive` block, the body is kept alive under `key`; given `h`, it is an ordinary child.
       const bodyOf = (target: View.HelperBase<M, unknown>, key: string) =>
         component(target, {
@@ -1289,7 +1300,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const kept = () => {
         if (options.panel !== true || h.keepAlive === undefined) return undefined
         const id = bodyIds.get(body.component) ?? bodyIds.set(body.component, (bodies += 1)).get(body.component)
-        const key = `${options.instance} ${id} ${JSON.stringify(paramsText(options.input))}`
+        const key = `${options.instance} ${id} ${String(options.turn ?? 0)} ${JSON.stringify(paramsText(options.input))}`
         shown(model, key)
         // The predicate must read its argument's Model; the layout's own state is the one this view last drew from.
         return h.keepAlive(
@@ -1339,8 +1350,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         const follows = kind.params?.includes('threadId') === true && (typeof pinned !== 'string' || pinned === '')
         const focused = inputs.focusedThreadId ?? ''
         if (follows && focused === '') return h.p.class(styles.empty).attr('data-wb-panel-unbound', panel.kind).children('No thread is focused')
-        const input = follows ? { ...panel.params, threadId: focused } : panel.params
-        const hosted = hostedBody({ key: kind.id, instance: panel.id, input, panel: true })
+        const mount = mountOf(model.mounts, panel)
+        const input = follows ? { ...mount.params, threadId: focused } : mount.params
+        const hosted = hostedBody({ key: kind.id, instance: panel.id, input, panel: true, turn: mount.turn })
         // SAFETY: the host's frame only nests the body it is handed — it draws a wrapper around it and returns it, so the
         // element's requirement parameters (the host's `RV` and the body's `R`) are the same at run time; TypeScript keeps
         // them apart because they are separate parameters of one element.

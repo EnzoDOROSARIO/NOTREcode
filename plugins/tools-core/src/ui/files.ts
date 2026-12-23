@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
@@ -220,6 +220,8 @@ export const FilesMessage = UiSchema.TaggedEnum({
     goto: Schema.optionalKey(Schema.Boolean),
     /** The revision its opener named (an answer's file, as the answer saw it): the file opens read-only at it. */
     revision: Schema.optionalKey(Schema.String),
+    /** The panel's own `path` param; absent for an explorer opened on no file. */
+    panelPath: Schema.optionalKey(Schema.String),
   },
   /** Open current, on a file shown at a revision: the same file as the workspace holds it now. */
   ClickedCurrent: {},
@@ -449,6 +451,8 @@ const FilesModel = Schema.Struct({
   readOnly: Schema.Boolean,
   /** The revision the open file is shown at, read-only (`vcs.file`); `''`: the workspace as it is now. */
   revision: Schema.String,
+  /** The panel's `path` param as the layout has it, `''` for an explorer: a link to that file focuses this panel. */
+  panelPath: Schema.String,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -476,18 +480,31 @@ const joinPath = (folder: string, name: string) => (folder === '' ? name : `${fo
  */
 const FileAtRevision = Schema.Struct({ text: Schema.String, binary: Schema.Boolean, truncated: Schema.Boolean })
 
-/** Where the panel opens: its `threadId` param, and the file and line its URL state or its opener named. */
+/**
+ * Where the panel opens: its `threadId` param, and the file and line its opener or its URL state named. A link pressed
+ * on this page wins and rewrites the panel's URL state: what the address bar carries then is another panel's, closed
+ * since, or this one's before the link. A panel that came back with the page (a reload, a shared link) follows its URL.
+ */
 export class StartFiles extends Command.Service<StartFiles>()('files-island/StartFiles', { args: {}, success: FilesMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+      const instance = yield* Effect.serviceOption(IslandInstance)
 
       return () =>
-        Effect.map(filesUrl.open, url => {
+        Effect.gen(function* () {
+          const carried = yield* filesUrl.open
           const thread = params['threadId'] ?? ''
           if (thread === '') return FilesMessage.Refused({ hint: 'Open Files from a thread: it shows that thread’s workspace.' })
-          const file = url.file === '' ? (params['path'] ?? '') : url.file
-          const line = lineOf(url.file === '' ? (params['line'] ?? '') : url.line)
+          const panelPath = params['path'] ?? ''
+          // Go to file names no file of its own: the panel it reuses keeps the one its URL state has.
+          const linked = panelPath !== '' && params['goto'] !== 'file' && Option.isSome(instance) && instance.value.asked?.() === true
+          const named = { file: panelPath, line: lineOf(params['line'] ?? '') > 0 ? (params['line'] ?? '') : '', diff: '', view: '' }
+          if (linked) yield* filesUrl.write(named)
+          const url = linked || carried.file === '' ? { ...carried, ...named } : carried
+          const { file } = url
+          const line = lineOf(url.line)
+
           return FilesMessage.Started({
             thread,
             file,
@@ -498,7 +515,8 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
             tree: url.tree,
             goto: params['goto'] === 'file',
             // Once the person moved to a file of their own, the panel shows the workspace as it is now.
-            revision: url.file === '' ? (params['revision'] ?? '') : '',
+            revision: file === panelPath ? (params['revision'] ?? '') : '',
+            ...(panelPath === '' ? {} : { panelPath }),
           })
         })
     }),
@@ -567,10 +585,6 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
   )
 }
 
-/** Opens `path` live, or at `revision` when there is one. */
-const openFileAt = (at: { readonly thread: string; readonly path: string; readonly revision: string }) =>
-  at.revision === '' ? OpenFile.make({ thread: at.thread, path: at.path }) : OpenFile.make(at)
-
 /**
  * Open any path on the machine (`fs.open`, owner-only): a folder answers its entries one level, a file its text or image.
  * The same command serves a typed `/…` or `~/…` path, a picked root, a recent folder and a browsed row.
@@ -613,6 +627,17 @@ export class OpenPath extends Command.Service<OpenPath>()('files-island/OpenPath
     }),
   )
 }
+
+/** Whether Go to file's text names a place on the machine rather than a workspace path (VS Code's Quick Open does both). */
+const isAnyPath = (typed: string) => typed.startsWith('/') || typed === '~' || typed.startsWith('~/')
+
+/** Opens `path` live, wherever on the machine it is, or at `revision` when there is one. */
+const openFileAt = (at: { readonly thread: string; readonly path: string; readonly revision: string }) =>
+  at.revision !== ''
+    ? OpenFile.make(at)
+    : isAnyPath(at.path)
+      ? OpenPath.make({ thread: at.thread, path: at.path })
+      : OpenFile.make({ thread: at.thread, path: at.path })
 
 /** Where 'Browse…' starts (`fs.browseRoots`): the server's home folder and its mounted volumes. */
 export class LoadRoots extends Command.Service<LoadRoots>()('files-island/LoadRoots', { args: {}, success: FilesMessage }) {
@@ -964,8 +989,7 @@ const openFile = ($: Step, file: string, line: number, revision = ''): Step => {
     conflict: false,
     notice: '',
     revision,
-    // Leaving a revision gives Edit back; any other read-only file keeps its own reason.
-    ...(revision !== '' ? { readOnly: true } : model.revision !== '' ? { readOnly: false } : {}),
+    readOnly: revision !== '',
     expanded: [...model.expanded, ...reveal],
     dirs: { ...model.dirs, ...Object.fromEntries(unlisted.map(folder => [folder, loadingDir])) },
   }).run(openFileAt({ thread: model.thread, path: file, revision }), ...unlisted.map(folder => listFolder(model, folder)))
@@ -974,9 +998,6 @@ const openFile = ($: Step, file: string, line: number, revision = ''): Step => {
 const loadingDir: DirState = { status: 'loading', entries: [], truncated: false, error: '' }
 
 const clearedQuery = { query: '', results: [], resultCursor: 0, resultsError: '' } as const
-
-/** Whether Go to file's text names a place on the machine rather than a workspace path (VS Code's Quick Open does both). */
-const isAnyPath = (typed: string) => typed.startsWith('/') || typed === '~' || typed.startsWith('~/')
 
 /** The folder holding an absolute path; `/` for the root itself. */
 const anyFolderOf = (path: string) => (path === '/' ? '/' : path.slice(0, Math.max(1, path.lastIndexOf('/'))))
@@ -1009,17 +1030,37 @@ const rememberFolder = (folder: string): ReadonlyArray<string> => {
 
 /** A folder outside the workspace enters the tree (`fs.open` on a directory), and joins Recent. */
 const browseTo = ($: Step, path: string): Step =>
-  $.evolve({ pane: 'tree', showTree: true, rootsOpen: false, browse: { status: 'loading', entries: [], truncated: false, error: '' } }).run(
-    OpenPath.make({ thread: $.model.thread, path }),
-  )
+  $.evolve({
+    pane: 'tree',
+    showTree: true,
+    rootsOpen: false,
+    // Named before it answers: a folder that cannot be read says so in the tree.
+    browseDir: path,
+    browseParent: path.startsWith('/') && path !== '/' ? anyFolderOf(path) : null,
+    browse: { status: 'loading', entries: [], truncated: false, error: '' },
+  }).run(OpenPath.make({ thread: $.model.thread, path }))
 
-/** A file anywhere opens in the viewer (`fs.open`); read-only when it is outside the thread's workspace. */
-const openAnyPath = ($: Step, path: string): Step => {
-  if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
-  return $.evolve({
+/**
+ * The panel shows `path` now: one opened on a file tells the layout, so a link to the file it was opened on opens that
+ * file instead of focusing this panel. An explorer stays the explorer, whatever it shows.
+ */
+const movedTo = ($: Step, path: string): Step =>
+  $.model.panelPath === '' || $.model.panelPath === path
+    ? $
+    : $.evolve({ panelPath: path }).emit(IslandEvents.PanelMoved({ params: { path, line: '', revision: '', goto: '' } }))
+
+/** A file anywhere opens in the viewer (`fs.open`), at `line`; read-only when it is outside the thread's workspace. */
+const openAnyPath = ($: Step, path: string, line: number, view: FilesModel['view']): Step =>
+  $.evolve({
     ...clearedQuery,
     file: path,
-    line: 0,
+    line,
+    rangeEnd: 0,
+    peek: 0,
+    peekOpen: false,
+    commenting: false,
+    comment: '',
+    notice: '',
     revision: '',
     pane: 'file',
     doc: 'loading',
@@ -1027,11 +1068,10 @@ const openAnyPath = ($: Step, path: string): Step => {
     editing: false,
     conflict: false,
     diff: false,
-    view: 'preview',
+    view,
     readOnly: true,
     rootsOpen: false,
   }).run(OpenPath.make({ thread: $.model.thread, path }))
-}
 
 /** The text the viewer draws: the draft while editing, else the file. */
 const shownText = (model: FilesModel) => (model.editing ? model.draft : model.text)
@@ -1063,6 +1103,7 @@ const goToLine = ($: Step, line: number): Step =>
  * and the query clears, as Quick Open closes.
  */
 const pickPath = ($: Step, pick: { readonly path: string; readonly line: number; readonly diff: boolean }): Step => {
+  if (isAnyPath(pick.path)) return pickAnyPath($, pick.path, pick.line)
   if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
   const diff = pick.diff ? '1' : ''
   if (pick.path === $.model.file && $.model.doc !== 'failed') {
@@ -1072,7 +1113,15 @@ const pickPath = ($: Step, pick: { readonly path: string; readonly line: number;
   const saved = $.evolve({ ...clearedQuery, cursor: pick.path, pane: 'file', diff: pick.diff, view: viewOf({ view: '', line: pick.line }) }).run(
     filesUrl.save({ file: pick.path, line: pick.line > 0 ? String(pick.line) : '', diff, view: '' }, 'push'),
   )
-  return openFile(saved, pick.path, pick.line)
+  return openFile(movedTo(saved, pick.path), pick.path, pick.line)
+}
+
+/** The same for a path on the machine: a file outside the workspace, or a folder. */
+const pickAnyPath = ($: Step, path: string, line: number): Step => {
+  if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
+  if (path === $.model.file && $.model.doc !== 'failed') return line > 0 ? goToLine($, line) : $.evolve({ ...clearedQuery, pane: 'file' })
+  const saved = $.run(filesUrl.save({ file: path, line: line > 0 ? String(line) : '', diff: '', view: '' }, 'push'))
+  return openAnyPath(movedTo(saved, path), path, line, viewOf({ view: '', line }))
 }
 
 /** The selected lines, first to last: one line, or a shift-click range. */
@@ -2293,7 +2342,16 @@ const content = (h: H, model: FilesModel) => {
     case 'loading':
       return PanelParts.loading(h, { label: `Opening ${model.file}…`, rows: 6 })
     case 'failed':
-      return h.div.attr('data-files-open-error', '').children(PanelParts.error(h, { message: model.error }))
+      return h.div.attr('data-files-open-error', model.file).children(
+        PanelParts.error(h, {
+          message: `Could not open ${model.file}`,
+          recovery: model.error,
+          action:
+            model.revision === ''
+              ? { label: 'Browse its folder', onPress: FilesMessage.ClickedCrumb({ path: folderOf(model.file) }) }
+              : { label: 'Open current', onPress: FilesMessage.ClickedCurrent() },
+        }),
+      )
     case 'binary': {
       // What Files cannot draw, a plugin's own view may (a 3D model).
       const opener = openerOf(model)
@@ -3211,9 +3269,10 @@ export const FilesNoDeps = FilesDef.make({
       recent: [],
       readOnly: false,
       revision: '',
+      panelPath: '',
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line, diff, view, changesAs, tree, goto, revision }) => {
+    Started: ($, { thread, file, line, diff, view, changesAs, tree, goto, revision, panelPath }) => {
       const started = $.evolve({
         thread,
         diff,
@@ -3223,22 +3282,26 @@ export const FilesNoDeps = FilesDef.make({
         dirs: { '': loadingDir },
         changes: { status: 'loading', files: [], note: '' },
         recent: [...recentFolders()],
+        panelPath: panelPath ?? '',
       }).run(ListFolder.make({ thread, path: '' }), LoadChanges.make({ thread }), LoadDrafts.make({ thread }))
+      // The link is answered: from here a body drawn again (a tab shown after a while) follows the panel's own URL state.
+      const placed = panelPath !== undefined && panelPath === file ? started.emit(IslandEvents.PanelMoved({ params: { path: file } })) : movedTo(started, file)
       // Go to file (⌘P from anywhere): a reused panel keeps the file it shows, and the caret goes to the box, as the panel's
       // own ⌘P does.
       const shown =
-        file === ''
-          ? started
-          : file.startsWith('/')
-            ? openAnyPath(started.evolve({ pane: 'file' }), file)
-            : openFile(started.evolve({ pane: 'file' }), file, line, revision ?? '')
+        file === '' ? started : isAnyPath(file) ? openAnyPath(placed, file, line, view) : openFile(placed.evolve({ pane: 'file' }), file, line, revision ?? '')
       return goto === true ? goToFile(shown) : shown
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
     // The file joins this panel's URL state, so a reload keeps the current version rather than its opener's revision.
-    ClickedCurrent: $ => openFile($, $.model.file, $.model.line).run(filesUrl.save({ file: $.model.file, line: $.model.line > 0 ? String($.model.line) : '' })),
+    ClickedCurrent: $ => {
+      const current = openFile($, $.model.file, $.model.line).run(filesUrl.save({ file: $.model.file, line: $.model.line > 0 ? String($.model.line) : '' }))
+      return $.model.panelPath === '' ? current : current.emit(IslandEvents.PanelMoved({ params: { revision: '' } }))
+    },
     ReadUrl: ($, { file, line, diff, view, changesAs, tree }) => {
-      if ($.model.thread === '' || dirty($.model) || $.model.browseDir !== '') return $
+      if ($.model.thread === '' || dirty($.model)) return $
+      // A panel opened on a file keeps it when Back leaves for a page that names none.
+      if (file === '' && ($.model.panelPath !== '' || $.model.browseDir !== '')) return $
       const read = $.evolve({
         diff: diff === '1',
         view: viewOf({ view, line: lineOf(line) }),
@@ -3246,7 +3309,8 @@ export const FilesNoDeps = FilesDef.make({
         treeWidth: tree,
       })
       if (file === $.model.file) return read.evolve({ line: lineOf(line) })
-      return openFile(read, file, lineOf(line))
+      const moved = file === '' ? read : movedTo(read, file)
+      return isAnyPath(file) ? openAnyPath(moved, file, lineOf(line), read.model.view) : openFile(moved, file, lineOf(line))
     },
     Resized: ($, { width }) => {
       const treeWidth = width === null ? 0 : Math.min(widestTree, Math.max(narrowestTree, width))
@@ -3257,7 +3321,7 @@ export const FilesNoDeps = FilesDef.make({
       view === 'source'
         ? $.evolve({ view }).run(filesUrl.save({ view: 'source' }))
         : $.evolve({ view, line: 0, findOpen: false, diff: false }).run(filesUrl.save({ view: '', line: '', diff: '' })),
-    ClickedLink: ($, { path, line }) => (path.startsWith('/') ? openAnyPath($, path) : pickPath($, { path, line, diff: false })),
+    ClickedLink: ($, { path, line }) => pickPath($, { path, line, diff: false }),
     ClickedChangesAs: ($, { as }) => $.evolve({ changesAs: as }).run(filesUrl.save({ changesAs: as === 'tree' ? 'tree' : '' })),
     ClickedChangeFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedChangeMarker: ($, { index }) =>
@@ -3361,7 +3425,7 @@ export const FilesNoDeps = FilesDef.make({
         case 'Enter': {
           const { path, line } = parseQuery($.model.query)
           if (path === '') return line > 0 && $.model.file !== '' ? goToLine($, line) : $
-          if (isAnyPath(path)) return openAnyPath($, path)
+          if (isAnyPath(path)) return pickAnyPath($, path, line)
           const picked = $.model.results[$.model.resultCursor]
           return picked === undefined ? $ : pickPath($, { path: picked, line, diff: false })
         }
@@ -3373,13 +3437,16 @@ export const FilesNoDeps = FilesDef.make({
       if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
       if (path === $.model.file && $.model.doc !== 'failed') return $.evolve({ cursor: path, pane: 'file' })
       return openFile(
-        $.evolve({ cursor: path, pane: 'file', diff: false, view: 'preview' }).run(filesUrl.save({ file: path, line: '', diff: '', view: '' }, 'push')),
+        movedTo(
+          $.evolve({ cursor: path, pane: 'file', diff: false, view: 'preview' }).run(filesUrl.save({ file: path, line: '', diff: '', view: '' }, 'push')),
+          path,
+        ),
         path,
         0,
       )
     },
     ClickedCrumb: ($, { path }) => {
-      if (path.startsWith('/')) return browseTo($, path)
+      if (isAnyPath(path)) return browseTo($, path)
       const folders = path === '' ? [''] : [...ancestorsOf(`${path}/`)]
       const unlisted = folders.filter(folder => $.model.dirs[folder] === undefined)
       return $.evolve({
@@ -3522,12 +3589,14 @@ export const FilesNoDeps = FilesDef.make({
       const relisted = $.model.dirs[path]?.status === 'loaded' ? $.run(listFolder($.model, path)) : $
       // A draft stays the person's: Save finds the change on disk and offers Reload or Overwrite.
       if (path !== $.model.file || $.model.editing || $.model.revision !== '' || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
-      return relisted.evolve({ reloading: true }).run(OpenFile.make({ thread: $.model.thread, path }), LoadChanges.make({ thread: $.model.thread }))
+      return relisted.evolve({ reloading: true }).run(openFileAt({ thread: $.model.thread, path, revision: '' }), LoadChanges.make({ thread: $.model.thread }))
     },
     WatchFailed: $ => $,
     // A folder on the machine (`fs.open` on a directory): the tree shows it, one level, and it joins Recent.
-    Browsed: ($, { path, parent, home, entries, truncated }) =>
-      $.evolve({
+    Browsed: ($, { path, parent, home, entries, truncated }) => {
+      // The path opened as a file is this folder (or a folder pressed while the file still loaded): no file is open.
+      const instead = $.model.file === path || ($.model.doc === 'loading' && isAnyPath($.model.file))
+      const browsed = $.evolve({
         pane: 'tree',
         showTree: true,
         rootsOpen: false,
@@ -3537,13 +3606,14 @@ export const FilesNoDeps = FilesDef.make({
         roots: $.model.roots.status === 'loaded' ? $.model.roots : { ...$.model.roots, home },
         recent: [...rememberFolder(path)],
         cursor: entries[0]?.path ?? '',
-        file: $.model.file === path ? '' : $.model.file,
-        doc: $.model.file === path ? 'none' : $.model.doc,
+        ...(instead ? { file: '', doc: 'none' as const } : {}),
         query: '',
         results: [],
         resultCursor: 0,
         resultsError: '',
-      }),
+      })
+      return instead ? browsed.run(filesUrl.save({ file: '', line: '' })) : browsed
+    },
     // A file on the machine: read-only unless it happens to live inside the thread's workspace.
     OpenedAny: ($, { requested, path, home, insideWorkspace, kind, text, mediaType, base64, bytes }) => {
       if (requested !== $.model.file) return $
@@ -3559,26 +3629,33 @@ export const FilesNoDeps = FilesDef.make({
         editing: false,
         conflict: false,
         readOnly: !insideWorkspace,
-        view: 'preview',
-        highlighted: null,
-        line: 0,
+        highlighted: text === $.model.text ? $.model.highlighted : null,
         notice: '',
       })
-      return kind === 'text' ? highlight(opened, path, text ?? '') : opened
+      // The address bar names the file as the server answered it (`~/notes.md` expanded), so Back compares like with like.
+      const named = path === requested ? opened : opened.run(filesUrl.save({ file: path }))
+      const coloured = kind === 'text' ? highlight(named, path, text ?? '') : named
+      return kind === 'text' && $.model.line > 0 && !$.model.reloading
+        ? coloured.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }))
+        : coloured
     },
     AnyFailed: ($, { path, message }) =>
-      $.model.browse.status === 'loading'
-        ? $.evolve({ browse: { ...$.model.browse, status: 'failed', error: message } })
-        : $.evolve({ doc: 'failed', error: message, file: path, readOnly: true }),
+      $.evolve({
+        ...(path === $.model.browseDir && $.model.browse.status === 'loading'
+          ? { browse: { ...$.model.browse, status: 'failed' as const, error: message } }
+          : {}),
+        // Only the file asked for last: an answer that comes late names a path the panel has left.
+        ...(path === $.model.file ? { doc: 'failed' as const, error: message, readOnly: true } : {}),
+      }),
     ClickedBrowse: $ =>
       $.model.rootsOpen
         ? $.evolve({ rootsOpen: false })
         : $.evolve({ rootsOpen: true }).run(...($.model.roots.status === 'idle' || $.model.roots.status === 'failed' ? [LoadRoots.make()] : [])),
     LoadedRoots: ($, { home, volumes }) => $.evolve({ roots: { status: 'loaded', home, volumes: [...volumes], error: '' } }),
     RootsFailed: ($, { message }) => $.evolve({ roots: { ...$.model.roots, status: 'failed', error: message } }),
-    PickedRoot: ($, { path }) => openAnyPath($, path),
+    PickedRoot: ($, { path }) => browseTo($, path),
     ClickedBrowseFolder: ($, { path }) => browseTo($, path),
-    ClickedBrowseFile: ($, { path }) => openAnyPath($, path),
+    ClickedBrowseFile: ($, { path }) => pickAnyPath($, path, 0),
     ClickedBrowseUp: $ => ($.model.browseParent === null ? $ : browseTo($, $.model.browseParent)),
     ClosedBrowse: $ => $.evolve({ browseDir: '', browseParent: null, browse: idleBrowse, rootsOpen: false, pane: 'tree' }),
   },

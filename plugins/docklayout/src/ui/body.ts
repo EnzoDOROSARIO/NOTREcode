@@ -55,10 +55,10 @@ const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | un
   return decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params }
 }
 
-/** A body naming its own panel (`IslandEvents.TitleChanged`) or keeping its params (`ParamsChanged`); else `undefined`. */
+/** A body naming its own panel (`TitleChanged`), keeping its params (`ParamsChanged`) or saying it moved (`PanelMoved`); else `undefined`. */
 const panelChangeOf = (event: Schema.Json) => {
   const decoded = Option.getOrUndefined(decodeIslandEvent(event))
-  return decoded?._tag === 'TitleChanged' || decoded?._tag === 'ParamsChanged' ? decoded : undefined
+  return decoded?._tag === 'TitleChanged' || decoded?._tag === 'ParamsChanged' || decoded?._tag === 'PanelMoved' ? decoded : undefined
 }
 
 /** A body reporting a failure while it may be out of sight (`IslandEvents.Alerted`); else `undefined`. */

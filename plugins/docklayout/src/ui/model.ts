@@ -2,7 +2,7 @@ import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Gesture } from '../gesture-schema.ts'
 import { PanelSource } from '@notrecode/runtime-contracts/layout'
-import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
+import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, type Panel, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
 export const KeyCommand = Schema.Literals([
@@ -128,8 +128,35 @@ export const LayoutModel = Schema.Struct({
    * made meanwhile keeps the focus on the tab it opened.
    */
   opens: Schema.Int,
+  /**
+   * Panel → how its body was mounted, once an open gave it params or it moved by itself (not saved). `params` are the
+   * ones the body mounted on: they key it, so a panel that moved (`IslandEvents.PanelMoved`) keeps its body although its
+   * own params changed. `now` are the panel's own then: once they differ, the body mounts on the panel's. `asked` while it still shows what the open named. `turn` counts those opens, so one back to what
+   * the body first mounted on mounts it again.
+   */
+  mounts: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      params: Schema.Record(Schema.String, Schema.Json),
+      now: Schema.Record(Schema.String, Schema.Json),
+      asked: Schema.Boolean,
+      turn: Schema.Int,
+    }),
+  ),
 })
 export type LayoutModel = typeof LayoutModel.Type
+
+/** Whether two panels' params say the same, in whatever order they were written. */
+export const sameParams = (left: Panel['params'], right: Panel['params']): boolean => {
+  const text = (params: Panel['params']) => JSON.stringify(Object.entries(params).toSorted(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)))
+  return text(left) === text(right)
+}
+
+/** How a panel's body is mounted: on what an open gave it or it had before it moved, else on the panel's own params. */
+export const mountOf = (mounts: LayoutModel['mounts'], panel: Panel): LayoutModel['mounts'][string] => {
+  const mount = mounts[panel.id]
+  return mount !== undefined && sameParams(mount.now, panel.params) ? mount : { params: panel.params, now: panel.params, asked: false, turn: mount?.turn ?? 0 }
+}
 
 const point = { x: Schema.Number, y: Schema.Number }
 
