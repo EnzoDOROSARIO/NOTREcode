@@ -358,6 +358,7 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
       'maxDepth',
       'reconcileIntervalMillis',
       'restartDelayMillis',
+      'checkpointIntervalMillis',
       'supervise',
       'threadAutomations',
       'webhooks',

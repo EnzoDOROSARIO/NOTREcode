@@ -19,6 +19,10 @@ export const TriggersConfig = Schema.Struct({
   restartDelayMillis: Millis(3_600_000).annotate({
     description: 'Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000.',
   }),
+  /** How far apart a source's saved positions are while it reports nothing to fire; a fire saves its own at once. Default 5000. */
+  checkpointIntervalMillis: Millis(3_600_000).annotate({
+    description: "How far apart a source's saved positions are while it reports nothing to fire; a fire saves its own at once. Default 5000.",
+  }),
   /** `notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
   supervise: Schema.optionalKey(Schema.Boolean).annotate({
     description: '`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',

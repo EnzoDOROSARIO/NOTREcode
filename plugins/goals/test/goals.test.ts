@@ -90,6 +90,42 @@ const completesAt =
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Scope.Scope>) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('goals', () => {
+  it.live('a finished goal is on disk as soon as goals.complete answers, so a crash right after keeps it', () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* tempHome
+        const crashed = yield* tempHome
+        yield* fs.makeDirectory(`${crashed}/data`, { recursive: true })
+        const goalId = yield* session({
+          home,
+          script: () => ({ text: ['working'] }),
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'finished' })
+            const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the parser fix', start: false })
+            yield* kernel.invoke(goalsComplete, { id: goal.id, evidence: 'the parser suite passes on this branch' })
+            // What a crash leaves: the committed rows, copied while this server still runs.
+            const sql = yield* SqlClient.SqlClient
+            yield* sql`VACUUM INTO ${`${crashed}/data/notrecode.sqlite`}`
+
+            return goal.id
+          }),
+        })
+        yield* session({
+          home: crashed,
+          script: () => ({ text: ['working'] }),
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const { goal } = yield* kernel.invoke(goalsGet, { id: goalId })
+            assert.strictEqual(goal?.phase, 'complete')
+            assert.include(goal?.evidence ?? '', 'the parser suite passes')
+          }),
+        })
+      }),
+    ),
+  )
+
   it.live('an open goal holds its thread out of auto-archive until it completes', () =>
     live(
       Effect.gen(function* () {

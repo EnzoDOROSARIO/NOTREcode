@@ -136,7 +136,8 @@ start **only when the project is trusted** (`notre trust grant`); file triggers 
 their file.
 
 Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: `maxDepth` (3), `reconcileIntervalMillis`
-(5000), `restartDelayMillis` (5000), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { enabled, path }`
+(5000), `restartDelayMillis` (5000), `checkpointIntervalMillis` (5000: how far apart a source's saved positions are while it fires
+nothing), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { enabled, path }`
 (on, `/hooks/`).
 
 ## Design

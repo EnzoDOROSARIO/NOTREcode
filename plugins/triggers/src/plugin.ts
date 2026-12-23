@@ -81,6 +81,8 @@ export interface TriggersOptions {
   readonly reconcileInterval?: Duration.Input
   /** Pause before a source that ended (a script exited) starts again; doubles while it keeps failing, up to 5 minutes. */
   readonly restartDelay?: Duration.Input
+  /** How far apart a source's saved positions are while it reports nothing to fire. A fire saves its own at once. Default 5 seconds. */
+  readonly checkpointInterval?: Duration.Input
   /** Resolves `secret:ALIAS` for webhook signatures, server-side. The runtime built-in passes its `Secrets` service. */
   readonly resolveSecret?: (ref: string) => Effect.Effect<string, string>
   /**
@@ -578,6 +580,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
 
       // ── Supervisor ───────────────────────────────────────────────────────────────────────────────────
       const restartDelay = Duration.toMillis(Duration.fromInputUnsafe(options.restartDelay ?? '5 seconds'))
+      const checkpointEvery = Duration.toMillis(Duration.fromInputUnsafe(options.checkpointInterval ?? '5 seconds'))
       const reconcileEvery = Duration.fromInputUnsafe(options.reconcileInterval ?? '5 seconds')
 
       const sourceFailure = (trigger: Trigger, message: string) =>
@@ -607,6 +610,25 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             if (stored === undefined || !stored.trigger.enabled) return
             const trigger = stored.trigger
             let emitted = false
+            // A checkpoint only says "nothing to fire up to here". A source that watches every run's events sends one per
+            // event, so the newest waits here for one save per interval: a crash reads those events again and fires none.
+            let savedAt = Number.NEGATIVE_INFINITY
+            let waiting: SourceEvent['cursor']
+            let scheduled = false
+            const save = Effect.suspend(() => {
+              scheduled = false
+              if (waiting === undefined) return Effect.void
+              // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `waiting` is cleared on the next line
+              const cursor = waiting
+              waiting = undefined
+
+              return Effect.andThen(
+                store.saveCursor(trigger.id, cursor),
+                Effect.map(Clock.currentTimeMillis, at => {
+                  savedAt = at
+                }),
+              )
+            })
             const outcome = yield* kernel
               .stream(triggersSource, {
                 triggerId: trigger.id,
@@ -621,15 +643,23 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   Effect.gen(function* () {
                     emitted = true
                     yield* pipeline.handle({ trigger, event, mode: 'live' })
-                    if (event.cursor !== undefined) yield* store.saveCursor(trigger.id, event.cursor)
+                    if (event.cursor === undefined) return
+                    waiting = event.cursor
+                    const wait = event.checkpoint === true ? savedAt + checkpointEvery - (yield* Clock.currentTimeMillis) : 0
+                    if (wait <= 0) return yield* save
+                    if (scheduled) return
+                    scheduled = true
+                    yield* Effect.forkScoped(Effect.delay(save, Duration.millis(wait)))
                   }).pipe(
                     // A fire runs to its record even when its own action disables or edits the trigger (which restarts this fiber).
                     Effect.uninterruptible,
                   ),
                 ),
                 Effect.provideService(Kernel, kernel),
+                Effect.scoped,
                 Effect.result,
               )
+            yield* save
             if (outcome._tag === 'Failure') {
               failures = emitted ? 1 : failures + 1
               const error = outcome.failure

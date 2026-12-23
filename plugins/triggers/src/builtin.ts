@@ -46,6 +46,7 @@ export const triggersBuiltin = {
       ...(config.maxDepth === undefined ? {} : { maxDepth: config.maxDepth }),
       ...(config.reconcileIntervalMillis === undefined ? {} : { reconcileInterval: config.reconcileIntervalMillis }),
       ...(config.restartDelayMillis === undefined ? {} : { restartDelay: config.restartDelayMillis }),
+      ...(config.checkpointIntervalMillis === undefined ? {} : { checkpointInterval: config.checkpointIntervalMillis }),
       ...(config.threadAutomations === undefined ? {} : { threadAutomations: config.threadAutomations }),
       resolveSecret: ref =>
         services.secrets === undefined
