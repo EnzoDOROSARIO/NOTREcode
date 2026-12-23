@@ -59,6 +59,8 @@
         "tooling/land-queue/system-plan-main.ts",
         // `node tooling/land-queue/gate-steps-main.ts` is the gate's static step selection: land-git.sh runs it by path.
         "tooling/land-queue/gate-steps-main.ts",
+        // tooling/test-remote/host.sh names `detached-reporter.ts` as Vitest's reporter by path, on the host that runs the files.
+        "tooling/test-remote/detached-reporter.ts",
         // `node tooling/land-line/resolve.ts <path>` is the landing helper landq.sh stage runs by path; no module imports it.
         "tooling/land-line/resolve.ts",
         // `node tooling/land-line/set-budgets.ts` is the budget step landq.sh stage and the fleet lander run by path.
@@ -299,6 +301,8 @@
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
     "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "apps/landing-store-worker/alchemy.run.ts": ["exports"],
+    // Vitest imports a reporter's default export from the path `--reporter` names (tooling/test-remote/host.sh).
+    "tooling/test-remote/detached-reporter.ts": ["exports"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
     // Vendored upstream source (koipond, dshfiles' scene and pond stage), kept as upstream wrote it so an update stays a
     // diff against upstream: its own exports the themes' adapters do not call are upstream's API, not dead code here.

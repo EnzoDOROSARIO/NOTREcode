@@ -1,0 +1,351 @@
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
+import { Clock, Config, Console, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Digest } from 'effect/crypto'
+import { ChildProcess } from 'effect/process'
+import { type HostStatus, joins, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
+import { isDenied } from './snapshot.ts'
+import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
+
+/**
+ * `submit` sends the workspace's difference to the hosts and returns an id at once; the run survives this process, its
+ * agent and their time limits. `wait` collects it, now or later, from any workspace. host.sh is the other half.
+ */
+class DetachedFailure extends Schema.TaggedError<DetachedFailure>()('DetachedFailure', { message: Schema.String, hint: Schema.String }) {}
+
+export const detachedVerbs: ReadonlyArray<string> = ['submit', 'run', 'wait', 'stop', 'ls']
+
+export const detachedUsage = [
+  'Usage: node --run test:remote -- submit <unit|system|acceptance> [--fresh] <test files>   start a run, print its id',
+  '       node --run test:remote -- submit typecheck [--fresh]   the whole repository',
+  '       node --run test:remote -- run <the same words>         submit, then wait up to 240 s',
+  '       node --run test:remote -- wait <id> [seconds]          0 green, 1 red, 75 still running',
+  '       node --run test:remote -- stop <id>',
+  '       node --run test:remote -- ls',
+  'The same files on the same tree run once: a second request gets the first answer. --fresh runs them again.',
+].join('\n')
+
+/** Under the 290 s an agent's shell command lives, so the wait always answers before it is cut. */
+const defaultWaitSeconds = 240
+const exitStillRunning = 75
+/** A typecheck is one job over the whole tree; this name stands where a test run lists its files. */
+const typecheckEntry = 'typecheck'
+/** tooling/typecheck's own default; the host gives it fewer when it has less room. */
+const typecheckWorkers = 4
+/** Past this many red files the repeat command says which to name instead of listing them. */
+const repeatFiles = 8
+
+const bytesOf = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+  Stream.runCollect(stream).pipe(
+    Effect.map(chunks => {
+      const whole = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0))
+      let at = 0
+      for (const chunk of chunks) {
+        whole.set(chunk, at)
+        at += chunk.length
+      }
+      return whole
+    }),
+  )
+
+const exec = Effect.fn('detached exec')(function* (input: {
+  readonly binary: string
+  readonly args: ReadonlyArray<string>
+  readonly stdin?: Uint8Array | undefined
+  readonly env?: Record<string, string> | undefined
+}) {
+  const child = yield* ChildProcess.make(input.binary, [...input.args], {
+    stdin: input.stdin === undefined ? 'ignore' : Stream.make(input.stdin),
+    env: input.env ?? {},
+    extendEnv: true,
+  })
+  const [stdout, stderr, code] = yield* Effect.all([bytesOf(child.stdout), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], {
+    concurrency: 'unbounded',
+  })
+  if (Number(code) !== 0)
+    return yield* new DetachedFailure({
+      message: `${input.binary} ${input.args[0] ?? ''} exited ${String(code)}: ${stderr.trim().slice(-600)}`,
+      hint: 'Check `ssh <host> true` and that this folder is a notrecode workspace, then run it again.',
+    })
+
+  return stdout
+}, Effect.scoped)
+
+const text = new TextDecoder()
+const utf8 = new TextEncoder()
+const execText = (input: Parameters<typeof exec>[0]) => exec(input).pipe(Effect.map(bytes => text.decode(bytes).trim()))
+
+const concat = (...parts: ReadonlyArray<Uint8Array>) => {
+  const whole = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
+  let at = 0
+  for (const part of parts) {
+    whole.set(part, at)
+    at += part.length
+  }
+  return whole
+}
+
+/**
+ * The workspace as one commit on its fork point with main: tracked files and the new ones `.gitignore` does not cover,
+ * through a private index, so neither jj nor git sees anything move. Author and dates are fixed: the same tree on the
+ * same base is the same commit, which is what joins two identical requests.
+ */
+const snapshotCommit = Effect.fn('detached snapshot')(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const kept = path.resolve('.notrecode/test-remote-index')
+  // Two submits of one workspace at the same time each write their own index; the last one's is kept for its file times.
+  const index = `${kept}.${yield* Digest.Digest.pipe(
+    Effect.flatMap(digest => Clock.currentTimeNanos.pipe(Effect.flatMap(now => digest.digestHex(Digest.sha256, utf8.encode(String(now)))))),
+    Effect.map(hex => hex.slice(0, 12)),
+  )}`
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(index)))
+  const [gitDir, base] = yield* Effect.all(
+    [
+      execText({ binary: 'git', args: ['rev-parse', '--absolute-git-dir'] }),
+      execText({ binary: 'git', args: ['merge-base', 'HEAD', 'refs/remotes/origin/main'] }),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  yield* fs.makeDirectory(path.dirname(index), { recursive: true })
+  yield* fs.copyFile((yield* fs.exists(kept)) ? kept : path.join(gitDir, 'index'), index)
+  const env = { GIT_INDEX_FILE: index }
+  yield* exec({ binary: 'git', args: ['add', '-A'], env })
+  const changed = (yield* execText({ binary: 'git', args: ['diff', '--cached', '--name-only', '-z', base], env })).split('\0').filter(Boolean)
+  const denied = changed.filter(isDenied)
+  if (denied.length > 0) yield* exec({ binary: 'git', args: ['update-index', '--force-remove', '--', ...denied], env })
+  const tree = yield* execText({ binary: 'git', args: ['write-tree'], env })
+  yield* fs.rename(index, kept)
+  const who = 'notrecode test:remote'
+  const mail = 'test-remote@notrecode.invalid'
+  const date = '2026-01-01T00:00:00Z'
+  const sha = yield* execText({
+    binary: 'git',
+    args: ['commit-tree', tree, '-p', base, '-m', 'test:remote snapshot'],
+    env: { GIT_AUTHOR_NAME: who, GIT_AUTHOR_EMAIL: mail, GIT_AUTHOR_DATE: date, GIT_COMMITTER_NAME: who, GIT_COMMITTER_EMAIL: mail, GIT_COMMITTER_DATE: date },
+  })
+
+  return { sha, base, changed: changed.length }
+}, Effect.scoped)
+
+const sshArgs = (worker: RemoteWorker, command: string) => [
+  '-T',
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'ConnectTimeout=10',
+  '-o',
+  'ForwardAgent=no',
+  '--',
+  worker.sshTarget,
+  command,
+]
+
+export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArray<string>) {
+  const startedAt = yield* Clock.currentTimeMillis
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const digest = yield* Digest.Digest
+  const [verb = '', ...rest] = args
+  const env = yield* Config.all({
+    workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
+    worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
+    ssh: Config.String('NOTRECODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
+    notrecodeHome: Config.String('NOTRECODE_HOME').pipe(Config.withDefault('')),
+    home: Config.String('HOME').pipe(Config.withDefault('')),
+    root: Config.String('NOTRECODE_TEST_DETACHED_ROOT').pipe(Config.withDefault('')),
+    launcher: Config.String('NOTRECODE_TEST_DETACHED_LAUNCHER').pipe(Config.withDefault('')),
+    owner: Config.String('NOTRECODE_TEST_DETACHED_OWNER').pipe(Config.withDefault('')),
+  })
+  const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
+  const home = installationHomeOf({ env: { NOTRECODE_HOME: env.notrecodeHome, HOME: env.home }, path })
+  const parsed = parseRemoteWorkers({
+    workers: env.workers,
+    worker: env.worker,
+    ssh: env.ssh,
+    file: yield* readList(path.resolve('.notrecode/test-workers.json')),
+    userFile: home === undefined ? undefined : yield* readList(path.join(home, 'test-workers.json')),
+    joinTimeoutSeconds: undefined,
+  })
+  if (parsed._tag !== 'Workers') return yield* new DetachedFailure({ message: parsed.message, hint: parsed.hint })
+  const script = yield* fs.readFile(path.join(import.meta.dirname, 'host.sh'))
+  const scriptName = `host-${(yield* digest.digestHex(Digest.sha256, script)).slice(0, 12)}.sh`
+  const place = env.root === '' ? 'R=${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/detached' : `R=${env.root}`
+  const settings = `export NOTRECODE_TEST_DETACHED_ROOT="$R"${env.launcher === '' ? '' : ` NOTRECODE_TEST_DETACHED_LAUNCHER="${env.launcher}"`}`
+  // The script travels with every first call of a command (12 KB on a connection that is open anyway) and is kept by hash.
+  const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} my $t="$ARGV[0].$$"; open(F,">",$t); print F $d; close F; rename $t,$ARGV[0]' ${String(script.length)} "$R/${scriptName}"`
+  const call = (worker: RemoteWorker, args: ReadonlyArray<string>, input?: Uint8Array) =>
+    exec({
+      binary: 'ssh',
+      args: sshArgs(worker, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`),
+      stdin: concat(script, input ?? new Uint8Array(0)),
+    }).pipe(Effect.map(bytes => text.decode(bytes)))
+  const everyWorker = <A, E, R>(run: (worker: RemoteWorker) => Effect.Effect<A, E, R>) =>
+    Effect.forEach(parsed.workers, worker => run(worker).pipe(Effect.timeout('12 seconds'), Effect.result), { concurrency: 'unbounded' })
+
+  const collect = Effect.fn('detached collect')(function* (id: string, seconds: number) {
+    const answers = yield* Effect.forEach(
+      parsed.workers,
+      worker =>
+        call(worker, ['wait', id, String(seconds)]).pipe(
+          Effect.map(answer => parseReport(worker.workerId, answer)),
+          Effect.result,
+        ),
+      { concurrency: 'unbounded' },
+    )
+    for (const [at, answer] of answers.entries())
+      if (answer._tag === 'Failure')
+        yield* Console.error(
+          `[${parsed.workers[at]?.workerId ?? ''}] did not answer: ${answer.failure instanceof Error ? answer.failure.message : String(answer.failure)}`,
+        )
+    const reports = answers.flatMap((outcome): ReadonlyArray<PartReport> => (outcome._tag === 'Success' ? [outcome.success] : []))
+    const verdict = verdictOf(reports)
+    for (const part of reports) {
+      if (part.state === 'unknown') continue
+      const at = (name: string) => part.events.get(name) ?? 0
+      const first = Math.min(...part.results.map(result => result.at))
+      const span = (from: number, to: number) => (from > 0 && to > 0 && Number.isFinite(to) ? `${((to - from) / 1000).toFixed(1)}s` : '-')
+      yield* Console.error(
+        `[${part.workerId}] ${part.state} rc=${String(part.exitCode ?? '-')} ${String(part.wanted.length)} files, ${String(part.workers)} workers; queued ${span(at('submitted'), at('picked'))}, sync ${span(at('picked'), at('synced'))}, first file ${span(at('synced'), first)}, tests ${span(first, at('ended'))}; load ${part.load}`,
+      )
+      if (verdict._tag === 'Red' || verdict._tag === 'Incomplete') for (const line of part.log) yield* Console.log(line)
+    }
+    for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
+    if (verdict._tag === 'Unknown' && answers.some(answer => answer._tag === 'Failure')) {
+      yield* Console.error(`Not every host answered, so whether ${id} ended is not known. Ask again: node --run test:remote -- wait ${id}`)
+      return exitStillRunning
+    }
+    if (verdict._tag === 'Unknown') {
+      yield* Console.error(`No host knows ${id}. Submit it again: node --run test:remote -- submit <project> <files>`)
+      return 2
+    }
+    if (verdict._tag === 'Waiting') {
+      yield* Console.error(
+        `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. Collect it with: node --run test:remote -- wait ${id}`,
+      )
+      return verdict.reds.length === 0 ? exitStillRunning : 1
+    }
+    if (verdict._tag === 'Incomplete')
+      yield* Console.log(`${String(verdict.missing.length)} requested files never finished: ${verdict.missing.slice(0, 20).join(' ')}`)
+    if (verdict.unheard > 0)
+      yield* Console.log(`${String(verdict.unheard)} requested files are on a host that did not answer. Ask again with: node --run test:remote -- wait ${id}`)
+    const project = reports.find(part => part.project !== '')?.project ?? '<project>'
+    const redFiles = [...new Set(verdict.reds.map(red => red.split(' > ')[0] ?? red))]
+    const repeat = [
+      `node --run test:remote -- run ${project} --fresh`,
+      ...(project === typecheckEntry ? [] : redFiles.length === 0 || redFiles.length > repeatFiles ? ['<test files>'] : redFiles),
+    ].join(' ')
+    yield* Console.log(
+      `${verdict._tag}: ${String(verdict.files)} files, ${String(verdict.tests)} tests, ${String(verdict.reds.length)} red, ${String(verdict.missing.length)} never finished (${id})${verdict._tag === 'Green' ? '' : `. Run it again: ${repeat}`}`,
+    )
+
+    return verdict._tag === 'Green' ? 0 : 1
+  })
+
+  if (verb === 'wait') return yield* collect(rest[0] ?? '', Number(rest[1] ?? defaultWaitSeconds))
+  if (verb === 'stop' || verb === 'ls') {
+    const answers = yield* everyWorker(worker =>
+      call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${answer}`)),
+    )
+    for (const answer of answers) if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
+    return 0
+  }
+  const fresh = rest.includes('--fresh')
+  const [project = '', ...filters] = rest.filter(word => word !== '--fresh')
+  const wellFormed = project === typecheckEntry ? filters.length === 0 : ['unit', 'system', 'acceptance'].includes(project) && filters.length > 0
+  if ((verb !== 'submit' && verb !== 'run') || !wellFormed || filters.some(filter => filter.startsWith('--'))) {
+    yield* Console.error(detachedUsage)
+    return 2
+  }
+
+  const snapshot = yield* snapshotCommit()
+  const listed = (yield* execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', snapshot.sha] })).split('\0')
+  const tests = listed.filter(
+    file =>
+      file.endsWith('.test.ts') &&
+      file.endsWith('.system.test.ts') === (project === 'system') &&
+      file.startsWith('verification/acceptance/') === (project === 'acceptance'),
+  )
+  const files =
+    project === typecheckEntry
+      ? [typecheckEntry]
+      : [...new Set(filters.flatMap(filter => (tests.includes(filter) ? [filter] : tests.filter(file => file.includes(filter)))))].sort()
+  const nothing = filters.filter(filter => !tests.some(file => file.includes(filter)))
+  if (nothing.length > 0)
+    return yield* new DetachedFailure({
+      message: `no ${project} test file matches ${nothing.join(', ')}`,
+      hint: 'Name a test file of this workspace, or part of its path.',
+    })
+  const id = (yield* digest.digestHex(Digest.sha256, utf8.encode([snapshot.sha, project, ...files].join('\n')))).slice(0, 16)
+  const fileList = utf8.encode(`${files.join('\n')}\n`)
+  const synced = yield* Clock.currentTimeMillis
+  const hosts: Array<HostStatus> = []
+  for (const [at, outcome] of (yield* everyWorker(worker =>
+    call(worker, ['status', id, snapshot.base], fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
+  )).entries()) {
+    if (outcome._tag === 'Success' && outcome.success.lacks === undefined) hosts.push(outcome.success)
+    else if (outcome._tag === 'Success')
+      yield* Console.error(
+        `[remote] ${outcome.success.workerId} has no ${outcome.success.lacks ?? ''}, which its queue needs: install it there (util-linux; on macOS \`brew install ${outcome.success.lacks ?? ''}\`)`,
+      )
+    else yield* Console.error(`[remote] ${parsed.workers[at]?.workerId ?? ''} did not answer; the others take its share`)
+  }
+  if (hosts.length === 0)
+    return yield* new DetachedFailure({
+      message: 'no host can take a run',
+      hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or install what the lines above name.`,
+    })
+  const asked = yield* Clock.currentTimeMillis
+  if (joins({ hosts, files: files.length, fresh }))
+    yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
+  else {
+    const held = hosts.flatMap(host => (host.known === undefined ? [] : [{ workerId: host.workerId, attempt: host.known.attempt }]))
+    const attempt = held.length === 0 ? 0 : Math.max(...held.map(part => part.attempt)) + 1
+    if (held.length > 0)
+      yield* Console.error(`[remote] replacing the earlier run of these files: ${fresh ? 'asked with --fresh' : 'it can give no whole answer'}`)
+    const drop = (of: (workerId: string) => number | undefined) =>
+      everyWorker(worker => {
+        const old = of(worker.workerId)
+        return old === undefined ? Effect.void : call(worker, ['drop', id, String(old)])
+      })
+    yield* drop(workerId => held.find(part => part.workerId === workerId)?.attempt)
+    const usable = hosts.filter(host => !host.diskFull)
+    if (usable.length === 0)
+      return yield* new DetachedFailure({ message: 'every host is under its free-disk floor', hint: 'Make room there (`df -h ~/.cache`), then run it again.' })
+    const parts = planParts({ files, hosts: usable }).map(part => (project === typecheckEntry ? { ...part, workers: typecheckWorkers } : part))
+    yield* Effect.forEach(
+      parts,
+      part =>
+        Effect.gen(function* () {
+          const host = hosts.find(candidate => candidate.workerId === part.workerId)
+          const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
+          if (host === undefined || worker === undefined) return
+          // Only what the host lacks travels: everything since the base, or since the newest main it has.
+          const have = host.hasBase ? [snapshot.base] : host.tip === '' ? [] : [host.tip]
+          const revs = [snapshot.sha, ...have.map(sha => `^${sha}`)].join('\n')
+          const pack = yield* exec({
+            binary: 'git',
+            args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
+            stdin: utf8.encode(`${revs}\n`),
+          })
+          const mine = utf8.encode(`${part.files.join('\n')}\n`)
+          const owner = (env.owner === '' ? path.basename(path.resolve('.')) : env.owner).replaceAll(/[^\w.-]/gu, '-')
+          yield* call(
+            worker,
+            ['submit', id, snapshot.sha, snapshot.base, owner, project, String(part.workers), String(mine.length), String(files.length), String(attempt)],
+            concat(mine, pack),
+          )
+          yield* Console.error(
+            `[remote] ${part.workerId}: ${String(part.files.length)} files on ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
+          )
+        }),
+      { concurrency: 'unbounded' },
+    ).pipe(Effect.tapError(() => drop(() => attempt)))
+  }
+  yield* Console.error(
+    `[remote] ${String(snapshot.changed)} changed paths; snapshot ${String(synced - startedAt)} ms, hosts ${String(asked - synced)} ms, submit ${String((yield* Clock.currentTimeMillis) - asked)} ms`,
+  )
+  yield* Console.log(id)
+  if (verb === 'submit') return 0
+
+  return yield* collect(id, defaultWaitSeconds)
+})

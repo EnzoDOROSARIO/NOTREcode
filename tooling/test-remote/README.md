@@ -27,6 +27,38 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 | `worker.sh`    | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, one scratch commit of the snapshot (so a test that reads the VCS has a repository), then one vitest shard (or the typecheck) in one of the host's slots, under its sleep inhibitor                                |
 | `test/`        | the unit tests for those pieces                                                                                                                                                                                                                                                                                 |
 
+## A run that outlives its caller
+
+`submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
+later, from any workspace: exit 0 green, 1 red, 75 still running. `run` does both. An agent whose command is cut, or
+whose session ends, loses nothing. `submit typecheck` does the same for the whole repository's typecheck.
+
+- **No service to install.** `host.sh` travels with each call. A run is a folder under
+  `$XDG_CACHE_HOME/notrecode/test-remote/detached/runs`; one `drain` process per host starts runs while there are any, and
+  ends with the last. A run whose process died with the host goes back to the queue once.
+- **Never "no free slot".** A busy host queues. Each start takes as many workers as measured idle CPU and free memory allow;
+  next comes the owner (the workspace) with the fewest running workers, then the one served longest ago. A run that waited
+  20 s on a host that never gets idle starts with one worker at low priority.
+- **Only the difference travels**: a git pack from the newest commit the host has. Commits of this repository are sent, so
+  name only hosts of your own. Files `snapshot.ts`'s rules deny are left out. A lane (a checkout with its packages) stays
+  on the host, and installs again only when a manifest or the lockfile changed.
+- **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
+  can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
+  repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.
+- **A landing gate comes first.** While its lock is held, or a gate elsewhere has a shard here, a host starts one worker at most, or none when memory is short.
+  Runs that had started before keep their workers.
+- **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
+- **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
+  runs. `test:remote -- ls` says how big they are.
+- A host needs `flock`; one without it is left out by name, with what to install.
+- **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not
+  answer makes the verdict `Incomplete`.
+- A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
+  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), and nothing starts under 3 GB of free disk (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`).
+
+`detached-main.ts` is the client, `detached.ts` the split over hosts and the verdict, `detached-reporter.ts` the line each
+finished file writes.
+
 ## The snapshot has no history, so the worker commits it
 
 `.git` and `.jj` are denied names in every fleet snapshot, and rightly so: a workspace's history carries refs, remotes and

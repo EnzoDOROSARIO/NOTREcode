@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# detached-stub.sh [<part>]: the real client (main.ts submit, wait, stop) and the real host.sh over a fake `ssh` that runs the
+# command on this machine with a home per host, and a fake `pnpm` whose install writes a small vitest. That vitest reads
+# the test files it is given: RED fails, HOLD waits for a file, SILENT ends green without a word about the file. Every
+# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts) share
+# nothing, so the test runs them side by side; without one all run.
+set -u
+PART=${1:-}
+want() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
+HERE=$(cd "$(dirname "$0")/../../.." && pwd)
+T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; done; return 1; }
+finish() {
+  touch "$T/go"; local h
+  for h in a b; do for _ in $(seq 1 100); do [ -d "$T/$h/d" ] || break; (exec 9>"$T/$h/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; done
+  rm -rf "$T"
+}
+trap finish EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none
+mkdir -p "$T/bin" "$T/w/t" "$T/w/tooling/test-remote"
+cat >"$T/bin/ssh" <<'E'
+#!/usr/bin/env bash
+while [ "$1" != -- ]; do shift; done
+[ -e "$STUB/off-$2" ] && exit 255
+# Every system folder of a Linux host has a flock, so the host without one is told so by the shell itself.
+if [ -e "$STUB/no-flock-$2" ]; then command() { [ "$*" = "-v flock" ] && return 1; builtin command "$@"; }; export -f command; fi
+export HOME=$STUB/$2; unset XDG_CACHE_HOME; exec bash -c "$3"
+E
+cat >"$T/vitest.mjs" <<'E'
+import fs from 'node:fs'
+let rc = 0
+for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))) {
+  const text = fs.readFileSync(file, 'utf8'), at = Date.now(), red = text.includes('RED')
+  fs.appendFileSync(`${process.env.STUB}/ran`, `${file}\n`)
+  if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
+  if (text.includes('SILENT')) continue
+  if (red) rc = 1
+  console.log(`\n@@notre-file ${JSON.stringify({ file, state: red ? 'failed' : 'passed', at, ms: 5, passed: red ? 0 : 1, failed: red ? 1 : 0, skipped: 0, reds: red ? ['is red'] : [] })}`)
+}
+process.exit(rc)
+E
+for h in a b; do
+  mkdir -p "$T/$h/.nix-profile/bin"
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/installs"\nmkdir -p node_modules/vitest && cp "%s/vitest.mjs" node_modules/vitest/\n' "$T" "$T" >"$T/$h/.nix-profile/bin/pnpm"
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/awake"\nwhile case $1 in -*) [ "$1" != -- ];; *) false;; esac; do shift; done\n[ "$1" = -- ] && shift\nexec "$@"\n' "$T" >"$T/$h/.nix-profile/bin/systemd-inhibit"
+  ln -s "$(command -v node)" "$T/$h/.nix-profile/bin/node"
+  command -v flock >/dev/null && ln -s "$(command -v flock)" "$T/$h/.nix-profile/bin/flock"
+done
+chmod +x "$T/bin/ssh" "$T"/[ab]/.nix-profile/bin/{pnpm,systemd-inhibit}
+cd "$T/w" || exit 1
+printf 'node_modules\n.notrecode/\n' >.gitignore; echo '{}' >package.json; : >pnpm-lock.yaml
+for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t/hold.test.ts; echo '// SILENT' >t/silent.test.ts
+mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
+git init -q -b main . && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
+export PATH=$T/bin:$PATH NOTRECODE_TEST_DETACHED_ROOT='$HOME/d' NOTRECODE_TEST_DETACHED_STARVE_SECONDS=0
+export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
+hosts() { export NOTRECODE_TEST_REMOTE_WORKERS=$1; }
+remote() { node "$HERE/tooling/test-remote/main.ts" "$@" 2>"$T/err"; local r=$?; [ "$1" = submit ] && cp "$T/err" "$T/err.submit"; return $r; }
+ran() { grep -c "$1" "$T/ran" 2>/dev/null || true; }
+
+if want verdict; then
+hosts a=a
+id=$(remote submit unit t/one.test.ts t/two.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "green: exit 0, both files and their tests counted" '[ $rc = 0 ] && echo "$out" | grep -q "^Green: 2 files, 2 tests"'
+again=$(remote submit unit t/one.test.ts t/two.test.ts)
+check "the same files on the same tree join the first run" '[ "$again" = "$id" ] && grep -q joining "$T/err" && [ "$(ran one.test)" = 1 ]'
+echo '// RED' >t/one.test.ts
+id=$(remote submit unit t/one.test.ts t/two.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "an uncommitted edit travels, and its red is named: exit 1" '[ $rc = 1 ] && echo "$out" | grep -q "✗ t/one.test.ts > is red"'
+check "the red verdict names the command that repeats it" 'echo "$out" | grep -q "run unit --fresh t/one.test.ts"'
+before=$(ran one.test); again=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$again" 20 >/dev/null
+check "a red every file answered is joined, not run again" '[ "$again" = "$id" ] && [ "$(ran one.test)" = "$before" ]'
+again=$(remote submit unit --fresh t/one.test.ts t/two.test.ts); remote wait "$again" 20 >/dev/null; rc=$?
+check "--fresh runs it again under the same id" '[ $rc = 1 ] && [ "$again" = "$id" ] && [ "$(ran one.test)" = $((before + 1)) ]'
+check "the queue holds the machine awake" 'grep -q "what=sleep:idle.*host-.*drain" "$T/awake"'
+check "a second tree with the same packages installs nothing" '[ "$(wc -l <"$T/installs" | tr -d " ")" = 1 ]'
+echo '// new' >t/added.test.ts
+out=$(remote run unit t/added.test.ts); rc=$?
+check "a new file nobody committed runs" '[ $rc = 0 ] && [ "$(ran added.test)" = 1 ]'
+rm t/added.test.ts; remote submit unit t/added.test.ts >/dev/null; rc=$?
+check "a deleted file is refused, not green" '[ $rc != 0 ] && grep -q "no unit test file matches" "$T/err"'
+out=$(remote run unit t/silent.test.ts t/two.test.ts); rc=$?
+check "exit code 0 without a word about a requested file is not green" '[ $rc = 1 ] && echo "$out" | grep -q "^Incomplete" && echo "$out" | grep -q "t/silent.test.ts"'
+check "a wait for an id nobody knows is an error" 'remote wait 0123456789abcdef 0; [ $? = 2 ]'
+fi
+
+if want queue; then
+hosts a=a
+id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; out=$(remote wait "$id" 0); rc=$?
+check "a wait that ends first says still running: exit 75" '[ $rc = 75 ] && grep -q "Still running" "$T/err"'
+other=$(remote submit unit t/three.test.ts); remote stop "$id" >/dev/null; out=$(remote wait "$id" 20); rc=$?
+check "a stopped run is not green" '[ $rc = 1 ] && ! echo "$out" | grep -q "^Green"'
+out=$(remote wait "$other" 20); rc=$?
+check "the run beside it is untouched" '[ $rc = 0 ]'
+touch "$T/go"; again=$(remote submit unit t/hold.test.ts); out=$(remote wait "$again" 20); rc=$?; rm "$T/go"
+check "a stopped run is replaced, not joined" '[ $rc = 0 ] && [ "$again" = "$id" ] && echo "$out" | grep -q "^Green: 1 files"'
+echo '// HOLD cap' >t/hold.test.ts; out=$(NOTRECODE_TEST_DETACHED_CAP_SECONDS=1 remote run unit t/hold.test.ts); rc=$?
+touch "$T/go"; again=$(remote run unit t/hold.test.ts); after=$?; rm "$T/go"
+check "a run cut at its time limit is replaced, not joined" '[ $rc = 1 ] && [ $after = 0 ] && echo "$again" | grep -q "^Green"'
+out=$(remote run typecheck); rc=$?; touch type-error; red=$(remote run typecheck); after=$?; rm type-error
+check "a typecheck is a run like another: green, and red with its errors" '[ $rc = 0 ] && echo "$out" | grep -q "^Green: 1 files" && [ $after = 1 ] && echo "$red" | grep -q "error TS1" && echo "$red" | grep -q "run typecheck --fresh"'
+fi
+
+if want gate; then
+hosts a=a
+sleep 60 & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; echo '// HOLD gate' >t/hold.test.ts
+id=$(remote submit unit t/hold.test.ts); other=$(remote submit unit t/three.test.ts); until_file "$T/a/d/runs/$id/pid"
+touch "$T/go"; remote wait "$id" 20 >/dev/null; remote wait "$other" 20 >/dev/null; rc=$?; rm "$T/go"
+at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
+check "beside a landing gate one worker runs and the next waits for it" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ "$(at "$other" picked)" -ge "$(at "$id" ended)" ]'
+echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 2 >/dev/null; rc=$?
+check "and none while the memory is short" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
+remote stop "$id" >/dev/null; rm -r "$T/gate"
+free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); kill $gate; wait $gate 2>/dev/null
+check "a shard of a gate on another host counts as a gate, and a dead one's file does not" '! echo "$free" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
+fi
+
+if want hosts; then
+hosts a=a,b=b
+# The recorded times make two workers worth it, and neither host has more room than one.
+for h in a b; do mkdir -p "$T/$h/d"; printf 't/two.test.ts\t60000\nt/three.test.ts\t60000\n' >>"$T/$h/d/durations.tsv"; echo 0 >"$T/$h/d/idle"; done
+echo '// split' >t/one.test.ts
+id=$(remote submit unit t/two.test.ts t/three.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "two long files go to two hosts, and both answers make the verdict" '[ $rc = 0 ] && [ -d "$T/a/d/runs/$id" ] && [ -d "$T/b/d/runs/$id" ] && echo "$out" | grep -q "^Green: 2 files"'
+rm -r "$T/b/d/runs/$id"; again=$(remote submit unit t/two.test.ts t/three.test.ts); out=$(remote wait "$again" 20); rc=$?
+check "a run one of its hosts lost is replaced on both" '[ $rc = 0 ] && [ "$again" = "$id" ] && grep -q "replacing the earlier" "$T/err.submit" && echo "$out" | grep -q "^Green: 2 files"'
+touch "$T/off-b"; out=$(remote wait "$id" 20); rc=$?
+check "a host that does not answer is never green" '[ $rc = 1 ] && echo "$out" | grep -q "1 requested files are on a host that did not answer"'
+touch "$T/off-a"; remote wait "$id" 0 >/dev/null; rc=$?
+check "no host answers: named, and not taken for an unknown run" '[ $rc = 75 ] && grep -q "is not known" "$T/err"'
+rm "$T/off-a" "$T/off-b"
+hosts a=a; export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=999999999; echo '// disk' >t/one.test.ts; remote submit unit t/one.test.ts >/dev/null; rc=$?
+check "no host with disk space left: refused with what to do" '[ $rc != 0 ] && grep -q "Make room there" "$T/err"'
+export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1; touch "$T/no-flock-a"; remote submit unit t/one.test.ts >/dev/null; rc=$?; rm "$T/no-flock-a"
+check "a host without flock is refused at submit, with what to install" '[ $rc != 0 ] && grep -q "has no flock.*install" "$T/err"'
+export NOTRECODE_TEST_DETACHED_MAX_PACKS=1; echo '// pack' >t/one.test.ts; remote run unit t/one.test.ts >/dev/null
+for _ in $(seq 1 200); do grep -q repacked "$T/a/d/drain.log" 2>/dev/null && break; sleep 0.05; done
+check "the packs become one when nothing runs, and ls says the size" 'grep -q "now 1 packs" "$T/a/d/drain.log" && remote ls | grep -q "MB in 1 packs"'
+out=$(remote run unit t/one.test.ts t/two.test.ts); rc=$?
+check "and the next run still finds its commits" '[ $rc = 0 ]'
+fi
+echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

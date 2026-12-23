@@ -10,6 +10,7 @@ import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, HostRoster, makeCoordinator } from '../../plugins/fleet/src/index.ts'
 import { PreflightStamp } from '../preflight/stamp.ts'
 import { bootstrap, bootstrapInput } from './bootstrap.ts'
+import { detached, detachedUsage, detachedVerbs } from './detached-main.ts'
 import { select, TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
 import { allowLocalFrom, fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, usage } from './route.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
@@ -184,8 +185,10 @@ const taskKey = (label: string, shard: Shard) => `${label}:${String(shard.index)
 
 const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
-  const parsedRequest = parseRequest(yield* stdio.args)
-  if (parsedRequest._tag === 'Help') return yield* Console.log(usage).pipe(Effect.as(0))
+  const args = (yield* stdio.args).filter((arg, at) => !(at === 0 && arg === '--'))
+  if (detachedVerbs.includes(args[0] ?? '')) return yield* detached(args)
+  const parsedRequest = parseRequest(args)
+  if (parsedRequest._tag === 'Help') return yield* Console.log(`${usage}\n\n${detachedUsage}`).pipe(Effect.as(0))
   if (parsedRequest._tag === 'Usage') return yield* new RemoteTestFailure({ message: parsedRequest.message, hint: usage })
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
