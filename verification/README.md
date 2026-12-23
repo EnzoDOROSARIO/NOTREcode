@@ -145,6 +145,35 @@ The build costs 19 to 38 s of CPU on Linux (measured, 4 builds, load 8 to 13), s
 starts in a run (calculated). One file alone costs more CPU than from source, but less wall time. A run that already
 holds a file on `cliBundle`, such as `bundle-pty`, pays no second build.
 
+### Writing a fast test
+
+Aim for 50 ms a case and 1 s a file. What a case costs is what it starts, not what it asserts. Medians on a Linux
+worker, one Vitest worker, load 5 to 10 (measured 2026-12-23 in `plugins/integration-queue`):
+
+| What the case starts                               | Time       |
+| -------------------------------------------------- | ---------- |
+| `git --version`                                    | 4 ms       |
+| One plugin's store on a new in-memory database     | 7 to 9 ms  |
+| A kernel with three plugins, in memory / on a file | 19 / 38 ms |
+| `node -e 0`                                        | 27 ms      |
+| One of our Node commands, which imports `effect`   | 435 ms     |
+
+So a small kernel is rarely the problem; our own commands and repeated flows are. In this order:
+
+1. **Ask the decision directly.** Logic that picks an outcome is an exported function of plain values, tested with one
+   plain `it` per outcome. Keep one or two real flows beside it, and compare what the real flow printed or stored with
+   the values the plain cases use. Without that comparison the plain cases can test a format nobody writes any more.
+   Example: `redAnswer` in `plugins/integration-queue/test/fleet-lane-decisions.test.ts`.
+2. **Start from the state, not from the way there.** A case about what follows a step writes that step's rows itself.
+   One case runs the real step and asserts that it leaves the same rows. Example: `handed` in `fleet-thread.test.ts`.
+3. **Boot only the plugins the case names**, on an in-memory database unless the case restarts or opens it twice.
+4. **Make a repository once and copy it** (`readyFolder`), and run a command file's exported program in the test's
+   process (`callProgram`). One case still starts the real command.
+5. **Never wait for time**: `IdleTime`, below.
+
+Before and after such a rewrite, plant the same faults in the product: every fault the old file caught, the new one
+catches. A case that stays above 1 s says why in one line.
+
 ### A test that runs git, or waits for time
 
 git ends a commit, a fetch or a push by starting `git maintenance`, which runs detached: it outlives the command, holds a lock file while
