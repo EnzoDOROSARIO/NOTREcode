@@ -40,9 +40,8 @@ check "one READY verdict per line, naming the same sha" '[ "$(echo "$out" | grep
 check "no verdict claims a push" '! echo "$out" | grep -q PUSHED'
 check "origin did not move: the lander never pushed" '[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base" ]'
 check "the known reds go where the config says" '[ -s "$T/x/known-reds.txt" ] && ! [ -e "$T/fleet" ]'
-if [ "$(uname -s)" != Darwin ]; then
-  check "a Linux lander says the Mac-only frames were not checked" 'echo "$out" | grep -q " frames=mac-only"'
-fi
+frames=1; [ "$(uname -s)" != Darwin ] || frames=0
+check "a Linux lander, and no Mac, says the Mac-only frames were not checked" '[ "$(echo "$out" | grep "^VERDICT agent-imp-one" | grep -c " frames=mac-only")" = $frames ]'
 fi
 
 if want config; then
