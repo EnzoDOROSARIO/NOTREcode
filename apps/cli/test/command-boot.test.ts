@@ -87,6 +87,16 @@ describe('the boot set a hand-written command derives', () => {
     }),
   )
 
+  it.effect('sending mail boots every built-in on a default installation', () =>
+    Effect.gen(function* () {
+      // `notre agents send … --via peer` said "Enable federation" with federation on: the shipped set had left it out.
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      const row = builtinOperations.find(each => each.operation === 'agents.send')
+      assert.isDefined(row, 'agents.send is exposed')
+      assert.isUndefined(row?.builtins, 'a peer is reached through federation, and a woken agent may call any plugin')
+    }),
+  )
+
   it.live(
     'an operation that calls other plugins by id boots the plugins its contract names, or every built-in when it names none',
     () =>
