@@ -4,7 +4,7 @@ import { and, id, importerId, include } from 'rolldown/filter'
 import type { PluginPackage } from './imports.ts'
 
 /**
- * The release half of the plugin index (plans/work/composition-from-profiles.md §2.2 step 3), read from one build of
+ * The release half of the plugin index (README.md, how a surface composes), read from one build of
  * `apps/cli/src/main.ts`: which chunk carries each built-in entry the bundle embeds (`distribution-bundle.ts`), and per
  * command row of the generated loader table, the chunks and plugin packages that command loads before its own code
  * runs. `apps/cli/build.ts` writes it beside the bundle as `plugin-index.json`.

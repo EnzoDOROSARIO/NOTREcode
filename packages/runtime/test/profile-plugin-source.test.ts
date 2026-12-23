@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { distributionProfile, UserProfileFile } from '../src/index.ts'
 
 /**
- * plans/work/cli-core-split.md S2 / C2: a profile names each plugin by id, source and range. An install resolves the range
+ * tooling/composition/README.md, the CLI core split S2: a profile names each plugin by id, source and range. An install resolves the range
  * once and pins it in `plugins.lock.json`; a boot never reads it. The source says where an install fetches the plugin.
  */
 const decode = (builtin: Readonly<Record<string, Schema.Json>>) =>

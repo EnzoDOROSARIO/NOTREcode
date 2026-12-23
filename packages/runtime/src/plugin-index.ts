@@ -5,7 +5,7 @@ import { PluginManifest, requiredPlugins } from './manifest.ts'
 import { loadPluginEffect } from './plugin-load.ts'
 
 /**
- * The plugin index of one profile (plans/work/composition-from-profiles.md §2.2): every plugin the profile enables,
+ * The plugin index of one profile (tooling/composition/README.md, how a surface composes): every plugin the profile enables,
  * resolved through the sources in the boot's own order, with what a surface needs to list it without loading it. Built
  * from `package.json#notrecode` (or `notrecode.plugin.json`); the entry module is imported only to describe its config.
  */

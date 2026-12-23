@@ -58,7 +58,7 @@ const kindsOf = (text: string): ReadonlyArray<ImportKind> =>
 
 /**
  * The plugin sets `packages/runtime/distribution.json` carried inline before each surface became its own profile
- * document (plans/work/composition-from-profiles.md A9). Moving them must not change what any surface boots or ships.
+ * document. Moving them must not change what any surface boots or ships.
  */
 const inlineSets = {
   core: 'agent-loop checkpoints cli-repl config federation inbox memory plugin-manager processes tui web-auth',

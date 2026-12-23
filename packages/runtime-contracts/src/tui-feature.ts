@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  * a person picks. `context-source`: a read of the open thread's context and its mode. `picker-source`: rows a picker
  * chooses from. `markdown-comment`: the named HTML comment of an answer (its feature id is the comment's name) as Markdown,
  * in place of what the plugin draws on the page. The list holds only what the shell draws: a kind with no drawing is refused, so a plugin cannot ship a
- * feature nothing shows (plans/work/composition-from-profiles.md D15).
+ * feature nothing shows (tooling/composition/README.md, decisions).
  */
 export const TuiFeatureKind = Schema.Literals(['lease', 'choice-card', 'context-source', 'picker-source', 'markdown-comment'])
 export type TuiFeatureKind = typeof TuiFeatureKind.Type

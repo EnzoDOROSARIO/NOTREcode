@@ -2,6 +2,6 @@
   "format": "notrecode.profile",
   "version": 1,
   "name": "bootstrap",
-  "description": "The plugin packages that boot, explain themselves and install the rest (plans/work/cli-core-split.md S1).",
+  "description": "The plugin packages that boot, explain themselves and install the rest.",
   "packages": ["@notrecode/config", "@notrecode/doctor", "@notrecode/mcp", "@notrecode/plugin-manager", "@notrecode/toolchain"]
 }

@@ -5,7 +5,7 @@ import { expand } from './distributed-operations.ts'
 
 /**
  * The four client audiences as sets, pinned while their ids move from the runtime's lists onto each operation's own
- * `exposure` (plans/work/composition-from-profiles.md wave 6, 6b). A move that drops, adds or regroups an id fails here:
+ * `exposure` (tooling/composition/README.md, decisions). A move that drops, adds or regroups an id fails here:
  * changing the snapshot is a permission change, not a refactor.
  */
 const audiences: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [

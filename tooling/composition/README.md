@@ -2,8 +2,8 @@
 
 The CLI is meant to be a small composition host: it assembles plugins from a distribution manifest instead of importing
 each plugin's package. This directory measures how far `apps/cli/src` is from that, and refuses the imports that make the
-gap wider. The plan is `plans/work/composition-from-profiles.md` (§10.1 records what this directory
-landed; the measured inventory is what `inventory.ts --markdown` prints).
+gap wider. It also holds the rules every plugin, package and app follows ([one plugin anatomy](#one-plugin-anatomy)), the
+guards that enforce them and the decisions behind them.
 
 ## The inventory
 
@@ -30,7 +30,7 @@ It also classifies every direct dependency of `apps/cli/package.json` and `packa
 imports those packages write, `src/` read apart from the tests and build scripts (`dependencies.ts`): `runtime` (a value
 import under `src/`, so a `dependency`), `built-in registry` (only a `/builtin` subpath), `type-only` (erased, so a
 `devDependency`), `test kit` (nothing under `src/` names it) and `unused` (nothing names it). The table says what each
-declaration is for; the removals it justified are in the version control log of the composition plan
+declaration is for; the removals it justified are in the version control log of the composition plan it came from
 (`jj file show -r 5b3f4da4 plans/work/composition.md`, "Dependency classification").
 
 Then it bundles `apps/cli/src/main.ts` exactly as `apps/cli/build.ts` does (same externals, same module split) and reports
@@ -111,6 +111,180 @@ Run each half on its own:
 
 The first judges what the sources import, over the one reading every tree rule shares. The second imports the runtime's
 registry and loader table, and checks them against the distribution and its profile documents.
+
+## One plugin anatomy
+
+Every plugin has one shape, and everything about it is under `plugins/<id>/`: `package.json` (exports and the `notrecode`
+manifest), `README.md`, `features.json`, `ui/scenes.ts`, `artifacts/`, `test/`, and
+
+1. `src/builtin.ts`: data only (id, description, `enabledByDefault`, config Schema, `requires`,
+   `load: () => import('./plugin.ts')`), exported as `./builtin`.
+2. `src/plugin.ts`: one `definePlugin`; implementations, exposures, UI rows, migrations and mounts are contributions.
+3. `src/contracts.ts`: Schemas and operation contracts, each with its exposure audience.
+4. `src/ui-metadata.ts` for the UI rows, `src/ui/*.ts` for Effect UI islands, `src/tui/*.ts` for terminal screens;
+   `src/cli/*` only for a command the generated one cannot replace.
+
+A privilege (approval issuer, arranger) is granted by the profile, never declared by the plugin that wants it.
+
+**Plugin or package?** A plugin contributes a capability to the kernel: operations it defines and implements, UI parts, a
+config Schema, a storage migration, a built-in entry the distribution loads. A library others call is a package, even when
+it defines operation contracts. That is why the event bus is `packages/events-bus` and the SQLite driver is
+`packages/storage` (`./platform-sqlite`), while `plugins/storage-libsql` stays a plugin.
+
+What stays outside `plugins/`:
+
+1. `apps/web`: entry, page-route resolver, layout host, the slot, panel, palette and settings renderers, the generic
+   `ui-control`, the service worker. `shell/lend-modules.ts` (a lazy chunk boundary) and `instant/file-system.ts` (the
+   browser `FileSystem` over a picked folder) stay too.
+2. `apps/cli`: argv, help tiers, the loader of contributed commands, `ops`, `serve`, `server`, `plugins`, `trust`, `lkg`,
+   `upgrade` and the core block of `status`. `servers-config.ts`, `hot-web.ts`, `login-link.ts` and `setup-web.ts` stay:
+   moving them only trades one guard's row for another's.
+3. `apps/tui`: render engine, input, screen host, palette, generic cards and slots.
+4. `packages/`: the kernel, the runtime, storage, transport, the SDKs, the design system, the test kits and the libraries.
+
+## How a surface composes
+
+1. An app reads its argv or URL, picks a profile and asks the runtime for that profile's **plugin index**
+   (`packages/runtime/src/plugin-index.ts`): one row per enabled plugin, resolved through the distribution, the lock file and
+   the plugin folders.
+2. The index is cached per profile hash, under a stat signature of the configuration, the lock file, the profile files and
+   the build id. A hit costs one JSON parse and one lazy `import()` per enabled entry.
+3. A release build writes `dist/plugin-index.json` with a map from specifier to chunk, because a bundler cannot follow
+   `import(variable)`. It also records the plugins each command boots.
+4. A command whose closure is unknown boots the full profile. It never silently leaves a plugin out.
+   `test/boot-set.system.test.ts` compares what each command loads with what the index records.
+5. Order comes from `requires` and `after`, never from the position in a list.
+
+## Dependency rules
+
+1. `apps/*` import `packages/*`; from a plugin, types of its contracts only.
+2. `packages/*` import `packages/*` only.
+3. Plugin A imports `packages/*`, and plugin B only through B's `contracts`, `settings`, `config` or `schemas` subpath, or one
+   B lists in `notrecode.extends`, with B in A's `requires.plugins`. Prefer `Kernel.invoke` to an import.
+4. `src/ui/*` imports `@effect/ui*`, `@notrecode/web-plugin/*`, `@notrecode/design/css` and its own contracts, nothing of an app.
+5. `src/builtin.ts` imports its own contracts only, and `plugin.ts` by dynamic import.
+6. No relative import crosses a root.
+
+A `threads → X` import whose target reaches `threads` again is a workspace cycle. That is why the thread panel reads page
+views through `@notrecode/web-plugin` instead of importing the plugins that draw them.
+
+## The guards
+
+`node tooling/composition/guards.ts` prints them. Each freezes its offenders in `test/<name>.allow.json`, which may only shrink:
+a new offender fails, and so does a row that no longer offends. `--write <name>` rewrites a list after a fix or a rebase.
+
+| Row | What it refuses                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------- |
+| G1  | a value import of a plugin in `apps/*/src`                                                                       |
+| G2  | a plugin package specifier or plugin operation id written as a string in `apps/*/src`                            |
+| G3  | a `packages/*/package.json` that depends on a plugin                                                             |
+| G4  | a cross-plugin import outside the subpaths of dependency rule 3                                                  |
+| G5  | hand-written HTML or JS under a `ui/` folder, and a `Frame` source                                               |
+| G6  | a plugin that depends on docklayout or on an app, but for its tests alone                                        |
+| G7  | a `*-builtin.ts` in the runtime, and a plugin without `src/builtin.ts`                                           |
+| G8  | a plugin operation named in the core exposure tables                                                             |
+| G9  | more `@notrecode/*` dependencies in an app than its recorded count                                               |
+| G10 | a comment block longer than 40 lines                                                                             |
+| G11 | a plugin feature whose evidence is outside the plugin; `apps/*/test` proves `shell` rows only                    |
+| G12 | a relative import across roots                                                                                   |
+| G13 | a hand-written CLI command nobody reviewed (`tooling/plugin-boundaries/cli-commands.ts`)                         |
+| G14 | more server boots in `apps/web/test` than its recorded count                                                     |
+| G15 | a module too many unit tests load ([test fan-in](#test-fan-in-g15))                                              |
+| G16 | a plugin operation a library names ([plugin operations a library names](#plugin-operations-a-library-names-g16)) |
+
+Accepted as frozen debt (`ACCEPTED`, owner, 2026-12-21), each with what would shrink it:
+
+1. `notre repl` imports `cli-repl` and `agent-loop` (`commands/repl.ts`, `shared-server/thin-repl.ts`). A `ReplHost` seam in
+   `@notrecode/cli-plugin` would make it a contributed command.
+2. Five plugins have no `src/builtin.ts`: `acp`, `assist`, `cli-chat` and `cli-headless` are CLI-only manifests, and
+   `storage-libsql` is not shipped.
+3. The web shell reads the layout from docklayout directly. A layout contract in `runtime-contracts` would end that.
+4. Every unit test that loads `runtime-contracts/src/ui.ts` loads each contribution kind with it. A per-kind split would end that.
+5. The apps' dependency counts are a floor, not a backlog: on 2026-12-14 the web app had 103, the CLI 69 and the TUI 66, and
+   most plugin packages among them are there because a generated table resolves its rows through the app's manifest.
+
+## Decisions
+
+Composition (owner, 2026-12-13, unless a row says otherwise):
+
+1. `DECIDED` Threads, runs and the agent loop have no special status: a surface's profile requires them, and with them off the
+   surface names the next step.
+2. `DECIDED` `apps/tui` stays a shell. Each CLI surface is one plugin (`cli-repl`, `cli-chat`, `cli-headless`); the shared
+   turn code stays in `agent-loop`. The questions board stays there too, for now.
+3. `DECIDED` `plugins/replay` owns the player, the recorder and the command; `packages/replay` is the library.
+4. `DECIDED` Discover belongs to `plugin-manager`; public discovery between servers is `federation-discovery`. Paired servers
+   are `plugins/paired-servers`. Docker is an engine of `compute-microvm`. Usage, decisions, tracing and health are four plugins.
+5. `DECIDED` Per-surface plugin sets are profile documents, not a package.
+6. `DECIDED` One resolver loads web islands, from the distribution's chunk map; an installed plugin ships them prebuilt.
+7. `DECIDED` Each operation declares its exposure audiences, denied by default, and a snapshot pins the whole set
+   (`apps/cli/test/exposure-audiences.test.ts`). The rows a plugin ships are marked `exposeTools({ defaults: true })`;
+   `mcp.defaultExposures: false` drops exactly those.
+8. `DECIDED` Evidence lives in the plugin's `artifacts/`. A test of what a plugin does sits in the plugin; a test of a package's
+   engine stays in the package, and no plugin feature cites it.
+9. `DECIDED` (orchestrator's decision, the owner may veto) A terminal feature is data, drawn by kind: `lease`, `choice-card`,
+   `context-source`, `picker-source` or `markdown-comment`. A kind nothing draws is refused at the manifest, so a plugin cannot
+   ship a feature the terminal would silently drop. Search, tools and the agents half of the picker stay in `apps/tui`.
+
+Distribution (owner, 2026-12-06, unless a row says otherwise):
+
+1. `DECIDED` The full distribution stays at least on par with the day before a change; a slim one may only be faster and lighter.
+2. `DECIDED` The distribution's profile holds the on and off defaults (`packages/runtime/profiles/standard.json`); a plugin's own
+   default is a suggestion. A feature that spends tokens or machine time on its own ships off: self-improve and WebMCP do.
+3. `DECIDED` Plugin registries are pluggable sources, and signatures are shown but never block
+   ([plugin-manager](../../plugins/plugin-manager/README.md)).
+4. `DECIDED` The landing script sets bundle budgets when a change lands.
+5. `DONE` A build embeds only the plugin views it ships, and `--no-web` embeds none: 332 KB (94 KB gzipped) less.
+6. `DONE` A binary decodes an embedded web file on its first request, not the whole build on the first page.
+7. `DONE` A hand-written command reads its boot set from a 37 KB file (0.6 ms, under 1 MB) instead of the 1.3 MB operation table
+   (14 ms, 24 MB; Apple M4, 2026-12-23).
+8. `DONE` Relay, server clients, participants and presence evaluate only their declarations while off
+   (`packages/runtime/test/minimal-boot-closure.test.ts`), and a local SDK client without the agent loop evaluates none of its code.
+
+### The CLI core split
+
+Kept from the 2026-12-06 plan; the research is in [research/cli-core-split-2026-12-06.md](../../research/cli-core-split-2026-12-06.md).
+
+1. `DECIDED` S1, S15: the bootstrap is what boots, explains itself and installs the rest; the offline set is what the binary
+   carries beyond it. `core-split.allow.json` and `test/core-split.test.ts` hold both. A plugin a build does not carry is left
+   out of the boot, and its commands name the install.
+2. `DECIDED` S2: a profile names each plugin by id, source and range. An install resolves the range; a boot never does.
+3. `DECIDED` S8: a compiled binary opens terminals through Bun's PTY.
+4. `DECIDED` S12: startup no slower is a hard gate; size is a target.
+5. `REJECTED` S11: splitting the release into a thin binary and packs. A pack removes 14 % (22.2 of 159.4 MiB,
+   [binary-size.md](../../apps/cli/bench/binary-size.md)).
+
+### Measured and not built
+
+1. **libSQL as the shipped driver**: 7 to 15 ms more cold boot, 3 to 5 times slower per statement in a transaction, 7.5 MiB of
+   native code. The pilot stays in [plugins/storage-libsql](../../plugins/storage-libsql/README.md).
+2. **`chat --follow` on a narrowed boot**: it reads two live streams whose closure holds the agent loop anyway, and widening the
+   boot mid-stream would print a turn twice. Other reads boot narrowed (`tooling/cli-exposed-snapshot/compared.ts`).
+3. **Docklayout's drag and split code loaded on demand**: 909 B gzipped of a 422,000 B initial budget (0.2 %).
+
+Two ideas stay `DEFERRED` because nobody measured what they would save ([31-deferred](../../plans/31-deferred.md)): one
+stylesheet per plugin, and a read that skips SQLite.
+
+## The floor a change is held to
+
+A change may not make a row worse on the full distribution beyond noise. The budgets and their sources are in
+[plans/03](../../plans/03-harness.md#performance-budgets); `apps/web/src/bundle-size.ts` holds the web chunk budgets.
+
+| What                                                  | Measured                                                                     |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Cold CLI start (budget 200 ms)                        | Node 82 ms, Bun 55 ms (M1 Pro, 2026-11-25)                                   |
+| Warm CLI start (budget 50 ms)                         | Node 71.1 ms, Bun 35.5 ms (M1 Pro under load, 2026-11-30)                    |
+| `--version`, `--help`, `threads list --json`          | 60.3, 322.6, 816.8 ms; peak RSS 73, 117, 167 MB (cachyos, 2026-12-06, ±10 %) |
+| `notre tui` first frame, bare `notre` (budget 200 ms) | 177 ms, 205 ms (2026-11-30)                                                  |
+| Idle REPL footprint (budget Node 80, Bun 115 MB)      | Node 62 MB, Bun 60 MB                                                        |
+| `threads list` peak footprint                         | Node 68.2 MB, Bun 82.4 MB                                                    |
+| CLI bundle                                            | 607 chunks, 12.3 MiB (2026-12-06)                                            |
+| Release binary without the web app                    | 124,856,946 B (darwin-arm64, Bun 1.4.2)                                      |
+| Thread open, painted, at 5,000 messages               | 266 to 624 ms ([web-open](../../verification/bench/web-open/README.md))      |
+| Cached thread switch (budget 50 ms)                   | 25.9 ms ([web-frame](../../verification/bench/web-frame/README.md))          |
+| Navigation until the composer accepts input, desktop  | 288 ms cold, 302 ms warm ([tti](../../verification/bench/tti/README.md))     |
+
+`test/slim-distribution.system.test.ts` holds the CLI rows for slim builds: each surface is built from its profile document and
+measured beside the full build.
 
 ## God plugins
 

@@ -107,7 +107,7 @@ const crossingsIn = (options: {
   })
 
 /**
- * The subpaths another plugin may import (plans composition §2.3.3): the operation Schemas, the settings and config
+ * The subpaths another plugin may import (tooling/composition/README.md, dependency rules): the operation Schemas, the settings and config
  * Schemas. Anything else is the target's implementation, reachable only through `Kernel.invoke` or a subpath the target
  * lists in its manifest's `notrecode.extends`.
  */

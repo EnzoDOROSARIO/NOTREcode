@@ -35,7 +35,7 @@ const DistributionFile = Schema.Struct({
     default: Schema.String,
     /** The plugin packages the `notre` core still names itself, rather than through a generated table. */
     core: Schema.optionalKey(Schema.String),
-    /** S1 of plans/work/cli-core-split.md: the plugin packages that boot, explain themselves and install the rest. */
+    /** S1 of the CLI core split (README.md): the plugin packages that boot, explain themselves and install the rest. */
     bootstrap: Schema.optionalKey(Schema.String),
     /** S15: what the release binary carries beyond the bootstrap, so a first turn works offline with no pack. */
     offline: Schema.optionalKey(Schema.String),

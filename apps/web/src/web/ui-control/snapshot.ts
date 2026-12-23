@@ -244,7 +244,7 @@ const beforeThread = (read: (view: WebThreadTab['threadView']) => ReadonlyArray<
 
 /**
  * The lists whose features still live in the shell, each under the plugin that owns the feature: each provider moves to
- * its plugin with the view that draws its rows (plans/work/composition-from-profiles.md waves 3 and 4).
+ * its plugin with the view that draws its rows (tooling/composition/README.md, one plugin anatomy).
  */
 const shellLists: ReadonlyArray<WebListProvider> = [
   // The strip above the layout: `hidden` and `menu` are its state, and a command moves them without a click on it.

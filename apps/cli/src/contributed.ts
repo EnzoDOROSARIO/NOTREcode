@@ -79,7 +79,7 @@ const invoke = Effect.fn('cli invoke')(function* (options: {
     try: load,
     catch: error =>
       Option.match(missingPackageOf(error), {
-        // A build that does not ship the plugin (a core-only binary, plans/work/cli-core-split.md C1) names it.
+        // A build that does not ship the plugin (a core-only binary, tooling/composition/README.md, the CLI core split) names it.
         onSome: packageName =>
           cliErrors.failure(
             `the ${options.entry.plugin} plugin is not installed in this build of notre (${packageName} is missing), so ${usage} cannot run`,

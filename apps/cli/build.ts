@@ -204,7 +204,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bundle = yield* fs.stat(entryFile)
   yield* Console.log(`dist/${ownEntry}\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
 
-  // The release half of the plugin index (plans/work/composition-from-profiles.md §2.2): the chunk each embedded entry
+  // The release half of the plugin index (tooling/composition/README.md, how a surface composes): the chunk each embedded entry
   // landed in and each command's chunk closure, read from rolldown's own output beside the bundle it describes.
   const indexFailed = (error: { readonly message: string }) =>
     new BuildFailed({ message: error.message, hint: 'Run node --run regen, then rebuild: the plugin index reads the generated tables.' })

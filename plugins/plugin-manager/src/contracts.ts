@@ -58,7 +58,7 @@ export const PluginSource = Schema.Union([
   Schema.TaggedStruct('Npm', { spec: Schema.String }),
   /**
    * A first-party plugin from the signed standard pack the binary ships with (`notrecode:standard` in a profile,
-   * plans/work/cli-core-split.md S2): the pack installs it with the binary, so nothing fetches it on its own.
+   * tooling/composition/README.md, the CLI core split S2): the pack installs it with the binary, so nothing fetches it on its own.
    */
   Schema.TaggedStruct('Standard', { package: Schema.String }),
 ])

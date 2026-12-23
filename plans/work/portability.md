@@ -4,7 +4,7 @@ Owner, 2026-12-06: "easy export of the current config/profile". Golden rule 5: t
 one feature's can be exported, shared and imported, and the user always sees what differs from the defaults. The blind
 three-seat review scored portability 4 / 5 / 6 and found one real bug. Theme export itself is
 [themes-v2](themes-v2.md) T3; this plan puts themes, layouts and the rest into the configuration and profile exports.
-Ranked order: [composability §5](composability.md#5-ranked-build-order-top-10-2026-12-06). Never touches
+Never touches
 [config-operations-plan](config-operations-plan.md) or [config-islands-plan](config-islands-plan.md).
 
 ## 1. Review claims, verified (main `vsqqklou`, 2026-12-06)
@@ -37,9 +37,9 @@ review's VISION change).
 
 ## 3. Performance gates
 
-Export and import run on demand, never at boot; the floor in [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor)
+Export and import run on demand, never at boot; the floor in [tooling/composition](../../tooling/composition/README.md#the-floor-a-change-is-held-to)
 must not move. R3's section contract is resolved lazily (no section owner module loads until an export asks), checked by
-the boot-closure test of composability P6.
+`packages/runtime/test/minimal-boot-closure.test.ts`.
 
 ## 4. Slices (failing-first)
 

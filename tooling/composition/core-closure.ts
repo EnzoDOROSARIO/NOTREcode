@@ -3,7 +3,7 @@ import { ImportScan } from '../tree-rules/rules/imports.ts'
 import { CompositionImports } from './imports.ts'
 
 /**
- * Which plugin packages a core statically needs (plans/work/cli-core-split.md S1, C1): the source-level twin of
+ * Which plugin packages a core statically needs (tooling/composition/README.md, the CLI core split S1): the source-level twin of
  * `core-bundle.ts`. Starting at `apps/cli/src/main.ts`, it follows every import a module can load — static, and literal
  * `import()` — the way a bundle with every plugin outside `keep` left external would. A module of a kept package, of a
  * library (`packages/*`, `apps/*`), or the entry of a contract or registry subpath (`contracts`, `settings`, `builtin`…:

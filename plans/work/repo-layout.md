@@ -5,7 +5,7 @@ filesystem is a mess… we need to properly organize `plans/{xxx}`; a lot of `to
 `acceptance` + `verification` + `evals` (and `.notrecode/evals`); are there packages that should be plugins (root
 `plugins/` folder)?" Slice 1 (§3) is the first move. The owner delegated the four open picks ("go with your
 suggestion"); the lead recorded all four as decided on 2026-12-13 (§3.3, §4.2; the `docklayout` pick moved with Slice 4 to
-[composition-from-profiles](composition-from-profiles.md)), so slices 2–4 carry no open
+[tooling/composition](../../tooling/composition/README.md)), so slices 2–4 carry no open
 question except the timing of each execution window.
 
 Phase A is its own revision (`l-tidy-deletes`, queued): 71 tracked files nothing reads (`.setup.log`, one editor backup,
@@ -18,7 +18,7 @@ the 62 one-off runs under `verification/artifacts/`, the two owner-only two-acco
 | Root           | Tracked files | Purpose as it stands                                                                        | Read by                                                                       | Verdict  |
 | -------------- | ------------: | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------- |
 | `apps/`        |         6 557 | `cli`, `tui`, `web`: the three shipped entry points                                         | every gate, the release workflow, users                                       | keep     |
-| `packages/`    |           876 | 22 packages mixing kernel seams, libraries and one de-facto plugin                          | everything; `pnpm-workspace.yaml`                                             | split, see composition-from-profiles |
+| `packages/`    |           876 | 22 packages mixing kernel seams, libraries and one de-facto plugin                          | everything; `pnpm-workspace.yaml`                                             | split, see tooling/composition |
 | `plugins/`     |         4 020 | 127 capabilities, each a plugin; one plugin still lives under `packages/`                    | the runtime's builtin catalog and distribution bundles                        | keep     |
 | `bench/`       |           226 | 36 repo-wide measurement experiments, root files by date, results beside each experiment     | `plans/03`, `plans/14`, `plans/17`, `docs/guide/hot-reload.md`, knip's entries | merge §3 |
 | `acceptance/`  |            23 | the 12-criterion end-to-end suite (`@notrecode/acceptance`)                                  | CI's `acceptance` job, `plans/03`, `plans/10`                                 | merge §3 |
@@ -269,7 +269,7 @@ that answers for all of them stays at the root.
 | Workstream (`DECIDED`) | Owns                                                                                 | Files (root of `plans/`, then `plans/work/`)                                                                                                                                                                                                                                                                                              |
 | ------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `harness`                | the agent product: loop, tools, context, runtimes, models, the competitive reading    | `03-harness`, `11-feature-gap`, `22-dsh-ports`, `23-dshfiles-review`, `23-starwatch`, `24-star-scout`; `agent-profiles-and-evals`, `claude-runtime`, `marketplace-plan`, `memory-hygiene`, `subagents-all-runtimes`                                                                                                    |
-| `kernel`                 | operations, contributions, plugin lifecycle, storage/transport contracts, security    | `01-operations`, `02-kernel-plugins`, `08-security`, `16-stack-review`; `composability`, `composition`, `config-islands-plan`, `config-operations-plan`, `extensibility-gaps`, `ownership-round-2`, `portability`, `runtime-hardening`, `unify-duplicates`                                                  |
+| `kernel`                 | operations, contributions, plugin lifecycle, storage/transport contracts, security    | `01-operations`, `02-kernel-plugins`, `08-security`, `16-stack-review`; `composition`, `config-islands-plan`, `config-operations-plan`, `extensibility-gaps`, `ownership-round-2`, `portability`, `runtime-hardening`, `unify-duplicates`                                                  |
 | `surfaces`               | CLI, TUI, web UI, docs site and the UX rounds that drive them                         | `13-cli`, `19-docs-site`, `30-effect-ui`; `cli-core-split`, `effect-ui-move`, `notifications.v2026-11-27`, `themes-v2`, `tui-parity`, `web-keyboard-and-navigation`, `web-load-and-fetch`, `web-polish-phase`, `web-thread-ux`, `web-ui-ownership-audit`, `web-ui-quality`, `webmcp-bridges`                                                  |
 | `collab`                 | federation, multiplayer, sharing, fleet, deployment and resources                     | `04-federation`, `05-execution-durability`, `06-resources`, `07-deployment-storage`, `29-install-less-sharing`; `chat-bots`, `fleet-priorities`, `multiplayer`, `os-sandbox`, `secret-sharing-plan`, `solo-and-team`, `swarm`                                                                                                              |
 | `quality`                | proof: acceptance, periodic checks, the gap audit, competitors, benchmarks             | `10-acceptance-validation`, `14-gap-audit`, `15-inspiration`, `17-verification-debt`; `any-plugin-off`, `artifacts-diet`, `repo-layout` (this plan)                                                                                                                                                                                       |
@@ -314,8 +314,8 @@ it names, inserts the four-line front matter (`work`, `id`, `workstream`, `phase
 
 Which packages are plugins (`docklayout`), the `docklayout` move with its hand edits (`DECIDED` 2026-12-13, lead; owner
 delegated) and one home for each plugin's builtin entry now live in
-[composition-from-profiles §10.3](composition-from-profiles.md#103-the-package-half-of-repo-layout): the
-move runs as wave 0 of that plan with this plan's §7 method.
+[tooling/composition](../../tooling/composition/README.md#one-plugin-anatomy); all
+three are done.
 
 ## 7. Execution method: one script, one quiet window, pushed by the lead
 

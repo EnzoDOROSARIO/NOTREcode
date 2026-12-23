@@ -10,7 +10,7 @@ import { loadPluginEffect } from './plugin-load.ts'
 
 /**
  * The built-in entries the distribution's plugin packages carry (`./builtin`), found through the plugin index
- * (plans/work/composition-from-profiles.md §2.2) instead of a table the runtime imports: a release build embeds the
+ * (tooling/composition/README.md, how a surface composes) instead of a table the runtime imports: a release build embeds the
  * entry chunks (`distribution-bundle.ts`), a source run indexes the checkout's `plugins/` and imports each entry module
  * by file URL. The runtime names no plugin package, so it depends on none.
  */

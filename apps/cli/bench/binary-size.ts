@@ -1,5 +1,5 @@
 /**
- * Where the bytes of a release binary go (plans/work/cli-core-split.md C0b): an empty Bun binary, the core-only set
+ * Where the bytes of a release binary go (tooling/composition/README.md, the CLI core split): an empty Bun binary, the core-only set
  * (S1 bootstrap + S15 offline) and today's full set, each compiled with and without `--bytecode` and with and without
  * the embedded UI (`apps/web/dist` and every plugin's `ui/` folder). C3–C7 wait on these numbers: they say what a
  * standard pack can take out of the binary.

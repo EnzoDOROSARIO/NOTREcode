@@ -6,16 +6,16 @@ import { readDistribution } from '../distribution.ts'
 import { PluginIndexBuild } from '../plugin-index-build.ts'
 
 /**
- * plans/work/composition-from-profiles.md A23 (composability P10): each slim surface is built from its profile document
+ * The floor in tooling/composition/README.md: each slim surface is built from its profile document
  * (`node apps/cli/build.ts --profile <surface>`) into a bundle whose plugin index names only that surface's packages, the
  * bundle boots from a directory with no `node_modules` (a left-out package is exactly one that is not installed), and on
- * each CLI row of composability §3 it loads no more of itself than the full build beside it. How long that takes and how much
+ * each CLI row of that floor it loads no more of itself than the full build beside it. How long that takes and how much
  * memory it holds depends on the machine's load: `verification/bench/slim-distribution/measure.ts` measures both.
  *
  * Rows M1 (plans/work/solo-and-team.md) adds or redefines go in `surfaces`.
  */
 /**
- * The CLI rows of composability §3 a Node bundle can show: cold start and help. A read boot (`threads list`) is not a row
+ * The CLI rows of the floor a Node bundle can show: cold start and help. A read boot (`threads list`) is not a row
  * yet: the chunk it loads imports `@notrecode/relay` statically, which neither surface names (the `static imports outside
  * the surface` row lists every such package).
  */

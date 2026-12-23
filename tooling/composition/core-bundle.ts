@@ -8,7 +8,7 @@ import { CompositionWorkspace } from './workspace.ts'
 
 /**
  * The CLI bundle as `apps/cli/build.ts` makes it, with every plugin package outside `keep` left external: the
- * "core-only" distribution of plans/work/cli-core-split.md (C0b measures it, C1 boots it). An external package is not in
+ * "core-only" distribution of the CLI core split (README.md; `bench/binary-size.ts` measures it, `core-boot.system.test.ts` boots it). An external package is not in
  * the output, so from a directory with no `node_modules` it is exactly a plugin that is not installed: an import of it
  * fails when, and only when, it is reached.
  */

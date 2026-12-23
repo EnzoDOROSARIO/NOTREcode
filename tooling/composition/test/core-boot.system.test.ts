@@ -6,7 +6,7 @@ import { buildCoreBundle } from '../core-bundle.ts'
 import { readDistribution, type Distribution } from '../distribution.ts'
 
 /**
- * plans/work/cli-core-split.md C1: the set the release binary carries (S1 bootstrap + S15 offline set + what
+ * The CLI core split (tooling/composition/README.md): the set the release binary carries (S1 bootstrap + S15 offline set + what
  * `core-split.allow.json` still carries) boots with every other plugin package missing, and so does the bootstrap alone
  * (S1 + what it still carries). The forged bundle leaves their runtime code external and runs from a scratch directory
  * with no `node_modules`, so each one is exactly a plugin that is not installed (golden rule 18: scratch home, scratch

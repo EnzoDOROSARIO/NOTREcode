@@ -28,7 +28,7 @@ const node = (options: { readonly args: ReadonlyArray<string>; readonly cwd: str
   )
 
 /**
- * The boot-set check (plans/work/composition-from-profiles.md A22, VISION 118): `dist/plugin-index.json` records, per
+ * The boot-set check (tooling/composition/README.md, how a surface composes; VISION 118): `dist/plugin-index.json` records, per
  * command, the bundle files that command loads before its own code runs. Each command is loaded here from the built
  * bundle through the bundle's own loader table, in a process of its own, and the files Node loaded must be exactly the
  * recorded closure: a closure that names too few files is the short list a reader must never trust. A command whose

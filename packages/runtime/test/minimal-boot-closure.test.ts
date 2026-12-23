@@ -36,7 +36,7 @@ const codeOf =
 const peopleCode = codeOf(peoplePackages)
 
 /**
- * The connection built-ins (composability D6). The runtime itself holds two of their files: the relay's carrier service,
+ * The connection built-ins. The runtime itself holds two of their files: the relay's carrier service,
  * which a profile provides so a carrier plugin can register before the relay is on, and the contract of the client list.
  */
 const connectionPackages = ['relay', 'server-clients', 'participants', 'presence']

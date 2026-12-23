@@ -1,7 +1,7 @@
 # @notrecode/cli-repl
 
 The terminal REPL: `notre`, `notre repl`, `notre -c`, `notre --resume [<id>]` and `notre "<prompt>"` on a terminal. One
-plugin per CLI surface (composition plan, decision D3): the REPL here, chat and headless in their own plugins, the turn
+plugin per CLI surface ([decided](../../tooling/composition/README.md#decisions)): the REPL here, chat and headless in their own plugins, the turn
 code they share in agent-loop (`@notrecode/agent-loop/cli/turn`).
 
 ## What it owns

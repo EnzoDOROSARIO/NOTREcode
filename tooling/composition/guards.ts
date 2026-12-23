@@ -22,7 +22,7 @@ import { imports } from '../tree-rules/rules/imports.ts'
 import { TreeRules, type TreeReading } from '../tree-rules/tree.ts'
 
 /**
- * The composition guards of plans/work (wave 0, G1–G16): each one reads the tree, finds today's offenders of one
+ * The composition guards (G1–G16, `README.md`): each one reads the tree, finds today's offenders of one
  * dependency rule and compares them with its frozen list `test/<id>.allow.json`, which may only shrink. A new offender
  * fails, and so does a frozen one that stopped offending: `node tooling/composition/guards.ts --write [id…]` rewrites the
  * lists from the tree.

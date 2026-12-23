@@ -5,7 +5,7 @@ import type { Lockfile } from '../src/contracts.ts'
 import { Store } from '../src/store.ts'
 
 /**
- * plans/work/cli-core-split.md S2 / C2: a first-party plugin is pinned in `plugins.lock.json` like any other, with the
+ * tooling/composition/README.md, the CLI core split S2: a first-party plugin is pinned in `plugins.lock.json` like any other, with the
  * standard pack as its source, so one lock describes everything a boot loads.
  */
 describe('a lock entry from the standard pack', () => {

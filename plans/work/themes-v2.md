@@ -2,8 +2,7 @@
 
 Owner, 2026-12-06: "can we make 100% custom themes that drastically change the look? should themes carry layouts/slots or
 stay separate while plugins can ship themes? easy theme export, base a theme on another with quick diffs, theme previews
-with screenshots". The blind three-seat review scored theming 3 / 4 / 4. Composability and the ranked order:
-[composability](composability.md); profile export of the picked theme: [portability](portability.md). Status tags as in
+with screenshots". The blind three-seat review scored theming 3 / 4 / 4. Profile export of the picked theme: [portability](portability.md). Status tags as in
 [plans/README.md](../README.md).
 
 ## 1. Where we are (main `vsqqklou`, 2026-12-06)
@@ -40,7 +39,7 @@ Koi Mosaic drawn live (`znxqzttq`), a reading sheet over a theme's picture (`mlv
 | T3  | **Themes are data, with operations on every channel.** `themes.export` (one theme, resolved or as authored, `notre1.` share string reusing the `config.export` envelope), `themes.import` (preview first, then `apply`), `themes.diff` (two themes or a theme against its parent: one row per role key, `from` → `to`), `themes.fork` (writes a child with `extends`). A user theme lives in the installation's config, not in a plugin file. | `PREFERRED` |
 | T4  | **Previews are painted by the page.** Settings › Appearance paints a theme into scoped miniature scenes (thread, composer, a panel), live and with no reload, the way VS Code's theme picker and shadcn's themes page do: any theme, or a fork beside its parent. The still pictures of built-in and marketplace themes come from our own CI's deterministic captures (`apps/web/test/scene-captures.ts`) and ship as data with the theme. A `themes.preview` operation that renders PNGs on a person's installation is `REJECTED` (lead's second pass, 2026-12-06): it would need a headless browser on every server (laptop, VPS, worker) for something the page paints itself. | `PREFERRED` |
 | T5  | **Component variants by reference, not by code.** A theme may pick a variant per kit component from a closed set the kit declares (`button: "flat" \| "outline" \| "solid"`, `row: "lined" \| "plain"`, `panelHeader: …`). The kit (round 40/41 work) owns the variants and their CSS; a theme only names them. Free per-component CSS overrides are `REJECTED` (they fork the shell and break every update). | `PREFERRED` |
-| T6  | **Third-party decorations load from the plugin's own folder.** The painter tries the bundled map, then `ui.module` for an installed plugin's decoration, under the same frame budget, Motion and reduced-motion rules. Shared with composability P8. | `PREFERRED` |
+| T6  | **Third-party decorations load from the plugin's own folder.** The painter tries the bundled map, then `ui.module` for an installed plugin's decoration, under the same frame budget, Motion and reduced-motion rules. | `PREFERRED` |
 | T7  | **Layout stays separate from themes.** A theme never carries a layout, slot arrangement or plugin set: switching colours must not move a person's dock (all three seats agreed). | `DECIDED` (owner ask, review consensus) |
 | T8  | **A "look" is a pack.** A pack bundles a theme, a docklayout preset and a kit variant set, and a profile may name a look; applying a look shows each part and can take only some. Plugins ship themes, layout presets and looks as declared data. | `PREFERRED` |
 | T9  | **The TUI reads the same tokens.** The TUI maps `colors` (it already does through `tokens.ts`) and ignores roles a terminal cannot paint (radius, shadow, motion), named in `themes.describe` as "web only". | `PREFERRED` |
@@ -49,7 +48,7 @@ Koi Mosaic drawn live (`znxqzttq`), a reading sheet over a theme's picture (`mlv
 
 ## 3. Performance gates
 
-Floor from [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor). Theme-specific:
+Floor from [tooling/composition](../../tooling/composition/README.md#the-floor-a-change-is-held-to). Theme-specific:
 
 1. Web entry stays ≤ 71 023 B gz and initial ≤ 340 062 B gz (measured 2026-12-06, Apple M4): role resolution is a
    pure function over the decoded theme, in the theme chunk, not the entry.

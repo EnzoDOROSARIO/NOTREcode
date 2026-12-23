@@ -619,7 +619,7 @@ const overlay = (options: {
   // spells; an entry that sets no field therefore means "shipped, default unchanged". Those keys are the registry's
   // catalog and boot order (`builtins.ts`), not an installation setting: layering them would hand every boot 67 config
   // ids to validate, including ones the entry point at hand ships no code for.
-  // `source` and `version` say where an install fetches the entry (plans/work/cli-core-split.md S2); a boot reads neither, so
+  // `source` and `version` say where an install fetches the entry (tooling/composition/README.md, the CLI core split S2); a boot reads neither, so
   // an entry that sets only them is as unswitched as an empty one. Its `enabled` is the entry's default (`builtins.ts`
   // `fromDistribution`), not a switch: layered here it would read as a person's explicit off.
   const listed = distribution.plugins?.builtin ?? {}

@@ -32,7 +32,7 @@ const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean => sp
 /**
  * Known debt: `file specifier` for each plugin import a core seam still names. The thin REPL runs the cli-repl loop over the shared server's
  * connection with agent-loop's turn calls; both leave when `@notrecode/cli-plugin` carries the `ReplHost` reference that
- * makes the REPL a contributed row of cli-repl (plans/work/composition-from-profiles.md §10.4 A10). Only shrinks.
+ * makes the REPL a contributed row of cli-repl (tooling/composition/README.md, the guards). Only shrinks.
  */
 const knownDebt = [
   'apps/cli/src/shared-server/thin-repl-attach.ts @notrecode/agent-loop/cli/turn',

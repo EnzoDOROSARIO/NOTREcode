@@ -2,7 +2,7 @@
 
 A second driver for [`@notrecode/storage`](../../packages/storage/README.md): libSQL (`@libsql/client` through
 `@effect/sql-libsql`) opens the installation database instead of Node's or Bun's SQLite. It is the pilot adapter of
-[plans/work/composition-from-profiles.md](../../plans/work/composition-from-profiles.md#101-the-composition-plan) (the composition plan's chunk 5): a provider written against the storage port alone,
+[the composition work](../../tooling/composition/README.md#measured-and-not-built): a provider written against the storage port alone,
 selected by config, with no edit to the runtime or to any plugin.
 
 It is not shipped: `packages/runtime/distribution.json` does not list it, so the release bundle and `notre` never load it.
@@ -33,7 +33,7 @@ local({ storageDrivers: [libsqlDriver] }) // and `{ "storage": { "driver": "libs
 read-only refusal; the `storage.libsql` combinations (the local file, a remote URL with and without a token, a literal
 token refused, an unset alias failing the boot); and the local runtime booting every default built-in on libSQL, then the same home booting back on
 SQLite with its threads. `node plugins/storage-libsql/bench/drivers.ts` measures both drivers on one machine; the
-recorded run is in the composition plan.
+recorded result is in [tooling/composition](../../tooling/composition/README.md#measured-and-not-built).
 
 ## A remote database
 

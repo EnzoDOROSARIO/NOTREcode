@@ -31,7 +31,7 @@ type BuiltinOptions<A> = {
 )
 
 /**
- * The plugin package a built-in loads is not installed beside this build (plans/work/cli-core-split.md C1): the boot leaves
+ * The plugin package a built-in loads is not installed beside this build (tooling/composition/README.md, the CLI core split): the boot leaves
  * the entry out, with every entry that requires it, instead of failing on "Cannot find package".
  */
 export class BuiltinNotInstalled extends Schema.TaggedError<BuiltinNotInstalled>()('BuiltinNotInstalled', {

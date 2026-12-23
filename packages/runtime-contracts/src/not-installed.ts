@@ -5,7 +5,7 @@ const ModuleNotFound = Schema.Struct({ code: Schema.Literal('ERR_MODULE_NOT_FOUN
 const decodeModuleNotFound = Schema.decodeUnknownOption(ModuleNotFound)
 
 /**
- * The `@notrecode` package a module-not-found error names, or none (plans/work/cli-core-split.md C1): a plugin this build
+ * The `@notrecode` package a module-not-found error names, or none (tooling/composition/README.md, the CLI core split): a plugin this build
  * does not ship is reported as not installed, while any other load failure stays what it was.
  */
 export const missingPackageOf = (error: unknown): Option.Option<string> =>

@@ -70,7 +70,7 @@ Landing never needs the whole unit project: the gate selects what your change ca
 
 ## Plugin anatomy
 
-Every plugin moves to one shape ([plans/work/composition-from-profiles.md §2.1](plans/work/composition-from-profiles.md),
+Every plugin has one shape ([tooling/composition](tooling/composition/README.md#one-plugin-anatomy),
 which also has the import rules the composition guards enforce):
 
 ```

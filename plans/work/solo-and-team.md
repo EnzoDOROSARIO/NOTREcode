@@ -4,8 +4,7 @@ Owner, 2026-12-06: "does notrecode feel multiplayer-first AND solo-first? it mus
 config/profile/plugins." The blind three-seat review scored this 6 / 7 / 6: multiplayer depth is real (participants,
 delegation chains, presence, co-typed composers, comments, teams, steer leases), but solo pays a multiplayer tax and the
 switch between the two is config editing. Multiplayer features themselves: [multiplayer](multiplayer.md) and
-[plans/04](../04-federation-multiplayer.md); this plan is the profile layer over them. Ranked order:
-[composability §5](composability.md#5-ranked-build-order-top-10-2026-12-06).
+[plans/04](../04-federation-multiplayer.md); this plan is the profile layer over them.
 
 ## 1. Review claims, verified (main `vsqqklou`, 2026-12-06)
 
@@ -31,7 +30,7 @@ switch between the two is config editing. Multiplayer features themselves: [mult
 | M3  | **A `team` profile**: the multiplayer plugins on, web-auth required on non-loopback, presence and comments on, notification rules for mentions, and the round 38 permission defaults (sharer keeps full access, approvals per role). It replaces today's `team` preset, which only adds threads, runs and inbox. | `PREFERRED` |
 | M4  | **Profiles own plugin sets.** A profile declares `plugins: { on: [...], off: [...] }` beside `packs`; the effective set is defaults → installation → profile → project, as settings are. `profiles.diff` shows the set (portability R4). | `PREFERRED` |
 | M5  | **One switch with an indicator.** The rail foot shows the profile's name (`minimal`) or the team's name; pressing it opens a menu (switch profile, invite, the team switcher of VISION 6.27); `notre profiles use minimal\|team`, the palette and the TUI status bar show the same. Switching keeps thread ids, run pins and accounts. | `PREFERRED` |
-| M6  | **Measured zero solo cost.** Solo must equal or beat today's numbers on every row of [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor), and a solo boot loads no module of a multiplayer plugin (boot-closure test), opens no socket a multiplayer plugin owns and runs no presence poll. | `DECIDED` (owner: "measured") |
+| M6  | **Measured zero solo cost.** Solo must equal or beat today's numbers on every row of [the floor](../../tooling/composition/README.md#the-floor-a-change-is-held-to), and a solo boot loads no module of a multiplayer plugin (boot-closure test), opens no socket a multiplayer plugin owns and runs no presence poll. | `DECIDED` (owner: "measured") |
 | M7  | **Presence poll only when shared.** The composer gate reads the thread's share state first and subscribes to presence events only for a thread shared with someone; solo never polls (Sol's #3). | `PREFERRED` |
 | M8  | `daily` preset: deleted (pre-release rule: no duplicate of `essentials`). | `DECIDED` (owner, 2026-12-06) |
 | M9  | Per-client profile selection (a phone on the team profile while the laptop stays on `minimal`) | `DEFERRED` ([31](../31-deferred.md)): needs a client-scoped config layer nobody has designed |
@@ -40,7 +39,7 @@ switch between the two is config editing. Multiplayer features themselves: [mult
 ## 3. Performance gates
 
 1. Solo boot: cold start, `--help`, `threads list` RSS and the web entry/initial gzip must be ≤ today's full numbers
-   (composability §3) and are expected lower; the before/after goes in M1's change description.
+   ([the floor](../../tooling/composition/README.md#the-floor-a-change-is-held-to)) and are expected lower; the before/after goes in M1's change description.
 2. Zero cost: `packages/runtime/test/minimal-boot-closure.test.ts` lists the evaluated modules of a solo boot and fails on any
    module under `plugins/{members,invites,web-auth,collab,presence,drafts,comments,agent-mail,relay}`.
 3. The first share (M2) is measured: click → plugins live → share dialog open, floor recorded by M2's slice; the target is

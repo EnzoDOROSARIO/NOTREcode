@@ -120,7 +120,7 @@ layer(Bundle.layer, { timeout: 60_000 })('the shipped bundle', it => {
 
   /**
    * `dist/plugin-index.json` is the release half of the plugin index the shipped build writes beside its bundle
-   * (plans/work/composition-from-profiles.md §2.2). This reads the one the build wrote, so a build that loses a built-in
+   * (tooling/composition/README.md, how a surface composes). This reads the one the build wrote, so a build that loses a built-in
    * entry's chunk or ships a command with no closure fails here rather than in a release.
    */
   it.effect('names a chunk beside the bundle for every built-in entry it embeds, and a known closure for every command', () =>

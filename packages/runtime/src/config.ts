@@ -38,7 +38,7 @@ export const ServerToken = Schema.Struct({ token: SecretReference, participant: 
 export type ServerToken = typeof ServerToken.Type
 
 /**
- * Where an install fetches a plugin (plans/work/cli-core-split.md S2): `notrecode:standard` (the signed standard pack that
+ * Where an install fetches a plugin (tooling/composition/README.md, the CLI core split S2): `notrecode:standard` (the signed standard pack that
  * ships beside the binary), `npm:<package>`, `github:<owner>/<repo>[#ref]`, or `workspace:` (this checkout's own package).
  */
 const PluginSourceSpec = Schema.String.check(

@@ -6,7 +6,7 @@ import { readDistribution } from '../distribution.ts'
 
 /**
  * `tooling/composition/core-split.allow.json`: the plugin packages a core still has to carry beyond its own list, because
- * something it loads imports their runtime code statically (plans/work/cli-core-split.md C1). The list only shrinks: a new
+ * something it loads imports their runtime code statically (tooling/composition/README.md, the CLI core split). The list only shrinks: a new
  * static edge out of the core fails here, and so does an entry nothing needs any more.
  */
 const Carried = Schema.Array(Schema.Struct({ package: Schema.String, reason: Schema.String }))

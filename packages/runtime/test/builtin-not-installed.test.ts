@@ -30,7 +30,7 @@ const boot = (options: { readonly home: string; readonly profile: ProfileOptions
   }).pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
 /**
- * Golden rule 1 and plans/work/cli-core-split.md C1: a build that does not ship a plugin package still boots. A built-in
+ * Golden rule 1 and the CLI core split (tooling/composition/README.md): a build that does not ship a plugin package still boots. A built-in
  * whose module is not installed is left out, with every built-in that requires it, instead of a defect that took the whole
  * boot down with "Cannot find package".
  */
