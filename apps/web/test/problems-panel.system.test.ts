@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { builtCli, fill, openSession, platform, press, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { builtCli, fill, openSession, paletteRow, platform, press, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Problems panel on the real dev app, at 1280 and 390 px: a thread writes two files, one with an error and one with a
@@ -21,8 +21,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const prompt = 'Write the two files'
 
@@ -80,24 +78,6 @@ const works = (options: { readonly home: string; readonly args: ReadonlyArray<st
       : Effect.die(new Error(`notre ${options.args.join(' ')} exited ${result.code}: ${result.stdout}${result.stderr}`)),
   )
 
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // ⌘K closes a sheet that is already open, so it is only pressed when the input is gone.
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
 /** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
 const attachedWithin = (page: Page, selector: string, timeout: number) =>
   Effect.promise(() =>
@@ -114,8 +94,7 @@ const attachedWithin = (page: Page, selector: string, timeout: number) =>
 /** The panel, from the palette: a plugin-contributed kind is opened through the generic panel opener. */
 const openProblems = (page: Page) =>
   Effect.gen(function* () {
-    const selector = yield* paletteWith(page, { query: 'Open Problems', value: 'action:panel.open:problems' })
-    yield* Effect.promise(() => page.locator(selector).first().click())
+    yield* paletteRow({ page, query: 'Open Problems', value: 'action:panel.open:problems' })
     yield* seeVisible(page, '#problems-panel', 60_000)
   })
 

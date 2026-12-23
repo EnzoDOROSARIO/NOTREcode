@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
-import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, paletteRow, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The VCS graph on a plain git project (owner round 12: "it should just work with git & no jj"), on the real dev app at
@@ -19,8 +18,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
@@ -67,35 +64,6 @@ const makeProject = Effect.gen(function* () {
   return project
 })
 
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
 const panelIn = (scope: string) => `${scope} #vcs-history-panel[data-vcs="git"]`
 
 describe('VCS graph on git', () => {
@@ -119,8 +87,7 @@ describe('VCS graph on git', () => {
             const phone = viewport.width < 768
             if (!phone) yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
 
-            const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-            yield* Effect.promise(() => page.locator(selector).first().click())
+            yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             // The kind has a tab in the left rail (vcs-history.system.test.ts): the palette opens that one, not a centre copy.
             const scope = 'body'
             // No thread is focused: the graph falls back to the server's own project (2204a914) and says so in its source chip.

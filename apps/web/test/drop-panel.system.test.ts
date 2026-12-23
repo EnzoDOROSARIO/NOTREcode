@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, paletteRow, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Drops panel on the real dev app, at 1280 and 390 px: two people, one installation. The owner sends a text drop
@@ -21,8 +21,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** The second browser participant this session serves a token for: the guest who receives the drop. */
 const guest = 'guest'
@@ -69,42 +67,10 @@ const sendText = (call: DoorCall, options: { readonly thread: string; readonly t
     return sent.drop.id
   })
 
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // ⌘K closes a sheet that is already open, so it is only pressed when the input is gone.
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
-/** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
 /** The panel, from the palette: a plugin-contributed kind is opened through the generic panel opener. */
 const openDrops = (page: Page) =>
   Effect.gen(function* () {
-    const selector = yield* paletteWith(page, { query: 'Open Drops', value: 'action:panel.open:drop' })
-    yield* Effect.promise(() => page.locator(selector).first().click())
+    yield* paletteRow({ page, query: 'Open Drops', value: 'action:panel.open:drop' })
     yield* seeVisible(page, '#drop-panel', 60_000)
   })
 

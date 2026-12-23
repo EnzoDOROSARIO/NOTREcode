@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
-import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, paletteRow, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round 13: the VCS graph detects the repository of the folder a thread runs in — "if the current folder is a
@@ -16,8 +15,6 @@ import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, se
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 900 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
@@ -57,34 +54,6 @@ const makeRepository = Effect.gen(function* () {
   return { project, worktree }
 })
 
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
 const panel = '#vcs-history-panel[data-vcs="git"]'
 
 describe('VCS graph of a thread folder', () => {
@@ -115,8 +84,7 @@ describe('VCS graph of a thread folder', () => {
 
           // The rail offers the graph under its kind's title, and the palette opens it on the folder used last.
           yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
-          const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-          yield* Effect.promise(() => page.locator(selector).first().click())
+          yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
           yield* seeVisible(page, `${panel}[data-vcs-root="${project}"] [data-vcs-rows]`, 60_000)
           const graph = page.locator(panel).first()
           assert.strictEqual(yield* Effect.promise(() => graph.locator('[data-vcs-kind]').innerText()), 'git')

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schedule, Schema } from 'effect'
-import { fill, openMenu, openSession, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
+import { openMenu, openSession, paletteRow, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * The terminal panel on the real dev app, at 1280 and 390 px: Open a terminal (palette) opens a login shell for the
@@ -19,8 +19,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-
 const Created = Schema.Struct({ id: Schema.String })
 const Terminals = Schema.Array(Schema.Struct({ name: Schema.String, status: Schema.String }))
 const Drafts = Schema.Struct({ annotations: Schema.Array(Schema.Struct({ text: Schema.String })) })
@@ -33,32 +31,6 @@ const door = (page: Page) =>
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
-  })
-
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-const openTerminal = (page: Page) =>
-  Effect.gen(function* () {
-    const row = '#palette-list [data-value="action:panel.open:terminal"]'
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', 'Open a terminal')
-      if (yield* attachedWithin(page, row, 20_000)) break
-    }
-    yield* Effect.promise(() => page.locator(row).first().click())
   })
 
 /** The shell's screen holds `needle`: xterm draws rows as DOM, so the visible text is the signal. */
@@ -86,7 +58,7 @@ describe('Terminal panel', () => {
             yield* Effect.promise(() => page.goto(`${base}/?view=thread&thread=${thread.id}`))
             yield* waitStep({ page, step: 'the page connects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })
 
-            yield* openTerminal(page)
+            yield* paletteRow({ page, query: 'Open a terminal', value: 'action:panel.open:terminal' })
             const screen = viewport.touch === true ? '[data-terminal-screen]' : '[data-wb-bottom] [data-terminal-screen]'
             yield* seeVisible(page, screen, 60_000)
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
@@ -150,7 +122,7 @@ describe('Terminal panel', () => {
             assert.deepStrictEqual(yield* runningReach(0), [], `closing the panel ends ${before[0]?.name ?? 'its shell'}`)
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').first().click())
 
-            yield* openTerminal(page)
+            yield* paletteRow({ page, query: 'Open a terminal', value: 'action:panel.open:terminal' })
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
             const reopened = yield* runningReach(1)
             assert.lengthOf(reopened, 1, 'a terminal opened again runs one shell')

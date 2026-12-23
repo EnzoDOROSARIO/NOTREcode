@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { notreCli, openSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * R13-H (owner 2026-12-04): "if user selected something explicitly then stay on the selected one; otherwise default
@@ -15,8 +15,6 @@ import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, 
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 900 }
 const phone = { width: 390, height: 844 }
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
@@ -63,22 +61,6 @@ const attachedWithin = (page: Page, selector: string, timeout: number) =>
         () => false,
       ),
   )
-
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
 
 /** Starts a thread in `folder` from the visible new-thread page's folder chip (the start bar under the composer), saying `text`, and waits for `answer`. */
 const startThread = (page: Page, options: { readonly folder: string; readonly text: string; readonly answer: string }) =>
@@ -143,8 +125,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* startThread(page, { folder: beta, text: 'Thread B', answer: 'Answer B.' })
 
           // Opened with thread B focused: the graph reads B's repository and says so in its picker.
-          const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-          yield* Effect.promise(() => page.locator(selector).first().click())
+          yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
           yield* seeRoot(page, beta)
           const picker = page.locator(`${graph} [data-select-field="vcs-history-root"]`).first()
           assert.include(yield* Effect.promise(() => picker.innerText()), 'Focused thread · beta')
@@ -189,15 +170,21 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* showGraph(page)
           yield* seeRoot(page, gamma)
 
-          // The phone layout draws the panel anew: still C. The drawn panel is marked first, so the check waits for the new one.
-          yield* Effect.promise(() => page.evaluate(() => document.querySelector('#vcs-history-panel')?.setAttribute('data-test-desktop', '')))
+          // A phone shows one pane, the thread: the palette brings the graph forward. The page may move the drawn panel there
+          // rather than draw a new one, so wait for a graph as wide as the phone: still C.
           yield* Effect.promise(() => page.setViewportSize(phone))
-          // A phone shows one pane, the thread: the palette brings the rail's graph forward, its pick kept.
-          if (!(yield* attachedWithin(page, `${graph}:not([data-test-desktop])`, 10_000))) {
-            const onPhone = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-            yield* Effect.promise(() => page.locator(onPhone).first().click())
-          }
-          yield* seeVisible(page, `${graph}:not([data-test-desktop])[aria-busy="false"][data-vcs-root="${gamma}"] [data-vcs-rows]`, 60_000)
+          yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              width => {
+                const box = document.querySelector('#vcs-history-panel[data-vcs="git"]')?.getBoundingClientRect()
+                return box !== undefined && box.left === 0 && box.width === width
+              },
+              phone.width,
+              { timeout: 30_000 },
+            ),
+          )
+          yield* seeVisible(page, `${graph}[aria-busy="false"][data-vcs-root="${gamma}"] [data-vcs-rows]`, 60_000)
           const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
           assert.isAtMost(overflow, 0)
           yield* session.paths.shoot(page, 'vcs-r13/phone-02-picked-sticks.png')
@@ -230,8 +217,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           })
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-          yield* Effect.promise(() => page.locator(selector).first().click())
+          yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
           yield* seeRoot(page, gamma)
           const picker = page.locator(`${graph} [data-select-field="vcs-history-root"]`).first()
           assert.include(yield* Effect.promise(() => picker.innerText()), 'Server project · gamma')

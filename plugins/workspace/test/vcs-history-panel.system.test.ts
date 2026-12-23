@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { jj, runChild } from '@notrecode/kernel-test/child'
 import type { Locator, Page } from '@playwright/test'
 import { Clock, Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, paletteRow, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The VCS graph on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
@@ -20,8 +20,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** The scratch project: its revisions are the ones the panel must draw. */
 const makeProject = Effect.gen(function* () {
@@ -75,36 +73,6 @@ const makeProject = Effect.gen(function* () {
   return project
 })
 
-/** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
 /** Owner round 13: the landmarks are one target picker; its menu lists them, and a pick selects that revision. */
 const goToTrunk = (page: Page, panel: Locator) =>
   Effect.gen(function* () {
@@ -140,8 +108,7 @@ describe('VCS graph on jj', () => {
               yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
             }
 
-            const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
-            yield* Effect.promise(() => page.locator(selector).first().click())
+            yield* paletteRow({ page, query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             yield* seeVisible(page, `${graphPanel} [data-vcs-rows]`, 60_000)
             yield* seeVisible(page, `${graphPanel} [data-vcs-source="server-project"]:has-text("Atlas")`)
             const panel = page.locator(graphPanel).first()

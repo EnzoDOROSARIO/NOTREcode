@@ -3,7 +3,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, paletteRow, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Spaces panel's media on the real dev app, at 1280 and 390 px (VISION §5.24: the panel used to have no preview and
@@ -24,8 +24,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
 
@@ -49,42 +47,10 @@ const door = (page: Page) =>
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
   })
 
-/** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // ⌘K closes a sheet that is already open, so it is only pressed when the input is gone.
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
 /** The panel, from the palette: a plugin-contributed kind is opened through the generic panel opener. */
 const openSpaces = (page: Page) =>
   Effect.gen(function* () {
-    const selector = yield* paletteWith(page, { query: 'Open Spaces', value: 'action:panel.open:spaces' })
-    yield* Effect.promise(() => page.locator(selector).first().click())
+    yield* paletteRow({ page, query: 'Open Spaces', value: 'action:panel.open:spaces' })
     yield* seeVisible(page, '#spaces-panel', 60_000)
   })
 

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, paletteRow, platform, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -17,43 +17,9 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' },
   { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true },
 ]
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const search = 'input[aria-label="Search accounts"]'
 
 const see = (page: Page, selector: string, timeout = 20_000) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout }))
-
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-/** Runs the palette row `value` names, typing `query`, opening the palette again until the row has arrived. */
-const runFromPalette = <E = never, R = never>(
-  page: Page,
-  options: { readonly query: string; readonly value: string; readonly shoot?: Effect.Effect<void, E, R> },
-) =>
-  Effect.gen(function* () {
-    const row = `#palette-list [data-value="${options.value}"]`
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 2_000))) yield* pressKey(page, `${modKey}+k`)
-      yield* see(page, '#palette-input')
-      yield* fill(page, '#palette-input', options.query)
-      if (yield* attachedWithin(page, row, 5_000)) {
-        if (options.shoot !== undefined) yield* options.shoot
-        yield* Effect.promise(() => page.locator(row).first().click())
-        return
-      }
-      yield* pressKey(page, 'Escape')
-    }
-    throw new Error(`the palette never offered ${options.value}`)
-  })
 
 const values = (page: Page, selector: string) =>
   Effect.promise(() => page.locator(selector).evaluateAll(nodes => nodes.map(node => (node instanceof HTMLInputElement ? node.value : ''))))
@@ -70,7 +36,7 @@ describe('web: open another in a tab', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `open-another-tab/${viewport.name}-${name}.png`)
-            yield* runFromPalette(page, { query: 'Open AI accounts', value: 'action:panel.open:ai-accounts' })
+            yield* paletteRow({ page, query: 'Open AI accounts', value: 'action:panel.open:ai-accounts' })
             yield* see(page, search)
             if (viewport.name === 'desktop') {
               // Into the left sidebar, as the owner's AI accounts sat (r32-img1), then its ⋯ opens it again.
@@ -99,11 +65,7 @@ describe('web: open another in a tab', () => {
               // A phone has no sidebar: the palette's row opens the shown view again as a tab of its own.
               const shownPanel = () => new URL(page.url()).searchParams.get('panel') ?? ''
               const original = shownPanel()
-              yield* runFromPalette(page, {
-                query: 'Open another in a tab',
-                value: 'action:tab.layout:openCopy',
-                shoot: Effect.asVoid(shoot('palette')),
-              })
+              yield* paletteRow({ page, query: 'Open another in a tab', value: 'action:tab.layout:openCopy' })
               yield* Effect.promise(() => page.waitForURL(url => (url.searchParams.get('panel') ?? original) !== original, { timeout: 20_000 }))
               const copy = shownPanel()
               const copyList = page.locator(`[data-wb-body="${copy}"]`, { hasText: 'Claude Work' })
