@@ -157,6 +157,7 @@ export interface SessionOptions {
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
         readonly claudeUnansweredMs?: number
+        readonly claudeWakeIdleMs?: number
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
         /** The niceness a CLI of this boot starts at: `null` is off, unset is the default (10). */

@@ -54,7 +54,10 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...(config.claudeCacheWarmMinTokens === undefined ? {} : { claudeCacheWarmMinTokens: config.claudeCacheWarmMinTokens }),
   }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
-  const unansweredLimit = config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }
+  const unansweredLimit = {
+    ...(config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }),
+    ...(config.claudeWakeIdleMs === undefined ? {} : { claudeWakeIdleMs: config.claudeWakeIdleMs }),
+  }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
   const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
   const claudeOptions = {

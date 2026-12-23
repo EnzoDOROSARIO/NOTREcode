@@ -64,6 +64,8 @@ export const KeeperRecord = Schema.Struct({
   threadId: Schema.optionalKey(Schema.String),
   /** A warm session's CLI took a user line it has not answered yet. */
   answering: Schema.optionalKey(Schema.Boolean),
+  /** The process groups of the tools a warm session's CLI runs now, as last seen (`ToolGroups`). */
+  toolGroups: Schema.optionalKey(Schema.Array(Schema.Int)),
 })
 export type KeeperRecord = typeof KeeperRecord.Type
 
@@ -122,6 +124,8 @@ export const KeeperFrame = Schema.Union([
     exitCode: Schema.NullOr(Schema.Int),
     signal: Schema.NullOr(Schema.String),
     stderr: Schema.Array(Schema.String),
+    /** Somebody asked for this end (a stop, a closed stdin, a timer): the CLI did not end by itself. */
+    asked: Schema.optionalKey(Schema.Boolean),
   }),
 ])
 export type KeeperFrame = typeof KeeperFrame.Type

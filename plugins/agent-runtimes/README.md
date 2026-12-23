@@ -228,6 +228,14 @@ used it for `claudeIdleMs` (default 10 min), never while a background task runs 
 waits for an answer (a permission, a question) with nobody attached for `claudeUnansweredMs` (default 15 min) is stopped
 too, since only a server can answer it and none comes back while this plugin is off; one that still works is left to
 finish. The keeper's end log names the reason, `unanswered`.
+A claude that ends by itself before the result line of its turn (a crash, an out-of-memory kill) is resumed once by the
+same run, on the same account: the new claude gets the messages it had not answered, or is asked to go on when its
+session already holds them. A second such end fails the run, and one somebody asked for (Stop, Kill) is never resumed.
+The run of a background task's report waits for the turn claude started, however long a tool stays silent; when claude
+starts none, it completes with no answer after `claudeWakeIdleMs` (default 10 min).
+Before the session is resumed, the keeper ends the commands the dead claude left running, and the new claude is told that
+its last tool call may already have run. A steer still on its way goes to the new claude, with its pictures. The run fails
+instead of resuming when warm sessions were turned off meanwhile, and the run of a report gives way to a newer message.
 `maxWarmIdleSessions` bounds only idle sessions (default one per 2 GB of memory, at most 16): over it, the least
 recently used idle one stops before a new one starts, and a running turn is never refused or delayed. A message sent to a running
 warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by its message id: `next-step` as

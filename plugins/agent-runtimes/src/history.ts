@@ -67,6 +67,12 @@ const answeredThrough = (message: Message): number => {
   return message.seq
 }
 
+const lineEach = (messages: ReadonlyArray<Message>) =>
+  messages.flatMap(message => {
+    const text = promptLine(message, true).join('\n\n')
+    return text === '' ? [] : [{ uuid: message.id, text, pictures: storedImagesOf(message) }]
+  })
+
 /** The plan a CLI's planning tool last published: Claude Code's `TodoWrite`, Codex's `update_plan`. */
 const TodoInput = Schema.Struct({ todos: Schema.Array(Schema.Struct({ content: Schema.String, status: Schema.String })) })
 const PlanInput = Schema.Struct({ plan: Schema.Array(Schema.Struct({ step: Schema.String, status: Schema.String })) })
@@ -449,10 +455,11 @@ export class ExternalThreadHistory {
    * names its own pictures (`imagesOf`), so the picture its text names travels on that line.
    */
   static readonly linesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    ExternalThreadHistory.pending(messages, input).flatMap(message => {
-      const text = promptLine(message, true).join('\n\n')
-      return text === '' ? [] : [{ uuid: message.id, text, pictures: storedImagesOf(message) }]
-    })
+    lineEach(ExternalThreadHistory.pending(messages, input))
+
+  /** The lines of the messages named, steers included: what a turn whose CLI ended by itself still has to answer. */
+  static readonly linesNamed = (messages: ReadonlyArray<Message>, uuids: ReadonlyArray<string>) =>
+    lineEach(messages.filter(message => uuids.includes(message.id)))
 
   /** The steers one running turn read (`steeredFor`): the messages a drive resumed from its keeper also waits to answer. */
   static readonly steeredFor = steeredFor

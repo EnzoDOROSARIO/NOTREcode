@@ -38,6 +38,7 @@ import {
 } from './wire.ts'
 import { makeBackgroundTasks } from './background-tasks.ts'
 import { makeOpenAsks } from './open-asks.ts'
+import { makeToolGroups } from './tool-groups.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -176,6 +177,8 @@ const program = Effect.gen(function* () {
           Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
           Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
         )
+        // Before its end is announced: whoever resumes the session finds no tool of the dead CLI still working.
+        if (spec.session !== null && !(yield* wasAsked)) yield* tools.end({ cli: child.pid, grace: killGrace })
         // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
         // open for hours: the end waits only a short drain for it.
         yield* Effect.forEach([pump, pumpErr], fiber => Fiber.join(fiber).pipe(Effect.timeoutOption(outputDrain), Effect.andThen(Fiber.interrupt(fiber))), {
@@ -204,8 +207,10 @@ const program = Effect.gen(function* () {
    */
   let answering = false
   const asks = makeOpenAsks()
+  const tools = yield* makeToolGroups
   const countTurn = (line: string) => {
     asks.printed(line)
+    tools.printed(line)
     // A resumed CLI completes a message its session already held with no result (resume-same-uuid.ndjson, claude 2.1.332).
     const answered =
       answering && Option.exists(decodeTaskLine(line), each => each.type === 'result' || (each.type === 'command_lifecycle' && each.state === 'completed'))
@@ -216,6 +221,7 @@ const program = Effect.gen(function* () {
   const toCli = (text: string) =>
     Effect.suspend(() => {
       asks.written(text)
+      tools.written(text)
       const starts = spec.session !== null && !answering && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))
       if (starts) answering = true
       return Effect.andThen(starts ? SubscriptionRef.set(pin, background.summary()) : Effect.void, Queue.offer(input, text))
@@ -228,6 +234,8 @@ const program = Effect.gen(function* () {
   let doneBy: number | undefined
   /** The timer that ended a warm session's CLI, for the end log. */
   let idleCause: 'idle' | 'background-pin' | 'unanswered' | undefined
+  /** Whether a server or a timer ended the CLI, rather than the CLI itself. */
+  const wasAsked = Effect.map(Deferred.isDone(killed), stopped => stopped || endInputBy !== undefined || idleCause !== undefined)
   const senderOf = (cause: KeeperEnd['cause']) => {
     switch (cause) {
       case 'kill':
@@ -356,7 +364,8 @@ const program = Effect.gen(function* () {
           )
           const exit = yield* Deferred.await(ended)
           yield* sendUpTo(lines.length)
-          yield* send({ _tag: 'Exit', lines: lines.length, exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
+          const asked = yield* wasAsked
+          yield* send({ _tag: 'Exit', lines: lines.length, exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr], asked })
           return yield* Effect.never
         })
         yield* Effect.raceAll([stream, listen])
@@ -394,7 +403,12 @@ const program = Effect.gen(function* () {
                   account: spec.account,
                   ...(spec.session === null
                     ? {}
-                    : { background: background.summary(), answering, ...(spec.session.threadId === undefined ? {} : { threadId: spec.session.threadId }) }),
+                    : {
+                        background: background.summary(),
+                        answering,
+                        toolGroups: tools.groups(),
+                        ...(spec.session.threadId === undefined ? {} : { threadId: spec.session.threadId }),
+                      }),
                 }),
                 { mode: 0o600 },
               ),
@@ -425,13 +439,16 @@ const program = Effect.gen(function* () {
   const child = yield* spawnCli.pipe(
     Effect.catch(error => Effect.as(Deferred.succeed(ended, { exitCode: null, signal: `the CLI could not start: ${error.message}` }), null)),
   )
+  // Before `Launched` goes out: the turn that hears it lets the thread's next turn read the record.
+  if (child !== null) yield* writeRecord(child.pid)
   yield* Deferred.succeed(spawned, child)
   // A Kill that arrived between Launch and the spawn found no CLI to stop: stop it now.
   if (child !== null && (yield* Deferred.isDone(killed))) yield* Effect.forkScoped(stopCli(child))
   yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
-  if (child !== null) yield* writeRecord(child.pid)
-  if (child !== null && spec.session !== null)
+  if (child !== null && spec.session !== null) {
     yield* Effect.forkScoped(SubscriptionRef.changes(pin).pipe(Stream.runForEach(() => Effect.ignore(writeRecord(child.pid)))))
+    yield* Effect.forkScoped(tools.follow({ cli: child.pid, onChange: SubscriptionRef.set(pin, background.summary()) }))
+  }
 
   /**
    * A warm session outlives its turns: it stops once nobody attached and its CLI printed nothing for `idleMs`, with no
@@ -460,10 +477,12 @@ const program = Effect.gen(function* () {
 
       return reap
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
-    const how = yield* Effect.raceFirst(
+    const how = yield* Effect.raceAllFirst([
       Effect.as(idle, 'idle' as const),
+      // The turn whose CLI ended read all of it and said so: its next CLI takes this keeper's name, so nothing waits here.
+      Effect.as(Effect.andThen(Deferred.await(finished), Deferred.await(ended)), 'idle' as const),
       Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
-    )
+    ])
     if (how === 'idle' && child !== null && !(yield* Deferred.isDone(ended))) {
       if (idleCause === 'unanswered') {
         // Not by closing its stdin: a CLI could take that for a refusal and work on with nobody there.

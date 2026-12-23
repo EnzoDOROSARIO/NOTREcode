@@ -1,5 +1,5 @@
 import { processState } from '@notrecode/kernel/process-state'
-import { Deferred, Effect, FileSystem, Option, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
 import { pinnedByPollsOnly } from './keeper/background-tasks.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
@@ -188,6 +188,55 @@ const foldSignals = processState({ key: '@notrecode/agent-runtimes/claude-sessio
 /** The live turns reading each warm session now, by run: a wake run never attaches beside another one. */
 const liveTurns = processState({ key: '@notrecode/agent-runtimes/claude-session#liveTurns', make: () => new Map<string, Set<string>>() })
 
+/** The turns of each thread that look for its keeper or start one now, or wait to. */
+const startLocks = processState({
+  key: '@notrecode/agent-runtimes/claude-session#startLocks',
+  make: () => new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>(),
+})
+
+/**
+ * One turn of a thread at a time finds, ends and starts its session's keeper (in this process). By thread, not by keeper
+ * id: a turn also ends the thread's idle sessions under other ids. `release` may be called when it is not held; leaving
+ * the scope releases it too.
+ */
+const startLock = Effect.fnUntraced(function* (threadId: string) {
+  const lock = startLocks.get(threadId) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 }
+  let held = false
+  const release = Effect.suspend(() => {
+    if (!held) return Effect.void
+    held = false
+    return Effect.asVoid(lock.semaphore.release(1))
+  })
+  const take = Effect.uninterruptibleMask(restore =>
+    Effect.suspend(() =>
+      held
+        ? Effect.void
+        : Effect.andThen(
+            restore(lock.semaphore.take(1)),
+            Effect.sync(() => {
+              held = true
+            }),
+          ),
+    ),
+  )
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      lock.users += 1
+      startLocks.set(threadId, lock)
+    }),
+    () =>
+      Effect.andThen(
+        release,
+        Effect.sync(() => {
+          lock.users -= 1
+          if (lock.users === 0) startLocks.delete(threadId)
+        }),
+      ),
+  )
+
+  return { take, release }
+})
+
 /**
  * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
  * keeper started again for the same session numbers its lines from 1, so another keeper's line says nothing.
@@ -258,6 +307,7 @@ export const ClaudeSessions = {
     const known = lastReads.get(input.keeperId)
     return known?.token === input.token ? known.seq : undefined
   },
+  startLock,
   keeperIdOf,
   keeperIdFor,
   idleCapFor,

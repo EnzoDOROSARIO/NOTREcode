@@ -1208,15 +1208,14 @@ const makeEngine = (options: {
         if (redrives > maxRedrives) {
           // Nobody drives this run again, so what it left running outside this process ends first. A release that breaks
           // is logged and the run still fails: leaving it `running` would have every restart come back here.
-          const { notes } = yield* kernel
-            .invoke(runsRelease, { runId, kind: row.kind })
-            .pipe(
-              Effect.catchCause(cause =>
-                Cause.hasInterruptsOnly(cause)
-                  ? Effect.interrupt
-                  : Effect.as(Effect.logWarning('what a capped run left running could not be stopped', { runId, kind: row.kind, cause }), { notes: [] }),
-              ),
-            )
+          const { notes } = yield* kernel.invoke(runsRelease, { runId, kind: row.kind }).pipe(
+            Effect.timeout('30 seconds'),
+            Effect.catchCause(cause =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.interrupt
+                : Effect.as(Effect.logWarning('what a capped run left running could not be stopped', { runId, kind: row.kind, cause }), { notes: [] }),
+            ),
+          )
           // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
           if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
           yield* cursor.transition({ type: 'fail', reason: redriveCapReason({ runId, redrives, maxRedrives, notes }) })

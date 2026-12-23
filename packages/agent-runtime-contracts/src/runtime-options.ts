@@ -79,6 +79,8 @@ export const ExternalRuntimeOptions = Schema.Struct({
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a warm session that waits for an answer is kept with no server connected. Default 15 min. */
   claudeUnansweredMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How long the run of a background task's report waits for a Claude Code that starts no turn for it. Default 10 min. */
+  claudeWakeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** Idle warm sessions kept at most; a running turn is never refused by it. Default one per 2 GB of this machine's memory, at most 16. */
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**

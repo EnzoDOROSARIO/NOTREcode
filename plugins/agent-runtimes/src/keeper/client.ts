@@ -346,12 +346,15 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
               ),
             )
             if (options.until !== undefined && (yield* options.until(frame.text)))
-              return { _tag: 'done' as const, result: { exitCode: 0, signal: null, stderr: '' } }
+              return { _tag: 'done' as const, result: { exitCode: 0, signal: null, stderr: '', endedItself: false } }
             continue
           }
           if (frame._tag === 'Exit') {
             yield* Deferred.succeed(done, undefined)
-            return { _tag: 'done' as const, result: { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n') } }
+            return {
+              _tag: 'done' as const,
+              result: { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n'), endedItself: frame.asked === false },
+            }
           }
         }
       }),

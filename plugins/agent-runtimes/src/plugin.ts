@@ -780,6 +780,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
                 /** Fifteen minutes: a restart or an update is over long before (plans/09-decisions.md). */
                 unansweredMs: definition.claudeUnansweredMs ?? 900_000,
+                wakeIdleMs: definition.claudeWakeIdleMs,
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
             : null,

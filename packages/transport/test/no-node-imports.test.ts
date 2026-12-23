@@ -41,7 +41,8 @@ const adapters = [
   // runtime in its process, which reads its capture file and nothing else.
   "plugins/agent-runtimes/test/fixtures/claude-live/fake-claude.mjs: from 'node:fs",
   // The fake warm `claude` (shaped after those captures) answers any number of turns: it records its starts and waits on
-  // a gate file a test writes, with no Effect runtime in its process.
+  // a gate file a test writes, with no Effect runtime in its process. It starts one silent tool the way claude does.
+  "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:child_process",
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:fs",
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:path",
   // The fake subscription CLIs append one line per start to a test's spawn log, with no Effect runtime in their process.
