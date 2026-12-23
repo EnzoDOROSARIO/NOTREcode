@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { GeneratedPaths } from '@notrecode/runtime-contracts/generated-paths'
-import { Config, Effect, FileSystem, Option, Schema, Stdio, Stream } from 'effect'
+import { Config, Console, Effect, FileSystem, Option, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -660,7 +660,8 @@ const decide = Effect.fn('conflict resolver decide')(function* (input: DecideInp
   return { code: 1 as const, lines: describeDecision(refusal, input.path), text: undefined }
 })
 
-const program = Effect.gen(function* () {
+/** The whole tool, also run in a test's own process (`tooling/vitest/run-program.ts`). */
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const args = yield* (yield* Stdio.Stdio).args
   const [basePath, mainPath, linePath, outputPath, path] = args
@@ -669,7 +670,7 @@ const program = Effect.gen(function* () {
   const sides = { base: yield* fs.readFileString(basePath), main: yield* fs.readFileString(mainPath), line: yield* fs.readFileString(linePath) }
   const outcome = yield* decide({ sides, path, takeMainResolves: false })
   if (outcome.text !== undefined) yield* fs.writeFileString(outputPath, outcome.text)
-  for (const line of outcome.lines) process.stdout.write(`${line}\n`)
+  for (const line of outcome.lines) yield* Console.log(line)
   process.exitCode = outcome.code
 })
 

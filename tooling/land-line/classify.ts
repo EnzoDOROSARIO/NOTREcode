@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Schema, Stdio } from 'effect'
 
 /**
  * `classify.ts <path>`: how the landing resolver treats one conflicted path — the one list `landq.sh stage` intake and
@@ -60,7 +60,8 @@ class ClassificationUsage extends Schema.TaggedError<ClassificationUsage>()('Cla
   hint: Schema.String,
 }) {}
 
-const program = Effect.gen(function* () {
+/** The whole tool, also run in a test's own process (`tooling/vitest/run-program.ts`). */
+export const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const path = args[0]
   if (path === undefined)
@@ -70,7 +71,7 @@ const program = Effect.gen(function* () {
     })
   const fs = yield* FileSystem.FileSystem
   const captureStampsSplit = yield* fs.exists(captureStampsDirectory).pipe(Effect.orElseSucceed(() => false))
-  process.stdout.write(`${classifyPath({ path, captureStampsSplit })}\n`)
+  yield* Console.log(classifyPath({ path, captureStampsSplit }))
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

@@ -82,7 +82,8 @@ const parseHosts = (text: string): ParsedHosts => {
   return { hosts, never }
 }
 
-const program = Effect.gen(function* () {
+/** The whole tool, also run in a test's own process (`tooling/vitest/run-program.ts`). */
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args

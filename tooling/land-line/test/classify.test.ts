@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { classifyPath } from '../classify.ts'
+import { runProgram } from '../../vitest/run-program.ts'
+import { classifyPath, program } from '../classify.ts'
 
 /**
  * Parity rows for `classify.ts`, the one list `landq.sh stage` (intake) and the lander share, so a wrong row is a wrong
@@ -54,7 +55,7 @@ describe('classify.ts', () => {
     for (const row of rows) assert.strictEqual(classifyPath({ path: row.path, captureStampsSplit: true }), row.expected, row.path)
   })
 
-  // The two resolvers read the script's one printed word and its exit code: these rows go through the process. The stamps
+  // The two resolvers read the script's one printed word and its exit code: one row starts it, the others run its program. The stamps
   // row also proves the script reads the tree it runs in (this one is split, so the flat file is no longer merged).
   it.effect(
     'prints the word for the path it is given, and a missing path is a usage error',
@@ -64,13 +65,13 @@ describe('classify.ts', () => {
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
         const script = path.join(root, 'tooling/land-line/classify.ts')
         const classify = (args: ReadonlyArray<string>) => exec({ command: process.execPath, args: [script, ...args], cwd: root })
-        const [stamps, readme, missing] = yield* Effect.all([classify(['apps/web/artifacts/capture-stamps.json']), classify(['README.md']), classify([])], {
-          concurrency: 'unbounded',
-        })
+        const stamps = yield* classify(['apps/web/artifacts/capture-stamps.json'])
+        const readme = yield* runProgram(program, { args: ['README.md'], cwd: root })
+        const missing = yield* runProgram(program, { cwd: root })
         assert.deepStrictEqual(stamps, { exitCode: 0, output: 'unhandled\n' })
-        assert.deepStrictEqual(readme, { exitCode: 0, output: 'merge\n' })
-        assert.notStrictEqual(missing.exitCode, 0, 'a missing path is a usage error')
-        assert.include(missing.output, 'usage: classify.ts <path>')
+        assert.deepStrictEqual(readme, { code: 0, stdout: 'merge\n', stderr: '' })
+        assert.notStrictEqual(missing.code, 0, 'a missing path is a usage error')
+        assert.include(`${missing.stdout}${missing.stderr}`, 'usage: classify.ts <path>')
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )

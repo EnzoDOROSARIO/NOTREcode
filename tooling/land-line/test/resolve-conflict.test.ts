@@ -2,18 +2,21 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program as mergeToolProgram } from '../merge-tool.ts'
+import { program as resolverProgram } from '../resolve-conflict.ts'
 
 /**
  * The resolver's contract on the fixtures under `fixtures/resolve/`: the exit code the caller branches on, the bytes it
  * writes, and the keys its three-line refusal names. Every fixture is a real refusal from `landq/ledger.tsv`, cut to
  * the rows or lines that conflicted (the `expect.json` `source` names the ledger sequence and the line).
  *
- * Each case spawns the CLI because the exit code IS the contract; the shared generated-path predicate is what makes
+ * The exit code IS the contract, so each case runs the whole program (`runProgram`) and two are real starts: the code 3
+ * only `process.exitCode` carries, and a refusal's 1. The shared generated-path predicate is what makes
  * `docs/reference/…` take main's side.
  */
 const timeout = 60_000
 const resolver = new URL('../resolve-conflict.ts', import.meta.url).pathname
-const mergeTool = new URL('../merge-tool.ts', import.meta.url).pathname
 
 const fixtures = [
   'capture-take-main',
@@ -38,11 +41,11 @@ const Expect = Schema.Struct({
 })
 type Expect = typeof Expect.Type
 
-const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env?: Record<string, string> }) =>
+const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env ?? {}, extendEnv: true }))
+      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, extendEnv: true }))
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
 
       return { exitCode: Number(exitCode), output }
@@ -68,16 +71,27 @@ const withFixture = <A, E>(
     return yield* body({ dir, expect, root, out })
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-const resolve = (input: { readonly dir: string; readonly root: string; readonly out: string; readonly path: string; readonly env?: Record<string, string> }) =>
-  Effect.map(
-    exec({
-      command: process.execPath,
-      args: [resolver, `${input.dir}/base`, `${input.dir}/main`, `${input.dir}/line`, input.out, input.path],
-      cwd: input.root,
-      ...(input.env === undefined ? {} : { env: input.env }),
-    }),
-    result => ({ ...result, lines: result.output.trimEnd().split('\n') }),
-  )
+/** The fixtures a real `node resolve-conflict.ts` answers. */
+const started: ReadonlySet<string> = new Set(['generated-take-main', 'plans-table-same-row'])
+
+const resolve = (input: {
+  readonly dir: string
+  readonly root: string
+  readonly out: string
+  readonly path: string
+  readonly env?: Record<string, string>
+  readonly start?: boolean
+}) => {
+  const args = [`${input.dir}/base`, `${input.dir}/main`, `${input.dir}/line`, input.out, input.path]
+  const ran =
+    input.start === true
+      ? exec({ command: process.execPath, args: [resolver, ...args], cwd: input.root })
+      : Effect.map(runProgram(resolverProgram, { args, cwd: input.root, env: input.env }), ended => ({
+          exitCode: ended.code,
+          output: `${ended.stdout}${ended.stderr}`,
+        }))
+  return Effect.map(ran, result => ({ ...result, lines: result.output.trimEnd().split('\n') }))
+}
 
 describe('the resolver fixtures', () => {
   for (const name of fixtures)
@@ -88,7 +102,7 @@ describe('the resolver fixtures', () => {
           Effect.gen(function* () {
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
-            const result = yield* resolve({ dir, root, out, path: expect.path })
+            const result = yield* resolve({ dir, root, out, path: expect.path, start: started.has(name) })
             assert.strictEqual(result.exitCode, expect.exitCode, result.output)
             if (expect.exitCode === 1) {
               assert.strictEqual(result.lines.length, 3, 'a refusal is three lines: path, keys, detail')
@@ -158,12 +172,11 @@ describe('the resolver', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const result = yield* exec({
-            command: process.execPath,
-            args: [mergeTool, `${dir}/base`, `${dir}/main`, `${dir}/line`, out, expect.path],
+          const result = yield* runProgram(mergeToolProgram, {
+            args: [`${dir}/base`, `${dir}/main`, `${dir}/line`, out, expect.path],
             cwd: dir,
           })
-          assert.strictEqual(result.exitCode, 0, result.output)
+          assert.strictEqual(result.code, 0, result.stderr)
           assert.strictEqual(yield* fs.readFileString(out), yield* fs.readFileString(path.join(dir, 'expected')))
         }),
       ),

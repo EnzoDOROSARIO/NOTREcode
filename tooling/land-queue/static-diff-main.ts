@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Runtime, Schema } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { type Scan, type StaticStep, StaticDiff } from './static-diff.ts'
 
 /**
@@ -181,11 +181,12 @@ const baseOf = Effect.fn('static-diff base set')(function* (args: Args) {
 })
 
 export const program = Effect.gen(function* () {
-  if (process.argv.slice(2).includes('--help')) {
+  const argv = yield* (yield* Stdio.Stdio).args
+  if (argv.includes('--help')) {
     yield* Console.log(usage)
     return
   }
-  const parsed = parseArgs(process.argv.slice(2))
+  const parsed = parseArgs(argv)
   if (parsed.args === undefined) return yield* new UsageError({ message: `${parsed.why ?? 'invalid arguments'}\n\n${usage}` })
   const args = parsed.args
 

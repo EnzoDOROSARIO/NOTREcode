@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -96,7 +96,8 @@ const raiseBudget = Effect.fn('set-budgets raise')(function* (input: {
   return `Budget-Raise: ${input.name} ${old} → ${next} (measured ${input.measured} on the integrated tree)`
 })
 
-const program = Effect.gen(function* () {
+/** The whole tool, also run in a test's own process (`tooling/vitest/run-program.ts`). */
+export const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve('.')
   const raises: Array<string> = []
@@ -107,7 +108,7 @@ const program = Effect.gen(function* () {
       .split('\n')
       .filter(line => line.includes('budget'))
       .at(-1) ?? ''
-  process.stderr.write(`web ${webLine}\n`)
+  yield* Console.error(`web ${webLine}`)
   const webLines = webLine === '' ? [] : [webLine]
   const entryRaise = yield* raiseBudget({
     file: 'apps/web/src/bundle-size.ts',
@@ -172,7 +173,7 @@ const program = Effect.gen(function* () {
 
   if (raises.length > 0) {
     yield* capture({ command: 'pnpm', args: ['exec', 'oxfmt', ...budgetFiles], cwd: root })
-    process.stdout.write(`${raises.join('\n')}\n`)
+    yield* Console.log(raises.join('\n'))
   }
 })
 

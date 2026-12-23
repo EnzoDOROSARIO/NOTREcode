@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path } from 'effect'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program } from '../set-budgets.ts'
 
 /**
  * `set-budgets.ts` parity against the shell's rules: a budget within 60 B of its measurement moves to the next hundred
@@ -9,20 +11,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * the shell's underscore formatting. Fake `node` and `pnpm` answer the four measurements without building anything.
  */
 const timeout = 60_000
-
-const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
-      const [exitCode, stdout, stderr] = yield* Effect.all(
-        [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
-        { concurrency: 'unbounded' },
-      )
-
-      return { exitCode: Number(exitCode), stdout, stderr }
-    }),
-  )
 
 const files = {
   web: 'apps/web/src/bundle-size.ts',
@@ -47,6 +35,8 @@ esac
 `
 
 const fixture = (input: {
+  /** A real `node set-budgets.ts`, not its program in this process. */
+  readonly real: boolean
   readonly measurements: { readonly web: string; readonly dock: string; readonly thin: string; readonly sdk: string }
   readonly budgets?: {
     readonly entry: string
@@ -85,12 +75,14 @@ const fixture = (input: {
     yield* fs.writeFileString(path.join(bin, 'pnpm'), fakePnpm(input.measurements))
     yield* fs.chmod(path.join(bin, 'pnpm'), 0o755)
     const script = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)), 'tooling/land-line/set-budgets.ts')
-    const result = yield* exec({
-      command: process.execPath,
-      args: [script],
-      cwd: root,
-      env: { PATH: `${bin}:${process.env.PATH ?? ''}` },
-    })
+    const start = { cwd: root, env: { PATH: `${bin}:${process.env.PATH ?? ''}` } }
+    const result = input.real
+      ? yield* Effect.map(captureProcess({ ...start, command: process.execPath, args: [script], timeout: '30 seconds', maxBytes: 1024 * 1024 }), ended => ({
+          code: ended.exitCode,
+          stdout: ended.stdout,
+          stderr: ended.stderr,
+        }))
+      : yield* runProgram(program, start)
     const read = (file: string) => fs.readFileString(path.join(root, file))
 
     return { result, read }
@@ -102,6 +94,7 @@ describe('set-budgets.ts', () => {
     () =>
       Effect.gen(function* () {
         const { result, read } = yield* fixture({
+          real: true,
           measurements: {
             web: 'entry 90090 B gz (budget 85300) · initial 400550 B gz (budget 390600) · all 500000 B gz',
             dock: 'eager, gzipped together: 40100 B',
@@ -109,7 +102,7 @@ describe('set-budgets.ts', () => {
             sdk: 'AssertionError: the client is 81000 B gzip, over its 80150 B budget',
           },
         })
-        assert.strictEqual(result.exitCode, 0, result.stderr)
+        assert.strictEqual(result.code, 0, result.stderr)
         assert.strictEqual(
           result.stdout,
           [
@@ -136,6 +129,7 @@ describe('set-budgets.ts', () => {
     () =>
       Effect.gen(function* () {
         const { result, read } = yield* fixture({
+          real: false,
           measurements: {
             web: 'entry 85240 B gz (budget 85300) · initial 390540 B gz (budget 390600) · all 500000 B gz',
             dock: 'eager, gzipped together: 39440 B',
@@ -143,7 +137,7 @@ describe('set-budgets.ts', () => {
             sdk: 'AssertionError: the client is 80090 B gzip, over its 80150 B budget',
           },
         })
-        assert.strictEqual(result.exitCode, 0, result.stderr)
+        assert.strictEqual(result.code, 0, result.stderr)
         assert.strictEqual(result.stdout, '')
         assert.strictEqual(result.stderr, 'web entry 85240 B gz (budget 85300) · initial 390540 B gz (budget 390600) · all 500000 B gz\n')
         assert.include(yield* read(files.web), 'entryGzipBytes: 85_300')

@@ -225,9 +225,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The leak globalSetup points TMPDIR at this run's own temporary root in vitest's main process, before any worker or
   // child exists to inherit it: Effect reads the environment (`Config`) but has no way to set it.
   'tooling/test-leaks/global.ts',
-  // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision, run by path from the gated tree: its argv
-  // names the step, the base and the state folder, and Effect has no service that reads a process's own arguments.
-  'tooling/land-queue/static-diff-main.ts',
   // `node tooling/land-queue/deploy-lander.ts` is the queue consumer's lander deploy, run by path: its argv names the mode,
   // its temporary file is named by its pid, and it sets its exit code for the consumer that waits on it.
   'tooling/land-queue/deploy-lander.ts',
@@ -251,6 +248,9 @@ export const processReaders: ReadonlyArray<string> = [
   // The read trace compares the variables a test hands a child with the worker's own, to tell whether one names this
   // checkout; it runs as a Vitest setup file, outside any Effect runtime.
   'tooling/vitest/trace-reads.ts',
+  // Tests run a tool's program in the test worker as its own start would run: the environment a start inherits, and the
+  // exit code a program sets for its process, which is the worker's and is put back after each run.
+  'tooling/vitest/run-program.ts',
   // The test config hands the acceptance run's bundle stamp to its `globalSetup`, which runs in the config's own process
   // (a worker's `env` never reaches it); no Effect runtime exists when the config is evaluated.
   'vitest.config.ts',

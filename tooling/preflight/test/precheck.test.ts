@@ -2,11 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program } from '../precheck.ts'
 
 /**
  * `tooling/preflight/precheck.ts` gates a line on the first idle lander of landq.conf (or the one LANDQ_PRECHECK_HOST
  * names, with LANDQ_PRECHECK_FIRST ordered first), never pushes, passes the lander's verdict through, and says so when
- * no lander is idle (2026-12-07).
+ * no lander is idle (2026-12-07). The cases run its program in this process; one is a real start.
  */
 
 const script = new URL('../precheck.ts', import.meta.url).pathname
@@ -51,12 +53,15 @@ esac
       '',
     ].join('\n'),
   )
+  const environment = { PATH: `${bin}:${process.env['PATH'] ?? ''}`, LANDQ_CONFIG: conf }
   const run = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+    runProgram(program, { args, cwd: repoRoot, env: { ...environment, ...env } })
+  const start = (args: ReadonlyArray<string>) =>
     captureProcess({
       command: process.execPath,
       args: [script, ...args],
       cwd: repoRoot,
-      env: { PATH: `${bin}:${process.env['PATH'] ?? ''}`, LANDQ_CONFIG: conf, ...env },
+      env: environment,
       timeout: '30 seconds',
       maxBytes: 1024 * 1024,
     }).pipe(
@@ -68,7 +73,7 @@ esac
   const touch = (name: string) => fs.writeFileString(path.join(dir, name), '')
   const writeConf = (name: string, text: string) => fs.writeFileString(path.join(dir, name), text)
 
-  return { dir, conf, run, read, touch, writeConf }
+  return { dir, conf, run, start, read, touch, writeConf }
 })
 
 describe('precheck', () => {
@@ -88,8 +93,8 @@ describe('precheck', () => {
   it.effect('a refused precheck exits 1 and passes the verdict through', () =>
     live(
       Effect.gen(function* () {
-        const { run } = yield* fixture
-        const result = yield* run(['red'])
+        const { start } = yield* fixture
+        const result = yield* start(['red'])
         assert.strictEqual(result.code, 1)
         assert.include(result.stdout, 'VERDICT agent-imp-red NOT_PUSHED ')
       }),

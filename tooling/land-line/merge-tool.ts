@@ -29,7 +29,8 @@ export class MergeTool {
   static readonly resolverFor = resolverFor
 }
 
-const program = Effect.gen(function* () {
+/** The whole tool, also run in a test's own process (`tooling/vitest/run-program.ts`). */
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const args = yield* (yield* Stdio.Stdio).args
   const [basePath, mainPath, linePath, outputPath, path] = args
