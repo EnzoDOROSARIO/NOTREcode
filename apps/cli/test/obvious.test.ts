@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CommandSpec } from 'effect/cli'
-import { ConfigProvider, Effect, Option, Schema, type Scope } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Option, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { commandGroups } from '../src/command-table.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
@@ -133,6 +133,19 @@ describe.concurrent('a bare command group answers', () => {
 })
 
 describe.concurrent('a typo names what was meant', () => {
+  // A home whose config names a plugin waits for its own table, and this is its first command: `mode` is one keystroke from
+  // `models`, and only the shipped snapshot knows it is a command.
+  live('a generated command is no typo in a home that never listed its commands', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(`${dirs.home}/config.json`, JSON.stringify({ plugins: { builtin: { presence: { enabled: true } } } }))
+      const bare = yield* run(dirs, ['mode'])
+      assert.notInclude(bare.text, 'unknown command')
+      assert.include(bare.text, 'USAGE', bare.text)
+    }),
+  )
+
   live('a near-miss subcommand lists the subcommand it meant', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

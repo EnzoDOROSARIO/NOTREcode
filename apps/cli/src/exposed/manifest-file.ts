@@ -154,6 +154,7 @@ const inspect = Effect.gen(function* () {
     file: where.file,
     fresh: Option.isSome(cached) && cached.value.key === key,
     fromSnapshot: Option.isNone(cached),
+    snapshotIsTheTable: Option.isNone(cached) && (yield* snapshotIsTheTable(bundledBuild())),
     operations: yield* cachedOperations(cached),
   }
 })
@@ -166,6 +167,8 @@ export interface ManifestInspection {
    * commands use it; a reader that decides whether a typed word is a command must not (`./load.ts`, `cli.ts`).
    */
   readonly fromSnapshot: boolean
+  /** The list came from the snapshot and the snapshot is this installation's table, so its silence about a word counts. */
+  readonly snapshotIsTheTable: boolean
   readonly operations: ReadonlyArray<ExposedOperation>
 }
 

@@ -1047,6 +1047,8 @@ interface GeneratedCommandsKnown {
   readonly current: boolean
   /** The list is the built-in snapshot: a default installation's commands, not this project's. */
   readonly fromSnapshot: boolean
+  /** The root words the list plans, this installation's own or not: one of them is a command somewhere, never a typo. */
+  readonly planned?: ReadonlySet<string>
   /** The letters the placed generated verbs derive (`threads list` → `l`), so an alias expands without a boot. */
   readonly aliases?: ReadonlyArray<CommandAlias>
 }
@@ -1060,12 +1062,14 @@ const cachedGenerated = Effect.gen(function* () {
   // renders its own failure where it happens and the printer cannot add it afterwards. No manifest, no claim.
   cliErrors.printWith({ owners: cliErrors.ownersOf(manifest.operations) })
   // The built-in snapshot lists a default installation's commands, so it lacks the group a project's config enables
-  // (`dsh`, from `dsh-compat`). Only this project's own manifest may condemn a word: a snapshot-sourced list judges none.
+  // (`dsh`, from `dsh-compat`). It may condemn a word only where it is this installation's table: elsewhere it judges none,
+  // and the words it plans are not typos.
   // One plan for all four: every `notre` start reads its words and letters before it parses, so deriving them once keeps
   // that read cheap.
   const declarations = exposedPlan.declarations({ operations: manifest.operations })
   return {
-    paths: manifest.fromSnapshot ? [] : declarations.paths,
+    paths: manifest.fromSnapshot && !manifest.snapshotIsTheTable ? [] : declarations.paths,
+    planned: new Set(declarations.paths.map(path => path[0] ?? '')),
     // A shorthand is a spelling, not a claim about this installation's commands: the snapshot derives them too.
     aliases: declarations.aliases,
     // A configured letter may address an operation (`{"i": "inbox.list"}`): the word it answers at is read here, before
@@ -1073,11 +1077,22 @@ const cachedGenerated = Effect.gen(function* () {
     targets: declarations.targets,
     // A letter two plugins claimed that nobody settled: `notre --help` and `notre doctor` name it with the key that fixes it.
     clashes: declarations.clashes,
-    current: manifest.fresh,
+    current: manifest.fresh || manifest.snapshotIsTheTable,
     fromSnapshot: manifest.fromSnapshot,
     manifest,
   }
-}).pipe(Effect.orElseSucceed(() => ({ paths: [], aliases: [], targets: {}, clashes: [], current: false, fromSnapshot: true, manifest: undefined })))
+}).pipe(
+  Effect.orElseSucceed(() => ({
+    paths: [],
+    planned: new Set<string>(),
+    aliases: [],
+    targets: {},
+    clashes: [],
+    current: false,
+    fromSnapshot: true,
+    manifest: undefined,
+  })),
+)
 
 /** What this installation says about one plugin id, and why a built-in is off, read from the files and this build's declarations: no boot. */
 const pluginStatusOf = (id: string) =>
@@ -1326,8 +1341,8 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
    * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
    * group waits too, unless the table is current: that is where generated verbs live (`notre threads export`).
    */
-  const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
   const [word = ''] = words
+  const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 ? generated.planned?.has(word) !== true : generated.current)
   const namesAGroup = isKnownCommand([word], paths)
   // A command line this installation turned off is the command the person expected: name the plugin and the command
   // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
@@ -1438,7 +1453,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
         (typedWords.length === 1 && visibleCommands.some(entry => entry.interactive === true && entry.path === typedWords[0])))
     const skipsManifest = knownBare || opensInteractive
     const cached = skipsManifest
-      ? { paths: [], aliases: [], targets: {}, clashes: [], current: false, fromSnapshot: true, manifest: undefined }
+      ? { paths: [], planned: new Set<string>(), aliases: [], targets: {}, clashes: [], current: false, fromSnapshot: true, manifest: undefined }
       : yield* cachedGenerated
     const known = expandAliases(
       typed,
@@ -1466,7 +1481,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       // plan is refused as before. Refusing the planned ones made every generated group's help fail in a directory no
       // command had run in yet: `notre goals --help` answered `unknown command "goals"` with exit 2 while `notre --help` named
       // the group (QA 2026-11-29, 29 groups).
-      const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
+      const fromSnapshot = cached.manifest?.fromSnapshot === true && !cached.manifest.snapshotIsTheTable && !needsCurrent(args)
       const plannedRoots = new Set(generated.commands.map(command => command.path[0] ?? ''))
       const root = typedCommandWords(args)?.[0]
       const snapshotServes = root !== undefined && plannedRoots.has(root)
