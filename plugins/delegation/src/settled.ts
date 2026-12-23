@@ -1,13 +1,26 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsKinds, runsList, RunStates } from '@notrecode/runs/contracts'
 import { Clock, Duration, Effect, Option, Stream } from 'effect'
-import type { ChildStatus, SettledStep } from './contracts.ts'
+import type { SettledStep } from './contracts.ts'
 
-/** How long a child that ended may stay unreported before the tree counts as quiet anyway (a trigger that never fired). */
-const reportGraceMillis = 30_000
+/**
+ * How long a step may be owed before the tree counts as quiet anyway: a report for a child that ended (a trigger that
+ * never fired), or the wake after a report (a process that died between the two).
+ */
+const graceMillis = 30_000
 
-/** A report marks its children reported and then starts the wake turn: one quiet look can fall between the two. */
+/** A look reads the coordinator's turns before its children: a wake that starts between the two shows on the next look. */
 const quietLooks = 2
+
+/** What the follower reads of a child: its delegated run, and how far its report got. */
+export interface FollowedChild {
+  readonly threadId: string
+  readonly runId: string
+  /** When it was marked reported, which is before the coordinator's wake turn starts. */
+  readonly reportedAt: number | null
+  /** The wake that follows the report was tried: its turn exists by now, or none will come. */
+  readonly wakeOver: boolean
+}
 
 /**
  * `delegation.settled`: the subagent tree under a coordinator thread, followed until it is quiet. A one-shot process (`notre
@@ -16,15 +29,15 @@ const quietLooks = 2
  */
 export const settledSteps =
   <R>(deps: {
-    /** The children a thread delegated to (`agent.children`): their run, and whether their report landed. */
-    readonly children: (threadId: string) => Effect.Effect<ReadonlyArray<ChildStatus>, unknown, R>
+    /** The children a thread delegated to. */
+    readonly children: (threadId: string) => Effect.Effect<ReadonlyArray<FollowedChild>, unknown, R>
     readonly pollEvery: Duration.Input
   }) =>
   (input: { readonly threadId: string; readonly after: string }): Stream.Stream<SettledStep, never, R | Kernel> =>
     Stream.unwrap(
       Effect.gen(function* () {
         const kernel = yield* Kernel
-        const childrenOf = (threadId: string) => deps.children(threadId).pipe(Effect.orElseSucceed((): ReadonlyArray<ChildStatus> => []))
+        const childrenOf = (threadId: string) => deps.children(threadId).pipe(Effect.orElseSucceed((): ReadonlyArray<FollowedChild> => []))
         const runsOf = (threadId: string) => kernel.invoke(runsList, { threadId, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
         // Any runtime's turn wakes a coordinator (`agent.run` starts the native loop's and every CLI runtime's), so a
         // runtime loaded later counts without this plugin naming it.
@@ -32,7 +45,7 @@ export const settledSteps =
           (yield* kernel.invoke(runsKinds, {}).pipe(Effect.orElseSucceed(() => []))).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind),
         )
 
-        /** A run of the tree is neither terminal nor parked, or a child ended and its report is still within its grace window. */
+        /** A run of the tree is neither terminal nor parked, or a child's report, or the wake after it, is owed and within its grace window. */
         const treeBusy = (threadId: string, now: number): Effect.Effect<boolean, never, R> =>
           Effect.gen(function* () {
             // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the first busy child answers, the rest stay unread
@@ -40,7 +53,8 @@ export const settledSteps =
               const runs = yield* runsOf(child.threadId)
               if (runs.some(run => !RunStates.isResting(run.state))) return true
               const own = runs.find(run => run.runId === child.runId)
-              if (!child.reported && own !== undefined && RunStates.isTerminal(own.state) && now - own.updatedAt < reportGraceMillis) return true
+              if (child.reportedAt === null && own !== undefined && RunStates.isTerminal(own.state) && now - own.updatedAt < graceMillis) return true
+              if (child.reportedAt !== null && !child.wakeOver && now - child.reportedAt < graceMillis) return true
               if (yield* treeBusy(child.threadId, now)) return true
             }
 

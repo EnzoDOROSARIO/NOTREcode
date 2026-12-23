@@ -31,7 +31,7 @@ import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { keepFollowing } from './follow-loop.ts'
-import { settledSteps } from './settled.ts'
+import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
 import { type AccountLimit, limitResumeOf, resumeText } from './limit-resume.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
@@ -202,6 +202,12 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
+    // When the step that wakes the coordinator for a child's report was over, whatever came of it: until then
+    // `delegation.settled` keeps following, since the wake turn is still to come.
+    id: '009-delegations-woken',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN woken_at INTEGER`),
+  },
+  {
     // Kept as 007 after upstream's 007/008: applied migrations are recorded by id, and serves already ran this one.
     // A delegation found by its run (`delegation.lineage`, a child's step, a resume): presence asks the lineage of each
     // run a follower sees (M38), which scanned every delegation without it (M43). Additive: no row changes.
@@ -221,6 +227,7 @@ const Row = Schema.Struct({
   trigger_id: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
   reported_at: Schema.NullOr(Schema.Number),
+  woken_at: Schema.NullOr(Schema.Number),
   resumed_at: Schema.NullOr(Schema.Number),
   parent_run: Schema.NullOr(Schema.String),
   waiting_at: Schema.NullOr(Schema.Number),
@@ -228,6 +235,13 @@ const Row = Schema.Struct({
   late_run: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
+
+const followedChild = (row: Row): FollowedChild => ({
+  threadId: row.child_thread,
+  runId: row.run_id,
+  reportedAt: row.reported_at,
+  wakeOver: row.woken_at !== null,
+})
 
 /** How many workspaces of one isolated batch are checked out at once. */
 const workspaceCreatesAtOnce = 4
@@ -1033,32 +1047,41 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const posted = told.length === 0 ? { messageId: '', thread: input.parentThreadId } : yield* deliver({ thread: input.parentThreadId, text, results })
           const reportedIds = finished.map(child => child.runId)
           if (reportedIds.length > 0)
-            yield* sql`UPDATE delegations SET reported_at = ${at} WHERE ${sql.in('run_id', reportedIds)}`.pipe(Effect.mapError(storage('record report')))
-          // Once every child of a trigger reported, the trigger has nothing left to watch; a resumed child still running
-          // needs a trigger watching the run it was started with.
-          const triggerIds = [...new Set(settled.flatMap(child => (child.triggerId === null ? [] : [child.triggerId])))]
-          for (const triggerId of triggerIds) {
-            const waiting = (yield* byParent(input.parentThreadId)).filter(row => row.trigger_id === triggerId && row.reported_at === null)
-            if (waiting.length === 0) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
-            else if (resumedRuns.size > 0) {
-              // The trigger that just fired is spent: a batch trigger fires once and is disabled after it, and the rows it
-              // watched now name the runs that replaced the resumed ones. A trigger of its own watches those, so their
-              // answers wake the coordinator — updating the spent one would leave it disabled and their runs unreported.
-              const armed = yield* kernel
-                .invoke(triggersCreate, reportTrigger({ parentId: input.parentThreadId, watched: waiting.map(row => row.run_id), each: false }))
-                .pipe(Effect.mapError(failure('triggers.create')))
-              yield* sql`UPDATE delegations SET trigger_id = ${armed.id} WHERE trigger_id = ${triggerId} AND reported_at IS NULL`.pipe(
-                Effect.mapError(storage('record resume trigger')),
-              )
-              yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
-            }
-          }
-          // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
-          // results, and the message above already says what was started again. A coordinator that stopped every child
-          // that finished already knows: their results are posted, nobody is woken.
-          if (finished.every(child => child.stoppedByCoordinator)) return { messageId: posted.messageId, runId: null, reported: reportedIds }
+            yield* sql`UPDATE delegations SET reported_at = ${yield* Clock.currentTimeMillis}, woken_at = NULL WHERE ${sql.in('run_id', reportedIds)}`.pipe(
+              Effect.mapError(storage('record report')),
+            )
+          const wakeOver = Effect.gen(function* () {
+            if (reportedIds.length === 0) return
+            yield* sql`UPDATE delegations SET woken_at = ${yield* Clock.currentTimeMillis} WHERE ${sql.in('run_id', reportedIds)}`
+          }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation could not record that a wake was over', cause)))
 
-          return { messageId: posted.messageId, runId: yield* wakeReader({ thread: posted.thread, text, results }), reported: reportedIds }
+          return yield* Effect.gen(function* () {
+            // Once every child of a trigger reported, the trigger has nothing left to watch; a resumed child still running
+            // needs a trigger watching the run it was started with.
+            const triggerIds = [...new Set(settled.flatMap(child => (child.triggerId === null ? [] : [child.triggerId])))]
+            for (const triggerId of triggerIds) {
+              const waiting = (yield* byParent(input.parentThreadId)).filter(row => row.trigger_id === triggerId && row.reported_at === null)
+              if (waiting.length === 0) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
+              else if (resumedRuns.size > 0) {
+                // The trigger that just fired is spent: a batch trigger fires once and is disabled after it, and the rows it
+                // watched now name the runs that replaced the resumed ones. A trigger of its own watches those, so their
+                // answers wake the coordinator — updating the spent one would leave it disabled and their runs unreported.
+                const armed = yield* kernel
+                  .invoke(triggersCreate, reportTrigger({ parentId: input.parentThreadId, watched: waiting.map(row => row.run_id), each: false }))
+                  .pipe(Effect.mapError(failure('triggers.create')))
+                yield* sql`UPDATE delegations SET trigger_id = ${armed.id} WHERE trigger_id = ${triggerId} AND reported_at IS NULL`.pipe(
+                  Effect.mapError(storage('record resume trigger')),
+                )
+                yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
+              }
+            }
+            // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
+            // results, and the message above already says what was started again. A coordinator that stopped every child
+            // that finished already knows: their results are posted, nobody is woken.
+            if (finished.every(child => child.stoppedByCoordinator)) return { messageId: posted.messageId, runId: null, reported: reportedIds }
+
+            return { messageId: posted.messageId, runId: yield* wakeReader({ thread: posted.thread, text, results }), reported: reportedIds }
+          }).pipe(Effect.ensuring(wakeOver))
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
 
       const children = (input: typeof agentChildren.input.Type) =>
@@ -2189,7 +2212,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         }),
         contribute(delegationSettled).impl({
           name: 'threads',
-          run: settledSteps({ children: threadId => children({ threadId }), pollEvery: '500 millis' }),
+          run: settledSteps({
+            children: threadId => Effect.map(byParent(threadId), rows => rows.slice(-defaultChildrenLimit).map(followedChild)),
+            pollEvery: '500 millis',
+          }),
         }),
         SubagentFacts.contribution({ subagentsOf: mirroredSubagents }),
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.

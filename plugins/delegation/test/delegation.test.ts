@@ -27,7 +27,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
-import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
+import { type Fire, triggersDisable, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -346,6 +346,48 @@ const workersAnswerAfter = (turnEnded: Deferred.Deferred<void>) =>
     ]),
   })
 
+/**
+ * Holds a report between marking its children reported and waking their coordinator (it disables its spent trigger there)
+ * until the coordinator's runs were listed three times more: a follower that takes the gap for quiet ends before that,
+ * and `followerEnded` then lets the report go, so the case fails on what was followed instead of on its time limit.
+ */
+const wakeHeldForThreeLooks = Effect.gen(function* () {
+  const looks = yield* Queue.unbounded<string>()
+  const coordinator = yield* Deferred.make<string>()
+  const followerEnded = yield* Deferred.make<void>()
+
+  return {
+    coordinator,
+    followerEnded,
+    plugin: definePlugin({
+      id: 'fixture.wake-held',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(runsList).observe({
+          name: 'looks',
+          tap: event =>
+            event._tag === 'Started' && event.input.threadId !== undefined ? Effect.asVoid(Queue.offer(looks, event.input.threadId)) : Effect.void,
+        }),
+        contribute(triggersDisable).around({
+          name: 'held',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const thread = yield* Deferred.await(coordinator)
+              yield* Queue.clear(looks)
+              yield* Queue.take(looks).pipe(
+                Effect.repeat({ until: looked => looked === thread }),
+                Effect.repeat({ times: 2 }),
+                Effect.raceFirst(Deferred.await(followerEnded)),
+              )
+
+              return yield* next(input)
+            }),
+        }),
+      ]),
+    }),
+  }
+})
+
 describe('coordinator and subagents', () => {
   it.live(
     'the coordinator delegates, ends its turn, and is woken once both scripted subagents finished, seeing both results',
@@ -520,6 +562,7 @@ describe('coordinator and subagents', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const turnEnded = yield* Deferred.make<void>()
         yield* session(
           home,
           Effect.gen(function* () {
@@ -536,6 +579,7 @@ describe('coordinator and subagents', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
             const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            yield* Deferred.succeed(turnEnded, undefined)
             const steps = yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: thread.id, after: first.runId }))
             const wake = (yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id })).find(run => run.runId !== first.runId)
             assert.deepStrictEqual(steps, [
@@ -543,9 +587,42 @@ describe('coordinator and subagents', () => {
               { _tag: 'Woken', runId: wake?.runId ?? 'no wake turn' },
             ])
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [workersAnswerAfter(turnEnded)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'delegation.settled keeps following while a report that marked its children has yet to wake the coordinator',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const turnEnded = yield* Deferred.make<void>()
+        const held = yield* wakeHeldForThreeLooks
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+            yield* Deferred.succeed(held.coordinator, thread.id)
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
+            const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            yield* Deferred.succeed(turnEnded, undefined)
+            const steps = yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: thread.id, after: first.runId }))
+            yield* Deferred.succeed(held.followerEnded, undefined)
+            assert.deepStrictEqual(
+              steps.map(step => step._tag),
+              ['Delegated', 'Woken'],
+            )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [workersAnswerAfter(turnEnded), held.plugin],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, four built-ins), runs four scripted agent turns and holds the wake for three looks.
     15_000,
   )
 
