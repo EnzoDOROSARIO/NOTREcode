@@ -476,6 +476,15 @@ the machine's queue for heavy runs, which has one slot when memory is short, and
 (2026-12-23, m1: the second began 209 s late, one second after the first ended). What bounds them instead: one gate per
 host, one rerun on main at a time, and fixed workers (one for the rerun alone, two for the one on main).
 
+## A line's files are formatted before the steps start
+
+A red format check used to start the repair of generated files after the last step: 27 to 66 s, for a formatter that takes 0.2 s
+on the line's files. `format_line` runs the gated tree's own `oxfmt` right after the install, on the files the line (or the
+batch) changed that the `fmt` script covers, and commits what it wrote as `chore(derived): format what the line left
+unformatted`. Everything after it, a re-gate's plan included, reads the formatted tree, and the verdict says `formatted N
+file(s) before the steps in <sha>`. It never refuses a line: with no `oxfmt`, or a file it cannot read, the tree stays as
+staged and the steps judge it. Generated files keep their own repair (`derived_fix`). `test/format-first-stub.sh` proves it.
+
 ## A lander command that dies is asked again
 
 The gate asks `lander-main.ts` which reds are new, which steps to retry, which files are left to run. A host out of memory

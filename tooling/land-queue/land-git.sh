@@ -373,6 +373,8 @@ regate_rerun_steps() { # the steps a refusal has to see again, comma-separated
   [ -f "$G/tests.refused" ] && out="$out,rest"
   # The repair is a commit of the staged tree alone: the refused tip still holds the stale file, so a step it turned green proves nothing there.
   [ -n "${DERIVEDNOTE:-}" ] && out="$out,repaired"
+  # The format commit is one too, but the next gate makes it again: only its format check has to run.
+  [ -n "${FMTNOTE:-}" ] && case ",$out," in *,fmt,*) ;; *) out="${out:+$out,}fmt" ;; esac
   echo "$out"
 }
 
@@ -1211,6 +1213,22 @@ static_shadow() { # static_shadow <step>...
 # red_line <step> → the one line a refusal names that red step by: a test gate's failing id or triage counts (with F1's
 # flake shadow), another step's first FAIL or error line (with M3's static answer). The flake shadow never changes the red.
 red_line() { lander red-line "$1" "$G"; }
+# What the line left unformatted is formatted before any step starts (2026-12-23): a red format check alone started derived_fix
+# after the last step, 27 to 66 s on 10 of 213 gates. Only the line's own files that the tree's `fmt` script covers, by the
+# tree's oxfmt; without an answer (no oxfmt, a file it cannot read) the tree stays as staged and the steps judge it.
+format_line() { # → $FMTNOTE, and one commit when a file changed; never a refusal
+  local list=$G/format.files roots n
+  roots=$(sed -n 's/^ *"fmt": "oxfmt \(.*\) --config \.oxfmtrc\.json",\{0,1\}$/\1/p' package.json 2>/dev/null)
+  [ -n "$roots" ] && [ -x node_modules/.bin/oxfmt ] || return 0
+  git diff -z --name-only --no-renames --diff-filter=d "$BASE" HEAD -- $roots >"$list"
+  [ -s "$list" ] || return 0  # GNU xargs runs its command without a file too: oxfmt would take the whole tree
+  # A file that fails does not stop oxfmt from writing the others.
+  xargs -0 timeout 120 node_modules/.bin/oxfmt --config .oxfmtrc.json --no-error-on-unmatched-pattern <"$list" >"$G/format.log" 2>&1 \
+    && xargs -0 git add -u -- <"$list" && n=$(git diff --cached --name-only | grep -c .) \
+    && git commit -q -m "chore(derived): format what the line left unformatted" -m "Formatting has one right answer. The landing gate formats the files the line changed on the staged tree and commits the result before its steps run, so every step reads the formatted files and a missed format never refuses a line." -m "Files: $(git diff --cached --name-only | tr '\n' ' ' | cut -c1-300)" \
+    && { FMTNOTE="; formatted $n file(s) before the steps in $(git rev-parse --short=12 HEAD)"; return 0; }
+  xargs -0 git checkout -q HEAD -- <"$list"
+}
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
   # The main this gate runs against: a refusal at the budget trusts known reds only when they are of this main.
@@ -1264,6 +1282,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     fi
     BUDGETNOTE="; budgets set once for the batch in $(($(date +%s) - t))s ($(echo "$raises" | grep -c Budget-Raise) raised)"
   fi
+  FMTNOTE=""; format_line
   # Timed: every gate writes its seconds; the verdict prints them, so a step over budget names itself.
   # A shell function (cached, unit_tests) cannot run under `timeout`: its own commands carry theirs.
   # A step running as its own background job: `$!` is kept so fail_fast can end it, and `set -m` gives each job its own
@@ -1536,7 +1555,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(lander cache-hits "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
   # The untested note leads the detail: the ledger row cuts a long detail short, and 2871's lost it (bd84b1eb).
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
