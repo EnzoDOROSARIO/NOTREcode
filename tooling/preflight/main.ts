@@ -15,7 +15,8 @@ import { preflightSteps } from './steps.ts'
  * can run as often as the fixer likes.
  *
  * The verdict follows the gate: fmt, regen and map are regenerated and committed by the lander (land-git.sh derived_fix),
- * and so is a features red beside one of them, so they are reported as `lander fixes` and never fail the preflight.
+ * so they are reported as `lander fixes` and never fail the preflight. A red features is excused finding by finding
+ * (`brokenFeatures`): a title or a file that does not exist is nobody's to regenerate, whatever else is red.
  *
  * Its typecheck step is this machine's (`stepsFor`): the fleet's whole-repository check where the machine sends its checks
  * to the fleet, the local affected check everywhere else. A preflight started by `node --run test:remote -- preflight`
@@ -25,13 +26,34 @@ import { preflightSteps } from './steps.ts'
 
 const generators = new Set(['fmt', 'regen', 'map'])
 
-/** Which red steps fail the preflight and which the lander repairs, as land-git.sh's derived_owned decides. */
+/**
+ * The findings of a red `features:check` that no generator repairs. The lander's `map --fix` writes one kind: an operation
+ * the feature map does not list yet, which a red `map` names as unmapped. Everything else (a renamed test title, a missing
+ * file, a cap) stays the line's own. An empty list with a red step means it printed no finding, which excuses nothing.
+ */
+const brokenFeatures = (outcomes: ReadonlyArray<StepOutcome>) => {
+  const findings = (name: string) =>
+    outcomes
+      .filter(outcome => outcome.name === name && outcome.code !== 0)
+      .flatMap(outcome => `${outcome.stdout}\n${outcome.stderr}`.split('\n'))
+      .filter(line => line.startsWith('✗ '))
+      .map(line => line.slice(2))
+  const unmapped = findings('map').filter(line => line.startsWith('unmapped: '))
+  const all = findings('features')
+  const own = all.filter(line => {
+    const operation = /: operation (\S+) is in no feature-map row$/u.exec(line)?.[1]
+    return operation === undefined || !unmapped.some(row => row.includes(`\`${operation}\``))
+  })
+  return { own, excused: all.length > 0 && own.length === 0 }
+}
+
+/** Which red steps fail the preflight and which the lander repairs, with the features findings that are the line's own. */
 const judge = (outcomes: ReadonlyArray<StepOutcome>) => {
   const red = outcomes.filter(outcome => outcome.code !== 0).map(outcome => outcome.name)
-  const generatorRed = red.some(name => generators.has(name))
-  const repaired = red.filter(name => generators.has(name) || (name === 'features' && generatorRed))
+  const features = brokenFeatures(outcomes)
+  const repaired = red.filter(name => generators.has(name) || (name === 'features' && features.excused))
   const failing = red.filter(name => !repaired.includes(name))
-  return { failing, repaired }
+  return { failing, repaired, features: features.own }
 }
 
 const seconds = (millis: number) => `${(millis / 1000).toFixed(1)} s`
@@ -54,9 +76,11 @@ const ownSummary = (outcome: StepOutcome): string => {
 
 const report = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<string> => {
   const verdict = judge(outcomes)
-  const lines = outcomes.map(outcome => {
+  const lines = outcomes.flatMap(outcome => {
     const state = outcome.code === 0 ? 'ok  ' : verdict.repaired.includes(outcome.name) ? 'fix ' : 'red '
-    return `${state}${outcome.name} ${seconds(outcome.millis)}${ownSummary(outcome)}`
+    // The check prints hundreds of advisory lines, so the excerpt above can cut the ones that made it red.
+    const findings = outcome.name === 'features' ? verdict.features.map(finding => `    ${finding}`) : []
+    return [`${state}${outcome.name} ${seconds(outcome.millis)}${ownSummary(outcome)}`, ...findings]
   })
   const failing = Array.isReadonlyArrayEmpty(verdict.failing)
     ? 'preflight: green'

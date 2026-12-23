@@ -13,7 +13,7 @@ import { Preflight } from './main.ts'
  * each to its end, and one list of everything red. Workers are capped: a gate can be running on the same host. 459 of the
  * 511 refused gates of 2026-12-15 to 12-22 were red on one of these. The verdict follows the gate: what the lander regenerates by itself never fails it,
  * so `regen` and `map` do not run here. They took the processors from the rule tests, which then ran out of time. Only a
- * red `features` needs them: the lander repairs it when a generated file is what is stale.
+ * red `features` needs them: the lander repairs an operation the feature map does not list yet, and nothing else in it.
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
@@ -84,7 +84,7 @@ const quickSteps = (input: {
   ]
 }
 
-/** What still has to run to judge these outcomes: a red `features` is the lander's to repair only when a generator is red too. */
+/** What still has to run to judge these outcomes: a red `features` is the lander's to repair only for what a red `map` names. */
 const generatorsFor = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<LintStep> =>
   outcomes.some(outcome => outcome.name === 'features' && outcome.code !== 0)
     ? Preflight.steps.filter(step => step.name === 'regen' || step.name === 'map')
@@ -159,10 +159,11 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
     if (ran.tests === 0 && outcome.code === 0) return { ...outcome, code: 1 }
     return onlyLate ? { ...outcome, code: 0 } : outcome
   })
-  const { failing, repaired } = Preflight.judge(outcomes)
+  const { failing, repaired, features } = Preflight.judge(outcomes)
   const reds = failing.flatMap(name => {
     // By rule and file, without the message: it can hold a line number, which moves and would hide that main has the red too.
     if (name === 'tree-rules' && judged.reds.length > 0) return [...new Set(judged.reds.map(red => `tree-rules: ${red.rule} ${red.file}`))]
+    if (name === 'features' && features.length > 0) return features.map(finding => `features: ${finding}`)
     if (name !== 'rules') return [name]
     if (ran.failed.length > 0) return ran.failed.map(test => `rules: ${test}`)
     return [ran.tests === 0 ? 'rules: no test ran' : 'rules']
@@ -198,8 +199,8 @@ const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
 const stepOf = (red: string) => red.split(':')[0] ?? red
 
 /**
- * The reds a line answers for: those main does not have too. A rule test is compared by name; another step only by the
- * step, so a line with its own type error on a main with a type error passes here and meets the gate, which compares both
+ * The reds a line answers for: those main does not have too. A rule test and a features finding are compared by name;
+ * another step only by the step, so a line with its own type error on a main with a type error passes here and meets the gate, which compares both
  * outputs. The check before the queue never refuses a line for main's red.
  */
 const ownReds = (input: { readonly line: ReadonlyArray<string>; readonly main: ReadonlyArray<string> }) => input.line.filter(red => !input.main.includes(red))

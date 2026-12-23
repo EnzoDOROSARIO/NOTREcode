@@ -20,10 +20,19 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(QuickPreflight.generatorsFor([outcome('features'), outcome('typecheck', 1)]), [])
     const needed = QuickPreflight.generatorsFor([outcome('features', 1)]).map(step => step.name)
     assert.sameMembers([...needed], ['regen', 'map'])
-    const judged = (regen: number) =>
-      QuickPreflight.verdictOf({ outcomes: [outcome('rules', 0, passed), outcome('features', 1), outcome('regen', regen)], millis: 5 })
-    assert.deepStrictEqual(judged(0).reds, ['features'])
-    assert.isTrue(judged(1).green)
+    const renamed = 'broken a/b: a title is not in plugins/a/test/b.test.ts'
+    const operation = 'broken a/b: operation a.open is in no feature-map row'
+    const judged = (finding: string) =>
+      QuickPreflight.verdictOf({
+        outcomes: [
+          outcome('rules', 0, passed),
+          outcome('features', 1, `✗ ${finding}\n`),
+          outcome('map', 1, '✗ unmapped: `a.open` is registered but the feature map does not list it\n'),
+        ],
+        millis: 5,
+      })
+    assert.deepStrictEqual(judged(renamed).reds, [`features: ${renamed}`])
+    assert.isTrue(judged(operation).green)
   })
 
   it('takes another command for the rule tests', () => {
