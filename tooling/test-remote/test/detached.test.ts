@@ -136,9 +136,13 @@ const parts = {
   versions: 2,
 }
 
+// These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
+// 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
+const slow = new Set(['verdict', 'gate', 'seat', 'order', 'hosts', 'verbs', 'preflight'])
+
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
 const names = Object.entries(parts)
 for (let from = 0; from < names.length; from += 3)
   describe.concurrent(`the detached client and its host script, parts ${String(from + 1)} to ${String(Math.min(from + 3, names.length))}`, () => {
-    for (const [part, checks] of names.slice(from, from + 3)) stubPart(part, checks)
+    for (const [part, checks] of names.slice(from, from + 3)) stubPart(part, checks, slow.has(part) ? 60_000 : undefined)
   })
