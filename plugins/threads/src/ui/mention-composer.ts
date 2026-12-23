@@ -12,6 +12,9 @@
  * edit retires both while the rows stay on screen, marked busy and no longer a choice: an answer that comes back for an
  * earlier draft, or a tap on the retired rows, is dropped instead of painted or inserted. The list leaves only when the
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
+ *
+ * Enter and Tab pressed during that wait are held for the answer, for at most `holdFor`: they complete the mention being
+ * typed, so they neither send it unfinished nor take a retired row. Every other key goes to the field at once.
  */
 import { Effect, Fiber, Queue, Record, Stream } from 'effect'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
@@ -39,6 +42,9 @@ export interface MentionList {
   readonly error: string
   readonly loading?: boolean
 }
+
+/** How long Enter or Tab waits for the rows of the draft in the field, before the list closes and leaves the draft unsent. */
+const holdFor = '1 second'
 
 /** The completion's own decisions, apart from its DOM: what a draft asks for, what a read answers, and what a key moves. */
 export class MentionCompletion {
@@ -98,6 +104,21 @@ export class MentionCompletion {
     const kept = shown.rows[shown.active]?.key
     const index = input.next.rows.findIndex(row => row.key === kept)
     return index === -1 ? input.next : { ...input.next, active: index }
+  }
+
+  /** Whether no row on screen answers the draft in the field yet: the rows are an earlier draft's, or none has arrived. */
+  static readonly awaits = (input: { readonly list: MentionList; readonly busy: boolean }): boolean =>
+    input.busy || (input.list.loading === true && input.list.rows.length === 0)
+
+  /**
+   * What a held Enter or Tab does with the list that answered: it waits for the last source, whose row can still rank
+   * first, then takes the first row. A list with no match has nothing to complete, so the key is the field's own again;
+   * a list that could not be read closes and leaves the draft as it is.
+   */
+  static readonly settled = (list: MentionList): 'wait' | 'take' | 'pass' | 'leave' => {
+    if (list.loading === true) return 'wait'
+    if (list.rows.length > 0) return 'take'
+    return list.error === '' ? 'pass' : 'leave'
   }
 
   /** The active row after `delta` arrows, kept inside the list so it never names a row that is not there. */
@@ -311,6 +332,8 @@ type OpenEvent =
   | { readonly _tag: 'Keyed'; readonly key: string }
   | { readonly _tag: 'Picked'; readonly row: string; readonly generation: number }
   | { readonly _tag: 'Closed' }
+  /** A held key waited `holdFor` for the rows of this generation. */
+  | { readonly _tag: 'Overdue'; readonly generation: number }
   /** The composer's `+`: every command and skill, for no draft of the person's own. */
   | { readonly _tag: 'Browse' }
   /** The `+` menu's filter changed: the commands and skills are ranked against it. */
@@ -392,6 +415,9 @@ export const compose = (host: Host) =>
       let speaking: string | null = null
       /** The read the draft has out: an edit interrupts it rather than waiting for an answer nobody is left to want. */
       let lookup: Fiber.Fiber<void> | null = null
+      /** Enter or Tab, waiting for the rows of the generation it was pressed in: an edit or a close leaves it behind. */
+      let held: { readonly key: string; readonly generation: number } | null = null
+      const holding = () => held?.generation === generation
       const shown = (): MentionList | null => list
 
       /**
@@ -472,16 +498,18 @@ export const compose = (host: Host) =>
       const onKey = (event: KeyboardEvent) => {
         const current = shown()
         if (current === null || (event.target !== field && event.target !== filter) || event.isComposing) return
-        // The rows a pending read left on screen answer an earlier draft, so the list takes no key of its own from them:
-        // Escape still dismisses it, and every other key falls through to the field.
-        if (busy && event.key !== 'Escape') return
         const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+        // The rows a pending read left on screen answer an earlier draft: Escape dismisses them, Enter and Tab wait for
+        // the rows that replace them, and every other key falls through to the field.
+        if (busy && event.key !== 'Escape' && !(plain && (event.key === 'Enter' || event.key === 'Tab'))) return
         const owns =
           event.key === 'ArrowDown' ||
           event.key === 'ArrowUp' ||
           event.key === 'Escape' ||
+          // An unread list has no row to take: Enter closes it, and the next Enter is the field's.
+          (event.key === 'Enter' && plain && MentionCompletion.settled(current) === 'leave') ||
           // While the sources are out, Enter and Tab wait on the rows rather than send the draft the list is completing.
-          ((current.rows.length > 0 || current.loading === true) && ((event.key === 'Enter' && plain) || event.key === 'Tab'))
+          ((busy || current.rows.length > 0 || current.loading === true) && ((event.key === 'Enter' && plain) || event.key === 'Tab'))
         if (!owns) return
         event.preventDefault()
         event.stopPropagation()
@@ -620,6 +648,24 @@ export const compose = (host: Host) =>
           list = MentionCompletion.refilled({ shown: busy ? null : list, next })
           speaking = typed()
           paint(list, generation)
+          if (held === null || held.generation !== generation) continue
+          const act = MentionCompletion.settled(list)
+          if (act === 'wait') continue
+          const { key } = held
+          held = null
+          if (act === 'take') yield* chose(list.rows[list.active], MentionCompletion.picked({ draft: typed(), list, index: list.active }))
+          else if (act === 'leave') close()
+          else if (key === 'Enter' && !browse) {
+            close()
+            field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+          }
+          continue
+        }
+        if (event._tag === 'Overdue') {
+          if (held === null || held.generation !== event.generation || event.generation !== generation) continue
+          if (lookup !== null) yield* Fiber.interrupt(lookup)
+          lookup = null
+          close()
           continue
         }
         if (event._tag === 'Picked') {
@@ -636,10 +682,20 @@ export const compose = (host: Host) =>
           if (list === null) continue
           // oxlint-disable-next-line antislop/no-passthrough-variable -- a narrowing snapshot: the branch below reassigns `list`
           const current: MentionList = list
+          if (MentionCompletion.awaits({ list: current, busy })) {
+            if ((event.key !== 'Enter' && event.key !== 'Tab') || holding()) continue
+            held = { key: event.key, generation }
+            yield* Queue.offer(events, { _tag: 'Overdue', generation }).pipe(Effect.delay(holdFor), Effect.forkScoped)
+            continue
+          }
           if (event.key !== 'Enter' && event.key !== 'Tab') {
             const active = MentionCompletion.moved({ active: current.active, count: current.rows.length, delta: event.key === 'ArrowDown' ? 1 : -1 })
             list = { ...current, active }
             paint(list, generation)
+            continue
+          }
+          if (MentionCompletion.settled(current) === 'leave') {
+            close()
             continue
           }
           yield* chose(current.rows[current.active], MentionCompletion.picked({ draft: typed(), list: current, index: current.active }))

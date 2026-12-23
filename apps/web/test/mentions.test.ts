@@ -453,6 +453,19 @@ describe('the composer @ list', () => {
     assert.strictEqual(list?.rows.length, 1)
   })
 
+  it('a held Enter waits for every source, then takes a row, goes back to the field or leaves the draft', () => {
+    const list = { query: 'src', rows: [mention('file', 'src/main.ts')], active: 0, error: '' }
+    assert.strictEqual(MentionCompletion.settled({ ...list, loading: true }), 'wait')
+    assert.strictEqual(MentionCompletion.settled(list), 'take')
+    assert.strictEqual(MentionCompletion.settled({ ...list, error: 'agents: refused' }), 'take')
+    assert.strictEqual(MentionCompletion.settled({ ...list, rows: [] }), 'pass')
+    assert.strictEqual(MentionCompletion.settled({ ...list, rows: [], error: 'files: refused' }), 'leave')
+    // The rows of an earlier draft, or none yet, are what a key waits on; the first rows of this draft can be taken.
+    assert.isTrue(MentionCompletion.awaits({ list, busy: true }))
+    assert.isTrue(MentionCompletion.awaits({ list: { ...list, rows: [], loading: true }, busy: false }))
+    assert.isFalse(MentionCompletion.awaits({ list: { ...list, loading: true }, busy: false }))
+  })
+
   it('picking a row inserts its token instead of sending the message', () => {
     const list = { query: 'src', rows: [mention('file', 'src/main.ts'), mention('agent', 'reviewer')], active: 1, error: '' }
     assert.strictEqual(MentionCompletion.picked({ draft: 'read @src', list, index: 1 }), 'read @agent:reviewer ')
