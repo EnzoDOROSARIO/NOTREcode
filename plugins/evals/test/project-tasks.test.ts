@@ -45,7 +45,7 @@ const sh = (command: string, cwd: string) =>
     }),
   )
 
-// Each task runs `node --test` and shell checks a few times: about 6 s for the sixteen tasks on an Apple M4.
+// Each task runs `node --test` and shell checks a few times: seconds for the sixteen tasks, four at a time.
 const timeout = 60_000
 
 describe('the repository’s eval tasks', () => {
@@ -78,19 +78,25 @@ describe('the repository’s eval tasks', () => {
         const scorers = makeScorers({ fs, path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
         // The judge is out of scope here: a perfect verdict isolates the deterministic checks.
         const judge = () => Effect.succeed({ score: 1, reason: '' })
-        for (const entry of loaded.tasks) {
-          const task = entry.task
-          const before = yield* Effect.scoped(Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge })))
-          const after = yield* Effect.scoped(
+        // Every scoring has a workspace of its own, so the tasks and the two scorings of each go side by side.
+        yield* Effect.forEach(
+          loaded.tasks,
+          ({ task }) =>
             Effect.gen(function* () {
-              const workspace = yield* workspaceOf(task)
-              for (const command of commandsOf(task)) assert.strictEqual(yield* sh(command, workspace), 0, `${task.id}: its script runs`)
-              return yield* scorers.score({ workspace, task, reply: 'the plan', judge })
+              const starting = Effect.scoped(Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge })))
+              const solved = Effect.scoped(
+                Effect.gen(function* () {
+                  const workspace = yield* workspaceOf(task)
+                  for (const command of commandsOf(task)) assert.strictEqual(yield* sh(command, workspace), 0, `${task.id}: its script runs`)
+                  return yield* scorers.score({ workspace, task, reply: 'the plan', judge })
+                }),
+              )
+              const [before, after] = yield* Effect.all([starting, solved], { concurrency: 2 })
+              if (task.id !== 'plan-lockout') assert.isFalse(before.pass, `${task.id}: the starting files must not already pass`)
+              assert.isTrue(after.pass, `${task.id}: the reference script passes: ${after.lines.map(line => line.reason).join('; ')}`)
             }),
-          )
-          if (task.id !== 'plan-lockout') assert.isFalse(before.pass, `${task.id}: the starting files must not already pass`)
-          assert.isTrue(after.pass, `${task.id}: the reference script passes: ${after.lines.map(line => line.reason).join('; ')}`)
-        }
+          { concurrency: 4, discard: true },
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )

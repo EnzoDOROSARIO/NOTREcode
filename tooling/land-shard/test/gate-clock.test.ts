@@ -16,7 +16,7 @@ const clocked = Effect.fnUntraced(function* (input: { readonly script: string; r
   return yield* Runner.capture({ command, args: [...args, 'bash', '-c', input.script] })
 }, Effect.scoped)
 
-describe('gate-clock', () => {
+describe.concurrent('gate-clock', () => {
   it.effect('past its limit the command ends with its children, and the exit is 124', () =>
     Effect.gen(function* () {
       // The grandchild writes its pid: it must be gone with the command.

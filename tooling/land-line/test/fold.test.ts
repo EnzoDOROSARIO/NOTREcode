@@ -111,7 +111,7 @@ const fields = (row: ReadonlyArray<string>) => {
 const changeIdsAt = (scratch: Scratch, rev: string) =>
   Effect.map(scratch.jj('log', '-r', `::${rev}`, '--no-graph', '-T', 'change_id ++ "\\n"'), out => out.split('\n').filter(line => line !== ''))
 
-describe('fold.ts', () => {
+describe.concurrent('fold.ts', () => {
   it.effect(
     'folds every revision of a line whose earlier fold attempt left the originals hidden',
     () =>

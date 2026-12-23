@@ -51,7 +51,7 @@ const bootClosure = (home: string) =>
     }),
   )
 
-// Two runtime boots, each in a fresh node process: tens of seconds on a loaded machine.
+// Two runtime boots side by side, each in a fresh node process: tens of seconds on a loaded machine.
 const boots = 120_000
 
 /**
@@ -71,7 +71,12 @@ describe('a solo boot evaluates no people module', () => {
         const solo = path.join(root, 'solo')
         yield* fs.makeDirectory(solo, { recursive: true })
 
-        const closure = yield* bootClosure(solo)
+        const shared = path.join(root, 'shared')
+        yield* fs.makeDirectory(shared, { recursive: true })
+        yield* fs.writeFileString(path.join(shared, 'config.json'), JSON.stringify({ sharing: true }))
+
+        // Two homes, two processes: nothing in one boot waits on the other.
+        const [closure, control] = yield* Effect.all([bootClosure(solo), bootClosure(shared)], { concurrency: 2 })
         const sets = profileSets(yield* distributionBuiltins())
         for (const id of sets.solo) assert.notInclude(closure.builtins, id, `solo leaves ${id} off`)
         // What the team set says it turns on is news to a solo home: nothing a solo boot already loads (M55 review).
@@ -80,10 +85,6 @@ describe('a solo boot evaluates no people module', () => {
         assert.includeMembers([...closure.builtins], ['web-auth', 'agent-mail'])
         assert.deepStrictEqual(peopleCode(closure.loaded), [], 'a solo boot evaluated people code')
 
-        const shared = path.join(root, 'shared')
-        yield* fs.makeDirectory(shared, { recursive: true })
-        yield* fs.writeFileString(path.join(shared, 'config.json'), JSON.stringify({ sharing: true }))
-        const control = yield* bootClosure(shared)
         assert.includeMembers([...control.builtins], ['members', 'invites', 'comments'])
         assert.isTrue(
           peopleCode(control.loaded).some(each => each.startsWith('members/src/plugin.ts')),

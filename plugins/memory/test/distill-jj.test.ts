@@ -207,7 +207,7 @@ const draftOf = (note: string) => ({
   reason: 'Belongs in the deploy docs.',
 })
 
-describe('memory.distill jj reconcile', () => {
+describe.concurrent('memory.distill jj reconcile', () => {
   it.live('archives a jj note whose text landed on main even after a squash changed its commit id', () =>
     Effect.gen(function* () {
       const root = yield* jjRepository

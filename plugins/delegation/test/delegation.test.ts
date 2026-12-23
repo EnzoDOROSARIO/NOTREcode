@@ -49,6 +49,9 @@ import { delegationPlugin } from '../src/index.ts'
 import { ThreadSubagentsSource } from '../src/ui/thread-subagents-source.ts'
 
 const NoConfig = Schema.Struct({})
+
+/** The cases of a group run side by side in one thread, so each waits for the others' boots: 10 s for the longest at load 11 on 12 cores. */
+const caseLimit = 30_000
 const decodeRecap = Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.String, subagentsRunning: Schema.Number }))
 
 const contentOf = (request: ModelRequest) =>
@@ -394,7 +397,7 @@ const wakeHeldForThreeLooks = Effect.fnUntraced(function* (at: 'the spent trigge
   }
 })
 
-describe('coordinator and subagents', () => {
+describe.concurrent('coordinator and subagents', () => {
   it.live(
     'the coordinator delegates, ends its turn, and is woken once both scripted subagents finished, seeing both results',
     () =>
@@ -514,7 +517,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
-    15_000,
+    caseLimit,
   )
 
   // 2026-12-16: every thread row ran agent.children, which read each child's run and messages for a count alone.
@@ -559,7 +562,7 @@ describe('coordinator and subagents', () => {
           [counter],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -597,7 +600,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -629,7 +632,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins), runs four scripted agent turns and holds the wake for three looks.
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -677,7 +680,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs three scripted agent turns.
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -713,7 +716,7 @@ describe('coordinator and subagents', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -766,7 +769,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -793,7 +796,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and starts two held subagent turns.
-    15_000,
+    caseLimit,
   )
 
   // 2026-12-20: a delegate that failed part-way left children behind (some running, some rows with no run), so the
@@ -832,7 +835,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and starts one held subagent turn.
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -867,7 +870,7 @@ describe('coordinator and subagents', () => {
           { maxChildren: 6 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    15_000,
+    caseLimit,
   )
   it.live(
     'agent.delegate refuses while the host load is at or above loadBelow, and starts children below it',
@@ -900,7 +903,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite) and starts three scripted subagent turns.
-    15_000,
+    caseLimit,
   )
   it.live(
     'agent.delegate never reads host.metrics when loadBelow is unset',
@@ -923,7 +926,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite) and starts one scripted subagent turn.
-    15_000,
+    caseLimit,
   )
   it.live(
     'agent → subagent → tool call keeps the human at the root of the chain',
@@ -958,7 +961,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs the subagent turn that calls the fixture tool.
-    15_000,
+    caseLimit,
   )
 
   it.live(
@@ -1026,7 +1029,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs one held subagent turn.
-    15_000,
+    caseLimit,
   )
   it.live(
     'a turn that ended while its subagent works: its row says the call it is on, and the catch-up recap that it still runs',
@@ -1075,7 +1078,7 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs one delegating turn and one held subagent turn.
-    15_000,
+    caseLimit,
   )
 })
 
@@ -1086,7 +1089,7 @@ describe('coordinator and subagents', () => {
  */
 const countsTheRowsReads = Context.Reference<boolean>('notrecode/test/counts-the-rows-reads', { defaultValue: () => false })
 
-describe('the subagents of each running turn', () => {
+describe.concurrent('the subagents of each running turn', () => {
   // Owner 2026-12-11: the thread list showed no subagent of a running thread, and a CLI's own Agent calls nowhere.
   it.live(
     "lists a running turn's delegated child and its CLI Agent call in one read, and nothing once the turn ended",
@@ -1412,7 +1415,7 @@ describe('the subagents of each running turn', () => {
   )
 })
 
-describe('the Subagents card of a thread', () => {
+describe.concurrent('the Subagents card of a thread', () => {
   it.live(
     'shows a thread’s children delegated outside any turn, running first, so the card is always present while children exist',
     () =>
@@ -1566,7 +1569,7 @@ const countingClient = (kernel: Kernel['Service'], calls: Array<string>): Kernel
 
 // S9 (2026-12-20): a quiet page spent 356 calls in 5 min, 211 of them the thread rows' subagents: each active row read
 // `delegation.running`, watched its thread's runs and messages, and polled every 30 s.
-describe('the subagents of a whole thread list', () => {
+describe.concurrent('the subagents of a whole thread list', () => {
   it.live(
     'one subscription follows every row, survives a reshuffle and draws a running child once it passed',
     () =>
@@ -1639,7 +1642,7 @@ describe('the subagents of a whole thread list', () => {
   )
 })
 
-describe('the CLI subagents of a stopped turn', () => {
+describe.concurrent('the CLI subagents of a stopped turn', () => {
   // 2026-12-15: a warm turn cancelled after its CLI died kept its two background subagents "Still running after the turn".
   it.live(
     "settles a background CLI subagent once its turn is cancelled: the turn's CLI stopped with it",
@@ -1697,7 +1700,7 @@ describe('the CLI subagents of a stopped turn', () => {
   )
 })
 
-describe("a subagent's own delegations", () => {
+describe.concurrent("a subagent's own delegations", () => {
   // S7: the rows under a turn nest as deep as the delegations do, one read per row a view opened.
   it.live(
     'expands one opened row into its own delegations, one level in, and gives none for a child thread its viewer cannot read',
@@ -1805,7 +1808,7 @@ const claudeRuntime = (asked: Ref.Ref<ReadonlyArray<string>>) =>
     ]),
   })
 
-describe('a delegated model picks its runtime', () => {
+describe.concurrent('a delegated model picks its runtime', () => {
   it.live(
     'a task naming a claude-code model runs its child on claude-code, and a task whose agent cannot run its model refuses the batch',
     () =>
@@ -1843,11 +1846,11 @@ describe('a delegated model picks its runtime', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins).
-    15_000,
+    caseLimit,
   )
 })
 
-describe('a child that works again after its delegated turn', () => {
+describe.concurrent('a child that works again after its delegated turn', () => {
   // Owner 2026-12-23: "the working threads still arent all properly shown". A finished child a message, a wake or a trigger
   // started again read finished on the card, the banner and the parent's row, while the counts had it at work.
   it.live(
@@ -1930,7 +1933,7 @@ describe('a child that works again after its delegated turn', () => {
   )
 })
 
-describe('a child whose turn ends while its work still runs', () => {
+describe.concurrent('a child whose turn ends while its work still runs', () => {
   // 2026-12-17: Claude Code executors ended their turn with "Waiting on remote run …; its completion notice wakes me" while
   // a background task ran, and the coordinator was told they completed.
   it.live(
@@ -1982,7 +1985,7 @@ describe('a child whose turn ends while its work still runs', () => {
   )
 })
 
-describe('a child nothing will wake', () => {
+describe.concurrent('a child nothing will wake', () => {
   it.live(
     'is reported once as stalled after the idle bound and wakes its coordinator; its later end still reports',
     () =>
@@ -2035,7 +2038,7 @@ describe('a child nothing will wake', () => {
   )
 })
 
-describe('a child nobody waits on', () => {
+describe.concurrent('a child nobody waits on', () => {
   // 2026-12-19: archived children woke their coordinator as "Subagent stalled (no run, idle 31 min)". 2026-12-20: a
   // child no run ever started for is told once, as never started, not as stalled (owner: every terminal child state wakes).
   it.live(
@@ -2166,7 +2169,7 @@ describe('a child nobody waits on', () => {
   )
 })
 
-describe('a child that ends badly wakes the thread that delegated it', () => {
+describe.concurrent('a child that ends badly wakes the thread that delegated it', () => {
   // 2026-12-20, owner: "do u properly get notified when a subagent/child thread fails (for w/e reason)?"
   const watching = (title: string) =>
     Effect.gen(function* () {
@@ -2386,7 +2389,7 @@ const fullAccess = definePlugin({
   ]),
 })
 
-describe('a delegation over a turn’s MCP gateway', () => {
+describe.concurrent('a delegation over a turn’s MCP gateway', () => {
   // 2026-12-18: under warm sessions a Claude Code turn's gateway names only its thread, so agent.delegate arrived as
   // participant `mcp:claude-code` with a random correlation id, found no calling turn, and the child had no model.
   it.live(
@@ -2430,7 +2433,7 @@ describe('a delegation over a turn’s MCP gateway', () => {
 
 const decodeTurnModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.optionalKey(Schema.String) }))
 
-describe('the model a delegation hands its child', () => {
+describe.concurrent('the model a delegation hands its child', () => {
   // 2026-12-19: since an MCP delegation inherits the thread's running turn, a Claude Code turn delegating to a codex agent
   // handed it `claude-code/…`, which the codex runtime refused (`codex-model`) before any child started.
   it.live(
@@ -2481,7 +2484,7 @@ describe('the model a delegation hands its child', () => {
   )
 })
 
-describe('the Subagents card counts', () => {
+describe.concurrent('the Subagents card counts', () => {
   it.live(
     'every finished child, not only the recent ones it lists (owner 2026-12-20: 51 finished read "25 finished")',
     () =>
