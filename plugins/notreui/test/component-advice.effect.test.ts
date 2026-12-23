@@ -14,7 +14,8 @@ import { Effect, Fiber, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { kinds } from '../src/component-advice.ts'
 import { notreuiSuggest } from '../src/contracts.ts'
-import { instructionsText } from '../src/instructions.ts'
+import { ProgramCheck } from '../src/check.ts'
+import { exampleProgram, instructionsText } from '../src/instructions.ts'
 import type { NotreUiOptions } from '../src/options.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
 import { Catalog } from '../src/ui/registry.ts'
@@ -85,6 +86,15 @@ describe('notreui component advice', () => {
   it('tells agents they may ask only while the setting is on', () => {
     assert.notInclude(instructionsText(), 'notreui.suggest')
     assert.include(instructionsText({ advises: true }), 'notreui.suggest')
+  })
+
+  it('teaches with a program the checker accepts whole, naming only components the catalog draws', () => {
+    const text = instructionsText()
+    const shown = /^<!--notreui\n([\s\S]*?)\n-->$/mu.exec(text)?.[1]
+    assert.strictEqual(shown, exampleProgram)
+    assert.deepInclude(ProgramCheck.check(exampleProgram), { ok: true, unknown: [], diagnostics: [], problems: [], warnings: [] })
+    const line = ProgramCheck.check(`root = Card("Runs", [chart])\nchart = ${/`(LineChart\(.*\))`/u.exec(text)?.[1] ?? ''}`)
+    assert.deepInclude(line, { ok: true, components: ['Card', 'LineChart', 'Series'].filter(name => Catalog.canonicalName(name) !== null) })
   })
 
   it.effect('names the components the judge picked for the data an agent describes', () =>
