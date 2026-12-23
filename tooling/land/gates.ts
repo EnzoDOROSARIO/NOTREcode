@@ -83,14 +83,28 @@ const lintConfig = [...rootConfig, '.oxlintrc.json', 'knip.jsonc'] as const
 /** What `oxfmt --check` reads on top of the formatted trees and `rootConfig`: the formatter's own configuration. */
 const fmtConfig = [...rootConfig, '.oxfmtrc.json'] as const
 
-/** What the generated outputs are generated from: a move that touches none of it leaves the tip's regeneration true. */
+/**
+ * What the generated outputs are generated from: a move that touches none of it leaves the tip's regeneration true. The
+ * `tooling` folders are the ones a generator runs or imports; the landing scripts are none of them.
+ */
 const regeneratedFrom = [
   'packages',
   'apps',
   'plugins',
   'docs',
   'verification',
-  'tooling',
+  'tooling/agents-md',
+  'tooling/ci-circleci',
+  'tooling/cli-exposed-snapshot',
+  'tooling/composition',
+  'tooling/gate-cache',
+  'tooling/install-check',
+  'tooling/plugin-contracts',
+  'tooling/plugin-islands',
+  'tooling/plugin-surfaces',
+  'tooling/regen',
+  'tooling/tree-rules',
+  'tooling/workspace-cycles',
   'research',
   '.github',
   'README.md',
