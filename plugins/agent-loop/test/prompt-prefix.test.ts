@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect } from 'effect'
+import { Effect, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { MemoryPrompt } from '../src/memory.ts'
 import { mentionsForMessage } from '../src/mentions.ts'
@@ -114,6 +114,31 @@ describe('mention snapshots', () => {
         rows.map(row => row.message_id),
         ['mentions'],
       )
+    }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
+  )
+
+  // Every step asks for every message again: a span each was 69% of the spans the owner's server stored (2026-12-24).
+  it.live('opens a span for the message it has to resolve, and none for the others or the next step', () =>
+    Effect.gen(function* () {
+      yield* PromptPrefix.migrate()
+      const kernel = yield* makeKernel([])
+      const opened: Array<string> = []
+      const tracer = Tracer.make({
+        span: options => {
+          opened.push(options.name)
+          return new Tracer.NativeSpan(options)
+        },
+      })
+      const step = Effect.forEach(
+        [
+          { messageId: 'span-plain', text: 'fix the parser' },
+          { messageId: 'span-mentions', text: 'read @file:src/main.ts' },
+        ],
+        message => mentionsForMessage({ threadId: 't', ...message }),
+      ).pipe(Effect.provideService(Kernel, kernel), Effect.withTracer(tracer))
+      yield* step
+      yield* step
+      assert.strictEqual(opened.filter(name => name === 'mentions for message').length, 1)
     }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
   )
 })

@@ -198,18 +198,13 @@ const keptSnapshot = (messageId: string, block: string) => {
   if (!oldest.done) snapshots.delete(oldest.value)
 }
 
-export const mentionsForMessage = Effect.fn('mentions for message')(function* (input: {
+interface MentioningMessage {
   readonly threadId: string
   readonly messageId: string
   readonly text: string
-}) {
-  // Most messages mention nothing: a row each would be one commit per message the first time a long thread opens.
-  if (!Mentions.parse(input.text).some(isLoopMention)) return ''
-  const known = snapshots.get(input.messageId)
-  if (known !== undefined) {
-    keptSnapshot(input.messageId, known)
-    return known
-  }
+}
+
+const resolvedMentions = Effect.fn('mentions for message')(function* (input: MentioningMessage) {
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
   if (sql !== undefined) {
     const stored = yield* sql<{ readonly block: string }>`SELECT block FROM prompt_mention_snapshots WHERE message_id = ${input.messageId}`.pipe(
@@ -229,3 +224,17 @@ export const mentionsForMessage = Effect.fn('mentions for message')(function* (i
 
   return block
 })
+
+/**
+ * Asked for every message of the thread at every step. Most mention nothing and the rest are known after the first step, so
+ * neither opens a span (a span each was 69% of all the spans the owner's server stored, 2026-12-24) nor writes a row.
+ */
+export const mentionsForMessage = (input: MentioningMessage) =>
+  Effect.suspend(() => {
+    if (!Mentions.parse(input.text).some(isLoopMention)) return Effect.succeed('')
+    const known = snapshots.get(input.messageId)
+    if (known === undefined) return resolvedMentions(input)
+    keptSnapshot(input.messageId, known)
+
+    return Effect.succeed(known)
+  })
