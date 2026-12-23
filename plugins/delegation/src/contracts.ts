@@ -467,7 +467,7 @@ export const delegationResolve = defineOperation({
   id: 'delegation.resolve',
   kind: 'mutation',
   description:
-    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own.',
+    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own. Runs only when the lead or the user decided to drop that work.',
   input: Schema.Struct({
     childThreadId: Schema.String,
     note: Schema.NonEmptyString.annotate({ description: 'Why it needs nothing more, e.g. "superseded by thread <id>" or "owner dropped it".' }),

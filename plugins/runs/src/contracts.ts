@@ -327,7 +327,7 @@ export const runsFence = defineOperation({
   id: 'runs.fence',
   kind: 'mutation',
   description:
-    'Checks that `epoch` (read with runs.lease) is still a run’s claim, in one conditional write: of two drives racing, only the one holding the current claim gets `held: true`. A plugin keeping its own state for a run calls it before each write and writes nothing when it is false. Runs only from a run’s own drive.',
+    'Checks that `epoch` (read with runs.lease) is still a run’s claim, in one conditional write: of two drives racing, only the one holding the current claim gets `held: true`. A plugin keeping its own state for a run calls it before each write and writes nothing when it is false. Runs only when a run’s own drive calls it.',
   input: Schema.Struct({ runId: Schema.String, epoch: Schema.Int }),
   output: Schema.Struct({ held: Schema.Boolean }),
   error: RunError,

@@ -207,7 +207,7 @@ export const skillsImport = defineOperation({
 export const skillsLoaded = defineOperation({
   id: 'skills.loaded',
   kind: 'mutation',
-  description: 'Records that an agent or a person loaded a skill. Called by the skills plugin itself when a message shows a load.',
+  description: 'Records that an agent or a person loaded a skill. Runs only when the skills plugin reads a load in a message.',
   input: Schema.Struct({ name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)), by: Schema.Literals(['agent', 'human']) }),
   output: Schema.Void,
   error: Schema.Never,

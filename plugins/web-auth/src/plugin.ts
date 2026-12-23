@@ -894,12 +894,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             .invokeEncoded('invites.joinRequested', { prefix, id, matchCode, expiresAt, device: deviceOf(input.userAgent ?? null) })
             .pipe(Effect.catchCause(cause => Effect.logDebug('web-auth: the sharer was not notified of a waiting guest', { cause: String(cause) })))
 
+          const sharer = consumed.sharer ?? 'the person who shared it'
+
           return yield* new GuestWaiting({
             requestId,
             matchCode,
-            sharer: consumed.sharer ?? 'the person who shared it',
+            sharer,
             expiresAt,
             thread: consumed.thread ?? '',
+            hint: `Keep this page open and ask ${sharer} to approve the request that shows ${matchCode}.`,
           })
         })
 

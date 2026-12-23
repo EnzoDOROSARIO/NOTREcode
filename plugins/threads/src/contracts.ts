@@ -512,7 +512,8 @@ export const threadsImport = defineOperation({
 export const threadsAdopt = defineOperation({
   id: 'threads.adopt',
   kind: 'mutation',
-  description: 'Adopt an exported thread keeping its thread id, message ids and seq, for a hosting move. Refuses a thread this installation already stores.',
+  description:
+    'Adopt an exported thread keeping its thread id, message ids and seq, for a hosting move. Refuses a thread this installation already stores. Runs only when a hosting move the user asked for brings a thread here.',
   input: Schema.Struct({ document: ThreadExport }),
   output: Thread,
   error: Schema.Union([ThreadAlreadyExists, ThreadsStorageFailure]),

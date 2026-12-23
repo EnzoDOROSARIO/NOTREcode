@@ -126,6 +126,7 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
           sharer: waiting.sharer,
           expiresAt: waiting.expiresAt,
           thread: waiting.thread,
+          hint: waiting.hint,
         }),
       ),
     ),

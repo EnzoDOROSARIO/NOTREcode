@@ -205,6 +205,7 @@
     "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/src/app/model.ts",
     "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/src/app/timeline.ts",
     "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/test/harness.ts",
-    "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/test/tui-boot.ts"
+    "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/test/tui-boot.ts",
+    "packages/conformance/test/builtins.system.test.ts → ../../../tooling/tree-rules/node-adapters.ts"
   ]
 }

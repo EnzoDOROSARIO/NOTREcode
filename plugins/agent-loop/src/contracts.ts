@@ -577,7 +577,7 @@ export const agentThreadRoute = defineOperation({
   id: 'agent.threadRoute',
   kind: 'mutation',
   description:
-    "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when the call names one, else the thread's own, else its creator's: a person's Use for new threads, the route an agent's own turn runs on. An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves.",
+    "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when the call names one, else the thread's own, else its creator's: a person's Use for new threads, the route an agent's own turn runs on. An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves. Runs only when a goal, a trigger or a plan is being created for the thread.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id the automation belongs to.' }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({ description: 'The route to record; omitted keeps the thread’s own or its creator’s.' }),
