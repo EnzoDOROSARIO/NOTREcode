@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { assert, describe, it } from '@effect/vitest'
+import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
 import { launchConsumer, makeConsumerCheckout } from '../src/landing-checkout.ts'
 
@@ -12,7 +12,7 @@ const scratch = Effect.gen(function* () {
   const config = path.join(directory, 'jj-config.toml')
   yield* fs.writeFileString(config, '')
   // The module under test spawns jj with this process's environment: a scratch identity, never the user's config.
-  Object.assign(process.env, { JJ_CONFIG: config, JJ_USER: 'Scratch', JJ_EMAIL: 'scratch@example.invalid' })
+  vi.stubEnv('JJ_CONFIG', config).stubEnv('JJ_USER', 'Scratch').stubEnv('JJ_EMAIL', 'scratch@example.invalid')
   const run = Effect.fn('scratch run')(function* (command: string, args: ReadonlyArray<string>, cwd = directory) {
     const ran = yield* captureProcess({ command, args, cwd, timeout: '30 seconds', maxBytes: 64 * 1024 })
     if (ran.exitCode !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${ran.stderr}`))
@@ -36,6 +36,9 @@ const scratch = Effect.gen(function* () {
 
   return { fs, path, directory, run, push, first }
 })
+
+// Test files share a worker: a later file must not find these paths, which are gone by then.
+afterEach(() => void vi.unstubAllEnvs())
 
 describe('the consumer checkout', () => {
   it.live(
@@ -152,7 +155,7 @@ describe('the consumer launch', () => {
         const launcher = path.join(directory, 'landq.sh')
         const pidFile = path.join(directory, 'pid')
         yield* fs.writeFileString(launcher, `echo $$ >"${pidFile}"\nexec sleep 30\n`)
-        Object.assign(process.env, { LANDQ_LAUNCHER: launcher })
+        vi.stubEnv('LANDQ_LAUNCHER', launcher)
         yield* launchConsumer({ directory })
 
         const pid = Number(

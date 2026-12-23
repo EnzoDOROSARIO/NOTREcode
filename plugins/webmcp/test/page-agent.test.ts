@@ -1,4 +1,4 @@
-import { assert, describe, it } from '@effect/vitest'
+import { afterAll, assert, beforeAll, describe, it, vi } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
@@ -18,8 +18,12 @@ import { pageAgent } from '../src/web/page-agent.ts'
  */
 
 /** The page's origin and paint clock in node: a frame that never comes, so the render watcher stays parked. */
-Object.defineProperty(globalThis, 'location', { configurable: true, value: { origin: 'http://127.0.0.1:7340' } })
-Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 0 })
+beforeAll(() => {
+  vi.stubGlobal('location', { origin: 'http://127.0.0.1:7340' })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
+})
+// Test files share a worker: a later file must not find this page.
+afterAll(() => void vi.unstubAllGlobals())
 
 const owner = { id: 'owner', kind: 'human' } as const
 const authority = { participant: owner, scope: {}, owner: true, grant: new Set([webmcpTab.id, 'webmcp.offers', 'webmcp.page', pageCallOp.id]) }

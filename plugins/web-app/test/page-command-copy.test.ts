@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { assert, describe, it } from '@effect/vitest'
+import { afterAll, assert, beforeAll, describe, it, vi } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -46,9 +46,8 @@ const client = (kernel: KernelShape): TransportClient => ({
 
 /** A clipboard stand-in for the node test environment: `copyText` reads `navigator.clipboard` on the page. */
 let clipboardText = ''
-Object.defineProperty(globalThis, 'navigator', {
-  configurable: true,
-  value: {
+beforeAll(() => {
+  vi.stubGlobal('navigator', {
     clipboard: {
       readText: () => Promise.resolve(clipboardText),
       writeText: (text: string) => {
@@ -56,8 +55,10 @@ Object.defineProperty(globalThis, 'navigator', {
         return Promise.resolve()
       },
     },
-  },
+  })
 })
+// Test files share a worker: a later file must not find this clipboard.
+afterAll(() => void vi.unstubAllGlobals())
 
 describe('a Copy page command', () => {
   it.effect('puts the field the answer names on the clipboard', () =>

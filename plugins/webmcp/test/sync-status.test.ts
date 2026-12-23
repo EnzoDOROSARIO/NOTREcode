@@ -1,5 +1,5 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { assert, describe, it } from '@effect/vitest'
+import { afterAll, assert, beforeAll, describe, it, vi } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
@@ -24,8 +24,12 @@ import { pageAgent } from '../src/web/page-agent.ts'
  * `page.syncStatus` tool, for the keys its transport holds. A scripted page holds three; the answer lists exactly those.
  */
 
-Object.defineProperty(globalThis, 'location', { configurable: true, value: { origin: 'http://127.0.0.1:7340' } })
-Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 0 })
+beforeAll(() => {
+  vi.stubGlobal('location', { origin: 'http://127.0.0.1:7340' })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
+})
+// Test files share a worker: a later file must not find this page.
+afterAll(() => void vi.unstubAllGlobals())
 
 const read = defineOperation({ id: 'scripted.read', kind: 'query', input: Schema.Struct({ room: Schema.String }), output: Schema.String })
 const feed = defineOperation({ id: 'scripted.feed', kind: 'subscription', input: Schema.Struct({ room: Schema.String }), output: Schema.Number })
