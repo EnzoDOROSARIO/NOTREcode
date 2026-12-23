@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { assert, layer } from '@effect/vitest'
+import { Context, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { parseAst } from 'rolldown/parseAst'
+import { PluginIndexBuild } from '../../../tooling/composition/plugin-index-build.ts'
+import { contributedLoaders } from '../src/contributed-loaders.gen.ts'
 
 /**
  * What a `notre` invocation pays before it can run: the entry chunk it parses and evaluates, then whatever that chunk
@@ -49,63 +51,112 @@ const staticImports = (code: string): ReadonlyArray<string> => {
   return specifiers
 }
 
-describe('the shipped bundle’s entry chunk', () => {
-  it.live(
-    'parses no command, plugin or other emitted chunk before it runs',
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-entry-chunk-' })
-          const dist = path.join(scratch, 'dist')
-          // The shipped build, not a second bundler configuration beside it: `--no-binaries` stops before Bun compiles
-          // the same file, and `--no-web` skips embedding the UI map this check does not read.
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], {
-            cwd: project,
-          })
-          assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
+/**
+ * The shipped build, not a second bundler configuration beside it: `--no-binaries` stops before Bun compiles the same file,
+ * and `--no-web` skips embedding the UI map no case here reads. One build answers every case; none of them writes to it.
+ */
+class Bundle extends Context.Service<Bundle, { readonly dist: string }>()('test/Bundle') {
+  static readonly layer = Layer.effect(
+    Bundle,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const project = yield* path.fromFileUrl(root)
+      const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-entry-chunk-' }), 'dist')
+      const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], { cwd: project })
+      assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
 
-          // `notre.mjs` is one import of the entry, which carries the build's own name.
-          const [own = '', ...others] = staticImports(yield* fs.readFileString(path.join(dist, 'notre.mjs')))
-          assert.match(own, /^\.\/notre-[\w-]+\.mjs$/)
-          assert.lengthOf(others, 0)
-          const entry = path.join(dist, own)
-          const entryCode = yield* fs.readFileString(entry)
-          const entryBytes = Number((yield* fs.stat(entry)).size)
+      return { dist }
+    }),
+  ).pipe(Layer.provideMerge(NodeServices.layer))
+}
 
-          // Every emitted chunk the entry parses at start, resolved as Node resolves it: only a relative specifier can be
-          // one, since the build leaves `node:` and the native addons external.
-          const chunksDir = path.dirname(entry)
-          const eager: Array<{ readonly specifier: string; readonly file: string; readonly bytes: number }> = []
-          for (const specifier of staticImports(entryCode)) {
-            if (!specifier.startsWith('./')) continue
-            const file = path.resolve(chunksDir, specifier)
-            const info = yield* Effect.option(fs.stat(file))
-            eager.push({ specifier, file, bytes: info._tag === 'Some' ? Number(info.value.size) : 0 })
-          }
-          assert.deepStrictEqual(
-            eager.map(chunk => `${chunk.specifier} (${chunk.bytes} B)`),
-            [],
-            'the entry chunk statically imports an emitted chunk, so a `notre --version` parses it: find the static import that reaches it in `src/main.ts` (today only `version.ts` and `@notrecode/host/process-name`, both inlined)',
-          )
-          assert.isAtMost(
-            entryBytes,
-            entryBudgetBytes,
-            `dist/${own} is ${entryBytes} B, over its ${entryBudgetBytes} B budget: a command or a plugin is reachable through a static import from the entry, and the bundler inlined its graph instead of deferring it to a chunk`,
-          )
+// One real CLI build of the whole repository (~4 s on an Apple M4), more on a loaded host.
+layer(Bundle.layer, { timeout: 60_000 })('the shipped bundle', it => {
+  it.effect('parses no command, plugin or other emitted chunk before it runs', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { dist } = yield* Bundle
 
-          // The bundle is the code-split one: a check that passes on a single-file bundle proves nothing about chunks.
-          const names = yield* fs.readDirectory(path.join(dist, 'chunks'))
-          assert.isAbove(names.length, 300, `the build emitted ${names.length} chunks: it did not split the CLI, so this check read nothing`)
-          assert.isTrue(
-            names.some(name => name.startsWith('start-')),
-            'the bundle has no `start-*.mjs` chunk: the CLI itself is not the deferred chunk the entry loads',
-          )
-        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-      ),
-    // One real CLI build of the whole repository (~4 s on an Apple M4).
-    60_000,
+      // `notre.mjs` is one import of the entry, which carries the build's own name.
+      const [own = '', ...others] = staticImports(yield* fs.readFileString(path.join(dist, 'notre.mjs')))
+      assert.match(own, /^\.\/notre-[\w-]+\.mjs$/)
+      assert.lengthOf(others, 0)
+      const entry = path.join(dist, own)
+      const entryCode = yield* fs.readFileString(entry)
+      const entryBytes = Number((yield* fs.stat(entry)).size)
+
+      // Every emitted chunk the entry parses at start, resolved as Node resolves it: only a relative specifier can be
+      // one, since the build leaves `node:` and the native addons external.
+      const chunksDir = path.dirname(entry)
+      const eager: Array<{ readonly specifier: string; readonly file: string; readonly bytes: number }> = []
+      for (const specifier of staticImports(entryCode)) {
+        if (!specifier.startsWith('./')) continue
+        const file = path.resolve(chunksDir, specifier)
+        const info = yield* Effect.option(fs.stat(file))
+        eager.push({ specifier, file, bytes: info._tag === 'Some' ? Number(info.value.size) : 0 })
+      }
+      assert.deepStrictEqual(
+        eager.map(chunk => `${chunk.specifier} (${chunk.bytes} B)`),
+        [],
+        'the entry chunk statically imports an emitted chunk, so a `notre --version` parses it: find the static import that reaches it in `src/main.ts` (today only `version.ts` and `@notrecode/host/process-name`, both inlined)',
+      )
+      assert.isAtMost(
+        entryBytes,
+        entryBudgetBytes,
+        `dist/${own} is ${entryBytes} B, over its ${entryBudgetBytes} B budget: a command or a plugin is reachable through a static import from the entry, and the bundler inlined its graph instead of deferring it to a chunk`,
+      )
+
+      // The bundle is the code-split one: a check that passes on a single-file bundle proves nothing about chunks.
+      const names = yield* fs.readDirectory(path.join(dist, 'chunks'))
+      assert.isAbove(names.length, 300, `the build emitted ${names.length} chunks: it did not split the CLI, so this check read nothing`)
+      assert.isTrue(
+        names.some(name => name.startsWith('start-')),
+        'the bundle has no `start-*.mjs` chunk: the CLI itself is not the deferred chunk the entry loads',
+      )
+    }),
+  )
+
+  /**
+   * `dist/plugin-index.json` is the release half of the plugin index the shipped build writes beside its bundle
+   * (plans/work/composition-from-profiles.md §2.2). This reads the one the build wrote, so a build that loses a built-in
+   * entry's chunk or ships a command with no closure fails here rather than in a release.
+   */
+  it.effect('names a chunk beside the bundle for every built-in entry it embeds, and a known closure for every command', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { dist } = yield* Bundle
+
+      const index = Schema.decodeUnknownSync(Schema.fromJsonString(PluginIndexBuild.ReleaseIndex))(
+        yield* fs.readFileString(path.join(dist, 'plugin-index.json')),
+      )
+      assert.includeMembers(
+        index.entries.map(entry => entry.package),
+        ['@notrecode/threads', '@notrecode/processes', '@notrecode/tools-core'],
+      )
+      for (const entry of index.entries) {
+        assert.isNotNull(entry.chunk, `${entry.package} has no chunk`)
+        if (entry.chunk !== null) assert.isTrue(yield* fs.exists(path.join(dist, entry.chunk)), `${entry.chunk} is in plugin-index.json but not in dist/`)
+      }
+
+      assert.deepStrictEqual(
+        index.commands.map(row => row.command),
+        [...contributedLoaders.keys()],
+      )
+      const unknown = index.commands.filter(row => row.closure.status === 'unknown')
+      assert.deepStrictEqual(unknown, [], 'every shipped command resolves to a chunk')
+      // A command's closure always carries its own package: the plugin that declared it. `packages` names plugins only, so
+      // `notre tui`, which the terminal app's own manifest declares, has none of its own to carry.
+      const app = '@notrecode/tui'
+      assert.deepStrictEqual(
+        index.commands.filter(row => row.package === app).map(row => row.command),
+        ['tui'],
+        'one command is an app’s, every other one a plugin’s',
+      )
+      for (const row of index.commands)
+        if (row.package !== app && row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
+    }),
   )
 })
