@@ -6,7 +6,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
 import type { HotGate } from './hot-gate.ts'
 import { otherHolders, readWorkspacePackage } from './hot-holders.ts'
-import { isHotSourceFile, startHotTypecheck, typecheckSavedFile } from './hot-typecheck.ts'
+import { isHotSourceFile, startHotTypecheck, typecheckSavedFile, typesSourcePrefix, watchHotTypecheck, type TypecheckedPackage } from './hot-typecheck.ts'
 import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
@@ -41,6 +41,8 @@ export interface HotBuiltinsOptions {
     readonly error?: string
     readonly status?: 'recovered'
   }) => Effect.Effect<void>
+  /** The `hot:` health entries nothing has answered, read once at the start: an earlier server's, which only this one can answer now. */
+  readonly openHealth?: Effect.Effect<ReadonlyArray<{ readonly source: string; readonly problem: string }>> | undefined
   /**
    * A save that no plugin reload can serve: the kernel, the runtime, the CLI or another core package's source, or the
    * lockfile (a dependency bump). `notre serve` passes its make-before-break takeover (`serve.restart`): a successor on the
@@ -203,8 +205,17 @@ const coreSources = Effect.fn('hot core sources list')(function* (packages: Read
 /** What a handover started from: when, and every core file then (unknown to a successor its predecessor left none for). */
 type Baseline = { readonly since: number; readonly paths: ReadonlyArray<string> | undefined }
 
-/** The core files a handing-over server saw, left in the home for its successor. */
-const HandedOverPaths = Schema.fromJsonString(Schema.Struct({ paths: Schema.Array(Schema.String) }))
+/**
+ * What a handing-over server leaves in the home for its successor, which removes it once read: when it stopped checking
+ * types, every core file then, and the packages saved whose types it had not checked yet.
+ */
+const HandedOver = Schema.fromJsonString(
+  Schema.Struct({
+    since: Schema.Number,
+    paths: Schema.Array(Schema.String),
+    types: Schema.Array(Schema.Struct({ root: Schema.String, name: Schema.String })),
+  }),
+)
 
 export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
   Effect.gen(function* () {
@@ -426,10 +437,12 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       const verdict = yield* memoryVerdict
       if (Option.isNone(verdict)) return
       yield* Ref.set(memoryHandedOver, true)
+      yield* leaveRecord({ since: yield* Clock.currentTimeMillis, paths: yield* listCore })
       yield* options.report(`hot: ${verdict.value}; handing it over to a fresh one on the same code`)
       const outcome = yield* Effect.result(options.onCoreEdit('the memory bound'))
       if (outcome._tag === 'Success') return yield* options.report(`hot: ${outcome.success}`)
       yield* Ref.set(memoryHandedOver, false)
+      yield* servesOn
       yield* options.report(`hot: the server was not handed over (${outcome.failure.message}); it keeps serving the code it booted with`)
     })
 
@@ -590,21 +603,49 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       )
     const cores = yield* coreSources(packages)
     const typecheck = yield* startHotTypecheck({ root: cores.root, report: options.report, reportHealth: options.reportHealth })
+    /** The package a type check's health entry names, while the checkout still has it. */
+    const packageNamed = (name: string) =>
+      Effect.gen(function* () {
+        const hot = packages.find(each => each.name === name)
+        const found: TypecheckedPackage = { name, root: hot?.root ?? path.resolve(cores.root, name) }
+        const present = yield* fs.exists(path.join(found.root, 'package.json')).pipe(Effect.orElseSucceed(() => false))
+
+        return Option.liftPredicate(found, () => present)
+      })
+    // What an earlier server left open. Its type errors are checked again; a package's kept-out edit is over, because this
+    // server read the files as they are now when it booted.
+    const inherited = new Set<string>()
+    yield* Effect.forEach(
+      options.openHealth === undefined ? [] : yield* options.openHealth,
+      ({ source, problem }) =>
+        Effect.gen(function* () {
+          const named = source.startsWith(typesSourcePrefix) ? yield* packageNamed(source.slice(typesSourcePrefix.length)) : Option.none<TypecheckedPackage>()
+          // One problem per package, the newest: an older one is no longer what a check would answer.
+          if (Option.isNone(named) || inherited.has(source))
+            return yield* options.reportHealth({ source, problem, hint: 'A server started since on the files as they are now.', status: 'recovered' })
+          inherited.add(source)
+          yield* typecheck.inherit({ package: named.value, problem })
+        }),
+      { discard: true },
+    )
     /** Serves the saves heard, or keeps them while an update holds: asked within the turn, so `hold` never misses a reload about to start. */
     const serveUnlessHeld = (batch: ReadonlyArray<Save>) =>
       serving(
         Effect.flatMap(gateHeld, held =>
           held
             ? Ref.update(heldSaves, saves => [...saves, ...batch]).pipe(Effect.as([]))
-            : typecheck([...new Set(batch.map(event => event.hot))]).pipe(Effect.andThen(serveSaves(batch))),
+            : typecheck.queue([...new Set(batch.map(event => event.hot))]).pipe(Effect.andThen(serveSaves(batch))),
         ),
       )
+    /** The web UI's own sources: the CLI's watch child rebuilds them (`apps/cli/src/hot-web.ts`), and their types are checked here. */
+    const webSources = path.join(cores.root, 'apps', 'web', 'src')
+    const hasWebSources = yield* fs.exists(webSources).pipe(Effect.orElseSucceed(() => false))
     // Every watcher is installed before this returns, so a save made once the server answers is never missed.
     const ready = yield* Deferred.make<void>()
     let installed = 0
     const onReady = () => {
       installed += 1
-      if (installed === packages.length + cores.watched.length) Deferred.doneUnsafe(ready, Effect.void)
+      if (installed === packages.length + cores.watched.length + (hasWebSources ? 1 : 0)) Deferred.doneUnsafe(ready, Effect.void)
     }
     /** Every core file there is now. */
     const listCore = Effect.map(
@@ -616,27 +657,48 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       ),
       lists => lists.flat(),
     )
-    /** Where a handing-over server leaves the core files it saw, for its successor to compare against (`HandedOverPaths`). */
-    const handedOverPaths = path.join(options.cacheDir, 'core-paths.json')
+    const handedOverFile = path.join(options.cacheDir, 'handed-over.json')
     /** Set once a core edit handed the server over: this process drains now, and its successor watches the next save. */
     const handedOver = yield* Ref.make(false)
     /** What the last handover started from: when, and every core file then. */
     const baseline = yield* Ref.make<Baseline | undefined>(undefined)
+    /** Stops checking types and leaves the successor what it needs to take over (`HandedOver`). */
+    const leaveRecord = (from: { readonly since: number; readonly paths: ReadonlyArray<string> }) =>
+      typecheck.pause.pipe(
+        Effect.andThen(typecheck.unfinished),
+        Effect.flatMap(types =>
+          fs
+            .makeDirectory(options.cacheDir, { recursive: true })
+            .pipe(Effect.andThen(fs.writeFileString(handedOverFile, Schema.encodeSync(HandedOver)({ ...from, types })))),
+        ),
+        Effect.ignore,
+      )
+    /** This server serves on: what it left is void, and it checks types again. Not while its other reason to hand over still runs. */
+    const servesOn = Effect.gen(function* () {
+      if ((yield* Ref.get(handedOver)) || (yield* Ref.get(memoryHandedOver))) return
+      yield* fs.remove(handedOverFile, { force: true }).pipe(Effect.ignore)
+      yield* typecheck.resume
+    })
     const handOver = (files: ReadonlyArray<string>) =>
       Effect.gen(function* () {
-        yield* Effect.forEach(files, each => typecheckSavedFile({ root: cores.root, file: path.resolve(cores.root, each), typecheck }), { discard: true })
+        const queueTypes = Effect.forEach(files, each => typecheckSavedFile({ root: cores.root, file: path.resolve(cores.root, each), typecheck }), {
+          discard: true,
+        })
         const [file = ''] = files
         if (options.onCoreEdit === undefined) {
+          yield* queueTypes
           yield* options.report(`hot: ${file} is core code; it applies after notre serve --restart`)
           return yield* reportChange({ kind: 'core', what: 'Core', file: files.join(', ') || null, result: 'restart-needed', detail: null })
         }
-        if (yield* Ref.getAndSet(handedOver, true)) return
+        const already = yield* Ref.getAndSet(handedOver, true)
+        // Paused first: this save's check is the successor's, and one started here would only make that one wait.
+        if (!already) yield* typecheck.pause
+        yield* queueTypes
+        if (already) return
         const since = yield* Clock.currentTimeMillis
         const paths = yield* listCore
         yield* Ref.set(baseline, { since, paths })
-        yield* fs
-          .makeDirectory(options.cacheDir, { recursive: true })
-          .pipe(Effect.andThen(fs.writeFileString(handedOverPaths, Schema.encodeSync(HandedOverPaths)({ paths }))), Effect.ignore)
+        yield* leaveRecord({ since, paths })
         yield* options.report(`hot: ${file} is core code; handing this server over to one on the new code`)
         const outcome = yield* Effect.result(options.onCoreEdit(file))
         if (outcome._tag === 'Success') {
@@ -644,24 +706,24 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           return yield* reportChange({ kind: 'core', what: 'Core', file: files.join(', ') || null, result: 'handed-over', detail: outcome.success })
         }
         yield* Ref.set(handedOver, false)
+        yield* servesOn
         yield* options.report(`hot: the server was not handed over (${outcome.failure.message}); it keeps serving the code it booted with`)
         yield* reportChange({ kind: 'core', what: 'Core', file: files.join(', ') || null, result: 'failed', detail: outcome.failure.message })
       })
     /**
-     * The first core file changed since `from`: one of its paths gone, or one saved at or after its time. A save a
+     * Every core file changed since `from`: its paths that are gone, and those saved at or after its time. A save a
      * handing-over server ignored and its successor was not yet watching (or a successor that died never served) is still
      * served, by one more takeover.
      */
     const changedSince = Effect.fn('hot core changes')(function* (from: Baseline) {
       const listed = yield* listCore
       const present = new Set(listed)
-      const gone = from.paths?.find(file => !present.has(file))
-      if (gone !== undefined) return Option.some(gone)
+      const gone = from.paths?.filter(file => !present.has(file)) ?? []
 
-      return Option.fromNullishOr((yield* savedSince(listed, from.since))[0])
+      return [...gone, ...(yield* savedSince(listed, from.since))]
     })
     const replay = (from: Baseline) =>
-      changedSince(from).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: file => handOver([path.relative(cores.root, file)]) })))
+      Effect.flatMap(changedSince(from), files => (files.length === 0 ? Effect.void : handOver(files.map(file => path.relative(cores.root, file)))))
     // A successor that died (or was rolled back) leaves this server serving: it watches core saves again, serves the ones it
     // ignored meanwhile, and its memory bound holds again (the next reload past it hands over once more).
     if (options.servingAgain !== undefined)
@@ -671,6 +733,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
             const from = yield* Ref.get(baseline)
             yield* Ref.set(handedOver, false)
             yield* Ref.set(memoryHandedOver, false)
+            yield* servesOn
             yield* options.report('hot: the next server did not take over; this one serves on and hands over on the next core save')
             if (from !== undefined) yield* replay(from)
           }),
@@ -723,6 +786,11 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       ),
       Effect.forkScoped,
     )
+    if (hasWebSources)
+      yield* watchHotTypecheck({ root: cores.root, directory: webSources, typecheck, onReady }).pipe(
+        Effect.catch(error => Effect.andThen(Effect.sync(onReady), options.report(`hot: apps/web/src type checks stopped (${error.message})`))),
+        Effect.forkScoped,
+      )
     yield* Deferred.await(ready).pipe(Effect.timeoutOption('30 seconds'))
     if (options.gate !== undefined) yield* options.gate.watch({ directories: packages.map(hot => hot.source), sourceFiles: true })
     yield* options.report(`hot: watching the sources of ${packages.length} built-in plugin packages and ${cores.watched.length} core places`)
@@ -731,13 +799,20 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     // over once more (that server imports every built-in afresh); a built-in saved after this one imported it reloads here.
     const since = options.hotSince
     if (since !== undefined) {
-      const left = yield* fs.readFileString(handedOverPaths).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(HandedOverPaths)),
-        Effect.map(record => record.paths),
-        Effect.option,
-      )
+      const left = Option.getOrUndefined(yield* fs.readFileString(handedOverFile).pipe(Effect.flatMap(Schema.decodeUnknownEffect(HandedOver)), Effect.option))
+      // Read once: a later takeover that leaves none (`notre serve --restart`) must not find this one's.
+      yield* fs.remove(handedOverFile, { force: true }).pipe(Effect.ignore)
       yield* Effect.gen(function* () {
-        yield* replay({ since, paths: Option.getOrUndefined(left) })
+        // The types the server before this one left unchecked, and those of the saves it heard after it stopped checking.
+        const typesSince = left?.since ?? since
+        const webFiles = yield* fs.readDirectory(webSources, { recursive: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+        const webSaves = yield* savedSince(
+          webFiles.filter(isHotSourceFile).map(name => path.join(webSources, name)),
+          typesSince,
+        )
+        yield* typecheck.queue([...(left?.types ?? []), ...(yield* builtinsSavedSince(typesSince)).map(each => each.hot)])
+        yield* Effect.forEach(webSaves.slice(0, 1), file => typecheckSavedFile({ root: cores.root, file, typecheck }), { discard: true })
+        yield* replay({ since, paths: left?.paths })
         if (yield* Ref.get(handedOver)) return
         yield* Effect.flatMap(builtinsSavedSince(since), serveUnlessHeld)
       }).pipe(Effect.forkScoped)

@@ -94,6 +94,24 @@ export const healthDismiss = defineOperation({
   error: HealthStoreError,
 })
 
+/**
+ * The failures of the sources `isSource` picks that nothing has answered, newest first: what a reporter that keeps its open
+ * problems in memory reads when it starts, so an entry an earlier process left can still be answered. Never fails: empty
+ * without a kernel in context or without the health plugin.
+ */
+export const openHealth = (isSource: (source: string) => boolean): Effect.Effect<ReadonlyArray<{ readonly source: string; readonly problem: string }>> =>
+  Effect.gen(function* () {
+    const kernel = yield* Effect.serviceOption(Kernel)
+    if (Option.isNone(kernel)) return []
+    const { entries } = yield* kernel.value.invoke(healthList, { limit: 1_000 })
+
+    return entries.filter(entry => isSource(entry.source))
+  }).pipe(
+    Effect.catchCause(cause =>
+      Cause.hasInterruptsOnly(cause) ? Effect.succeed([]) : Effect.as(Effect.logDebug('health.list is unavailable; no open failure is taken over', cause), []),
+    ),
+  )
+
 const cut = (text: string) => (text.length > 500 ? `${text.slice(0, 497)}...` : text)
 
 const TaggedFailure = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })

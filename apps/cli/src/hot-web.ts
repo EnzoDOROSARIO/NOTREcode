@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
-import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { startHotTypecheck, watchHotTypecheck } from '@notrecode/runtime/hot-typecheck'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { openHealth } from '@notrecode/runtime-contracts/health'
 import type { HotUpdatePatch } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -48,13 +48,11 @@ export const watchHotWeb = (options: {
     if (!(yield* fs.exists(script))) return yield* options.report('hot: this build has no web UI sources; web edits need a new build and notre serve --restart')
     const override = yield* Config.option(Config.String('NOTRECODE_WEB_DIST'))
     const outDir = Option.isSome(override) ? override.value : yield* path.fromFileUrl(new URL('../../web/dist', import.meta.url))
-    // Web sources are outside the runtime's built-in watch (`hot-plugins.ts`); the CLI checks and rebuilds them on saves.
+    // The runtime checks the types of these saves (`hot-plugins.ts`); this watcher rebuilds them.
     const root = path.resolve(path.dirname(script), '..', '..', '..')
     const webSources = path.join(root, 'apps', 'web', 'src')
     if (yield* fs.exists(webSources)) yield* options.cover({ directories: [webSources], sourceFiles: false })
     yield* options.report(`hot: rebuilding the web UI into ${outDir} on every save`)
-    /** The failure `notre health list` shows now, answered by the next build that completes. */
-    let failing: string | undefined
     // By id: the health plugin may be off, and the CLI imports no plugin's runtime (a missing one is only not recorded).
     const health = (input: {
       readonly source: string
@@ -63,12 +61,17 @@ export const watchHotWeb = (options: {
       readonly error?: string
       readonly status?: 'recovered'
     }) => options.kernel.invokeEncoded('health.report', input).pipe(Effect.ignore)
-    const typecheck = yield* startHotTypecheck({ root, report: options.report, reportHealth: health })
-    if (yield* fs.exists(webSources))
-      yield* watchHotTypecheck({ root, directory: webSources, typecheck }).pipe(
-        Effect.catch(error => options.report(`hot: apps/web/src type checks stopped (${error.message})`)),
-        Effect.forkScoped,
-      )
+    // An earlier server's failure is this one's to answer: its watch child builds the same files afresh when it starts.
+    const [inherited, ...older] = yield* openHealth(source => source === 'hot:web build').pipe(Effect.provideService(Kernel, options.kernel))
+    /** The failure `notre health list` shows now, answered by the next build that completes. */
+    let failing = inherited?.problem
+    yield* Effect.forEach(
+      older,
+      entry => health({ source: entry.source, problem: entry.problem, hint: 'A later build failed differently.', status: 'recovered' }),
+      {
+        discard: true,
+      },
+    )
     /** The file a build error names at the start of its line, when it names one. */
     const errorFileOf = (text: string): string | null => {
       const file = (text.split(' ')[0] ?? '').replace(/:\d+:\d+$/u, '')

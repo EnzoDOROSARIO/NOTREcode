@@ -24,7 +24,7 @@ import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ObserverFailureHandler } from '@notrecode/kernel/plan'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { reportHealth } from '@notrecode/runtime-contracts/health'
+import { openHealth, reportHealth } from '@notrecode/runtime-contracts/health'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { RelayPeerApp } from '@notrecode/relay/config'
@@ -1046,6 +1046,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             cacheDir: path.join(paths.home, 'cache', 'hot'),
             report: line => Effect.logWarning(line),
             reportHealth,
+            // The web build's entry (`hot:web build`) is its own watcher's to answer (`apps/cli/src/hot-web.ts`).
+            openHealth: openHealth(source => source.startsWith('hot:') && source !== 'hot:web build'),
             gate: hotGate,
             // A core edit runs the takeover `notre serve --restart` runs: make-before-break, rolled back if the successor dies.
             onCoreEdit:

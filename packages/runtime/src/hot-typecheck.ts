@@ -28,8 +28,23 @@ export interface TypecheckedPackage {
   readonly name: string
 }
 
-/** Queues packages for the one checker fiber this server runs. */
-type HotTypecheck = (packages: ReadonlyArray<TypecheckedPackage>) => Effect.Effect<void>
+/** The one checker a server runs. */
+export interface HotTypecheck {
+  /** Queues the packages a save touched. */
+  readonly queue: (packages: ReadonlyArray<TypecheckedPackage>) => Effect.Effect<void>
+  /** Takes over a problem an earlier server reported (`problem` as its health entry has it) and queues its package, so a clean check answers it. */
+  readonly inherit: (open: { readonly package: TypecheckedPackage; readonly problem: string }) => Effect.Effect<void>
+  /** The packages whose latest save has no result yet. */
+  readonly unfinished: Effect.Effect<ReadonlyArray<TypecheckedPackage>>
+  /** Starts no check and reports none until `resume`: this server is handing over, and the next one checks `unfinished`. */
+  readonly pause: Effect.Effect<void>
+  /** Checks again, first what is `unfinished`: the next server did not take over. */
+  readonly resume: Effect.Effect<void>
+}
+
+/** The health source a package's type errors are kept under. */
+export const typesSource = (name: string) => `${typesSourcePrefix}${name}`
+export const typesSourcePrefix = 'hot:types '
 
 /** A workspace package root is `<area>/<name>`: the first two segments of a file's checkout path. */
 const packageAreas = new Set(['apps', 'packages', 'plugins'])
@@ -54,18 +69,18 @@ const typecheckedPackageOf = Effect.fn('hot typecheck package of')(function* (in
 export const typecheckSavedFile = Effect.fn('hot typecheck saved file')(function* (input: {
   readonly root: string
   readonly file: string
-  readonly typecheck: HotTypecheck
+  readonly typecheck: Pick<HotTypecheck, 'queue'>
 }) {
   const packageToCheck = yield* typecheckedPackageOf({ root: input.root, file: input.file })
   if (packageToCheck === undefined) return
-  yield* input.typecheck([packageToCheck])
+  yield* input.typecheck.queue([packageToCheck])
 })
 
 /** Watches one source directory and queues the package of every save under it. */
 export const watchHotTypecheck = Effect.fn('hot typecheck watch')(function* (options: {
   readonly root: string
   readonly directory: string
-  readonly typecheck: HotTypecheck
+  readonly typecheck: Pick<HotTypecheck, 'queue'>
   readonly onReady?: (() => void) | undefined
 }) {
   const path = yield* Path.Path
@@ -89,14 +104,18 @@ const parseDiagnostic = (line: string) => {
 }
 
 /**
- * Starts the checker in the current scope; the answer queues the packages a save touched. One check runs at a time and
- * the packages saved meanwhile make the next one: an interrupted tsrs would leave its incremental state half written.
+ * Starts the checker in the current scope. One check runs at a time and the packages saved meanwhile make the next one:
+ * an interrupted tsrs would leave its incremental state half written, so a pause lets a running check end and drops what
+ * it says.
  */
 export const startHotTypecheck = Effect.fn('hot typecheck start')(function* (options: HotTypecheckOptions) {
   const path = yield* Path.Path
   const host = yield* Host
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const saved = yield* Queue.unbounded<TypecheckedPackage>()
+  /** By root. Each queueing puts a new object, so a check ends only the entries it started with, not a save made meanwhile. */
+  const unfinished = yield* Ref.make<ReadonlyMap<string, TypecheckedPackage>>(new Map())
+  const paused = yield* Ref.make(false)
+  const wake = yield* Queue.unbounded<void>()
   /** Each package's open problem, by its health source. */
   const failing = yield* Ref.make(new Map<string, string>())
 
@@ -113,6 +132,7 @@ export const startHotTypecheck = Effect.fn('hot typecheck start')(function* (opt
         concurrency: 2,
       })
       const code = yield* handle.exitCode
+      if (yield* Ref.get(paused)) return
       const diagnostics = `${stdout}\n${stderr}`.split('\n').flatMap(parseDiagnostic)
       if (code !== 0 && diagnostics.length === 0) {
         yield* options.report(`hot: the type check of ${relativeRoots.join(', ')} did not run (exit ${code}): ${`${stderr}${stdout}`.trim().slice(-300)}`)
@@ -122,7 +142,7 @@ export const startHotTypecheck = Effect.fn('hot typecheck start')(function* (opt
         packages,
         each =>
           Effect.gen(function* () {
-            const source = `hot:types ${each.name}`
+            const source = typesSource(each.name)
             const own = diagnostics.filter(diagnostic => path.join(options.root, diagnostic.file).startsWith(`${each.root}${path.sep}`))
             const previous = (yield* Ref.get(failing)).get(source)
             const [first] = own
@@ -152,10 +172,25 @@ export const startHotTypecheck = Effect.fn('hot typecheck start')(function* (opt
 
   yield* Effect.gen(function* () {
     while (true) {
-      const packages = [...new Map((yield* Queue.takeAll(saved)).map(each => [each.root, each])).values()]
+      yield* Queue.takeAll(wake)
+      const packages = [...(yield* Ref.get(unfinished)).values()]
+      if (packages.length === 0 || (yield* Ref.get(paused))) continue
       yield* run(packages).pipe(Effect.catchCause(cause => options.report(`hot: the type check could not run: ${String(cause)}`)))
+      // Paused meanwhile: the result was dropped, so its packages stay for `resume` or for the next server.
+      if (yield* Ref.get(paused)) continue
+      yield* Ref.update(unfinished, all => new Map([...all].filter(([, each]) => !packages.includes(each))))
     }
   }).pipe(Effect.forkScoped)
 
-  return ((packages: ReadonlyArray<TypecheckedPackage>) => Effect.sync(() => void Queue.offerAllUnsafe(saved, packages))) satisfies HotTypecheck
+  const wakeUp = Effect.sync(() => void Queue.offerUnsafe(wake, undefined))
+  const queue: HotTypecheck['queue'] = packages =>
+    Ref.update(unfinished, all => new Map([...all, ...packages.map(({ root, name }) => [root, { root, name }] as const)])).pipe(Effect.andThen(wakeUp))
+
+  return {
+    queue,
+    inherit: open => Ref.update(failing, all => new Map(all).set(typesSource(open.package.name), open.problem)).pipe(Effect.andThen(queue([open.package]))),
+    unfinished: Effect.map(Ref.get(unfinished), all => [...all.values()]),
+    pause: Ref.set(paused, true),
+    resume: Ref.set(paused, false).pipe(Effect.andThen(wakeUp)),
+  } satisfies HotTypecheck
 })
