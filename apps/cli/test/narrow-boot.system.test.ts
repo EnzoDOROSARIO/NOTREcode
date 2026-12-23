@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { cliBundle } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -78,6 +79,15 @@ describe('narrowed query boot from the bundle', () => {
           // A write boots its plan like a read: participants plays no part in `threads.create`.
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
           assert.isFalse(created.chunks.has(participants), 'threads new booted the participants built-in')
+
+          // The session archive reads threads by id, outside any plan: a boot narrowed to `sessions` answered "no sessions
+          // matched" for this very thread, and stopped an import after it began.
+          yield* writeFixtureHome(home)
+          const archive = (args: ReadonlyArray<string>) => notre(['sessions', ...args], { HOME: home })
+          assert.match((yield* archive(['search', 'narrowed boot'])).stdout, /^notrecode:\S+\t.*\tNarrowed boot$/m)
+          yield* archive(['enable', 'codex'])
+          yield* archive(['index', '--source', 'codex'])
+          assert.match((yield* archive(['import', 'codex:codex-1'])).stdout, /^imported codex:codex-1 as thread \S+: /m)
 
           yield* notre(['ops', 'exposed', '--refresh'])
           const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')

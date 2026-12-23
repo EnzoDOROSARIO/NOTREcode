@@ -95,7 +95,8 @@ describe('the boot set a hand-written command derives', () => {
           // On the 2026-12-21 side servers the narrowed boot held one plugin and lost what it calls by id: `notre inbox
           // email set-address` stopped on "config.set is not registered" (M51), the bundled test mail never printed the
           // router's answer, and the owner's `notre multiplayer exposure` came back empty with every source "not loaded"
-          // (M56). Each contract declares `callsOthersById`, so its manifest row records no boot set at all.
+          // (M56). `notre sessions search` said "no sessions matched" for a thread that existed (2026-12-23). Each contract
+          // declares `callsOthersById`, so its manifest row records no boot set at all.
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
@@ -112,6 +113,12 @@ describe('the boot set a hand-written command derives', () => {
             'multiplayer.revokeAll',
             'multiplayer.status',
             'multiplayer.summary',
+            'sessions.import',
+            'sessions.index',
+            'sessions.search',
+            'sessions.settings.preview',
+            'sessions.show',
+            'sessions.sources',
           ]
           for (const operation of callers) {
             const row = written.find(each => each.operation === operation)
