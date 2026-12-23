@@ -1,15 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { invokeOperation } from '@notrecode/kernel-test/child'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { paletteRow, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Discover, on the real app: reached from the palette, its list read from the installation's own `plugins.list`, its
  * one switch writing through `plugins.disable`/`plugins.enable`, and the catalog it does not carry said out loud rather
  * than filled with invented prose. The refusal a switch answers with is a real one: switching off a built-in that other
- * loaded plugins require, where the operation names the dependents. Desktop 1280 and phone 390; screenshots with
- * `NOTRECODE_SCREENSHOTS=1`.
+ * loaded plugins require, where the operation names the dependents. Desktop 1280 and phone 390, whose
+ * boxes and the card's own press `menu-boxes` checks; screenshots with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -17,32 +18,10 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-
-/** The installation's own plugin list, as `plugins.list` answers it over the app's door. */
+/** The installation's own plugin list, as `plugins.list` answers it. */
 const Listed = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, missing: Schema.Array(Schema.Struct({ id: Schema.String })) }))
-const asked = Schema.Struct({ server: Schema.String, token: Schema.String })
 
-/** The page's own door: the transport URL and token the dev entry injected. */
-const door = (page: Page) =>
-  Effect.gen(function* () {
-    const askedFor = yield* Effect.promise(async () => ({
-      server: await page.locator('meta[name="notrecode-server"]').getAttribute('content'),
-      token: await page.locator('meta[name="notrecode-token"]').getAttribute('content'),
-    }))
-    const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
-
-    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
-  })
-
-/** Opens the palette by keyboard and runs the row this panel's label names. */
-const openDiscover = (page: Page) =>
-  Effect.gen(function* () {
-    yield* pressKey(page, `${modKey}+k`)
-    yield* seeVisible(page, '#palette-input')
-    yield* fill(page, '#palette-input', 'Open Discover')
-    yield* Effect.promise(() => page.locator('#palette-list [role="option"]', { hasText: 'Open Discover' }).first().click())
-  })
+const openDiscover = (page: Page) => paletteRow({ page, query: 'Open Discover', value: 'action:panel.open:discover' })
 
 /** A DOM signal, bounded: a view that never shows it names the selector instead of spending the test's deadline. */
 const seeWithin = (page: Page, selector: string, text: string) =>
@@ -59,12 +38,11 @@ describe('web: Discover', () => {
       'opens from the palette, switches a built-in off and back on, and shows the refusal a dependent plugin gives',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `discover-${viewport.name}-${name}.png`)
-            const call = yield* door(page)
-            const plugins = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(yield* call('plugins.list', {}))
+            const plugins = yield* Schema.decodeUnknownEffect(Listed)(yield* invoke('plugins.list', {}))
             // The shell's own core stays on: this proves the switch on a capability the pages around it do not run on.
             const core = new Set([
               'config',
@@ -96,33 +74,13 @@ describe('web: Discover', () => {
             // The build carries the marketplace catalog (plugins.catalog): the list draws with no docs build first.
             yield* seeVisible(page, '#discover-plugins')
             yield* seeVisible(page, `#discover-plugins li[data-plugin="${switched.id}"]`)
-            // Nothing sticks out of a 390 px window, and the page's own scroll is vertical only.
-            const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
-            assert.isAtMost(overflow, 0, `the Discover panel does not scroll sideways (${overflow} px over)`)
             // The cards lead with their screenshots, read as the grid draws.
             yield* seeVisible(page, '#discover-plugins [data-thumb] img >> nth=0')
             yield* shoot('01-list')
             // Card size (owner r69): this panel's own URL state, under its panel id, so a second Discover keeps its own.
-            // A pane with room shows the display options inline right of the search; a narrow pane folds them into
-            // Linear's Display menu (and on a phone the filters too).
+            // A narrow pane folds the display options behind the Display button; `menu-boxes` checks which one is drawn.
             const narrow = viewport.name !== 'desktop'
-            if (!narrow) {
-              const search = yield* Effect.promise(() => page.locator('#discover-search').boundingBox())
-              const inline = yield* Effect.promise(() => page.locator('#discover-display').boundingBox())
-              assert.isNotNull(search, 'the search field is drawn')
-              assert.isNotNull(inline, 'the display options are drawn inline')
-              if (search === null || inline === null) return
-              assert.isTrue(
-                yield* Effect.promise(() => page.locator('#discover-display-toggle').isHidden()),
-                'wide panes show the display options inline, not behind a Display button',
-              )
-              assert.isAtLeast(inline.x, search.x + search.width - 1, 'the display options sit right of the search')
-              assert.isAtMost(Math.abs(inline.y - search.y), 16, 'the display options sit on the search row')
-            } else {
-              assert.isTrue(yield* Effect.promise(() => page.locator('#discover-display-toggle').isVisible()), 'a narrow pane keeps the Display button')
-              assert.isTrue(yield* Effect.promise(() => page.locator('#discover-display').isHidden()), 'a narrow pane keeps the options folded')
-              yield* click(page, '#discover-display-toggle')
-            }
+            if (narrow) yield* click(page, '#discover-display-toggle')
             yield* click(page, '#discover-display [data-discover-size="large"]')
             yield* seeVisible(page, '#discover-plugins ul[data-size="large"]')
             const sized = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
@@ -131,17 +89,10 @@ describe('web: Discover', () => {
             yield* seeVisible(page, '#discover-plugins ul[data-size="medium"]')
             if (narrow) {
               yield* pressKey(page, 'Escape')
-              yield* Effect.promise(() => page.locator('#discover-display').waitFor({ state: 'hidden', timeout: 5_000 }))
+              yield* seeVisible(page, '#discover-display-toggle[aria-expanded="false"]')
             }
 
-            // The whole card opens the plugin's page (owner round 34 item 7): a press on its pitch, away from the title.
-            // A pointer press where a person would make it: the title's hit area lies over the pitch, so this is not the pitch's own click.
-            const pitchText = page.locator(`#discover-plugins li[data-plugin="${switched.id}"] p`).first()
-            yield* Effect.promise(() => pitchText.scrollIntoViewIfNeeded())
-            const pitch = yield* Effect.promise(() => pitchText.boundingBox())
-            assert.isNotNull(pitch, 'the card shows its pitch')
-            if (pitch === null) return
-            yield* Effect.promise(() => page.mouse.click(pitch.x + pitch.width / 2, pitch.y + pitch.height / 2))
+            yield* click(page, `#discover-open-${switched.id}`)
             yield* seeVisible(page, '#discover-detail')
             // Back sits on the title row (owner round 38 item 7), and every screenshot of the strip answers: none stays waiting.
             yield* seeVisible(page, '[data-panel-header] #discover-back')
@@ -213,7 +164,7 @@ describe('web: Discover', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      120_000,
+      liveTimeout,
     )
   })
 })

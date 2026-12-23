@@ -1,20 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { invokeOperation } from '@notrecode/kernel-test/child'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
+import { Effect, Layer, Option, Ref, Schema } from 'effect'
 import * as SecureRandom from 'effect/crypto/SecureRandom'
 import * as Signature from 'effect/crypto/Signature'
+import { Base64 } from 'effect/encoding'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { paletteRow, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Discover with the public plugin catalog (marketplace-plan D7, D12), on the real app: the installation points
  * `plugin-manager`'s `catalog.sources` at a static `notrecode.catalog.json` served on a local port, and Discover lists its releases next
  * to the built-ins with the signature verdict on each card (Verified, Unsigned, Signature mismatch), the Not installed
- * segment, and a release page whose screenshot the server fetched. Desktop 1280 and phone 390; screenshots with
- * `NOTRECODE_SCREENSHOTS=1`.
+ * segment, and a release page whose screenshot the server fetched. Desktop 1280 and phone 390, whose widths `menu-boxes`
+ * checks; screenshots with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -22,28 +24,20 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+const openDiscover = (page: Page) => paletteRow({ page, query: 'Open Discover', value: 'action:panel.open:discover' })
 
-/** Opens the palette by keyboard and runs the row this panel's label names. */
-const openDiscover = (page: Page) =>
+/** The filter boxes on screen: in the column, or on a phone in the sheet behind the toolbar's Filters button. */
+const boxes = (viewport: Viewport) => (viewport.touch === true ? '[data-part="discover-sheet"]' : '[data-part="discover-filters"]')
+
+const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
+
+/** Checks or clears one box, opening and applying the sheet around it on a phone. */
+const pick = (page: Page, viewport: Viewport, option: string) =>
   Effect.gen(function* () {
-    yield* pressKey(page, `${modKey}+k`)
-    yield* seeVisible(page, '#palette-input')
-    yield* fill(page, '#palette-input', 'Open Discover')
-    yield* Effect.promise(() => page.locator('#palette-list [role="option"]', { hasText: 'Open Discover' }).first().click())
-  })
-
-const asked = Schema.Struct({ server: Schema.String, token: Schema.String })
-
-const door = (page: Page) =>
-  Effect.gen(function* () {
-    const askedFor = yield* Effect.promise(async () => ({
-      server: await page.locator('meta[name="notrecode-server"]').getAttribute('content'),
-      token: await page.locator('meta[name="notrecode-token"]').getAttribute('content'),
-    }))
-    const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
-
-    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
+    const phone = viewport.touch === true
+    if (phone) yield* click(page, '#discover-filters-toggle')
+    yield* click(page, `${boxes(viewport)} ${option}`)
+    if (phone) yield* click(page, '[data-part="discover-sheet-apply"]')
   })
 
 const payload = (release: { readonly id: string; readonly version: string; readonly source: string; readonly integrity: string }) => ({
@@ -53,13 +47,14 @@ const payload = (release: { readonly id: string; readonly version: string; reado
   integrity: release.integrity,
 })
 
+/** The publisher's screenshot: a PNG of one pixel. */
+const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
 /** The index a publisher would commit: one signed release with a screenshot, one forged, one unsigned and recommended. */
 const indexHost = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const keys = yield* KeyIdentities
   const publisher = yield* keys.generate
-  const shot = yield* fs.readFile(path.resolve(import.meta.dirname, '..', 'artifacts', 'backlog-desktop-01-board.png'))
+  const shot = yield* Effect.fromResult(Base64.decode(pixel))
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   const url = HttpServer.formatAddress(server.address)
   const linear = { id: 'linear-sync', version: '1.2.0', source: 'npm:notrecode-linear-sync@1.2.0', integrity: 'sha512-Zm9v' }
@@ -123,28 +118,18 @@ describe('web: Discover with the public catalog', () => {
       () =>
         Effect.gen(function* () {
           const index = yield* indexHost
-          const { paths, open, pageErrors } = yield* openSession('[]')
-          let configured = false
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession('[]')
+          yield* invoke('plugins.configure', { id: 'plugin-manager', config: { catalog: { sources: [{ url: index.url }] } } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `discover-index-${viewport.name}-${name}.png`)
-            if (!configured) {
-              const call = yield* door(page)
-              yield* call('plugins.configure', { id: 'plugin-manager', config: { catalog: { sources: [{ url: index.url }] } } })
-              configured = true
-            }
             yield* openDiscover(page)
             yield* seeVisible(page, '#discover-plugins', 15_000)
             yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"] [data-signature="verified"]')
             yield* seeVisible(page, '#discover-plugins li[data-plugin="jira-bridge"] [data-signature="mismatch"]')
             yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"] [data-signature="unsigned"]')
-            const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
-            assert.isAtMost(overflow, 0, `Discover does not scroll sideways (${overflow} px over)`)
 
-            // The boxes sit in the column, or behind the toolbar's Filters button on a phone.
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
-            yield* Effect.promise(() => page.locator('[data-filter-option="available"]:visible').first().click())
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
+            yield* pick(page, viewport, '[data-filter-option="available"]')
             // linear-sync was already listed before the click, so only the URL tells the filter has been applied.
             yield* Effect.promise(() => page.waitForURL(url => url.href.includes('states=available'), { timeout: 10_000 }))
             yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"]')
@@ -159,7 +144,7 @@ describe('web: Discover with the public catalog', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
@@ -221,39 +206,29 @@ describe('web: Discover with the public catalog', () => {
               ),
             ),
           )
-          const { paths, open, pageErrors } = yield* openSession('[]')
-          let configured = false
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession('[]')
+          yield* invoke('plugins.configure', {
+            id: 'plugin-manager',
+            config: {
+              catalog: {
+                sources: [
+                  { url: `${base}/team/notrecode.catalog.json`, name: 'team' },
+                  { url: `${base}/community/notrecode.catalog.json`, name: 'community' },
+                ],
+              },
+            },
+          })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `discover-sources-${viewport.name}-${name}.png`)
-            if (!configured) {
-              const call = yield* door(page)
-              yield* call('plugins.configure', {
-                id: 'plugin-manager',
-                config: {
-                  catalog: {
-                    sources: [
-                      { url: `${base}/team/notrecode.catalog.json`, name: 'team' },
-                      { url: `${base}/community/notrecode.catalog.json`, name: 'community' },
-                    ],
-                  },
-                },
-              })
-              configured = true
-            }
             yield* openDiscover(page)
             yield* seeVisible(page, '#discover-plugins', 15_000)
             yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"] [data-plugin-catalog="community"]')
             yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"] [data-plugin-catalog="team"]')
-            const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
-            assert.isAtMost(overflow, 0, `Discover does not scroll sideways (${overflow} px over)`)
             // Not installed: the releases only the catalogs list, each card naming the catalog it comes from.
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
-            yield* Effect.promise(() => page.locator('[data-filter-option="available"]:visible').first().click())
+            yield* pick(page, viewport, '[data-filter-option="available"]')
             // The Registry facet points at one catalog: only the plugins it lists stay, and the URL says so.
-            yield* seeVisible(page, '[data-filter-option="team"]:visible')
-            yield* Effect.promise(() => page.locator('[data-filter-group="registries"]:visible [data-filter-option="team"]').first().click())
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
+            yield* pick(page, viewport, '[data-filter-group="registries"] [data-filter-option="team"]')
             yield* Effect.promise(() =>
               page.waitForURL(url => url.href.includes('registries=team') && url.href.includes('states=available'), { timeout: 10_000 }),
             )
@@ -261,13 +236,11 @@ describe('web: Discover with the public catalog', () => {
             assert.strictEqual(yield* Effect.promise(() => page.locator('#discover-plugins li[data-plugin="sentry-triage"]').count()), 0)
             yield* shoot('01-cards')
             // Clearing the box brings the other catalog's plugin back.
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
-            yield* Effect.promise(() => page.locator('[data-filter-group="registries"]:visible [data-filter-option="team"]').first().click())
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
+            yield* pick(page, viewport, '[data-filter-group="registries"] [data-filter-option="team"]')
             yield* Effect.promise(() => page.waitForURL(url => !url.href.includes('registries='), { timeout: 10_000 }))
             yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"]')
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
-            const catalogs = page.locator('[data-filter-group="catalogs"]:visible').first()
+            const catalogs = page.locator(`${boxes(viewport)} [data-filter-group="catalogs"]`).first()
             if (viewport.touch !== true) {
               // A registry is previewed before it is saved: the count, the new ids, then the press that adds it.
               yield* Effect.promise(() => catalogs.locator('#discover-catalog-url').fill(`${extraBase}/notrecode.catalog.json`))
@@ -275,7 +248,6 @@ describe('web: Discover with the public catalog', () => {
               yield* seeVisible(page, '#discover-source-check', 15_000)
               const preview = yield* Effect.promise(() => page.locator('#discover-source-check').textContent())
               assert.match(preview ?? '', /localhost: 1 plugin · 1 new/u)
-              yield* Effect.promise(() => page.locator('#discover-source-check').scrollIntoViewIfNeeded())
               yield* shoot('02-preview')
               yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add registry' }).click())
               yield* seeVisible(page, '[data-catalog-source="localhost"][data-catalog-state="fresh"]', 15_000)
@@ -289,8 +261,7 @@ describe('web: Discover with the public catalog', () => {
               yield* seeVisible(page, '[data-catalog-source="127.0.0.1"][data-catalog-state="unreachable"]', 15_000)
               yield* seeVisible(page, '#discover-index')
             }
-            yield* seeVisible(page, '[data-catalog-source="team"]:visible')
-            yield* Effect.promise(() => catalogs.scrollIntoViewIfNeeded())
+            yield* Effect.promise(() => catalogs.locator('[data-catalog-source="team"]').waitFor())
             yield* shoot('02-catalogs')
             if (viewport.touch !== true) {
               // One catalog refreshes on its own, and the row says what arrived since the copy it replaced.
@@ -307,7 +278,7 @@ describe('web: Discover with the public catalog', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      180_000,
+      liveTimeout,
     )
   })
 })

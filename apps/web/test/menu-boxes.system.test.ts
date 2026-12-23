@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
+import { HttpServer, HttpServerResponse } from 'effect/http'
 import {
   desktop,
   fill,
@@ -20,13 +22,14 @@ import {
 /**
  * The sizes and places of menus, sheets, a strip's `+` and the goal row, whose content is checked in the test process
  * (`slash-skills`, `inbox-popover`, `route-chip`, `new-thread-start`, `goals`, `tab-strip`, `picker-efforts`, `vcs-follow`,
- * `r51-agents`, `force-stop`, `vcs-thread-folder`, `phone-landing`, `new-thread-start-folder` and the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
+ * `r51-agents`, `force-stop`, `vcs-thread-folder`, `phone-landing`, `new-thread-start-folder`, `sidebar-top`, `discover`,
+ * `discover-index` and the agent toolkit's `panel`): only a real browser lays them out, cuts a line or opens a file picker. One session holds
  * them all. On a desk: the slash menu sits on the composer card, File opens the browser's picker, the inbox opens beside
- * the rail, a cut objective reads whole under the pointer, the graph's repository list opens under its field and the `+`
- * ends its strip. On a phone: the slash menu follows the card, the routes and the Where menu are sheets of 44 px rows, the
+ * the rail, a cut objective reads whole under the pointer, the graph's repository list opens under its field the `+`
+ * ends its strip and the sidebar's head and column keep DSH's widths, open and folded. On a phone: the slash menu follows the card, the routes and the Where menu are sheets of 44 px rows, the
  * goal's actions and the toolkit's tabs are 44 px targets, a tap unfolds the objective and the graph fills the screen. On
  * both, every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, and a running
- * tool leaves the composer's row inside its card.
+ * tool leaves the composer's row inside its card, and Discover fits its pane, where a press on a card's pitch opens it.
  */
 
 const menu = '[role="listbox"][aria-label="Mentions and commands"]'
@@ -211,6 +214,89 @@ const effortsAreWhole = (page: Page, least: number) =>
     }
   })
 
+/** DSH's 60 px rail beside a 320 px column with no edge line; folded, the head's group opens the tab strip's own row. */
+const sidebarKeepsItsWidths = (page: Page) =>
+  Effect.gen(function* () {
+    assert.strictEqual(Math.round((yield* boxOf(page, '[data-wb-rail="left"]')).width), 60, "DSH's 60 px rail")
+    assert.strictEqual(Math.round((yield* boxOf(page, '[data-wb-dock="left"]')).width), 320, 'a 320 px thread column')
+    const fills = yield* Effect.promise(() =>
+      page.evaluate(() =>
+        ['[data-wb-dock-splitter="left"]', '[data-wb-dock="left"]'].map(selector => {
+          const element = document.querySelector(selector)
+          return element === null ? selector : getComputedStyle(element).backgroundColor
+        }),
+      ),
+    )
+    assert.strictEqual(fills[0], fills[1], 'the column has no right edge line: its grip wears the sidebar fill at rest')
+    const open = yield* boxOf(page, '#sidebar-palette')
+    assert.isAtMost(open.x + open.width, 380, 'the group ends at the sidebar’s edge')
+
+    yield* clickOn(page, '#sidebar-toggle')
+    yield* Effect.promise(() => page.locator('[data-wb-dock="left"]').waitFor({ state: 'detached', timeout: 5_000 }))
+    for (const id of ['history-back', 'history-forward', 'sidebar-new-thread', 'sidebar-palette']) yield* seeVisible(page, `#${id}`, 5_000)
+    assert.strictEqual(Math.round((yield* boxOf(page, '[data-wb-dock-top="left"]')).width), 60, 'the folded head is the rail’s cell')
+    const lead = yield* boxOf(page, '[data-sidebar-lead]')
+    const palette = yield* boxOf(page, '#sidebar-palette')
+    const tab = yield* boxOf(page, `${strip} [data-wb-tab]`)
+    assert.isAtMost(Math.abs(lead.y - tab.y), 4, 'the compact group sits on the tab strip’s own row')
+    assert.isAtLeast(tab.x, palette.x + palette.width - 1, 'the first tab starts right after the group')
+    assert.isAtMost(tab.x, 320, 'the tabs take the width the open column used to push them past')
+    yield* clickOn(page, '#sidebar-toggle')
+    yield* seeAttached(page, '[data-wb-dock="left"]')
+  })
+
+/** Discover with a release only a catalog lists: its display options are inline or folded, and a card opens from its pitch. */
+const discoverFitsItsPane = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    // Discover's own wide layout starts at a 960 px pane, which 1280 px less the sidebar does not leave.
+    if (viewport.name !== 'phone') yield* Effect.promise(() => page.setViewportSize({ width: 1600, height: viewport.height }))
+    yield* paletteRow({ page, query: 'Open Discover', value: 'action:panel.open:discover' })
+    const card = '#discover-plugins li[data-plugin="sentry-triage"]'
+    yield* seeVisible(page, `${card} [data-signature="unsigned"]`, 30_000)
+    yield* neverWider(page, 'Discover')
+    if (viewport.name === 'phone') {
+      yield* seeVisible(page, '#discover-display-toggle', 5_000)
+      assert.isTrue(yield* Effect.promise(() => page.locator('#discover-display').isHidden()), 'a narrow pane keeps the options folded')
+      yield* clickOn(page, '#discover-display-toggle')
+      yield* seeVisible(page, '#discover-display', 5_000)
+      yield* press(page, '#discover-display-toggle', 'Escape')
+      yield* Effect.promise(() => page.locator('#discover-display').waitFor({ state: 'hidden', timeout: 5_000 }))
+      yield* clickOn(page, '#discover-filters-toggle')
+      yield* seeVisible(page, '[data-part="discover-sheet"] [data-catalog-source="community"]', 5_000)
+      yield* neverWider(page, 'the filter sheet')
+      yield* clickOn(page, '[data-part="discover-sheet-apply"]')
+    } else {
+      const search = yield* boxOf(page, '#discover-search')
+      const inline = yield* boxOf(page, '#discover-display')
+      assert.isTrue(yield* Effect.promise(() => page.locator('#discover-display-toggle').isHidden()), 'a wide pane has no Display button')
+      assert.isAtLeast(inline.x, search.x + search.width - 1, 'the display options sit right of the search')
+      assert.isAtMost(Math.abs(inline.y - search.y), 16, 'the display options sit on the search row')
+    }
+    // The title's hit area lies over the card: a pointer press on the pitch, away from the title, opens the page.
+    yield* Effect.promise(() => page.locator(`${card} p`).first().scrollIntoViewIfNeeded())
+    const pitch = yield* boxOf(page, `${card} p`)
+    yield* Effect.promise(() => page.mouse.click(pitch.x + pitch.width / 2, pitch.y + pitch.height / 2))
+    yield* seeVisible(page, '#discover-detail', 10_000)
+    yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
+  })
+
+/** A public catalog of one unsigned release. */
+const catalogHost = Effect.gen(function* () {
+  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+  const release = {
+    id: 'sentry-triage',
+    name: 'Sentry triage',
+    description: 'New Sentry issues open a thread.',
+    pitch: 'A new Sentry issue opens a thread with the stack trace attached.',
+    source: 'github:someone/sentry-triage#v0.2.0',
+    version: '0.2.0',
+    tags: ['integrations'],
+  }
+  yield* server.serve(Effect.succeed(HttpServerResponse.text(JSON.stringify({ version: 1, plugins: [release] }), { contentType: 'application/json' })))
+
+  return `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json`
+})
+
 describe('web: the boxes of menus checked in process', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -239,6 +325,7 @@ describe('web: the boxes of menus checked in process', () => {
           )
           const page = yield* open(desktop)
           yield* invoke('projects.add', { path: project })
+          yield* invoke('plugins.configure', { id: 'plugin-manager', config: { catalog: { sources: [{ url: yield* catalogHost, name: 'community' }] } } })
 
           yield* agentMenuKeepsItsHeight(page)
           yield* slashMenuSitsOnTheCard(page)
@@ -247,12 +334,18 @@ describe('web: the boxes of menus checked in process', () => {
           const chooser = page.waitForEvent('filechooser', { timeout: 10_000 })
           yield* Effect.promise(() => page.locator(`${menu} [data-mention="command"]`, { hasText: '/file' }).click())
           yield* Effect.promise(() => chooser)
+          yield* clickOn(page, '[data-context-island="plus"] button')
+          yield* seeText(page, menu, 'File/file')
+          yield* Effect.promise(() => page.mouse.click(640, 120))
+          yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
 
           // A turn, so the thread has a route to list and the inbox a row to draw.
           yield* fill(page, '#message-draft', 'One')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'First answer.')
           const answered = page.url()
+          // Before any panel opens: a panel in the left column brings its own width.
+          yield* sidebarKeepsItsWidths(page)
           yield* clickOn(page, '[data-rail-foot] #open-notifications')
           yield* seePlaced(page, '[data-inbox-popover]')
           const inbox = yield* boxOf(page, '[data-inbox-popover]')
@@ -285,6 +378,7 @@ describe('web: the boxes of menus checked in process', () => {
           yield* clickOn(page, `${strip} [data-wb-new-tab]`)
           yield* seeVisible(page, '[data-launcher]', 20_000)
           yield* plusEndsTheStrip(page)
+          yield* discoverFitsItsPane(page, desktop)
 
           for (const [key, value] of [
             ['agent-loop.agents', [{ id: 'default', tools: ['shell.run'] }]],
@@ -348,6 +442,7 @@ describe('web: the boxes of menus checked in process', () => {
           )
           yield* neverWider(small, 'the graph')
           yield* isTall(small, `${graph} [data-vcs-target]`, 44)
+          yield* discoverFitsItsPane(small, phone)
           // Its own thread: the script answers a thread by its first message.
           const { id: heldOnPhone } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held on a phone', project }))
           yield* openThread(small, heldOnPhone)
@@ -370,7 +465,7 @@ describe('web: the boxes of menus checked in process', () => {
           yield* effortsAreWhole(yield* open(phone), 44)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Thirteen surfaces at two sizes in one real browser session, with one turn and two held ones.
+      // Fifteen surfaces at two sizes in one real browser session, with one turn and two held ones.
       240_000,
     )
   })
