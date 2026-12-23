@@ -20,7 +20,8 @@ import { ModuleCut, type ModuleUnits, type Outline, type Taken } from './module-
  *   read or resolve.
  *
  * What it takes away is `unrelated` in the selection, never silent: main-check runs it after the push. What stays only
- * because of a computed `import()` is `far`: the budget runs it last.
+ * because of a computed `import()` is `far`: the budget runs it last. What is at most two imports away is `close`: the
+ * budget runs it early.
  */
 
 const Manifest = Schema.fromJsonString(Schema.Struct({ name: Schema.optionalKey(Schema.String), exports: Schema.optionalKey(Schema.Json) }))
@@ -180,7 +181,8 @@ const follow = (input: { readonly after: RelatedInput['after']; readonly takers:
 /**
  * `unrelated`: the candidates no moved name reaches. `far`: those that stay and yet import no changed module by a written
  * path, however long: they loaded one through a computed `import()`, as every test that boots the built-in plugins does. A
- * file with an import nothing here resolves is not `far`: that import may be the path.
+ * file with an import nothing here resolves is not `far`: that import may be the path. `close`: those at most two written
+ * imports from a changed module.
  */
 const split = (input: RelatedInput) => {
   const { takers, loads, lost } = takersOf(input)
@@ -235,7 +237,11 @@ const split = (input: RelatedInput) => {
     const reach = reachOf(file)
     return imports.some(path => reach.has(path)) || [...lost].some(path => reach.has(path)) ? [] : [file]
   })
-  return { unrelated: [...out].toSorted(), far: far.toSorted() }
+  // A changed module, or one that imports a changed module by a written path: what a test file next to the change imports.
+  const changed = new Set([...input.candidates.values()].flatMap(candidate => candidate.imports))
+  const beside = new Set([...changed, ...[...loads].flatMap(([path, targets]) => (targets.some(target => changed.has(target)) ? [path] : []))])
+  const close = [...input.candidates.keys()].filter(file => !out.has(file) && (loads.get(file) ?? []).some(path => beside.has(path)))
+  return { unrelated: [...out].toSorted(), far: far.toSorted(), close: close.toSorted() }
 }
 
 type Selected = Extract<Selection, { _tag: 'Selected' }>
@@ -341,8 +347,12 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
       return done.get(file)
     }
   }
-  const { unrelated: out, far } = split({ candidates, outlines, before: cutOf(before), after: cutOf(texts), resolve, secondsOf: input.secondsOf })
-  const ranked = Array.isReadonlyArrayEmpty(far) ? selection : { ...selection, far }
+  const { unrelated: out, far, close } = split({ candidates, outlines, before: cutOf(before), after: cutOf(texts), resolve, secondsOf: input.secondsOf })
+  const ranked = {
+    ...selection,
+    ...(Array.isReadonlyArrayEmpty(far) ? {} : { far }),
+    ...(Array.isReadonlyArrayEmpty(close) ? {} : { close }),
+  }
   if (Array.isReadonlyArrayEmpty(out)) return ranked
   const left = new Set(out)
 

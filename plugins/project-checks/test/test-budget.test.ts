@@ -165,6 +165,46 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect('runs a file that reads the changed file, or is two imports from it, before a shorter file far from it', () =>
+    Effect.gen(function* () {
+      const cutTo = (linked: Partial<typeof selection & { why: Record<string, ReadonlyArray<string>>; close: ReadonlyArray<string> }>) =>
+        budgeted({
+          selection: { ...selection, ...linked },
+          changed: ['scripts/run.sh'],
+          durations: { seconds, unknownSeconds: 3 },
+          budgetSeconds: 6,
+          maxFileSeconds: 90,
+          fileOverheadSeconds: 0,
+          text: () => Effect.succeed(''),
+        })
+      const expected = ['apps/cli/test/command-table.test.ts', 'apps/web/test/far.test.ts']
+      expect((yield* cutTo({ why: { 'apps/web/test/far.test.ts': ['traced scripts/run.sh'] } })).files).toEqual(expected)
+      expect((yield* cutTo({ why: { 'apps/web/test/far.test.ts': ['marks scripts/run.sh'] } })).files).toEqual(expected)
+      expect((yield* cutTo({ close: ['apps/web/test/far.test.ts'] })).files).toEqual(expected)
+      expect((yield* cutTo({})).files).not.toContain('apps/web/test/far.test.ts')
+    }),
+  )
+
+  it.effect("runs a file that reads the changed file before the package's own tests, and one that imports the package before the rest", () =>
+    Effect.gen(function* () {
+      const cutTo = (budgetSeconds: number, source: string, why: Record<string, ReadonlyArray<string>> = {}) =>
+        budgeted({
+          selection: { ...selection, why },
+          changed: ['plugins/a/src/thing.ts'],
+          durations: { seconds, unknownSeconds: 3 },
+          budgetSeconds,
+          maxFileSeconds: 90,
+          fileOverheadSeconds: 0,
+          text: file => Effect.succeed(file === 'apps/web/test/far.test.ts' ? source : ''),
+        })
+      const far = 'apps/web/test/far.test.ts'
+      expect((yield* cutTo(6, '', { [far]: ['imports plugins/a/src/thing.ts', 'traced plugins/a/src/thing.ts'] })).files).toContain(far)
+      // The package's own files take 7 s; 6 s are left for this file (6 s) or the unconnected one (4 s).
+      expect((yield* cutTo(13, `import { a } from '@notrecode/a/contracts'\n`)).files).toContain(far)
+      expect((yield* cutTo(13, `import { a } from '@notrecode/abc'\n`)).files).not.toContain(far)
+    }),
+  )
+
   it.effect('says why each deferred file was selected and why it was deferred', () =>
     Effect.gen(function* () {
       const answer = yield* budgeted({

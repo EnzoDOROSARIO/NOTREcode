@@ -13,9 +13,11 @@ import { treeGuardsIn } from './tree-guards.ts'
  * 1. test files the change touched, and files no record knows (Vitest runs a file without a record);
  * 2. the tree guards, which read the tree and so are near every change;
  * 3. test files an earlier gate refused a line for (`redBefore`);
- * 4. test files that spell a string the change moved (`moved-literals.ts`);
+ * 4. test files that spell a string the change moved (`moved-literals.ts`) or read a changed file (a script, a workflow, a
+ *    generated table);
  * 5. test files of a workspace package the change touched (`plugins/x`, `apps/y`);
- * 6. test files whose own source imports a changed module by name;
+ * 6. test files whose own source imports a changed module by name, or that are at most two imports from one (`close`,
+ *    `related.ts`), then those whose own source imports the package that holds it;
  * 7. the rest;
  * 8. test files no written import connects to the change (`far`, `related.ts`): they boot every plugin.
  *
@@ -162,16 +164,19 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   const always = candidates.filter(file => changed.has(file) || unrecorded.has(file) || guards.has(file))
   const rest = candidates.filter(file => !always.includes(file))
   const redBefore = rest.filter(file => input.redBefore?.has(file) === true)
-  const spelling = rest.filter(file => !redBefore.includes(file) && selection.why?.[file]?.some(reason => reason.startsWith('spells ')) === true)
+  const spelling = rest.filter(file => !redBefore.includes(file) && selection.why?.[file]?.some(reason => /^(?:spells|traced|marks) /u.test(reason)) === true)
   const first = new Set([...redBefore, ...spelling])
   const near = rest.filter(file => !first.has(file) && packages.has(packageOf(file)))
   const pending = rest.filter(file => !first.has(file) && !near.includes(file))
-  const importers =
-    importsChanged === undefined
-      ? []
-      : (yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => (importsChanged.test(text) ? [file] : [])), { concurrency: 32 })).flat()
+  const close = new Set(selection.close)
+  const holders = [...packages].flatMap(directory => (/^(?:apps|packages|plugins)\//u.test(directory) ? [`@notrecode/${directory.split('/')[1]}`] : []))
+  const texts = new Map(yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => [file, text] as const), { concurrency: 32 }))
+  const importers = pending.filter(file => close.has(file) || importsChanged?.test(texts.get(file) ?? '') === true)
+  const packageImporters = pending.filter(
+    file => !importers.includes(file) && holders.some(name => new RegExp(`['"]${escaped(name)}['"/]`, 'u').test(texts.get(file) ?? '')),
+  )
   const farthest = new Set(selection.far)
-  const last = pending.filter(file => !importers.includes(file))
+  const last = pending.filter(file => !importers.includes(file) && !packageImporters.includes(file))
   const others = last.filter(file => !farthest.has(file))
   const far = last.filter(file => farthest.has(file))
 
@@ -192,7 +197,7 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   }
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
-  const fill = [redBefore, spelling, near, importers, ...(input.deferOthers === true ? [] : [others, far])]
+  const fill = [redBefore, spelling, near, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
   for (const file of fill.flatMap(shortestFirst)) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)
