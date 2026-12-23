@@ -164,7 +164,7 @@ export const RunSummary = Schema.Struct({
   /**
    * The agent and model a turn ran, from its input's `agent` and `model` (else `selectedModel`): what a composer reopens a
    * thread on after a restart. Absent when the input names no agent; `model` null when it names none; `account` the
-   * account the turn was routed to (`account`, else `sessionAccount`), absent when it names none.
+   * account the turn runs or ran on; until it says, its input's (`account`, else `sessionAccount`); absent when none is known.
    */
   agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, model: Schema.NullOr(Schema.String), account: Schema.optionalKey(Schema.String) })),
   /** The fleet worker its input was bound to (`execution.workerId`); absent when it ran here. */

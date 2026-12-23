@@ -769,6 +769,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
     const currentAccount = yield* Ref.make<string | null>(null)
+    /** This turn runs on `account` from now: what it spends, asks and shows (the run list) names it. */
+    const runOn = (account: string | null) => Effect.andThen(Ref.set(currentAccount, account), account === null ? Effect.void : scope.runsOn(account))
     /** The worker the leased profile lives on, `local` for this machine: the receipt's machine. */
     const currentHost = yield* Ref.make('local')
     const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
@@ -1598,7 +1600,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (account === null || !accountsLoaded || boundTurn) return false
         const leased = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), requiredAccount: account }).pipe(withInvocation(as), Effect.option)
         if (Option.isNone(leased) || leased.value.account !== account) return false
-        yield* Ref.set(currentAccount, account)
+        yield* runOn(account)
 
         return true
       })
@@ -1716,7 +1718,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home, runId }).pipe(withPlatform)
       if (Option.isNone(record) && Option.isNone(spool)) return Option.none<ExternalProcessResult>()
       const account = Option.isSome(record) ? record.value.account : Option.getOrNull(Option.map((yield* dispatchRecord).launch, launch => launch.account))
-      yield* Ref.set(currentAccount, account)
+      yield* runOn(account)
       yield* Ref.set(currentHost, 'local')
       const result = yield* insidePlan(register =>
         runExternalProcess(deps.spawner, {
@@ -1775,7 +1777,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       Effect.gen(function* () {
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
         const account = Option.isSome(record) ? record.value.account : start.account
-        yield* Ref.set(currentAccount, account)
+        yield* runOn(account)
         yield* Ref.set(currentHost, 'local')
         const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, unansweredMs: 900_000, maxWarmIdle: 1 }
         // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
@@ -1988,7 +1990,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const opening = [handedOver.message, continuation].filter(text => text !== null)
         const withContinuation = (text: string) => [...opening, text].join('\n\n')
         const appended = [input.instructions ?? '', handedOver.system ?? ''].filter(text => text !== '').join('\n\n---\n\n')
-        yield* Ref.set(currentAccount, leased.account)
+        yield* runOn(leased.account)
         yield* Ref.set(currentHost, leased.host ?? 'local')
         yield* Ref.set(sessionId, resumable)
         yield* Ref.set(failure, null)
@@ -2444,7 +2446,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (events.some(event => event._tag === 'Failure')) return null
           yield* Effect.logInfo('the report a lost drive left proves its turn finished; the run settles with what it names', { runId, file: path })
           // This drive leased an account to start a CLI it does not start: the report's spend and session are the first one's.
-          yield* Ref.set(currentAccount, account)
+          yield* runOn(account)
           yield* onEvents(events)
           const proved: ExternalProcessResult = {
             exitCode: 0,

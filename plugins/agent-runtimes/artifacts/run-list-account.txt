@@ -1,0 +1,4 @@
+$ notre runs list --thread <thread>   # the second turn moved from work to spare
+RUN           STATE      KIND                        THREAD    ACCOUNT  MODEL  UPDATED
+<run-2>       completed  agent.external.claude-code  <thread>  spare    -      <time>
+<run-1>       completed  agent.external.claude-code  <thread>  work     -      <time>

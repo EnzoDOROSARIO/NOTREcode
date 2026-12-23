@@ -740,6 +740,39 @@ describe.concurrent('runs operations', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  // 2026-12-24, 113 of 1,858 turns of one day were listed under the account their thread's earlier session ran as.
+  it.effect('a run is listed under the account its drive runs on, and a superseded drive changes nothing', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        yield* journal.createRun({
+          runId: 'run-1',
+          kind: 'k',
+          threadId: null,
+          input: { agent: 'claude-code', sessionAccount: 'before' },
+          snapshot: RunLifecycle.initial('run-1').persisted,
+          pin: { identity: 'x', plugins: [] },
+        })
+        const claim = (owner: string) => Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), Option.getOrThrow)
+        const listed = Effect.map(journal.listRunSummaries({ runIds: ['run-1'], limit: 1 }), rows => rows[0]?.agent_account)
+
+        const first = yield* claim('a')
+        assert.strictEqual(yield* listed, 'before', 'until the drive says, the account its input names')
+        yield* journal.setAccount({ runId: 'run-1', epoch: first, account: 'refused' })
+        yield* journal.setAccount({ runId: 'run-1', epoch: first, account: 'ran' })
+        assert.strictEqual(yield* listed, 'ran')
+
+        const second = yield* claim('b')
+        yield* journal.setAccount({ runId: 'run-1', epoch: first, account: 'late' })
+        assert.strictEqual(yield* listed, 'ran')
+        yield* journal.setAccount({ runId: 'run-1', epoch: second, account: 'after' })
+        assert.strictEqual(yield* listed, 'after')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: db })))
+    }).pipe(Effect.provide(platform)),
+  )
+
   // 2026-12-19, "at work" read "just now" on runs idle for hours: each re-drive replays a turn's progress, which is no new work.
   it.effect('a run’s last activity moves on new progress, not on a re-drive or a replayed step', () =>
     Effect.gen(function* () {

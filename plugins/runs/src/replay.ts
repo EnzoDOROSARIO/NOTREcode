@@ -208,6 +208,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
       awaitChild: () => never('waiting for a child run'),
       compensateChild: () => Effect.void,
       record: () => Effect.void,
+      runsOn: () => Effect.void,
       verify: (name, now) => {
         const recorded = records.get(name)
         // A step recorded with records off has nothing to compare: its journaled result still replays.

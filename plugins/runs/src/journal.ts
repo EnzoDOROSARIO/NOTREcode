@@ -236,6 +236,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '020-run-held-again',
     run: statements('ALTER TABLE runs ADD COLUMN held_again_at INTEGER', 'ALTER TABLE runs ADD COLUMN held_tries INTEGER NOT NULL DEFAULT 0'),
   },
+  {
+    // The AI account a turn really runs on. Its input only holds the one asked for, or the one the thread's earlier
+    // session ran as, and a turn moves off both (a spent plan, a refusal, a person's pick).
+    id: '021-run-account',
+    run: statements('ALTER TABLE runs ADD COLUMN account TEXT'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -280,6 +286,8 @@ const RunRow = Schema.Struct({
   held_back: Schema.NullOr(Schema.String),
   /** Set while the hold is a check that failed: when it is made again. */
   held_again_at: Schema.NullOr(Schema.Number),
+  /** The AI account the run's drive last said it runs on (`RunScope.runsOn`); null: it never said. */
+  account: Schema.NullOr(Schema.String),
 })
 export type RunRow = typeof RunRow.Type
 
@@ -302,12 +310,15 @@ const summaryFields = {
   held_back: RunRow.fields.held_back,
 }
 
-/** What a summary shows of a run's input, read in SQL: a turn's agent, model and account, and the fleet worker it is bound to. */
+/**
+ * What a summary shows of a run's input, read in SQL: a turn's agent and model, and the fleet worker it is bound to. Its
+ * account is the one the run said it runs on; its input's only until it says, and for the runs older than the column.
+ */
 const inputFacts = {
   agent_id: `CASE WHEN json_type(input, '$.agent') = 'text' THEN json_extract(input, '$.agent') END`,
   agent_model: `CASE WHEN json_type(input, '$.model') = 'text' THEN json_extract(input, '$.model')
     WHEN json_type(input, '$.selectedModel') = 'text' THEN json_extract(input, '$.selectedModel') END`,
-  agent_account: `CASE WHEN json_type(input, '$.account') = 'text' THEN json_extract(input, '$.account')
+  agent_account: `CASE WHEN account IS NOT NULL THEN account WHEN json_type(input, '$.account') = 'text' THEN json_extract(input, '$.account')
     WHEN json_type(input, '$.sessionAccount') = 'text' THEN json_extract(input, '$.sessionAccount') END`,
   host: `CASE WHEN json_type(input, '$.execution.workerId') = 'text' THEN json_extract(input, '$.execution.workerId') END`,
   background_tasks: `CASE WHEN json_type(input, '$.tasks') = 'integer' THEN json_extract(input, '$.tasks') END`,
@@ -542,6 +553,16 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           yield* listeners.onEvent
         }),
       ),
+    /** Names the account the drive holding `epoch` runs on; a superseded drive changes nothing. */
+    setAccount: (run: { readonly runId: string; readonly epoch: number; readonly account: string }) =>
+      query('setAccount')(
+        Effect.gen(function* () {
+          const rows = yield* sql`UPDATE runs SET account = ${run.account}
+              WHERE run_id = ${run.runId} AND epoch = ${run.epoch} AND account IS NOT ${run.account} RETURNING run_id`
+          if (rows.length > 0) yield* listeners.onEvent
+        }),
+      ),
+
     /** False when the run already exists: `runs.start` is idempotent on `runId`. */
     createRun: (run: NewRun) =>
       query('createRun')(

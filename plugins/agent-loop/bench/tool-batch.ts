@@ -23,6 +23,7 @@ const journalFree = (): RunScopeShape => {
     recording: false,
     progress: () => reached('progress'),
     record: () => reached('record'),
+    runsOn: () => reached('runsOn'),
     verify: () => reached('verify'),
     lookup: () => reached('lookup'),
     boundary: reached('boundary'),

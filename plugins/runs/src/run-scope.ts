@@ -50,6 +50,11 @@ export interface RunScopeShape {
   /** Forward mode: stores what a step depended on in the run record (`runs.record`). Otherwise nothing. */
   readonly record: (name: string, data: typeof Schema.Json.Type) => Effect.Effect<void>
   /**
+   * Forward mode: names the AI account the run runs on from now (`notre accounts list`), shown with the run in lists. The
+   * body says it each time it starts on one or moves to another. Otherwise nothing.
+   */
+  readonly runsOn: (account: string) => Effect.Effect<void>
+  /**
    * Replay mode: compares what a step would depend on now with what it recorded; a difference ends the replay as a
    * divergence (`RunSuspended`). Otherwise nothing.
    */

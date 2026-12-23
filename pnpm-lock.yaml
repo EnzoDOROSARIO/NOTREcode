@@ -2798,6 +2798,9 @@ importers:
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:..
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus

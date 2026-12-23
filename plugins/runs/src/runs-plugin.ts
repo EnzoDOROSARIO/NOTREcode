@@ -147,14 +147,14 @@ const kindDependencies = (kernel: KernelShape, kind: string) =>
     ),
   )
 
-/** The agent fields a turn run's input carries; a run of any other kind decodes to none. */
+/** The agent fields a turn run's input carries, null where it holds none; a run of any other kind decodes to none. */
 const decodeTurnAgent = Schema.decodeUnknownOption(
   Schema.Struct({
     agent: Schema.String,
-    model: Schema.optionalKey(Schema.String),
-    selectedModel: Schema.optionalKey(Schema.String),
-    account: Schema.optionalKey(Schema.String),
-    sessionAccount: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    selectedModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    account: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 )
 
@@ -217,7 +217,7 @@ const summary = (row: RunRow): RunSummary => {
       held_back: row.held_back,
       agent_id: Option.isSome(turn) ? turn.value.agent : null,
       agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
-      agent_account: Option.isSome(turn) ? (turn.value.account ?? turn.value.sessionAccount ?? null) : null,
+      agent_account: Option.isSome(turn) ? (row.account ?? turn.value.account ?? turn.value.sessionAccount ?? null) : null,
       host: Option.isSome(bound) ? (bound.value.execution?.workerId ?? null) : null,
       background_tasks: Option.isSome(tasks) ? tasks.value.tasks : null,
     },
@@ -863,6 +863,11 @@ const makeEngine = (options: {
           Effect.catch(journal.putRecord({ runId, name, data }), error =>
             Effect.logWarning(`run ${runId} could not record ${name}; runs.record will miss it`, error),
           ),
+        // A label for people, not state: failing to store it is logged and the run goes on.
+        runsOn: account =>
+          mode !== 'forward'
+            ? Effect.void
+            : Effect.catch(journal.setAccount({ runId, epoch, account }), error => Effect.logWarning(`run ${runId} could not record its account`, error)),
         verify: () => Effect.void,
         lookup: name => journal.findActivity(runId, name),
         boundary,

@@ -4,7 +4,7 @@ import { agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet } from '@notrecode/runs'
+import { runsGet, runsList } from '@notrecode/runs'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Ref, type Scope } from 'effect'
@@ -243,6 +243,11 @@ describe.concurrent('external turns run as an account', () => {
           assert.match(text, /## Your latest answers\n\n\[seq \d+\] prompt:first resume:none[^]*\[seq \d+\] prompt:second resume:sess-1/u)
           assert.include(text, '</conversation-context>\n\nthird resume:none')
           assert.include(text, `profile:${profiles}/spare`)
+          // The run list names the account each turn ran on, not the one the thread's session ran as when it started.
+          const listed = yield* kernel.invoke(runsList, { threadId: thread.id, limit: 10 })
+          const ranOn = listed.toSorted((left, right) => left.createdAt - right.createdAt).map(each => each.agent?.account)
+          assert.deepStrictEqual(ranOn, ['ok', 'ok', 'spare'])
+          for (const each of listed) assert.deepStrictEqual((yield* kernel.invoke(runsGet, { runId: each.runId })).agent, each.agent)
         }),
       )
     }),
