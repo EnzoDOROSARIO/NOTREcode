@@ -83,8 +83,11 @@ describe('a message sent while this tab was offline', () => {
           link.down = false
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeText(page, 'Second reply', 25_000)
+          // The live reply is drawn before the stored messages are read again; the one sent meanwhile comes with them.
+          yield* seeText(page, 'Sent while offline', 25_000)
           // The message drawn before the drop stays exactly once, and nothing is drawn as a failure.
-          assert.strictEqual(yield* Effect.promise(() => said(page, 'First reply').count()), 1)
+          for (const text of ['First reply', 'Sent while offline', 'Second reply'])
+            assert.strictEqual(yield* Effect.promise(() => said(page, text).count()), 1, text)
           assert.strictEqual(
             yield* Effect.promise(() => page.getByText(/could not be read|was not saved/i).count()),
             0,

@@ -438,6 +438,31 @@ describe('a panel kind takes the name the person gives it (owner round 28 #4)', 
   )
 })
 
+describe('a plugin panel offered to the left rail', () => {
+  const loaded = ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['usage', 'tracing'] })
+  const restored = (layout: ShellModel['panels']['layout']) =>
+    ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: { version: 2, layout, states: {} }, notice: '' }) })
+
+  for (const order of ['before', 'after'] as const)
+    it.effect(`a reload that beat this device's record of the offer writes it, when the plugins load ${order} the saved layout`, () =>
+      Effect.gen(function* () {
+        fresh()
+        const page = yield* harness
+        const booted = yield* page.booted
+        const offered = yield* page.step(booted, ShellMessage.GotPanelsMessage({ message: LayoutMessage.SaveDue({ revision: booted.panels.revision }) }))
+        assert.deepStrictEqual(JSON.parse(globalThis.localStorage.getItem(railOfferedKey) ?? '[]'), ['usage', 'traces'])
+
+        // The layout with the two tabs was saved; the page went before it wrote that it had offered them.
+        globalThis.localStorage.removeItem(railOfferedKey)
+        const messages = order === 'before' ? [loaded, restored(offered.panels.layout)] : [restored(offered.panels.layout), loaded]
+        let again = shell.init('').model
+        for (const message of messages) again = yield* page.step(again, message)
+        assert.deepStrictEqual(again.panels.layout.panels, offered.panels.layout.panels, 'no second tab')
+        assert.deepStrictEqual(JSON.parse(globalThis.localStorage.getItem(railOfferedKey) ?? '[]'), ['usage', 'traces'])
+      }).pipe(Effect.scoped),
+    )
+})
+
 describe('a reload keeps the thread you used last', () => {
   it.effect('with a non-thread tab focused, the chrome acts on the last thread tab you used, not the first', () =>
     Effect.gen(function* () {

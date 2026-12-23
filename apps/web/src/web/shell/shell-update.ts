@@ -782,6 +782,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     // Offers wait for the device's saved layout: one landing on the boot default counted as the person's change, so the
     // restore kept the default and the next save replaced the saved layout with it (`offeredOnRestore` offers then).
     if (!model.panels.restored) return step(model)
+    // Tabs the saved layout already holds in the rail, with no record of their offer: the page that made it went between
+    // the layout's save and the record. Recorded now, or closing one would bring it back on the next visit.
+    const railGroup = model.panels.layout.docks?.left.group ?? null
+    const inRail = (railGroup === null ? [] : (model.panels.layout.groups[railGroup]?.panels ?? [])).map(panel => model.panels.layout.panels[panel]?.kind)
+    const unrecorded = options.registry
+      .kinds()
+      .flatMap(kind => (kind.rail === true && inRail.includes(kind.id) && !model.railOffered.includes(kind.id) ? [kind.id] : []))
+    if (unrecorded.length > 0) {
+      const railOffered = [...model.railOffered, ...unrecorded]
+      const offered = railOffers({ ...model, railOffered })
+      return step(offered.model, [RememberRailOffered.make({ kinds: railOffered }), ...offered.commands])
+    }
     const offer = railToOffer({
       kinds: options.registry.kinds(),
       open: Object.values(model.panels.layout.panels).map(panel => panel.kind),
