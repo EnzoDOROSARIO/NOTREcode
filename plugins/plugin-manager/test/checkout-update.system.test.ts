@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { CheckoutUpdate } from '../src/checkout-update.ts'
 import { Sources } from '../src/sources.ts'
+import { LandPolicy } from '../src/auto-restart.ts'
 
 /**
  * Update NOTREcode against real git (owner round 9): an "origin" repository that gains revisions and the checkout cloned
@@ -486,6 +487,31 @@ describe('Update notrecode: the checkout it runs from', () => {
           ['fix: local', 'feat: one'],
         )
         assert.deepStrictEqual(status.restartPlan, { by: 1234, whenIdle: false })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  /** The panel is how a land wrongly judged to need no restart gets noticed, so its count never asks that judgement. */
+  it.effect(
+    'still lists a commit the server does not run when the land asked for no restart',
+    () =>
+      Effect.gen(function* () {
+        const { origin, checkout } = yield* fixture([])
+        const update = yield* make(checkout)
+        yield* update.version()
+        yield* commit(origin, 'knip.jsonc', 'chore: only a check setting')
+        yield* git(checkout, 'fetch', '--quiet', 'origin')
+        yield* git(checkout, 'merge', '--ff-only', '--quiet', 'origin/main')
+
+        const reach = yield* LandPolicy.reachOf({ files: ['knip.jsonc'], hot: false, covers: () => Effect.succeed(false) })
+        assert.strictEqual(reach, 'nothing', 'no restart is scheduled for it')
+        const status = yield* update.status()
+        assert.strictEqual(status.restart, 1)
+        assert.deepStrictEqual(
+          status.notRunning.map(revision => revision.subject),
+          ['chore: only a check setting'],
+        )
+        assert.isNull(status.restartPlan, 'and nothing claims a restart is coming')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

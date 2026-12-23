@@ -65,6 +65,36 @@ describe('auto-restart after an update', () => {
     }),
   )
 
+  it.effect('never restarts for a land of repository tools, checks and recordings, and still does for what the build reads', () =>
+    Effect.gen(function* () {
+      const reach = (file: string) => LandPolicy.reachOf({ files: ['plans/x.md', file], hot: false, covers: () => Effect.die('a bundle asks no watcher') })
+      for (const tool of [
+        'tooling/land-queue/gates-main.ts',
+        'tooling/cache/trusted-keys.json',
+        '.github/workflows/ci.yml',
+        'knip.jsonc',
+        'vitest.config.ts',
+        'plugins/runs/features.json',
+        'apps/cli/bench/binary-size.ts',
+        'apps/web/artifacts/threads/desktop.png',
+      ])
+        assert.equal(yield* reach(tool), 'nothing', tool)
+      for (const built of [
+        'tooling/build-externals.ts',
+        'tooling/composition/plugin-index-build.ts',
+        'tooling/tree-rules/rules/imports.ts',
+        'apps/cli/build.ts',
+        'package.json',
+        'pnpm-lock.yaml',
+        'patches/effect.patch',
+        'plugins/runs/src/bench/features.json.ts',
+        'plugins/runs/src/artifacts/store.ts',
+        'packages/kernel/src/tooling/x.ts',
+      ])
+        assert.equal(yield* reach(built), 'restart', built)
+    }),
+  )
+
   it.effect('leaves a plugin or web land to a --hot server, and restarts a bundle or a core land', () =>
     Effect.gen(function* () {
       const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts', 'plans/x.md'] })

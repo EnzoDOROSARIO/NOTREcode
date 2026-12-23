@@ -148,13 +148,25 @@ export const watchLands = Effect.fn('installation watch lands')(function* <E, R1
   yield* Effect.forever(Effect.andThen(Effect.sleep(input.every), look))
 })
 
-/** Paths no server runs: notes, plans, docs, tests, dev-only scene declarations, benchmarks and proofs of concept. */
+/**
+ * The tooling `apps/cli/build.ts` imports, itself or through `composition/imports.ts`: a change there can change the bundle.
+ * A build that imports another tooling folder names it here.
+ */
+const buildTooling = /^tooling\/(build-externals\.ts$|composition\/|tree-rules\/)/
+
+/**
+ * Paths no server runs: notes, plans, docs, tests, dev-only scene declarations, benchmarks, recordings, proofs of concept,
+ * and the repository's own tools and check settings, which start as processes of their own and read the checkout afresh.
+ */
 const inert = (file: string) =>
   file.endsWith('.md') ||
-  /^(plans|docs|research|verification|poc)\//.test(file) ||
-  /^plugins\/[^/]+\/ui\//.test(file) ||
+  /^(plans|docs|research|verification|poc|\.github)\//.test(file) ||
+  /^(knip\.jsonc|vitest\.config\.ts)$/.test(file) ||
+  /^plugins\/[^/]+\/(ui\/|features\.json$)/.test(file) ||
+  /^apps\/[^/]+\/(bench|artifacts)\//.test(file) ||
   /(^|\/)test\//.test(file) ||
-  /\.test\.tsx?$/.test(file)
+  /\.test\.tsx?$/.test(file) ||
+  (file.startsWith('tooling/') && !buildTooling.test(file))
 
 /** Paths a `--hot` server serves in place: built-in plugin sources (its watcher) and the web UI (its watch build). */
 const servedInPlace = (file: string) => /^(plugins\/[^/]+\/src\/|apps\/web\/src\/)/.test(file)
