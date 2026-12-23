@@ -1,6 +1,7 @@
 import { Host } from '@notrecode/host/host'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
+import { RunProcesses } from './run-processes.ts'
 
 /**
  * The temporary root one test run owns (`mtr-…`), and the only code here that deletes one.
@@ -56,7 +57,7 @@ export class RunRoot {
   /**
    * Removes the roots killed runs left in `parent`, and answers their paths. A root goes only when its owner file is an
    * hour old and names a process of this pid namespace that is gone. One without an owner file is not known to be
-   * anybody's, so it stays; so does one that cannot be read or removed.
+   * anybody's, so it stays; so does one that cannot be read or removed. What still works inside a root that goes, ends first.
    */
   static readonly sweep = Effect.fn('test run roots sweep')(function* (parent: string) {
     const fs = yield* FileSystem.FileSystem
@@ -79,7 +80,7 @@ export class RunRoot {
       names.filter(name => name.startsWith(prefix)).map(name => path.join(parent, name)),
       root =>
         abandoned(root).pipe(
-          Effect.flatMap(gone => (gone ? RunRoot.remove(root).pipe(Effect.as(true)) : Effect.succeed(false))),
+          Effect.flatMap(gone => (gone ? Effect.andThen(RunProcesses.end(root), RunRoot.remove(root)).pipe(Effect.as(true)) : Effect.succeed(false))),
           Effect.orElseSucceed(() => false),
         ),
       { concurrency: 4 },

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Host } from '@notrecode/host'
+import { Effect, FileSystem, Path, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -30,6 +31,20 @@ const files = {
   'red.test.mjs': [...head, `test('red', async () => { ${leave('playwright-artifacts-')}; expect(1).toBe(2) })`],
   // The prefix is this file's own, so the report has a test to name.
   'leaking.test.mjs': [...head, `test('leaks a home', async () => { ${leave('notrecode-run-root-leak-')} })`],
+  // Without a home in its arguments, deaf to SIGTERM and with its parent gone: what the report cannot see.
+  'lingering.test.mjs': [
+    ...head,
+    "import { ChildProcess, ChildProcessSpawner } from 'effect/process'",
+    "test('leaves a child', async () => {",
+    '  const pid = await Effect.runPromise(Effect.gen(function* () {',
+    '    const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectory()',
+    '    const script = \'trap "" TERM; while :; do sleep 1; done >/dev/null 2>&1 & echo $!\'',
+    "    return yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(ChildProcess.make('sh', ['-c', script], { cwd, stdin: 'ignore' }))",
+    '  }).pipe(Effect.provide(NodeServices.layer)))',
+    '  console.log(`LINGERS ${pid.trim()} WAITING`)',
+    "  if (process.env.HOLD === '1') await new Promise(() => {})",
+    '}, 60_000)',
+  ],
   'waiting.test.mjs': [
     ...head,
     `test('waits', async () => { ${leave('playwright-artifacts-')}; console.log('WAITING'); await new Promise(() => {}) }, 60_000)`,
@@ -104,13 +119,13 @@ const project = Effect.gen(function* () {
       return { code: Number(code), output }
     }).pipe(Effect.scoped)
   /** A run ended by `signal` while its test is going. */
-  const cut = (signal: 'SIGTERM' | 'SIGKILL') =>
+  const cut = (signal: 'SIGTERM' | 'SIGKILL', file = 'waiting.test.mjs', said: (line: string) => Effect.Effect<void> = () => Effect.void) =>
     Effect.gen(function* () {
-      const child = yield* start('waiting.test.mjs')
+      const child = yield* start(file, { HOLD: '1' })
       yield* Stream.decodeText(child.all).pipe(
         Stream.splitLines,
         Stream.takeUntil(line => line.includes('WAITING')),
-        Stream.runDrain,
+        Stream.runForEach(said),
       )
       const during = yield* fs.readDirectory(temporary)
       yield* child.kill({ killSignal: signal }).pipe(Effect.ignore)
@@ -208,6 +223,49 @@ describe('a test run’s temporary root goes with the run', () => {
         yield* run('green.test.mjs')
         assert.deepStrictEqual(yield* left, ['mtr-in-use', 'mtr-sandbox', 'mtr-unsigned', 'someone-else'])
         assert.isTrue(yield* fs.exists(path.join(temporary, 'mtr-in-use', 'node-compile-cache')))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'and a process still working in it ends with the run: green, stopped by a signal, or killed and found by a later run',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const host = yield* Host
+        const { temporary, run, cut } = yield* project
+        const lingering = yield* Ref.make(0)
+        const note = (text: string) => {
+          const pid = Number(/LINGERS (\d+)/u.exec(text)?.[1] ?? 0)
+
+          return pid > 0
+            ? Effect.andThen(
+                Ref.set(lingering, pid),
+                Effect.addFinalizer(() => Effect.ignore(host.signal({ pid, signal: 'SIGKILL' }))),
+              )
+            : Effect.void
+        }
+        const scope = yield* Effect.scope
+        const noted = (text: string) => Effect.provideService(note(text), Scope.Scope, scope)
+        const lives = Effect.flatMap(Ref.get(lingering), pid => host.isAlive(pid))
+
+        const green = yield* run('lingering.test.mjs')
+        yield* noted(green.output)
+        assert.strictEqual(green.code, 0, green.output)
+        assert.isAbove(yield* Ref.get(lingering), 0, green.output)
+        assert.isFalse(yield* lives, 'a finished run leaves no process in its folder')
+        assert.match(green.output, /ended \d+ process\(es\) this run left working in its own temporary folder: .*sh \(\d+\)/u)
+
+        yield* cut('SIGTERM', 'lingering.test.mjs', noted)
+        assert.isFalse(yield* lives, 'a stopped run leaves none')
+
+        const [killed = ''] = yield* cut('SIGKILL', 'lingering.test.mjs', noted)
+        assert.isTrue(yield* lives, 'a killed run cannot end it')
+        const longAgo = new Date('2026-01-01T00:00:00Z')
+        yield* fs.utimes(path.join(temporary, killed, '.run-owner'), longAgo, longAgo)
+        yield* run('green.test.mjs')
+        assert.isFalse(yield* lives, 'the next run that removes the folder ends it')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )

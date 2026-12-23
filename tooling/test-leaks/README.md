@@ -20,7 +20,7 @@ of leak is named instead of accumulating.
    blames someone else's work.
 4. It fails the run with every pid and path, why it matters, and the exact recovery: `ps -p <pid> -o command=` then
    `kill <pid>` for the pids you started. For each directory it names what it holds and the test files that make one,
-   those this run ran first. It never signals a process, deletes nothing but the run's own root, and fails closed when
+   those this run ran first. It signals none of these, deletes nothing but the run's own root, and fails closed when
    `ps`, a temp root or a harness source cannot be read. A temp root the run can neither read nor write (a host whose
    sandbox keeps test runs to one folder) holds nothing of the run and counts as empty.
    A run of several projects is judged once, by the last teardown: vitest tears projects down in an order of its own, and an
@@ -49,6 +49,11 @@ a temporary directory is in one place. It goes with the run:
 - **Killed**: nothing can run, so the root stays. `.run-owner` in it holds the owner's pid and pid namespace, and the next
   run that starts in the same temporary directory removes it once that process is gone and the file is an hour old. A root
   in use, one from a sandbox with pids of its own and one without an owner file are never touched.
+
+Before a root goes, whatever still has its working folder inside it is ended (`run-processes.ts`: SIGTERM, SIGKILL after
+0.7 s) and a warning names it. The root is one run's alone, so nothing else can be hit. The report above cannot see these
+processes, because they name no test home: on 2026-12-24 the fleet still ran 1Password daemons that a real `op whoami` had
+started 5 to 18 hours before, shells waiting on a FIFO since the evening, and node children of tests cut days earlier.
 
 Much of what a root holds is no test home, so the report does not name it: the profile and artifacts of a browser that ends
 with its worker, the libraries Bun unpacks, Node's compile cache. When only an empty root was removed, those kept nearly

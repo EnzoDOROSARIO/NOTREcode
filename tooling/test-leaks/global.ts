@@ -3,6 +3,7 @@ import { testOwnerVariable } from '@notrecode/host/test-owner'
 import { Effect, Fiber, FileSystem, Option, Path } from 'effect'
 import type { TestProject } from 'vitest/node'
 import { TestLeaks, TestLeakScanFailed, type TemporaryEntry } from './leaks.ts'
+import { RunProcesses } from './run-processes.ts'
 import { RunRoot } from './run-root.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -12,8 +13,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * night of test runs left 39 orphaned supervisor daemons (~3 GB) that way, one per deleted `NOTRECODE_HOME`, so a run that
  * leaves either behind must not look green.
  *
- * It never kills a process, and deletes nothing but the run's own temporary root (`run-root.ts`): the message names each
- * pid and path, the tests that make such a directory, and the exact recovery. A
+ * It ends no process but those still working in the run's own temporary root (`run-processes.ts`), and deletes nothing but
+ * that root (`run-root.ts`): the message names each pid and path, the tests that make such a directory, and the exact recovery. A
  * scan that cannot read the process list or a temporary root fails the run with its reason instead of passing blind — the
  * "doubt is a blocker" rule.
  *
@@ -83,7 +84,10 @@ const removeWhenCut = (path: string) => {
   const onCut = (signal: NodeJS.Signals) => {
     handBack()
     // A second signal ends the run at once, through the handlers just put back.
-    const removed = keepsRoot() ? Effect.void : RunRoot.remove(path).pipe(Effect.timeout('1500 millis'), Effect.ignore)
+    const removed = Effect.all([RunProcesses.end(path), keepsRoot() ? Effect.void : Effect.ignore(RunRoot.remove(path))], {
+      concurrency: 'unbounded',
+      discard: true,
+    }).pipe(Effect.timeout('1500 millis'), Effect.ignore)
     void Effect.runPromise(removed.pipe(Effect.provide(NodeServices.layer))).finally(() => process.kill(process.pid, signal))
   }
   for (const { cut, listeners } of held) {
@@ -128,6 +132,14 @@ const releaseRunRoot = (held: HeldRoot) =>
       held.handBackSignals()
       // A sweep that is still going has a lot to remove: the next run goes on with it.
       yield* Fiber.await(held.sweeping).pipe(Effect.timeout('5 seconds'), Effect.ignore)
+      const ended = yield* RunProcesses.end(held.path)
+      if (ended.length > 0)
+        console.warn(
+          `[test-leaks] ended ${ended.length} process(es) this run left working in its own temporary folder: ${ended
+            .slice(0, 5)
+            .map(({ name, pid }) => `${name} (${pid})`)
+            .join(', ')}${ended.length > 5 ? ', …' : ''}. The test that starts one should end it.`,
+        )
       if (keepsRoot()) return console.warn(`[test-leaks] kept ${held.path} (NOTRECODE_TEST_KEEP_TMP); a run started an hour from now removes it.`)
       yield* RunRoot.removeOwn(held.path).pipe(
         Effect.catch(error => Effect.sync(() => console.warn(`[test-leaks] could not remove ${held.path}: ${error.message} A later run tries again.`))),

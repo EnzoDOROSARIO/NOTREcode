@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { claimProcessName, Host, LaunchPriority, titleProcess } from '@notrecode/host'
 import {
@@ -42,6 +43,7 @@ import {
 } from './wire.ts'
 import { makeBackgroundTasks, pinnedByPollsOnly } from './background-tasks.ts'
 import { makeOpenAsks } from './open-asks.ts'
+import { serveSessions } from './sessions.ts'
 import { makeToolGroups } from './tool-groups.ts'
 
 /**
@@ -473,9 +475,7 @@ const program = Effect.gen(function* () {
   )
   const address = server.address
   if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6') return yield* listenFailed('the keeper bound no loopback TCP address')
-  // Sessions live in the keeper's own scope: when it leaves, their connections close with it and the process exits.
-  const keeperScope = yield* Effect.scope
-  yield* Effect.forkScoped(server.run(socket => Effect.forkIn(session(socket), keeperScope)))
+  yield* serveSessions({ server, session, connection: Effect.serviceOption(NodeSocket.NetSocket) })
   const recordFailed = Effect.mapError(
     (error: { readonly message: string }) =>
       new KeeperStartFailed({
