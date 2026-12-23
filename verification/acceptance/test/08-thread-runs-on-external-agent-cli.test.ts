@@ -10,19 +10,9 @@ import { buildCli, client, installation, jjEnvironment, jjRepository, notreOk, p
  * The recorded `claude -p --output-format stream-json` stand-in from @notrecode/agent-runtimes: it echoes the prompt, the
  * resume id and its working directory, reports a tool call and usage, or hangs (`--fake-hang`). Run by this Node.
  */
-const runtimesPlugin = (fakeCli: string) => `import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
+const runtimesPlugin = (args: ReadonlyArray<string>) => `import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
 
-export default claudeCodeRuntime({ binary: globalThis.process.execPath, args: [${JSON.stringify(fakeCli)}] })
-`
-const hangingPlugin = (fakeCli: string) => `import { externalAgentPlugin } from '@notrecode/agent-runtimes'
-
-export default externalAgentPlugin({
-  id: 'claude-hang',
-  description: 'A Claude Code session that never finishes.',
-  protocol: 'claude-code',
-  binary: globalThis.process.execPath,
-  args: [${JSON.stringify(fakeCli)}, '--fake-hang'],
-})
+export default claudeCodeRuntime({ binary: globalThis.process.execPath, args: ${JSON.stringify(args)} })
 `
 
 describe('criterion 8: a thread runs on an external agent CLI through agent.run', () => {
@@ -38,8 +28,7 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         const project = path.join(scratch, 'project')
         yield* jjRepository(project, { 'README.md': '# demo\n' })
         const where = yield* installation({ project })
-        yield* where.writePlugin('claude-code.plugin.ts', runtimesPlugin(fakeCli))
-        yield* where.writePlugin('claude-hang.plugin.ts', hangingPlugin(fakeCli))
+        yield* where.writePlugin('claude-code.plugin.ts', runtimesPlugin([fakeCli]))
 
         // Same command, same thread model, same workspace isolation as the native loop; only --agent differs.
         const first = yield* notreOk(cli, where, ['chat', 'new', 'hello claude', '--agent', 'claude-code', '--workspace'], jjEnvironment)
@@ -65,6 +54,8 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
 
         // Run control: a running external turn is interrupted like a native one (the CLI's process group is killed).
         // The CLI runs on the owner's subscription login, so the caller is the owner's own credential: a grant is refused.
+        // The same runtime, on a CLI that never finishes: one plugin owns the Claude Code runtime and its session operations.
+        yield* where.writePlugin('claude-code.plugin.ts', runtimesPlugin([fakeCli, '--fake-hang']))
         yield* where.writeConfig({ server: { tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'alice', kind: 'human' } }] } })
         const served = yield* serve(cli, where, { NOTRECODE_SECRET_SERVER_OWNER: 'alice-token' })
         const alice = yield* client(served.wsUrl, 'alice-token')
@@ -76,7 +67,7 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
           ),
         )
         yield* alice.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'do the long thing' }] })
-        const started = yield* alice.invoke(agentRun, { threadId: thread.id, agent: 'claude-hang' })
+        const started = yield* alice.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
         assert.isTrue(started.started)
         // The CLI is up and talking once its first assistant line is in the thread.
         yield* Fiber.join(working).pipe(Effect.timeout('10 seconds'))
