@@ -10,6 +10,7 @@ describe.concurrent('land-git derived_fix', () => {
   stubParts('./derived-preflight-stub.sh', {
     'repairs and commits what a generator owns, and typechecks the code again': { part: 'repair', checks: 5 },
     'refuses a regenerated file that does not typecheck': { part: 'types', checks: 3 },
+    'refuses a repair that breaks a green features check': { part: 'features', checks: 2 },
     'typechecks once when only a json file was stale': { part: 'json', checks: 1 },
     'refuses a map cell a person must fill': { part: 'map', checks: 2 },
     'leaves a red no generator owns, with no commit': { part: 'types-red', checks: 3 },

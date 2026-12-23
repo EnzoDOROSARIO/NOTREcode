@@ -1310,7 +1310,7 @@ stage() { # stage <branch>... → sets MEMBERS (and WANTED, each one's commits),
 # tables failed `regen --check` and these readers together, and the repair refused because a test was red).
 # A features red beside a generator red is the generator's too (2026-12-13: two lines were refused at features for a
 # web scene "in no declaration of packages/ui-scenes/index.json", a generated index regen rewrites): derived_fix
-# regenerates, then checks features again. A features red with every generator green still refuses.
+# regenerates, then checks features again, a green one too. A features red with every generator green still refuses.
 derived_owned() { lander derived-owned "$G"; } # the only red steps are the ones derived_fix owns → 0
 # The commit is code nobody typechecked when it changes a .ts file (2026-12-23, 3195: regen added one line to
 # plugin-islands.gen.ts, TS2322 in view-tables.ts, and the gate pushed it red because its typecheck had passed on the
@@ -1340,7 +1340,9 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
   g fmt cached fmt-check node --run fmt:check
   g regen cached regen-check node --run regen -- --check
   g map node verification/src/scratch/main.ts map --check
-  [ "$(cat "$G/features.rc" 2>/dev/null)" != 0 ] && g features node --run features:check
+  # Always, also when it was green or skipped: that answer is about the tree before the repair, and the registries the
+  # repair just wrote are what it reads (landing-refusals G1).
+  g features node --run features:check
   # A test that only reads a generated file was red because the file was: rerun those files now that it is current.
   if [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && [ -s "$G/tests.new" ]; then
     local files; files=$(ask tests derived-rerun-files "$G" | tr '\n' ' ')

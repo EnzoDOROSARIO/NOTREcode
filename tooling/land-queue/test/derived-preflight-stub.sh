@@ -43,7 +43,9 @@ case "\$*" in
   --run\ typecheck*) echo run >>"$T/typechecks"
     [ -e "$T/types-break" ] && grep -qs fresh "$W"/*.gen.ts && { echo "apps/web/src/web/view-tables.ts(17,3): error TS2322: Type 'x' is not assignable"; exit 1; }
     exit 0 ;;
-  --run\ lint*|--run\ features:check*) exit 0 ;;
+  --run\ features:check*) [ -e "$T/features-break" ] && grep -qs fresh "$W"/*.gen.* && { echo "✗ broken cli/tables: a proof is not in the regenerated file"; exit 1; }
+    exit 0 ;;
+  --run\ lint*) exit 0 ;;
   "verification/src/scratch/main.ts map --fix") echo "map --fix: 0 operations cell(s) from the registry"; exit 0 ;;
   "verification/src/scratch/main.ts map --check") [ ! -e "$T/map-todo" ] ;;
   *) exit 0 ;;
@@ -84,6 +86,16 @@ check "the refusal names the file and the error" 'grep -q "FAILLINE=.*apps/web/s
 # LAND_REGATE=1: the refused tip still holds the stale file, so its record names a step the planner does not know, and the next gate is whole.
 check "a refusal after a repair never leaves the repaired step to reuse as green" '[ "$(cat "$T/rerun")" = typecheck,repaired ]'
 rm -f "$T/types-break"
+fi
+
+if want features; then
+# landing-refusals G1: features was green on the tree before the repair, and the regenerated file is what breaks it. A
+# lander that checks features again only after a red one keeps that green and pushes a tree features:check refuses.
+: >"$T/features-break"; printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale, and its fresh copy breaks a proof"
+run_gate
+check "a repair that breaks a green features check refuses the line" 'refused && grep -q "FAILGATE=features " "$T/rc"'
+check "the refusal names the broken proof" 'grep -q "FAILLINE=.*broken cli/tables" "$T/rc"'
+rm -f "$T/features-break"
 fi
 
 if want json; then
