@@ -9,9 +9,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import type { ModelRequest } from '@notrecode/models/contracts'
+import { modelsInvoke, type ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import {
   messagesList,
   messagesSend,
@@ -141,7 +140,6 @@ const session = <A, E>(
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
   fixtures: ReadonlyArray<Plugin<never>> = [],
   delegation: Parameters<typeof delegationPlugin>[0] = {},
-  omitBuiltins: ReadonlyArray<string> = [],
 ) => {
   const extra = [
     builtin({
@@ -181,12 +179,9 @@ const session = <A, E>(
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    // A lead's turn here mounts its own approval policy and a fixture workspace root: the tooling the default ships (the
-    // queue, and the `workspace` and `tools` it requires) stays out, or the generation gets two of each.
-    builtins: distribution => [
-      ...withoutToolingBuiltins(distribution).filter(entry => !['triggers', 'delegation', ...omitBuiltins].includes(entry.id)),
-      ...extra,
-    ],
+    // Only what these cases call: loading every built-in was nine tenths of the first case's time, and a fixture here
+    // stands in for some of the others (the workspace root, the host's load).
+    builtins: distribution => [...distribution.filter(entry => ['threads', 'runs', 'usage', 'catch-up'].includes(entry.id)), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(delegation), ...fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -337,6 +332,20 @@ const backgroundFixture = definePlugin({
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
+/** Workers answer only once `turnEnded`: a child that finishes earlier reports into the running turn and wakes nobody. */
+const workersAnswerAfter = (turnEnded: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'fixture.workers-answer-after',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(modelsInvoke).around({
+        name: 'after-the-turn',
+        wrap: next => request =>
+          request.system?.includes('WORKER') === true ? Stream.unwrap(Effect.as(Deferred.await(turnEnded), next(request))) : next(request),
+      }),
+    ]),
+  })
+
 describe('coordinator and subagents', () => {
   it.live(
     'the coordinator delegates, ends its turn, and is woken once both scripted subagents finished, seeing both results',
@@ -344,6 +353,7 @@ describe('coordinator and subagents', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const turnEnded = yield* Deferred.make<void>()
         yield* session(
           home,
           Effect.gen(function* () {
@@ -355,6 +365,7 @@ describe('coordinator and subagents', () => {
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
             const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
             assert.strictEqual(first.state, 'completed', 'the delegating turn ends; it does not wait for the children')
+            yield* Deferred.succeed(turnEnded, undefined)
 
             // The batched trigger fires once both children's turns completed, and its action wakes the coordinator.
             const fire = yield* Queue.take(fires).pipe(Effect.repeat({ until: each => each.outcome === 'fired' }))
@@ -449,9 +460,12 @@ describe('coordinator and subagents', () => {
               'one wake for the batch',
             )
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [workersAnswerAfter(turnEnded)],
+          // The second worker would wait 3 s for the first one's held answer (stagger.test.ts covers that spacing).
+          { stagger: { enabled: false } },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
     15_000,
   )
 
@@ -531,7 +545,7 @@ describe('coordinator and subagents', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
     15_000,
   )
 
@@ -579,7 +593,7 @@ describe('coordinator and subagents', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs three scripted agent turns.
+    // Boots the local runtime (SQLite, four built-ins) and runs three scripted agent turns.
     15_000,
   )
 
@@ -668,7 +682,7 @@ describe('coordinator and subagents', () => {
           [childFinishesFirst],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    // Boots the local runtime (SQLite, four built-ins) and runs four scripted agent turns.
     15_000,
   )
 
@@ -695,7 +709,7 @@ describe('coordinator and subagents', () => {
           [holdFixture(released)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and starts two held subagent turns.
+    // Boots the local runtime (SQLite, four built-ins) and starts two held subagent turns.
     15_000,
   )
 
@@ -734,7 +748,7 @@ describe('coordinator and subagents', () => {
           [holdFixture(released)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and starts one held subagent turn.
+    // Boots the local runtime (SQLite, four built-ins) and starts one held subagent turn.
     15_000,
   )
 
@@ -800,7 +814,6 @@ describe('coordinator and subagents', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [hostLoadFixture({ reads, reading })],
           { loadBelow: 14 },
-          ['host-monitor'],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite) and starts three scripted subagent turns.
@@ -824,8 +837,6 @@ describe('coordinator and subagents', () => {
             assert.strictEqual(yield* Ref.get(reads), 0)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [hostLoadFixture({ reads, reading })],
-          {},
-          ['host-monitor'],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite) and starts one scripted subagent turn.
@@ -863,7 +874,7 @@ describe('coordinator and subagents', () => {
           [whoamiFixture(seen)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs the subagent turn that calls the fixture tool.
+    // Boots the local runtime (SQLite, four built-ins) and runs the subagent turn that calls the fixture tool.
     15_000,
   )
 
@@ -931,7 +942,7 @@ describe('coordinator and subagents', () => {
           [holdFixture(released), seeCreates],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs one held subagent turn.
+    // Boots the local runtime (SQLite, four built-ins) and runs one held subagent turn.
     15_000,
   )
   it.live(
@@ -980,7 +991,7 @@ describe('coordinator and subagents', () => {
           [holdFixture(released)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs one delegating turn and one held subagent turn.
+    // Boots the local runtime (SQLite, four built-ins) and runs one delegating turn and one held subagent turn.
     15_000,
   )
 })
@@ -1214,7 +1225,7 @@ describe('the subagents of each running turn', () => {
           [holdFixture(released, releasedTurn), counter],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
+    // Boots the local runtime (SQLite, four built-ins) and runs one held lead turn and one held subagent turn.
     20_000,
   )
 
@@ -1576,6 +1587,8 @@ describe('the CLI subagents of a stopped turn', () => {
             )
             assert.deepStrictEqual(yield* markOf, [['running', null]])
             yield* kernel.invoke(runsCancel, { runId: turn.runId, reason: 'the owner stopped it' })
+            // A tool call that already runs finishes first, so the stop shows once the held one is let go.
+            yield* Deferred.succeed(released, undefined)
             yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
               Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
               Stream.runHead,
@@ -1590,12 +1603,11 @@ describe('the CLI subagents of a stopped turn', () => {
               rows.filter(row => row.callId === 'cli-bg').map(row => [row.state, row.result]),
               [['failed', 'Cancelled']],
             )
-            yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs one held lead turn.
+    // Boots the local runtime (SQLite, four built-ins) and runs one held lead turn.
     20_000,
   )
 })
@@ -1668,7 +1680,7 @@ describe("a subagent's own delegations", () => {
           [gate],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs the coordinator, A and B turns plus two wakes.
+    // Boots the local runtime (SQLite, four built-ins) and runs the coordinator, A and B turns plus two wakes.
     25_000,
   )
 })
@@ -1745,7 +1757,7 @@ describe('a delegated model picks its runtime', () => {
           [claudeRuntime(asked)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite, four built-ins).
     15_000,
   )
 })
@@ -1797,7 +1809,7 @@ describe('a child whose turn ends while its work still runs', () => {
           [backgroundFixture],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite, four built-ins).
     20_000,
   )
 })
@@ -1850,7 +1862,7 @@ describe('a child nothing will wake', () => {
           { stalledMinutes: 0.002 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite, four built-ins).
     20_000,
   )
 })
@@ -1922,7 +1934,7 @@ describe('a child nobody waits on', () => {
           { stalledMinutes: stalledMillis / 60_000 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite, four built-ins).
     20_000,
   )
 
@@ -1981,7 +1993,7 @@ describe('a child nobody waits on', () => {
           { stalledMinutes: stalledMillis / 60_000, maxChildren: 3 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite, four built-ins).
     20_000,
   )
 })
@@ -2040,13 +2052,15 @@ describe('a child that ends badly wakes the thread that delegated it', () => {
             assert.include(yield* reportOn(parent, '### quota — failed'), 'quota is exhausted')
             const held = made.children.find(child => child.title === 'held')
             yield* kernel.invoke(runsCancel, { runId: held?.runId ?? '', reason: 'the owner stopped it' })
+            // A tool call that already runs finishes first, so the stop shows once the held one is let go.
+            yield* Deferred.succeed(released, undefined)
             assert.include(yield* reportOn(parent, '### held — cancelled'), 'the owner stopped it')
             yield* woken(parent)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released)],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite, four built-ins).
     20_000,
   )
 
@@ -2077,6 +2091,8 @@ describe('a child that ends badly wakes the thread that delegated it', () => {
             const coordinator = agent('agent:coordinator', { scope: { thread: parent }, correlationId: 'stop-mine' })
             yield* kernel.invoke(runsCancel, { runId: runOf('mine'), reason: 'not needed' }).pipe(Effect.provideService(CurrentInvocation, coordinator))
             yield* kernel.invoke(runsCancel, { runId: runOf('theirs'), reason: 'the owner stopped it' })
+            // A tool call that already runs finishes first, so the stops show once the held ones are let go.
+            yield* Deferred.succeed(released, undefined)
             yield* cancelled(runOf('mine'))
             yield* cancelled(runOf('theirs'))
 
@@ -2140,7 +2156,8 @@ describe('a child that ends badly wakes the thread that delegated it', () => {
             const middle = (yield* delegateFrom(root, [{ task: 'Task: hold the line', agent: 'holder', title: 'middle' }])).children[0]?.threadId ?? ''
             const grand = (yield* delegateFrom(middle, [{ task: 'Task: hold the line', agent: 'holder', title: 'grand' }])).children[0]
             yield* kernel.invoke(threadsArchive, { thread: middle })
-            yield* kernel.invoke(runsCancel, { runId: grand?.runId ?? '', reason: 'the keeper went away' })
+            // Forced, since a held tool call finishes before a plain stop shows, and letting it go would end `middle` too.
+            yield* kernel.invoke(runsCancel, { runId: grand?.runId ?? '', reason: 'the keeper went away', force: true })
             const told = yield* reportOn(root, '### grand — cancelled')
             assert.include(told, grand?.threadId ?? 'missing')
             assert.include(told, 'the keeper went away')
@@ -2169,9 +2186,6 @@ const fullAccess = definePlugin({
     contribute(approvalsGetMode).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ mode: 'full-access', source: 'default' }) }),
   ]),
 })
-
-/** The integration queue requires `workspace`, which loads the real `approvals.getMode` beside the fixture's. */
-const withoutApprovals = ['integration-queue']
 
 describe('a delegation over a turn’s MCP gateway', () => {
   // 2026-12-18: under warm sessions a Claude Code turn's gateway names only its thread, so agent.delegate arrived as
@@ -2208,11 +2222,9 @@ describe('a delegation over a turn’s MCP gateway', () => {
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), fullAccess],
-          {},
-          withoutApprovals,
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its child.
+    // Boots the local runtime (SQLite, four built-ins) and runs the holding turn and its child.
     20_000,
   )
 })
@@ -2263,11 +2275,9 @@ describe('the model a delegation hands its child', () => {
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), fullAccess],
-          {},
-          withoutApprovals,
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its children.
+    // Boots the local runtime (SQLite, four built-ins) and runs the holding turn and its children.
     20_000,
   )
 })
@@ -2306,7 +2316,7 @@ describe('the Subagents card counts', () => {
           { maxChildren: 28, maxTasksPerCall: 28 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs 28 scripted turns.
+    // Boots the local runtime (SQLite, four built-ins) and runs 28 scripted turns.
     30_000,
   )
 })
