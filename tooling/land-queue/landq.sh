@@ -44,6 +44,10 @@ main=${checkout:+$checkout/plugins/integration-queue/src/landing-ledger-main.ts}
   exit 78
 }
 export LANDQ_CONFIG=$CONF LANDQ_LAUNCHER=$self
+# A landing asks GitHub about ten short questions, and opening a connection is 1.4 of the 2.1 s each took: every git the
+# queue starts shares one, closed 2 minutes after its last use. One that goes silent is dropped after about 20 s and git
+# opens its own (2026-12-23).
+export GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-ssh -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=120 -o ControlPath=~/.ssh/landq-%C}
 [ $# = 0 ] && set -- status
 [ "${1:-}" = run ] && exec node "$main" --conf "$CONF" run --pid "$$"
 [ "${1:-}" = system-run ] && { shift; exec node "$checkout/tooling/land-queue/main-system.ts" "$@"; }

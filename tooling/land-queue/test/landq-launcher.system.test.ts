@@ -33,7 +33,7 @@ describe('landq.sh launcher', () => {
         yield* fs.copyFile(launcher, path.join(main, 'tooling/land-queue/landq.sh'))
         yield* fs.writeFileString(
           path.join(main, 'plugins/integration-queue/src/landing-ledger-main.ts'),
-          "console.log('LEDGER', process.argv.slice(2).join(' '))\n",
+          "console.log('LEDGER', process.argv.slice(2).join(' '))\nconsole.log('SSH', process.env.GIT_SSH_COMMAND)\n",
         )
         yield* git(main, ['init', '-q', '-b', 'main'])
         yield* git(main, ['add', '.'])
@@ -45,6 +45,20 @@ describe('landq.sh launcher', () => {
         const found = yield* run(thread, 'bash', [path.join(thread, 'tooling/land-queue/landq.sh'), 'status'])
         assert.strictEqual(found.exitCode, 0, found.stderr)
         assert.match(found.stdout, /LEDGER --conf \S*\/main\/tooling\/land-queue\/landq\.conf status/u)
+
+        // Every git the queue starts shares one GitHub connection, which gives up when it goes silent; a person's own stays.
+        const [ssh = ''] = /^SSH .*$/mu.exec(found.stdout) ?? []
+        for (const option of ['ControlMaster=auto', 'ControlPersist=', 'ControlPath=~/.ssh/landq-%C', 'ServerAliveInterval=5'])
+          assert.include(ssh, `-o ${option}`)
+        const own = yield* captureProcess({
+          command: 'bash',
+          args: [path.join(thread, 'tooling/land-queue/landq.sh'), 'status'],
+          cwd: thread,
+          env: { ...env, GIT_SSH_COMMAND: 'ssh -i mine' },
+          timeout: '60 seconds',
+          maxBytes: 1024 * 1024,
+        })
+        assert.include(own.stdout, 'SSH ssh -i mine\n')
 
         yield* fs.remove(conf)
         const missing = yield* run(thread, 'bash', [path.join(thread, 'tooling/land-queue/landq.sh'), 'enqueue', 'l-test'])

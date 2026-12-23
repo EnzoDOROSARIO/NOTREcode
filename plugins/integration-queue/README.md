@@ -266,7 +266,10 @@ checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
 `node plugins/integration-queue/src/landing-ledger-main.ts --conf <landq.conf> <command>`. The tool reads landq.conf
 (`src/landing-config.ts`: the keys and host lines `node tooling/land-queue/setup-lander.ts --queue` writes, then each `LANDQ_*` override) and
 binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
-hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
+hooks, mirror). Every `host` line is a candidate, in order; there is no last resort. The launcher also sets
+`GIT_SSH_COMMAND`, unless you set your own: every git the queue starts shares one GitHub connection
+(`~/.ssh/landq-*`), closed two minutes after its last use and dropped when it is silent for about 20 seconds. The
+consumer inside `notre serve` starts without the launcher and opens a connection per question.
 
 The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). While work
 waits it compares main@origin with the commit its checkout had when it started, every `LANDQ_SELF_UPDATE_EVERY` seconds
