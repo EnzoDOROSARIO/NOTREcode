@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { it } from '@effect/vitest'
+import { beforeAll, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
@@ -297,6 +297,20 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const environment = Layer.mergeAll(nodeServices, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
+
+/**
+ * The first boot in a worker loads every builtin plugin module through Vite: measured 6.2 and 9.1 s on a loaded fleet host
+ * against 0.6 and 1.2 s for the boot after it. A file calls this once, so its cases' timeouts cover their own turns; the
+ * 60 s hook timeout is for this shared boot alone.
+ */
+export const firstBootInSetup = () =>
+  beforeAll(
+    () =>
+      Effect.runPromise(
+        Effect.flatMap(scratch, dirs => session({ ...dirs, mode: 'protocols' }, Effect.void)).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      ),
+    60_000,
+  )
 
 /**
  * Runs one case in a scratch installation, with `mode`'s runtimes loaded: the shape every external-runtime test needs,

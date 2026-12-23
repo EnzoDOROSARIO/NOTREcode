@@ -10,7 +10,9 @@ import { Effect, FileSystem, Layer, Option, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
 import { ClaudeCliPolicy, cliModel } from '../src/protocols.ts'
-import { scratch, session, spawns } from './harness.ts'
+import { firstBootInSetup, scratch, session, spawns } from './harness.ts'
+
+firstBootInSetup()
 
 const eventsOf = (protocol: typeof claudeCodeProtocol, line: typeof Schema.Json.Type) => {
   const parsed = protocol.parseLine(JSON.stringify(line))
