@@ -8,7 +8,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Console, Deferred, Effect, Stream } from 'effect'
+import { Console, Deferred, Effect, Logger, Stream } from 'effect'
 import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
 import { fixtureTools, gatedTurn, session } from './harness.ts'
 
@@ -53,4 +53,5 @@ const program = Effect.gen(function* () {
   )
 })
 
-program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+// The test decodes every stdout line, so what the plugins log goes to stderr.
+program.pipe(Effect.provideService(Logger.LogToStderr, true), Effect.provide(NodeServices.layer), NodeRuntime.runMain)

@@ -25,6 +25,7 @@ const decodeLine = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkerLine))
 /** What the worker reports, line by line, before it is killed: the thread it made and the deliveries it streamed. */
 interface ReportedWhileRunning {
   thread?: string
+  paused: boolean
   readonly deliveries: Array<{ readonly cursor: number; readonly tag: string }>
 }
 
@@ -42,7 +43,7 @@ const runAndKill = (home: string, workspace: string) =>
     const path = yield* Path.Path
     const worker = yield* path.fromFileUrl(new URL('attach-worker.ts', import.meta.url))
     const handle = yield* ChildProcess.make(process.execPath, ['--disable-warning=ExperimentalWarning', worker, home, workspace], { stderr: 'inherit' })
-    const state: ReportedWhileRunning = { deliveries: [] }
+    const state: ReportedWhileRunning = { paused: false, deliveries: [] }
     yield* handle.stdout.pipe(
       Stream.decodeText,
       Stream.splitLines,
@@ -51,9 +52,13 @@ const runAndKill = (home: string, workspace: string) =>
       Stream.runForEach((line: WorkerLine) =>
         Effect.gen(function* () {
           if (line.type === 'thread') state.thread = line.thread
-          if (line.type === 'delivery') state.deliveries.push({ cursor: line.cursor, tag: line.tag })
+          // The step's own end can follow the pause before the kill lands, so only what came before the pause is counted.
+          if (line.type === 'delivery' && !state.paused) state.deliveries.push({ cursor: line.cursor, tag: line.tag })
           // The turn has streamed its text and hung on its tool call: kill the driver here, mid-turn.
-          if (line.type === 'paused') yield* handle.kill({ killSignal: 'SIGKILL' })
+          if (line.type === 'paused') {
+            state.paused = true
+            yield* handle.kill({ killSignal: 'SIGKILL' })
+          }
         }),
       ),
     )
