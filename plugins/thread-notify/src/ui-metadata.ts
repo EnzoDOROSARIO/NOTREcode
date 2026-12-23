@@ -24,7 +24,15 @@ export const subscriptionsCard = {
     label: ['{title}', '{thread}'],
     detail: ['{origin}'],
     // The rows are `watching` only: what this thread hears. `watchers` is who hears it, read in the thread's own header.
-    actions: [{ id: 'unsubscribe', title: 'Stop', icon: 'close', command: 'page.threadnotify.unsubscribe', input: { threadId: '{thread}' } }],
+    actions: [
+      {
+        id: 'unsubscribe',
+        title: 'Stop',
+        icon: 'close',
+        command: 'page.threadnotify.unsubscribe',
+        input: { threadId: '{thread}', subscriberThreadId: '{threadId}' },
+      },
+    ],
   },
 } satisfies UiContribution
 
@@ -44,17 +52,17 @@ export const subscriptionsCommand = {
   run: { _tag: 'Operation', operation: 'threads.get', input: { threadId: '{input.threadId}' } },
 } satisfies UiContribution
 
-/** Stops one thread hearing another, from its card's Stop button. */
+/** Stops one thread hearing another, from its card's Stop button. A page calls outside any thread, so it names both. */
 export const unsubscribeCommand = {
   _tag: 'PageCommand',
   plugin: 'thread-notify',
   id: 'page.threadnotify.unsubscribe',
   title: 'Stop hearing a thread',
-  description: 'Stop the turn-end notices this thread receives from `threadId`, as the Subscriptions card’s Stop button does.',
-  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
+  description: 'Stop the turn-end notices `subscriberThreadId` receives from `threadId`, as the Subscriptions card’s Stop button does.',
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, subscriberThreadId: Schema.NonEmptyString })),
   authority: 'any',
   readOnly: false,
-  run: { _tag: 'Operation', operation: 'threads.unsubscribe', input: { threadId: '{input.threadId}' } },
+  run: { _tag: 'Operation', operation: 'threads.unsubscribe', input: { threadId: '{input.threadId}', subscriberThreadId: '{input.subscriberThreadId}' } },
 } satisfies UiContribution
 
 /** The card as an entry of a thread tab's menu and of the thread's ⋯ (a tab that is not a thread leaves it out). */

@@ -9,7 +9,7 @@ import { WatchModel } from '../src/watch-model.ts'
  * one pair through `threads.unsubscribe`.
  */
 
-const entry = { thread: 'th-lead', title: 'Lead', muted: false, source: 'create', origin: 'created here', events: ['turn-end'], since: 0 }
+const entry = { thread: 'th-child', title: 'Child', muted: false, source: 'create', origin: 'created here', events: ['turn-end'], since: 0 }
 
 describe('the Subscriptions card', () => {
   it('answers the thread it sits beside, so one card reads one thread', () => {
@@ -21,14 +21,14 @@ describe('the Subscriptions card', () => {
     const view = ContextCards.view({ card: subscriptionsCard, answer: { thread: 'th-lead', watching: [entry], watchers: [] }, threadId: 'th-lead', now: 0 })
     assert.deepStrictEqual(
       view?.rows.map(row => [row.label, row.detail]),
-      [['Lead', 'created here']],
+      [['Child', 'created here']],
       // Owner 2026-12-19: 199 rows each said "create", the stored source, not what it means.
       'a row names the other thread and, in words, why this thread hears it',
     )
     assert.deepStrictEqual(
       view?.rows[0]?.actions?.map(action => [action.command, action.input]),
-      [['page.threadnotify.unsubscribe', { threadId: 'th-lead' }]],
-      'Stop acts on the row it sits on',
+      [['page.threadnotify.unsubscribe', { threadId: 'th-child', subscriberThreadId: 'th-lead' }]],
+      'Stop names the row’s thread and the thread the card sits beside: a page has no thread of its own to default to',
     )
   })
 
