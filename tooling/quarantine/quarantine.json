@@ -21,8 +21,18 @@
       "name": "a config store whose watched directory is not there yet > picks up a fresh installation home the same way: its first config.json arrives once the home appears",
       "owner": "main-green lead",
       "since": "2026-12-22",
-      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while both watch files pass alone on cachyos (5 runs each, 0 red); it waits on a real fs.watch event within the 10 s budget, which a fresh install home that appears under a saturated host can miss (plans/17 CW1 names the same platform gap on macOS 27); the assertions stay",
-      "issue": "plans/17-verification-debt.md Q13"
+      "reason": "red on macOS, green on Linux: 2 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cachyos with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
+      "issue": "plans/17-verification-debt.md Q13",
+      "platform": "darwin"
+    },
+    {
+      "file": "packages/runtime/test/config-missing-directory-watch.test.ts",
+      "name": "a config store whose watched directory is not there yet > releases both watchers with the store scope: a save afterwards publishes nothing and no finalizer throws",
+      "owner": "main-green lead",
+      "since": "2026-12-23",
+      "reason": "red on macOS, green on Linux: 3 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cachyos with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
+      "issue": "plans/17-verification-debt.md Q13",
+      "platform": "darwin"
     },
     {
       "file": "apps/web/test/theme-preview-shell.test.ts",
