@@ -4,7 +4,7 @@ import type { TestModule, TestSpecification } from 'vitest/node'
 import { createVitest } from 'vitest/node'
 import { traceOf, recordOf, type CheckoutClosure, type FileTrace } from '../../plugins/project-checks/src/test-select.ts'
 import { Gates } from '../land/gates.ts'
-import { closureParts, listingOf } from './closure.ts'
+import { closureParts, type Links, linksOf, listingOf } from './closure.ts'
 import { digest, readTree, selectInputs, type Tree } from './inputs.ts'
 import { typecheckToolchain, unitKey, unitsOf, type TypecheckUnit } from './packages.ts'
 import { isManifest, type Task, vitestEnv, vitestGlobalRoots } from './tasks.ts'
@@ -219,7 +219,7 @@ const fallbackKey = Effect.fn('cache vitest fallback key')(function* (input: {
 
 /**
  * A recorded test file's key: the project's own inputs, the file's content, and its closure. `None` for a file no record
- * knows, which the caller then keys by the whole-tree fallback.
+ * knows, which the caller then keys by the whole-tree fallback, and for one that left the checkout through a link.
  */
 export const closureKeyOf = Effect.fn('cache vitest file key')(function* (input: {
   readonly file: string
@@ -228,6 +228,7 @@ export const closureKeyOf = Effect.fn('cache vitest file key')(function* (input:
   readonly trace: FileTrace | undefined
   /** The project part: the toolchain, the environment allowlist and the project's config and global-setup inputs. */
   readonly project: string
+  readonly links: Links
   readonly listing: (folder: string) => Effect.Effect<string>
 }) {
   const parts = yield* closureParts(input)
@@ -257,6 +258,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   const traces = yield* traceOf(cwd)
   const toolchain = yield* toolchainOf(cwd)
   const listing = listingOf(tree)
+  const links = yield* linksOf({ cwd, tree })
   /** What every test file shares: the toolchain, the environment allowlist and the project's own config inputs. */
   const projectOf = (tree: Tree, record: CheckoutClosure | undefined) =>
     digest([
@@ -299,7 +301,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           const file = relative(specification.moduleId)
           const modules = Option.getOrUndefined(record)?.files.get(file)
           if (modules !== undefined) {
-            const key = yield* closureKeyOf({ file, tree, modules, trace: Option.getOrUndefined(traces)?.get(file), project, listing })
+            const key = yield* closureKeyOf({ file, tree, modules, trace: Option.getOrUndefined(traces)?.get(file), project, links, listing })
             if (Option.isSome(key)) {
               const found = yield* Stores.lookup({ stores: input.context.stores, key: key.value, trust: input.context.trust, trusted: input.context.trusted })
               if (Option.isSome(found)) return hits++
@@ -347,6 +349,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
     const failed: Array<string> = []
     let stored = 0
     const after = yield* readTree(cwd)
+    const afterLinks = yield* linksOf({ cwd, tree: after })
     const afterProject = yield* projectOf(after, Option.getOrUndefined(record))
     const projectMoved = afterProject !== project
     const globalMoved = (yield* fallbackKey({ tree: after, cwd, environment: input.context.environment })) !== global
@@ -374,6 +377,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           modules: plannedKey.deps,
           trace: Option.getOrUndefined(traces)?.get(file),
           project: afterProject,
+          links: afterLinks,
           listing: listingOf(after),
         })
         if (Option.getOrUndefined(key) !== plannedKey.key) {
