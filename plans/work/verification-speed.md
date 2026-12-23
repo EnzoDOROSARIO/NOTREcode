@@ -123,6 +123,10 @@ Seconds are per gate and overlap: do not add them. "Alone" is the replay over th
 Not in the list: a new runner as judge (1.0–1.8x on groups, tests lost without an error), trained selection, speculation, and a Bazel or Buck
 migration. Turning browser tests into scenes makes the check after the push cheaper; it hardly moves a gate.
 
+| Rejected | Status | Why |
+| --- | --- | --- |
+| A second run beside a system file that runs far past its recorded time, first pass wins | `REJECTED`, 2026-12-23 | Replayed over 324 gates with system files (12-21 to 12-23): at 4 times the record and at least 45 s it shortens 2 gates (84 s in all, _calculated_) and starts 18 reruns, 7 for nothing. The system step was the longest step in 16 of the 324 |
+
 ## 5. One design
 
 **Rule: a verdict belongs to its inputs, not to a gate.** A gate collects verdicts and runs only the missing ones.

@@ -1351,7 +1351,17 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const buildReaders = changes.some(change => webBuildInputs.some(pattern => pattern.test(change.path))) ? universe.filter(file => webBuildTests.has(file)) : []
   // The importers the lockfile edit reaches: their own unit files, and every unit file that loaded one of their modules.
   const reachedImporters = new Set([...(impact?._tag === 'Importers' ? impact.importers : []), ...packageDirs])
-  const owned = (file: string) => reachedImporters.has(LockfileImpact.owner(lockImporters, file))
+  // The files share most of their modules: each path's owner is looked up once, not once per test file that loaded it
+  // (2026-12-23: 1,380,849 lookups over 281 importers for 9,724 modules).
+  const ownedPaths = new Map<string, boolean>()
+  const owned = (file: string) => {
+    const seen = ownedPaths.get(file)
+    if (seen !== undefined) return seen
+    const made = reachedImporters.has(LockfileImpact.owner(lockImporters, file))
+    ownedPaths.set(file, made)
+
+    return made
+  }
   const relative = (module: string) => (module.startsWith(`${root}/`) ? module.slice(root.length + 1) : module)
   const consumers =
     reachedImporters.size === 0
