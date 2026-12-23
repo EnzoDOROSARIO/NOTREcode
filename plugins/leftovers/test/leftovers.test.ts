@@ -179,7 +179,7 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('autoReap sweeps only the workspace kinds, each interval, and only what a removal receipt would take', () =>
+  it.effect('autoReap sweeps thread workspaces each interval, only what a removal receipt would take, and never a hand-made one', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const reaps = yield* Queue.unbounded<ReadonlyArray<string>>()
@@ -189,17 +189,14 @@ describe('leftovers', () => {
         leftoversPlugin({ kinds: ['workspace', 'jj-workspace', 'fixture'], autoReap: true, autoScanIntervalMinutes: 5 }),
       ]).pipe(Effect.provide(NodeServices.layer))
       yield* TestClock.adjust('5 minutes')
-      const first = [yield* Queue.take(reaps), yield* Queue.take(reaps)].flat().toSorted()
-      assert.deepStrictEqual(first, ['jj-workspace:a', 'workspace:a'], 'the blocked item stays, and only the safe kinds are swept')
+      assert.deepStrictEqual(yield* Queue.take(reaps), ['workspace:a'], 'the blocked item stays, and only thread workspaces are swept')
       yield* TestClock.adjust('5 minutes')
       yield* Queue.take(reaps)
-      yield* Queue.take(reaps)
       assert.deepStrictEqual(
-        (yield* Ref.get(reaped)).filter(id => id.startsWith('fixture:')),
-        [],
-        'a kind outside the safe set is never reaped unattended',
+        yield* Ref.get(reaped),
+        ['workspace:a', 'workspace:a'],
+        'each interval sweeps again, and a hand-made workspace or any other kind is never reaped unattended',
       )
-      assert.strictEqual((yield* Ref.get(reaped)).length, 4, 'each interval sweeps again')
     }).pipe(Effect.scoped),
   )
 

@@ -59,8 +59,8 @@ export interface LeftoversOptions {
   /** How long a scan stays fresh with `autoScan` on, and how often `autoReap` sweeps. Default 60. */
   readonly autoScanIntervalMinutes?: number
   /**
-   * Every `autoScanIntervalMinutes`, remove the thread workspaces and JJ workspaces a removal receipt says would go,
-   * without force: one holding unlanded work, ignored files or a live session stays. Default off.
+   * Every `autoScanIntervalMinutes`, remove the thread workspaces a removal receipt says would go, without force:
+   * one holding unlanded work, ignored files or a live session stays, and so does any workspace no thread owns. Default off.
    */
   readonly autoReap?: boolean
   /**
@@ -97,7 +97,6 @@ const defaultAutoReapAfterDays = 7
 const defaultBranchBudget = 50
 const dayMillis = 86_400_000
 
-/** The kinds an unattended sweep may remove: their owners refuse unlanded work themselves, so no force is ever needed. */
 /**
  * Why a thread's declaration may not carry removal proof: a pid or a folder an agent names would let a later removal
  * signal a process group or delete a tree nobody allocated. A declared process is listed but blocked (a person stops it);
@@ -117,7 +116,12 @@ const declarationRefusal = (path: Path.Path, input: typeof leftoversDeclare.inpu
   return undefined
 }
 
-const autoReapKinds: ReadonlyArray<string> = ['workspace', 'jj-workspace']
+/**
+ * The kinds an unattended sweep may remove: their owner refuses unlanded work itself, so no force is ever needed. A
+ * `jj-workspace` is not one: no thread record says who made it or that they are done (a land queue's checkout looks the
+ * same as a forgotten one), so it is listed and only a person's removal takes it.
+ */
+const autoReapKinds: ReadonlyArray<string> = ['workspace']
 
 /**
  * The kinds an unattended sweep removes only once their thread was archived `autoReapAfterDays` ago: an artifact (its
