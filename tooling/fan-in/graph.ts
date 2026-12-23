@@ -291,15 +291,15 @@ const treeGraph = Effect.fn('fan-in graph')(function* (root: string, options: Gr
 })
 
 /**
- * Every module `entry` loads, itself included, over the same edges as the graph. Only the files it reaches are read, so
- * one entry's closure does not parse the whole tree. Empty when the tree has no such file.
+ * Every module one of `entries` loads, themselves included, over the same edges as the graph. Only the files they reach
+ * are read, each once, so a closure does not parse the whole tree. An entry the tree does not have adds nothing.
  */
-const entryClosure = Effect.fn('fan-in entry closure')(function* (options: { readonly root: string; readonly entry: string }) {
-  const { root, entry } = options
+const entryClosure = Effect.fn('fan-in entry closure')(function* (options: { readonly root: string; readonly entries: ReadonlyArray<string> }) {
+  const { root, entries } = options
   const [paths, found] = yield* Effect.all([Effect.forEach(sourceRoots, directory => Tree.files({ root, directory, keep: isModule })), workspacePackages(root)])
   const modules = new Set(paths.flat())
   const packages = found.toSorted((left, right) => right.name.length - left.name.length)
-  const reached = new Set(modules.has(entry) ? [entry] : [])
+  const reached = new Set(entries.filter(entry => modules.has(entry)))
   let next: ReadonlyArray<string> = [...reached]
   while (Array.isReadonlyArrayNonEmpty(next)) {
     const before = reached.size

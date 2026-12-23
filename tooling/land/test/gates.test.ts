@@ -51,14 +51,10 @@ describe('gates', () => {
       const scripts = generated
         .flatMap(entry => [...entry.regenerate('scratch'), ...(entry.verify?.('scratch') ?? [])])
         .filter(argument => argument.endsWith('.ts') && !argument.startsWith('scratch/'))
-      const closures = yield* Effect.forEach(new Set(['tooling/regen/main.ts', ...scripts]), entry =>
-        Effect.map(FanInGraph.closure({ root, entry }), files => {
-          assert.include(files, entry, 'a generator script the tree does not have')
-
-          return files
-        }),
-      )
-      const imported = new Set(closures.flat().flatMap(file => /^tooling\/[^/]+(?=\/)/u.exec(file) ?? []))
+      const entries = [...new Set(['tooling/regen/main.ts', ...scripts])]
+      const loaded = yield* FanInGraph.closure({ root, entries })
+      assert.includeMembers([...loaded], entries, 'a generator script the tree does not have')
+      const imported = new Set(loaded.flatMap(file => /^tooling\/[^/]+(?=\/)/u.exec(file) ?? []))
       const regen = Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } }).find(gate => gate.name === 'regen')
       const listed = regen?.paths?.filter(path => path.startsWith('tooling/')) ?? []
       assert.deepStrictEqual(listed.toSorted(), [...imported].toSorted(), 'fix `regeneratedFrom` in tooling/land/gates.ts')

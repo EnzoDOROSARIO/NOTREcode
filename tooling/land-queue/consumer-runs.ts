@@ -15,7 +15,7 @@ const always = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
 const spawned = ['tooling/land-queue/', 'tooling/land-line/']
 
 export const consumerRuns = Effect.fn('consumer runs')(function* (root: string) {
-  const runs = yield* FanInGraph.closure({ root, entry })
+  const runs = yield* FanInGraph.closure({ root, entries: [entry] })
   if (Array.isReadonlyArrayEmpty(runs)) return []
 
   return [...always, ...spawned, ...runs].toSorted()

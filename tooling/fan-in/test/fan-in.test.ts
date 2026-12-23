@@ -114,7 +114,7 @@ describe('the closure of one entry', () => {
       yield* Effect.forEach(Object.entries(files), ([file, text]) =>
         Effect.andThen(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), fs.writeFileString(path.join(root, file), text)),
       )
-      const closure = yield* FanInGraph.closure({ root, entry: 'plugins/app/src/main.ts' })
+      const closure = yield* FanInGraph.closure({ root, entries: ['plugins/app/src/main.ts'] })
       assert.deepStrictEqual(closure.toSorted(), [
         'packages/hub/src/core.ts',
         'packages/hub/src/index.ts',
@@ -122,7 +122,15 @@ describe('the closure of one entry', () => {
         'plugins/app/src/main.ts',
         'plugins/app/src/near.ts',
       ])
-      assert.deepStrictEqual(yield* FanInGraph.closure({ root, entry: 'plugins/app/src/gone.ts' }), [])
+      assert.deepStrictEqual(yield* FanInGraph.closure({ root, entries: ['plugins/app/src/gone.ts'] }), [])
+      const several = yield* FanInGraph.closure({ root, entries: ['packages/hub/src/unrelated.ts', 'plugins/app/src/gone.ts', 'plugins/app/src/near.ts'] })
+      assert.deepStrictEqual(several.toSorted(), [
+        'packages/hub/src/core.ts',
+        'packages/hub/src/index.ts',
+        'packages/hub/src/lazy.ts',
+        'packages/hub/src/unrelated.ts',
+        'plugins/app/src/near.ts',
+      ])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
