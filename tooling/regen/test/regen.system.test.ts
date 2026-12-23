@@ -94,7 +94,7 @@ describe('regen', () => {
     180_000,
   )
 
-  // A full registry collection boots the real `notre` ten times: seconds, not the 2 s a pure test gets.
+  // A full registry collection boots the real `notre` once with every built-in on: seconds, not the 2 s a pure test gets.
   // The expected pages come from the generator itself, in a second scratch tree: `docs/reference` is gitignored and a
   // fresh checkout has none, so comparing against the worktree would only prove what a docs build left behind.
   it.live(
@@ -137,7 +137,7 @@ describe('regen', () => {
     120_000,
   )
 
-  // The same registry boots as above, in check mode, on a file git carries: the reference pages are gitignored and
+  // The same registry boot as above, in check mode, on a file git carries: the reference pages are gitignored and
   // every docs build rewrites them, so `check` never diffs them (`docs/src/main.ts` `staleTracked`).
   it.live(
     '--check fails on a stale generated file and names it with the command that regenerates it',

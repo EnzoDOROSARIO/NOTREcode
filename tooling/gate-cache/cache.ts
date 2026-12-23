@@ -1,6 +1,7 @@
 import { Host } from '@notrecode/host'
 import * as Digest from 'effect/crypto/Digest'
-import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { recordedKey, RecordedReads, recordingEnvironment, recordingOf, writtenSince } from './recorded.ts'
 
 /**
  * Work avoidance for the repository's gates: a gate declares the globs its answer depends on, and a run whose inputs
@@ -32,6 +33,10 @@ export interface GateScope {
 export interface GateReads {
   readonly folders: Map<string, ReadonlyArray<string>>
   readonly files: Map<string, Uint8Array>
+  /** What a recorded key asked: a file's hash, a folder's own names, and what a path is. */
+  readonly digests: Map<string, string>
+  readonly names: Map<string, string>
+  readonly kinds: Map<string, string>
 }
 
 /** A failure of the cache itself. The inputs could not be read, so "unchanged" cannot be claimed. */
@@ -138,6 +143,8 @@ const slug = (gate: string) =>
 
 const Keyed = Schema.Struct({ version: Schema.Literal(1), gate: Schema.String, key: Schema.String })
 
+const Recorded = Schema.Struct({ version: Schema.Literal(2), gate: Schema.String, key: Schema.String, reads: RecordedReads })
+
 const storedOption = <A>(schema: Schema.Codec<A, unknown>) =>
   Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ version: Schema.Literal(1), key: Schema.String, value: schema })))
 
@@ -192,7 +199,7 @@ const keyOrMiss = (scope: GateScope): Effect.Effect<GateFingerprint | undefined,
 /** Reading and writing the gates' cache entries, and the hash that decides whether one may be reused. */
 export class GateCache {
   /** An empty memory of one root, to hand to every gate of one run. */
-  static readonly reads = (): GateReads => ({ folders: new Map(), files: new Map() })
+  static readonly reads = (): GateReads => ({ folders: new Map(), files: new Map(), digests: new Map(), names: new Map(), kinds: new Map() })
 
   /** The repository-relative files one gate's globs select, sorted: the input set its hash covers. */
   static readonly inputsOf = (options: {
@@ -284,6 +291,47 @@ export class GateCache {
 
       return { cached: false }
     })
+
+  /**
+   * `runCached`, keyed on what the last green run really read instead of on the globs it may read. `run` gets the
+   * variables that make its Node processes record themselves; `scope.globs` stays the key of a run nobody could watch
+   * whole, and `always` are the files that decide the answer without the check reading them.
+   */
+  static readonly runRecorded = <E, R>(options: {
+    readonly scope: GateScope
+    readonly always: ReadonlyArray<string>
+    readonly run: (environment: Readonly<Record<string, string>>) => Effect.Effect<boolean, E, R>
+  }): Effect.Effect<{ readonly cached: boolean }, E | GateCacheFailure, R | FileSystem.FileSystem | Path.Path> =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scope = { ...options.scope, reads: options.scope.reads ?? GateCache.reads() }
+      const file = yield* entryPath(scope)
+      const base = yield* keyOrMiss({ ...scope, globs: options.always })
+      const text = scope.noCache ? undefined : yield* readText(file)
+      const stored = text === undefined ? Option.none() : Schema.decodeUnknownOption(Schema.fromJsonString(Recorded))(text)
+      const keyOf = (reads: RecordedReads, known: GateReads) => recordedKey({ root: scope.root, reads, known, base: base?.key ?? '' })
+      if (base !== undefined && Option.isSome(stored) && (yield* keyOf(stored.value.reads, scope.reads)) === stored.value.key) return { cached: true }
+      // The last green run left no whole record: only its declared globs can say that nothing changed.
+      const declared = text === undefined || Option.isSome(stored) ? undefined : yield* keyOrMiss(scope)
+      if (declared !== undefined && (yield* readKey(file)) === declared.key) return { cached: true }
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-reads-' }).pipe(Effect.option)
+      const started = yield* Clock.currentTimeMillis
+      const passed = yield* options.run(Option.isNone(directory) ? {} : yield* recordingEnvironment({ root: scope.root, directory: directory.value }))
+      if (!passed) return { cached: false }
+      const recording = Option.isNone(directory) ? { incomplete: 'its folder could not be made' } : yield* recordingOf(directory.value)
+      if ('incomplete' in recording) {
+        yield* Console.log(`${scope.gate}: keyed on its declared inputs, its reads are not all known: ${recording.incomplete}`)
+        const globs = yield* keyOrMiss(scope)
+        if (globs !== undefined) yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: scope.gate, key: globs.key })}\n`)
+
+        return { cached: false }
+      }
+      if (base === undefined || (yield* writtenSince({ root: scope.root, reads: recording.reads, started }))) return { cached: false }
+      const key = yield* keyOf(recording.reads, scope.reads)
+      yield* writeEntry(file, `${JSON.stringify({ version: 2, gate: scope.gate, key, reads: recording.reads })}\n`)
+
+      return { cached: false }
+    }).pipe(Effect.scoped)
 
   /**
    * Read a value a gate computes from its inputs, without recomputing it when those inputs are unchanged: the shape for a

@@ -14,11 +14,27 @@ const usage = `node tooling/regen/main.ts [--check] [--only <file|generator>]...
 Without a flag: run every generator. Each rewrites its files from source, leaves a current file alone, and replaces a
 file holding conflict markers (git's <<<<<<< or jj's %%%%%%%/+++++++): a generated file is never merged by hand.
 --check            run each generator's own check and, when one is out of date, fail naming the stale files (CI).
-                   A generator whose declared inputs and generated files are unchanged since its last green run is
-                   skipped, from the cache under node_modules/.cache/notrecode-gates
+                   A generator is skipped while nothing its last green check read, nor a file it owns, has changed,
+                   from the cache under node_modules/.cache/notrecode-gates
 --only <file|gen>  only the generators owning <file> (or a directory of it), or named <gen>; repeatable
 --root <dir>       regenerate into <dir> instead of this checkout (tests)
 --no-cache         run every check, cached or not`
+
+/**
+ * What decides a generator's answer without its check reading it, beside the files it owns: the installed packages and
+ * this tool. The rest of its key is what its last green check read. Every workspace manifest counts, so a new package
+ * always reruns the checks, whichever folder a boot happens to list.
+ */
+const always = [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'apps/*/package.json',
+  'packages/*/package.json',
+  'plugins/*/package.json',
+  'tooling/regen/*.ts',
+  'tooling/gate-cache/*.ts',
+]
 
 class RegenFailed extends Schema.TaggedError<RegenFailed>()('RegenFailed', { message: Schema.String, hint: Schema.String }) {}
 
@@ -84,7 +100,13 @@ const readPaths = Effect.fn('paths read')(function* (options: { readonly root: s
 })
 
 /** Run a generator's argv: its own check or its rewrite, from the directory its files live in or from this checkout. */
-const runCommand = (options: { readonly root: string; readonly checkout: string; readonly entry: Generated; readonly argv: ReadonlyArray<string> }) =>
+const runCommand = (options: {
+  readonly root: string
+  readonly checkout: string
+  readonly entry: Generated
+  readonly argv: ReadonlyArray<string>
+  readonly env?: Readonly<Record<string, string>>
+}) =>
   Effect.scoped(
     Effect.gen(function* () {
       const host = yield* Host
@@ -93,7 +115,7 @@ const runCommand = (options: { readonly root: string; readonly checkout: string;
       // A Node generator runs through the interpreter running this tool: a PATH lookup can stall under Nix shims.
       const executable = program === 'node' ? host.execPath : program
       const cwd = options.entry.cwd === 'root' ? options.root : options.checkout
-      const handle = yield* spawner.spawn(ChildProcess.make(executable, args, { cwd, stdin: 'ignore' }))
+      const handle = yield* spawner.spawn(ChildProcess.make(executable, args, { cwd, stdin: 'ignore', env: options.env ?? {}, extendEnv: true }))
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 2,
       })
@@ -160,37 +182,38 @@ const check = Effect.fn('regen check')(function* (options: {
     options.entries,
     entry =>
       Effect.gen(function* () {
-        const verified = yield* GateCache.runCached({
-          scope: {
-            gate: `regen ${entry.name}`,
-            root: options.root,
-            globs: cacheInputsOf(entry),
-            noCache: options.noCache || options.root !== options.checkout,
-            reads,
-          },
-          run: Effect.gen(function* () {
-            const states = yield* readPaths({ root: options.root, paths: entry.paths })
-            const conflicted = states.filter(state => state.conflicted).map(state => state.file)
-            if (entry.verify === undefined) {
-              const untouched = verdictOf({ code: 0, output: '', conflicted, paths: entry.paths })
-              if (untouched === undefined) {
-                yield* Console.log(`${entry.name}: no check; CI's pnpm install --frozen-lockfile proves the lockfile is current`)
-                return true
-              }
-              failed.push({ name: entry.name, verdict: untouched })
-              return false
-            }
-            const result = yield* runCommand({ root: options.root, checkout: options.checkout, entry, argv: entry.verify(options.root) })
-            const answer = verdictOf({ code: result.code, output: result.output, conflicted, paths: entry.paths })
-            if (answer !== undefined) {
-              failed.push({ name: entry.name, verdict: answer })
-              return false
-            }
-            yield* Console.log(`${entry.name}: current`)
+        const scope = {
+          gate: `regen ${entry.name}`,
+          root: options.root,
+          globs: cacheInputsOf(entry),
+          noCache: options.noCache || options.root !== options.checkout,
+          reads,
+        }
+        const conflictedPaths = Effect.map(readPaths({ root: options.root, paths: entry.paths }), states =>
+          states.filter(state => state.conflicted).map(state => state.file),
+        )
+        const answered = Effect.fn('regen answer')(function* (result: { readonly code: number; readonly output: string }, current: string) {
+          const verdict = verdictOf({ ...result, conflicted: yield* conflictedPaths, paths: entry.paths })
+          if (verdict === undefined) yield* Console.log(`${entry.name}: ${current}`)
+          else failed.push({ name: entry.name, verdict })
 
-            return true
-          }),
+          return verdict === undefined
         })
+        const verify = entry.verify
+        const verified =
+          verify === undefined
+            ? yield* GateCache.runCached({
+                scope,
+                run: answered({ code: 0, output: '' }, "no check; CI's pnpm install --frozen-lockfile proves the lockfile is current"),
+              })
+            : yield* GateCache.runRecorded({
+                scope,
+                always: [...entry.paths, ...always],
+                run: env =>
+                  Effect.flatMap(runCommand({ root: options.root, checkout: options.checkout, entry, argv: verify(options.root), env }), result =>
+                    answered(result, 'current'),
+                  ),
+              })
         if (verified.cached) yield* Console.log(`${entry.name}: skipped, its inputs and generated files are unchanged`)
       }),
     { concurrency: 1, discard: true },

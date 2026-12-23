@@ -8,6 +8,7 @@ import childProcess from 'node:child_process'
 import workerThreads from 'node:worker_threads'
 import { Predicate } from 'effect'
 import { afterAll, beforeAll } from 'vitest'
+import { fsCalls, fsPromiseCalls, type ReadKind } from '../gate-cache/fs-calls.ts'
 
 /**
  * The inputs a unit test file reads without importing them, traced once on main's full run (owner, 2026-12-07: "an
@@ -44,8 +45,6 @@ interface Trace {
   /** A child process or a worker thread that names this checkout, or a native addon that may read files: nothing here sees what it reads. */
   spawned: boolean
 }
-
-type Kind = 'read' | 'listed' | 'probed'
 
 /**
  * What shared modules read while they loaded, in this worker. Files share their worker's modules (`isolate: false`), so
@@ -110,7 +109,7 @@ const traceFor = (key: string) => {
   return trace
 }
 
-const charge = (kind: Kind, target: Target) => {
+const charge = (kind: ReadKind, target: Target) => {
   if (globalThis.__notrecode_trace_reads_paused__ === true) return
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
@@ -167,7 +166,7 @@ const spawning = <F extends object>(original: F): F => {
 }
 
 /** The same function, charging its first argument before every call; a Proxy keeps its properties (`.native`, …). */
-const traced = <F extends (...args: Array<never>) => void>(kind: Kind, original: F): F =>
+const traced = <F extends (...args: Array<never>) => void>(kind: ReadKind, original: F): F =>
   new Proxy(original, {
     apply: (target, self, args: Array<Target>) => {
       charge(kind, args[0])
@@ -175,37 +174,6 @@ const traced = <F extends (...args: Array<never>) => void>(kind: Kind, original:
       return Reflect.apply(target, self, args)
     },
   })
-
-const syncCalls = [
-  ['readFileSync', 'read'],
-  ['readFile', 'read'],
-  ['createReadStream', 'read'],
-  ['openSync', 'read'],
-  ['open', 'read'],
-  ['readdirSync', 'listed'],
-  ['readdir', 'listed'],
-  ['opendirSync', 'listed'],
-  ['opendir', 'listed'],
-  ['existsSync', 'probed'],
-  ['statSync', 'probed'],
-  ['stat', 'probed'],
-  ['lstatSync', 'probed'],
-  ['lstat', 'probed'],
-  ['accessSync', 'probed'],
-  ['access', 'probed'],
-  ['realpathSync', 'probed'],
-  ['realpath', 'probed'],
-] as const
-const promiseCalls = [
-  ['readFile', 'read'],
-  ['open', 'read'],
-  ['readdir', 'listed'],
-  ['opendir', 'listed'],
-  ['stat', 'probed'],
-  ['lstat', 'probed'],
-  ['access', 'probed'],
-  ['realpath', 'probed'],
-] as const
 
 /** Given text its caller read through `node:fs`: it opens no file itself. */
 const parsesText = /\/@?oxc-parser\//u
@@ -226,8 +194,8 @@ const directory = `${root}/node_modules/.vitest/reads`
 // A worker loads this file once per test file: the wrap happens the first time only.
 if (globalThis.__notrecode_trace_reads_wrapped__ !== true) {
   globalThis.__notrecode_trace_reads_wrapped__ = true
-  for (const [name, kind] of syncCalls) Object.defineProperty(fs, name, { value: traced(kind, fs[name]), writable: true, configurable: true })
-  for (const [name, kind] of promiseCalls)
+  for (const [name, kind] of fsCalls) Object.defineProperty(fs, name, { value: traced(kind, fs[name]), writable: true, configurable: true })
+  for (const [name, kind] of fsPromiseCalls)
     Object.defineProperty(fs.promises, name, { value: traced(kind, fs.promises[name]), writable: true, configurable: true })
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const)
     Object.defineProperty(childProcess, name, { value: spawning(childProcess[name]), writable: true, configurable: true })

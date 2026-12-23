@@ -126,6 +126,18 @@ export const adapters: ReadonlyArray<string> = [
   "tooling/vitest/trace-coverage.ts: from 'node:fs",
   "tooling/vitest/trace-coverage.ts: from 'node:inspector",
   "tooling/vitest/trace-coverage.ts: from 'node:module",
+  // The recorder `regen --check` preloads into a generator's check wraps the Node fs module, the child-process and worker
+  // constructors and the module loader, to key the check on what it really read; no Effect service can observe them.
+  "tooling/gate-cache/record-reads.ts: from 'node:fs",
+  "tooling/gate-cache/record-reads.ts: from 'node:module",
+  "tooling/gate-cache/record-reads.ts: from 'node:child_process",
+  "tooling/gate-cache/record-reads.ts: from 'node:worker_threads",
+  // The recorder's test writes the small check it records, a plain child script that reads, lists and spawns through Node
+  // itself, and a second one that starts a program nobody watches: the imports are those children's, not this file's.
+  "tooling/gate-cache/test/recorded.test.ts: from 'node:child_process",
+  "tooling/gate-cache/test/recorded.test.ts: from 'node:child_process",
+  "tooling/gate-cache/test/recorded.test.ts: from 'node:fs",
+  "tooling/gate-cache/test/recorded.test.ts: from 'node:fs/promises",
   // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",
@@ -228,6 +240,8 @@ export const processReaders: ReadonlyArray<string> = [
   'plugins/processes/bench/follow.ts',
   // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
   'docs/site/astro.config.mjs',
+  // The read recorder takes its folder and its id from the variables its parent process set, before any Effect runtime.
+  'tooling/gate-cache/record-reads.ts',
   // The read trace compares the variables a test hands a child with the worker's own, to tell whether one names this
   // checkout; it runs as a Vitest setup file, outside any Effect runtime.
   'tooling/vitest/trace-reads.ts',

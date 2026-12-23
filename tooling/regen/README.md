@@ -15,17 +15,17 @@ merges a generated file: it is regenerated.
 
 ## Skipping a check that cannot have changed
 
-`--check` skips a generator when the content of what it reads — its `inputs` globs, plus the files it owns — hashes to
-the same key as its last green run ([`tooling/gate-cache`](../gate-cache/README.md), cached under
-`node_modules/.cache/notrecode-gates`). It prints `packages/sdk: skipped, its inputs and generated files are unchanged`
-instead of booting the registry again: 7.1 s of gate becomes under a second when nothing moved. A changed input always
-reruns it, and a red run is never recorded, so the skip never hides a stale file.
+`--check` skips a generator when nothing its last green check read has changed: the files it opened, the modules it
+loaded, the folders it listed and the paths it asked for, recorded in that run
+([`tooling/gate-cache`](../gate-cache/README.md#a-key-of-recorded-reads), kept under
+`node_modules/.cache/notrecode-gates`). The files it owns, the lockfile, every workspace manifest and this tool count
+too. It prints `packages/sdk: skipped, its inputs and generated files are unchanged` instead of booting the registry
+again. A red run is never recorded, so the skip never hides a stale file.
 
-An input nobody declared is the one way a wrong file passes, so three tests in [`test/regen.test.ts`](test/regen.test.ts)
-hold the table: every generated path has one owner, a registry reader names the distribution and its profiles, and every
-input lies under a root of the cached `regen-check` task (`tooling/cache/tasks.ts`), which is asked before the generators.
-Still open: `docs/reference` also fails on a link to a missing file, and deleting a linked file that is no input itself (a
-screenshot, a recording, a plan) does not rerun it.
+The `inputs` globs of the list are the fallback, for a check some of whose reads nobody could watch; it names what it
+could not see. Three tests in [`test/regen.test.ts`](test/regen.test.ts) hold them: every generated path has one owner, a
+registry reader names the distribution and its profiles, and every input lies under a root of the cached `regen-check`
+task (`tooling/cache/tasks.ts`), which is asked before the generators.
 
 ## The list
 

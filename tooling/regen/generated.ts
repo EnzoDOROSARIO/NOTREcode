@@ -28,10 +28,10 @@ export interface Generated {
   /** Repository-relative files this generator owns; the land tool restores exactly these from main. */
   readonly paths: ReadonlyArray<string>
   /**
-   * The files its answer depends on, as repository-relative globs. `regen --check` skips a generator whose inputs and
-   * generated files hash to the values of its last green run (see `tooling/gate-cache`): a glob here is what makes that
-   * skip sound, so it is deliberately coarse — one matching too much only reruns, one matching too little is a wrong
-   * verdict. `regen` adds the generator's own `paths`, so a hand-edited generated file always reruns it.
+   * The files its answer depends on, as repository-relative globs: the key of a check whose reads could not all be
+   * recorded (`GateCache.runRecorded`; a recorded check is keyed on those reads). Deliberately coarse: a glob matching too
+   * much only reruns, one matching too little is a wrong verdict. `regen` adds the generator's own `paths`, so a
+   * hand-edited generated file always reruns it.
    */
   readonly inputs: ReadonlyArray<string>
   /**
