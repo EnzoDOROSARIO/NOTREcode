@@ -22,6 +22,8 @@ of leak is named instead of accumulating.
    `kill <pid>` for the pids you started. For each directory it names what it holds and the test files that make one,
    those this run ran first. It never signals a process, deletes nothing but the run's own root, and fails closed when
    `ps`, a temp root or a harness source cannot be read.
+   A run of several projects is judged once, by the last teardown: vitest tears projects down in an order of its own, and an
+   earlier one still sees the folder another project's setup made and has not removed yet.
 5. It removes the run's own temporary root (below), however the run ended.
 
 The prefixes come from the harness sources (`prefix: '…-'` in `*/test/**/*.ts` and `verification/src/**/*.ts`), read once at

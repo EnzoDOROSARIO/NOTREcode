@@ -45,14 +45,19 @@ const keepsRoot = () => (globalThis.process.env['NOTRECODE_TEST_KEEP_TMP'] ?? ''
 const cuts = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 
 /**
- * The projects of one run share one root: each project's setup runs in this main process, so the first one makes it and
- * the last teardown removes it. Kept on `globalThis`, not in the environment: a test that starts a nested vitest passes
- * its environment on, and that run must make a root of its own inside this one.
+ * The projects of one run share one root: each project's setup runs in this main process, so the first one makes it, and
+ * the last teardown judges what is left and removes it. Only the last can judge: vitest sets projects up in the order their
+ * file searches happen to finish and tears them down in the reverse order of the config, so an earlier teardown can still
+ * see a folder another project made in its setup and removes in its own teardown. Kept on `globalThis`, not in the
+ * environment: a test that starts a nested vitest passes its environment on, and that run must make a root of its own
+ * inside this one.
  */
 const runRootKey = Symbol.for('notrecode.test-leaks.run-root')
 interface HeldRoot {
   readonly path: string
   users: number
+  /** What was there before the first project's setup made anything. */
+  before?: Snapshot
   readonly sweeping: Fiber.Fiber<unknown, unknown>
   readonly handBackSignals: () => void
 }
@@ -95,34 +100,31 @@ const claimRunRoot = () =>
       const held = shared[runRootKey]
       if (held !== undefined) {
         held.users += 1
-        return held.path
+        return held
       }
       const { dirname } = yield* Path.Path
       const path = yield* RunRoot.claim
 
       // Beside the tests, not before them: a killed run can leave gigabytes, and none of it is in this run's way.
       const sweeping = Effect.runFork(RunRoot.sweep(dirname(path)).pipe(Effect.provide(NodeServices.layer)))
-      shared[runRootKey] = { path, users: 1, sweeping, handBackSignals: removeWhenCut(path) }
+      const claimed: HeldRoot = { path, users: 1, sweeping, handBackSignals: removeWhenCut(path) }
+      shared[runRootKey] = claimed
       globalThis.process.env[runRootVariable] = path
       globalThis.process.env['TMPDIR'] = path
       // Every `notre serve` and dev server a test spawns watches this pid and stops once it is gone: a run killed before its
       // finalizers ran left them reparented to init, ~6 GB in swap for days (2026-12-10).
       globalThis.process.env[testOwnerVariable] = String(globalThis.process.pid)
-      return path
+      return claimed
     }).pipe(
       Effect.mapError(error => new Error(`the test-leak check could not make this run's temporary root: ${error.message} Check TMPDIR and free space.`)),
       Effect.provide(NodeServices.layer),
     ),
   )
 
-/** The last project's teardown removes the run's root with all it holds; the report has already named what leaked. */
-const releaseRunRoot = () =>
+/** Removes the run's root with all it holds; the report has already named what leaked. */
+const releaseRunRoot = (held: HeldRoot) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const held = shared[runRootKey]
-      if (held === undefined) return
-      held.users -= 1
-      if (held.users > 0) return
       held.handBackSignals()
       // A sweep that is still going has a lot to remove: the next run goes on with it.
       yield* Fiber.await(held.sweeping).pipe(Effect.timeout('5 seconds'), Effect.ignore)
@@ -132,6 +134,12 @@ const releaseRunRoot = () =>
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+/** The pids and the temporary paths at one moment. */
+interface Snapshot {
+  readonly pids: ReadonlySet<number>
+  readonly paths: ReadonlySet<string>
+}
 
 const pathOf = (entry: TemporaryEntry) => `${entry.root}/${entry.name}`
 
@@ -172,7 +180,7 @@ const outlived = Effect.fn('test-leaks outlived')(function* (fresh: ReadonlyArra
  * sources are read once, and only when some path outlived the run or some process names a temporary home. With neither,
  * no prefix could change the answer: nothing leaked.
  */
-const found = (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string, ran: ReadonlyArray<string>) =>
+const found = (known: Snapshot, runRoot: string, ran: ReadonlyArray<string>) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { roots, entries } = yield* TestLeaks.entries
@@ -191,7 +199,7 @@ const found = (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string, ran
     }).pipe(Effect.mapError(runFailure('the test-leak check could not finish')), Effect.provide(NodeServices.layer)),
   )
 
-const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string, ran: ReadonlyArray<string>) => {
+const judge = async (known: Snapshot, runRoot: string, ran: ReadonlyArray<string>) => {
   const { leaked: named, foreign, leftovers } = await found(known, runRoot, ran)
   const leaked = named.filter(entry => !known.pids.has(entry.pid))
   const stale = named.filter(entry => known.pids.has(entry.pid))
@@ -221,15 +229,17 @@ const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: strin
 }
 
 export const setup = async (project: TestProject) => {
-  const runRoot = await claimRunRoot()
+  const held = await claimRunRoot()
   // Finished before the first test runs: another run's leftover is not this run's leak, and what a quick test leaves must
   // not pass for older than the run because the listing was still going (one `ps`, 20 to 40 ms).
-  const before = await snapshot()
+  const before = (held.before ??= await snapshot())
   return async () => {
+    held.users -= 1
+    if (held.users > 0) return
     try {
-      await judge(before, runRoot, project.vitest.state.getFilepaths())
+      await judge(before, held.path, project.vitest.state.getFilepaths())
     } finally {
-      await releaseRunRoot()
+      await releaseRunRoot(held)
     }
   }
 }

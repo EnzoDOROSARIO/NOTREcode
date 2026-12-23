@@ -37,6 +37,18 @@ const files = {
 }
 export const leakPrefix = { prefix: 'notrecode-run-root-leak-' }
 
+/** A setup that makes a folder for its project and removes it at the project's teardown, as `served-bundle-global.ts` does. */
+const sharedSetup = [
+  "import * as NodeServices from '@effect/platform-node/NodeServices'",
+  "import { Effect, FileSystem } from 'effect'",
+  'const run = use => Effect.runPromise(Effect.flatMap(FileSystem.FileSystem, use).pipe(Effect.provide(NodeServices.layer)))',
+  'export const setup = async () => {',
+  "  const folder = await run(fs => fs.makeTempDirectory({ prefix: 'notrecode-run-root-leak-' }))",
+  "  console.log('MADE')",
+  "  return async () => { await run(fs => fs.remove(folder, { recursive: true })); console.log('REMOVED') }",
+  '}',
+]
+
 const project = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -50,13 +62,31 @@ const project = Effect.gen(function* () {
     config,
     `export default { test: { globals: true, include: ['*.test.mjs'], pool: 'threads', globalSetup: [${JSON.stringify(setup)}] } }\n`,
   )
+  // `early` is last in the config, so it is torn down first. Vitest sets projects up in the order their file searches
+  // finish; the sequencer's `shard`, the one hook before that, makes `early` the first every time.
+  const projects = path.join(root, 'projects.config.mjs')
+  const shared = path.join(root, 'shared-setup.mjs')
+  const early = { extends: true, test: { name: 'early', include: ['green.test.mjs', 'leaking.test.mjs'], globalSetup: [setup] } }
+  const late = { extends: true, test: { name: 'late', include: ['late.test.mjs'], globalSetup: [setup, shared] } }
+  yield* fs.writeFileString(shared, `${sharedSetup.join('\n')}\n`)
+  yield* fs.writeFileString(path.join(root, 'late.test.mjs'), "test('late', () => {})\n")
+  yield* fs.writeFileString(
+    projects,
+    [
+      'const byProject = files => [...files].sort((one, other) => one.project.name.localeCompare(other.project.name))',
+      'class ByProject { shard(files) { return byProject(files) } sort(files) { return byProject(files) } }',
+      `const projects = ${JSON.stringify([late, early])}`,
+      "export default { test: { globals: true, pool: 'threads', sequence: { sequencer: ByProject }, projects } }",
+      '',
+    ].join('\n'),
+  )
   yield* Effect.forEach(Object.entries(files), ([name, lines]) => fs.writeFileString(path.join(root, name), `${lines.join('\n')}\n`))
 
-  const start = (file: string, env: Record<string, string> = {}) =>
+  const start = (file: string, env: Record<string, string> = {}, use = config) =>
     spawner.spawn(
       ChildProcess.make(
         'node',
-        [path.join(install, 'node_modules/vitest/vitest.mjs'), 'run', '--root', root, '--config', config, file, '--disable-console-intercept'],
+        [path.join(install, 'node_modules/vitest/vitest.mjs'), 'run', '--root', root, '--config', use, ...file.split(' '), '--disable-console-intercept'],
         {
           cwd: root,
           env: { NO_COLOR: '1', CI: '1', TMPDIR: temporary, NOTRECODE_TEST_KEEP_TMP: '', ...env },
@@ -66,9 +96,9 @@ const project = Effect.gen(function* () {
       ),
     )
   /** One run to its end. */
-  const run = (file: string, env?: Record<string, string>) =>
+  const run = (file: string, env?: Record<string, string>, use?: string) =>
     Effect.gen(function* () {
-      const child = yield* start(file, env)
+      const child = yield* start(file, env, use)
       const [code, output] = yield* Effect.all([child.exitCode, Stream.mkString(Stream.decodeText(child.all))], { concurrency: 'unbounded' })
 
       return { code: Number(code), output }
@@ -89,7 +119,7 @@ const project = Effect.gen(function* () {
       return during
     }).pipe(Effect.scoped)
   const left = Effect.map(fs.readDirectory(temporary), names => [...names].sort())
-  return { temporary, run, cut, left }
+  return { temporary, projects, run, cut, left }
 })
 
 describe('a test run’s temporary root goes with the run', () => {
@@ -124,6 +154,25 @@ describe('a test run’s temporary root goes with the run', () => {
 
         yield* run('leaking.test.mjs', { NOTRECODE_TEST_KEEP_TMP: '1' })
         assert.strictEqual((yield* left).length, 1, 'the root stays when asked')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'and a folder one project still uses is no leak of a project torn down before it, while a real leak still is',
+    () =>
+      Effect.gen(function* () {
+        const { projects, run, left } = yield* project
+        const green = yield* run('green.test.mjs late.test.mjs --shard=1/1', {}, projects)
+        assert.match(green.output, /MADE[\s\S]*REMOVED/u)
+        assert.strictEqual(green.code, 0, green.output)
+        assert.deepStrictEqual(yield* left, [])
+
+        const leaking = yield* run('leaking.test.mjs late.test.mjs --shard=1/1', {}, projects)
+        assert.notStrictEqual(leaking.code, 0, 'a leaked home fails the run')
+        assert.match(leaking.output, /1 test temporary home\(s\) survived/u)
+        assert.match(leaking.output, /notrecode-run-root-leak-\w+\n\s+holds file/u)
+        assert.deepStrictEqual(yield* left, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )
