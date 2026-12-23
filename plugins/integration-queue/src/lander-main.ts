@@ -664,7 +664,7 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
 
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const [command, ...logs] = args
   const first = logs[0]

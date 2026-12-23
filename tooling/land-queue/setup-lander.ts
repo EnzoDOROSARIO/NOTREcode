@@ -158,7 +158,7 @@ const lines = (input: { readonly keys: ReadonlyArray<KeyMap>; readonly values: R
     return value === '' ? [] : [`${item.key}=${shellQuote(value)}`]
   })
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args
