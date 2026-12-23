@@ -17,8 +17,8 @@ import { Preflight } from './main.ts'
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
- * runs just those steps, whatever changed. Exit: 0 green, 1 red, 2 not checked (a rule test ran out of time and nothing is
- * red, or git could not answer): never a pass.
+ * runs just those steps, whatever changed. Exit: 0 green, 1 red, 2 not checked (nothing is red, but a rule test
+ * ran out of time or the tree rules judged nothing; or git could not answer): never a pass.
  */
 
 /** Builds, dev servers, process tests and tests that boot the CLI or the built-in plugins among the tree guards: seconds each, and not source rules. They stay at the gate. */
@@ -35,7 +35,9 @@ const slowGuards: ReadonlySet<string> = new Set([
   'packages/sdk/test/browser-bundle-size.test.ts',
 ])
 
-const ruleTests = treeGuards.filter(file => !slowGuards.has(file)).map(file => file.replace(/\/\*\.test\.ts$/u, '/'))
+/** Its rules are what the `tree-rules` step prints, without a test runner around them. */
+const treeRulesTest = 'tooling/tree-rules/test/tree-rules.test.ts'
+const ruleTests = treeGuards.filter(file => !slowGuards.has(file) && file !== treeRulesTest).map(file => file.replace(/\/\*\.test\.ts$/u, '/'))
 
 const oxfmtReads = /\.(?:[cm]?[jt]sx?|jsonc?|md|ya?ml|css|html|toml)$/u
 const oxfmtTrees = /^(?:(?:packages|plugins|apps|verification|poc|tooling|plans|deploy)\/|README\.md$|AGENTS\.md$)/u
@@ -60,7 +62,7 @@ const quickSteps = (input: {
       ? step('fmt')
       : [{ name: 'fmt', command: ['node_modules/.bin/oxfmt', '--check', '--no-error-on-unmatched-pattern', '--config', '.oxfmtrc.json', ...formatted] }]
   // dependency-pins is a lint-all step the gate's plan does not list: it runs whenever lint does. `boundaries` is the
-  // vitest run of tooling/plugin-boundaries/test, which the rule tests already hold.
+  // vitest run of tooling/plugin-boundaries/test, whose rules the tree rules and the rule tests hold.
   const lintNames = [...plan.lintSteps.filter(name => name !== 'boundaries'), 'dependency-pins']
   const lint = reached('lint')
     ? LintAll.selectSteps({ names: lintNames, files: plan.oxlintFiles ?? [] }).map(each =>
@@ -77,7 +79,8 @@ const quickSteps = (input: {
     ...(reached('features') ? step('features') : []),
     ...(reached('fmt') ? fmt : []),
     ...step('agents'),
-    ...step('guards'),
+    // The composition guards are among these rules, so the gate's `guards` step has nothing left to say here.
+    { name: 'tree-rules', command: ['node', 'tooling/tree-rules/main.ts'] },
   ]
 }
 
@@ -112,13 +115,32 @@ const testsRun = (outcome: StepOutcome) => {
   return { files: count('Test Files'), tests: count('Tests'), failed: [...failed].filter(test => !timedOut.has(test)), timedOut: [...timedOut] }
 }
 
+const TreeReport = Schema.fromJsonString(
+  Schema.Struct({ rulesRun: Schema.Number, reds: Schema.Array(Schema.Struct({ rule: Schema.String, file: Schema.String, message: Schema.String })) }),
+)
+
+/**
+ * What `tooling/tree-rules/main.ts` found. It exits 2 when it judged nothing; an exit 0 that names no rule proves as little.
+ * Without a report the step is red by its exit code, as any other step is.
+ */
+const treeRulesOf = (outcome: StepOutcome) => {
+  const report = Option.getOrUndefined(Schema.decodeUnknownOption(TreeReport)(outcome.stdout.trim()))
+  return { reds: report?.reds ?? [], judged: outcome.code !== 2 && (outcome.code !== 0 || (report?.rulesRun ?? 0) > 0) }
+}
+
+/** What a red step says for itself. The tree rules print one JSON line for programs, so it is spelled out here. */
+const outputOf = (outcome: StepOutcome) => {
+  const { reds } = outcome.name === 'tree-rules' ? treeRulesOf(outcome) : { reds: [] }
+  return reds.length === 0 ? `${outcome.stdout}\n${outcome.stderr}` : reds.map(red => `${red.rule} ${red.file}: ${red.message}`).join('\n')
+}
+
 const Verdict = Schema.Struct({
   green: Schema.Boolean,
   /** One line per red: the step and what it found. */
   reds: Schema.Array(Schema.String),
   repaired: Schema.Array(Schema.String),
-  /** Rule tests that ran out of time: no verdict on them, so the run is neither red for them nor green. */
-  timedOut: Schema.Array(Schema.String),
+  /** Rule tests out of time, and `tree-rules` when it judged nothing: no verdict on them, so the run is neither red for them nor green. */
+  unchecked: Schema.Array(Schema.String),
   rules: Schema.Struct({ files: Schema.Int, tests: Schema.Int }),
   millis: Schema.Int,
   steps: Schema.Array(Schema.Struct({ name: Schema.String, code: Schema.Int, millis: Schema.Int })),
@@ -128,35 +150,40 @@ const Verdict = Schema.Struct({
 const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; readonly millis: number }): typeof Verdict.Type => {
   const rules = input.outcomes.find(outcome => outcome.name === 'rules')
   const ran = rules === undefined ? { files: 0, tests: 0, failed: [], timedOut: [] } : testsRun(rules)
+  const tree = input.outcomes.find(outcome => outcome.name === 'tree-rules')
+  const judged = tree === undefined ? { reds: [], judged: true } : treeRulesOf(tree)
   const onlyLate = ran.timedOut.length > 0 && ran.failed.length === 0 && ran.tests > 0
   const outcomes = input.outcomes.map(outcome => {
+    if (outcome.name === 'tree-rules' && !judged.judged) return { ...outcome, code: 0 }
     if (outcome.name !== 'rules') return outcome
     if (ran.tests === 0 && outcome.code === 0) return { ...outcome, code: 1 }
     return onlyLate ? { ...outcome, code: 0 } : outcome
   })
   const { failing, repaired } = Preflight.judge(outcomes)
   const reds = failing.flatMap(name => {
+    // By rule and file, without the message: it can hold a line number, which moves and would hide that main has the red too.
+    if (name === 'tree-rules' && judged.reds.length > 0) return [...new Set(judged.reds.map(red => `tree-rules: ${red.rule} ${red.file}`))]
     if (name !== 'rules') return [name]
     if (ran.failed.length > 0) return ran.failed.map(test => `rules: ${test}`)
     return [ran.tests === 0 ? 'rules: no test ran' : 'rules']
   })
+  const unchecked = [...ran.timedOut.map(test => `${test} (out of time)`), ...(judged.judged ? [] : ['tree-rules (it judged nothing)'])]
   return {
-    green: failing.length === 0 && ran.timedOut.length === 0,
+    green: failing.length === 0 && unchecked.length === 0,
     reds,
     repaired: [...repaired],
-    timedOut: ran.timedOut,
+    unchecked,
     rules: { files: ran.files, tests: ran.tests },
     millis: Math.round(input.millis),
     steps: outcomes.map(outcome => ({ name: outcome.name, code: outcome.code, millis: Math.round(outcome.millis) })),
   }
 }
 
-/** Red wins; a run with a rule test out of time is not checked, which is not a pass. */
+/** Red wins; a run with a rule nobody judged is not checked, which is not a pass. */
 const exitCode = (verdict: typeof Verdict.Type) => (verdict.reds.length > 0 ? 1 : verdict.green ? 0 : 2)
 
-/** The rule tests that ran out of time, for the last line. */
-const late = (verdict: typeof Verdict.Type) =>
-  verdict.timedOut.length === 0 ? '' : `; not checked, ${verdict.timedOut.length} rule tests out of time: ${verdict.timedOut.join('; ')}`
+/** The rules nobody judged, for the last line. */
+const late = (verdict: typeof Verdict.Type) => (verdict.unchecked.length === 0 ? '' : `; not checked: ${verdict.unchecked.join('; ')}`)
 
 /** What this check leaves to the gate, so a green verdict never reads as proof of it: the generators that did not run, and the slow tests. */
 const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
@@ -177,7 +204,7 @@ const stepOf = (red: string) => red.split(':')[0] ?? red
  */
 const ownReds = (input: { readonly line: ReadonlyArray<string>; readonly main: ReadonlyArray<string> }) => input.line.filter(red => !input.main.includes(red))
 
-export const QuickPreflight = { steps: quickSteps, generatorsFor, verdictOf, testsRun, exitCode, late, uncovered, stepOf, ownReds, schema: Verdict }
+export const QuickPreflight = { steps: quickSteps, generatorsFor, verdictOf, testsRun, exitCode, late, uncovered, outputOf, stepOf, ownReds, schema: Verdict }
 
 class QuickPreflightRed extends Schema.TaggedError<QuickPreflightRed>()('QuickPreflightRed', { message: Schema.String, code: Schema.Int }) {
   override readonly [Runtime.errorExitCode] = this.code
@@ -221,16 +248,17 @@ const program = Effect.gen(function* () {
   const outcomes = generators.length === 0 ? first : [...first, ...(yield* LintAll.runAll({ steps: generators, concurrency }))]
   const verdict = verdictOf({ outcomes, millis: (yield* Clock.currentTimeMillis) - started })
   for (const outcome of outcomes) {
-    if (verdict.steps.find(step => step.name === outcome.name)?.code === 0) continue
-    yield* Console.error(`== ${outcome.name} (exit ${outcome.code})\n${Preflight.excerpt(`${outcome.stdout}\n${outcome.stderr}`)}`)
+    if (outcome.code === 0) continue
+    yield* Console.error(`== ${outcome.name} (exit ${outcome.code})\n${Preflight.excerpt(outputOf(outcome))}`)
   }
-  for (const step of verdict.steps) yield* Console.error(`${step.code === 0 ? 'ok ' : 'red'} ${step.name} ${(step.millis / 1000).toFixed(1)} s`)
+  const open = (name: string) => verdict.unchecked.some(each => each.startsWith('tree-rules (') === (name === 'tree-rules')) && name.endsWith('rules')
+  for (const step of verdict.steps)
+    yield* Console.error(`${step.code !== 0 ? 'red' : open(step.name) ? '?  ' : 'ok '} ${step.name} ${(step.millis / 1000).toFixed(1)} s`)
   const file = value('--json')
   if (file !== undefined) {
     yield* fs.writeFileString(path.resolve(file), `${JSON.stringify(verdict)}\n`)
     // The excerpt above is short; the whole output of a red step stays beside the verdict.
-    for (const outcome of outcomes)
-      if (outcome.code !== 0) yield* fs.writeFileString(`${path.resolve(file)}.${outcome.name}.log`, plain(`${outcome.stdout}\n${outcome.stderr}`))
+    for (const outcome of outcomes) if (outcome.code !== 0) yield* fs.writeFileString(`${path.resolve(file)}.${outcome.name}.log`, plain(outputOf(outcome)))
   }
   if (only === undefined) for (const line of uncovered(verdict.steps)) yield* Console.error(line)
   const repaired = verdict.repaired.length === 0 ? '' : `; the lander repairs ${verdict.repaired.join(', ')}`

@@ -11,7 +11,7 @@ describe('the quick preflight', () => {
     assert.include(names(['plans/README.md']), 'rules')
     assert.notInclude(names(['plans/README.md']), 'typecheck')
     const source = names(['plugins/threads/src/index.ts'])
-    for (const step of ['typecheck', 'rules', 'fmt', 'agents', 'guards']) assert.include(source, step)
+    for (const step of ['typecheck', 'rules', 'fmt', 'agents', 'tree-rules']) assert.include(source, step)
   })
 
   it('runs the generators only to judge a red features step', () => {
@@ -48,7 +48,7 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(slow.reds, [])
     assert.strictEqual(QuickPreflight.exitCode(slow), 2)
     assert.include(QuickPreflight.late(slow), 'tooling/b.test.ts > two')
-    assert.deepStrictEqual(slow.timedOut, ['tooling/a.test.ts > one', 'tooling/b.test.ts > two'])
+    assert.deepStrictEqual(slow.unchecked, ['tooling/a.test.ts > one (out of time)', 'tooling/b.test.ts > two (out of time)'])
     const broken = QuickPreflight.verdictOf({
       outcomes: [outcome('rules', 1, `${late}\n FAIL  |unit| tooling/c.test.ts > three\nAssertionError: expected 1 to equal 2\n${counts}`)],
       millis: 5,
@@ -56,6 +56,33 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(broken.reds, ['rules: tooling/c.test.ts > three'])
     assert.strictEqual(QuickPreflight.exitCode(broken), 1)
     assert.strictEqual(QuickPreflight.exitCode(QuickPreflight.verdictOf({ outcomes: [outcome('rules', 0, passed)], millis: 5 })), 0)
+  })
+
+  it('names each tree rule and file that is red, and spells the report out', () => {
+    const reds = [
+      { rule: 'vocabulary', file: 'plugins/a/ui/view.ts', message: 'line 3 says "chat"' },
+      { rule: 'vocabulary', file: 'plugins/a/ui/view.ts', message: 'line 9 says "chat"' },
+      { rule: 'G12', file: 'tooling/b.ts', message: 'imports another root' },
+    ]
+    const tree = outcome('tree-rules', 1, `${JSON.stringify({ green: false, rulesRun: 24, reds })}\n`)
+    const verdict = QuickPreflight.verdictOf({ outcomes: [outcome('rules', 0, passed), tree], millis: 5 })
+    assert.deepStrictEqual(verdict.reds, ['tree-rules: vocabulary plugins/a/ui/view.ts', 'tree-rules: G12 tooling/b.ts'])
+    assert.strictEqual(QuickPreflight.stepOf(verdict.reds[0] ?? ''), 'tree-rules')
+    assert.include(QuickPreflight.outputOf(tree), 'G12 tooling/b.ts: imports another root')
+    const crashed = QuickPreflight.verdictOf({ outcomes: [outcome('rules', 0, passed), outcome('tree-rules', 1, 'boom')], millis: 5 })
+    assert.deepStrictEqual(crashed.reds, ['tree-rules'])
+  })
+
+  it('never calls tree rules that judged nothing green', () => {
+    const report = (rulesRun: number) => JSON.stringify({ green: true, rulesRun, reds: [] })
+    const of = (tree: StepOutcome) => QuickPreflight.verdictOf({ outcomes: [outcome('rules', 0, passed), tree], millis: 5 })
+    for (const tree of [outcome('tree-rules', 2), outcome('tree-rules', 0, 'nothing to do'), outcome('tree-rules', 0, report(0))]) {
+      const verdict = of(tree)
+      assert.isFalse(verdict.green)
+      assert.strictEqual(QuickPreflight.exitCode(verdict), 2)
+      assert.include(QuickPreflight.late(verdict), 'tree-rules')
+    }
+    assert.strictEqual(QuickPreflight.exitCode(of(outcome('tree-rules', 0, report(24)))), 0)
   })
 
   it('is red when the rule tests exit 0 without running one', () => {
@@ -76,7 +103,8 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(QuickPreflight.uncovered([outcome('regen'), outcome('map')]), [slow])
     const rules = QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [] }).find(step => step.name === 'rules')?.command ?? []
     assert.notInclude(rules, 'apps/cli/test/render-parity.test.ts')
-    assert.include(rules, 'apps/web/test/vocabulary.test.ts')
+    assert.include(rules, 'apps/web/test/rail-icons.test.ts')
+    assert.notInclude(rules, 'tooling/tree-rules/test/tree-rules.test.ts')
   })
 
   it('holds a line only for the reds main does not have', () => {
