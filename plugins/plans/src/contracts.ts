@@ -388,6 +388,7 @@ export const plansFromTodos = defineOperation({
 export const plansGet = defineOperation({
   id: 'plans.get',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The plan of a thread (or one plan by id): `phase`, its steps (`key`, `state`, kind of `condition`, `rounds`) and the run behind it with each step’s condition and how far it got. `plan: null` and `phase: "none"` when the thread has none. Read-only.',
   input: Schema.Struct(Target),
@@ -404,6 +405,7 @@ export const plansGet = defineOperation({
 export const plansList = defineOperation({
   id: 'plans.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Plans, newest first; filter by thread. Each row names its run’s state and current step. Read-only.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Filter plans to this thread; omitted lists plans from all threads.' }),
@@ -502,6 +504,7 @@ type PlanWatchEvent = typeof PlanWatchEvent.Type
 export const plansWatch = defineOperation({
   id: 'plans.watch',
   kind: 'subscription',
+  exposure: ['ui'],
   description: 'The plan of a thread, then each event of its run (a step’s round, a wait, a person’s decision). Read-only.',
   input: Schema.Struct({ threadId: Schema.NonEmptyString }),
   output: PlanWatchEvent,

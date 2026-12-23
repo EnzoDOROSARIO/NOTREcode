@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { PairOptions } from '@notrecode/relay/pair-options'
 import snapshot from './exposure-audiences.snapshot.json' with { type: 'json' }
 import { expand } from './distributed-operations.ts'
 
@@ -29,6 +30,39 @@ describe('the exposure audiences', () => {
   it('serves the subagents watch the thread list follows to a full client, never to a guest', () => {
     assert.include(expand(['@ui']), 'delegation.subagentsWatch')
     assert.notInclude(expand(['@guest']), 'delegation.subagentsWatch')
+  })
+
+  // Owner decision 2026-12-23: a phone paired as a full client reads plans, the keep-awake sign and a thread's subagents.
+  // What a device or a guest may call is its expanded grant: the transport refuses everything outside it.
+  describe('plans, keep-awake and a thread’s subagents', () => {
+    const device = new Set(expand(PairOptions.exposeOf('ui')))
+    const smaller = new Set([...expand(PairOptions.exposeOf('drive')), ...expand(PairOptions.exposeOf('view'))])
+    const guest = new Set(expand(['@guest']))
+    const reads = ['plans.list', 'plans.get', 'plans.watch', 'keepAwake.status', 'keepAwake.watch', 'delegation.threadSubagents']
+    const writes = [
+      'keepAwake.release',
+      'plans.start',
+      'plans.pause',
+      'plans.resume',
+      'plans.cancel',
+      'plans.extend',
+      'plans.approve',
+      'plans.reject',
+      'delegation.fill',
+      'delegation.report',
+      'delegation.resolve',
+    ]
+    for (const operation of reads)
+      it(`${operation}: a device paired ui is served, a smaller device and a guest are refused`, () => {
+        assert.deepStrictEqual(
+          { ui: device.has(operation), smaller: smaller.has(operation), guest: guest.has(operation) },
+          { ui: true, smaller: false, guest: false },
+        )
+      })
+    for (const operation of writes)
+      it(`${operation}: a device paired ui and a guest are refused`, () => {
+        assert.deepStrictEqual({ ui: device.has(operation), guest: guest.has(operation) }, { ui: false, guest: false })
+      })
   })
 
   it('serves the Profile tab reads to a full client and keeps switching profiles on @admin', () => {

@@ -57,7 +57,7 @@ notre devices revoke dev_… --yes
 ```
 
 `--scope` names a grant instead of an exposure list: `view` (reads only), `drive` (`@default`, today's phone),
-`ui` (`+ @ui`: start, steer and interrupt agent turns) and `admin` (`+ @admin`: plugins, config, pairing). Direct tool
+`ui` (`+ @ui`: start, steer and interrupt agent turns; read plans, the keep-awake status and a thread's subagents) and `admin` (`+ @admin`: plugins, config, pairing). Direct tool
 access is not a preset because the tool set is whatever the plugins expose in the current generation: list the ids with
 `--scope shell.run,fs.read` (or `--expose`). `--expires` takes seconds or a duration (`30m`, `2h`, `7d`, `1d12h`); without
 it the device never expires.

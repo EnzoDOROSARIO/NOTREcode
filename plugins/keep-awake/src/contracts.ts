@@ -41,6 +41,7 @@ export type KeepAwakeStatus = typeof KeepAwakeStatus.Type
 export const keepAwakeStatus = defineOperation({
   id: 'keepAwake.status',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What keeps this machine awake right now: the OS inhibitor notrecode holds, and the work holding it (a run in flight, a fleet command, a test run), oldest first. Empty holders mean nothing holds it; `unavailable` says why the platform tool could not start.',
   input: Schema.Struct({}),
@@ -50,6 +51,7 @@ export const keepAwakeStatus = defineOperation({
 export const keepAwakeWatch = defineOperation({
   id: 'keepAwake.watch',
   kind: 'subscription',
+  exposure: ['ui'],
   description:
     'What `keepAwake.status` answers, once on subscribing and again each time the work holding this machine awake starts, ends or is let go: what a live view follows instead of reading the status on every run event. Read-only.',
   input: Schema.Struct({}),

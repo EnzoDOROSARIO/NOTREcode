@@ -376,6 +376,7 @@ export type ThreadSubagent = typeof ThreadSubagent.Type
 export const delegationThreadSubagents = defineOperation({
   id: 'delegation.threadSubagents',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "One thread's subagents for its context card: the ones still working first, then the recent settled ones (its recent turns' subagents and its delegations made outside a turn), each with the panel a press opens and its state as a mark, and how many are running and finished. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the card shows.' }) }),
