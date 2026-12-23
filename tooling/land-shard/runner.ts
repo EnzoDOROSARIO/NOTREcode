@@ -117,6 +117,17 @@ const ignore = (spec: RunSpec) =>
 const detectTimeout = capture({ command: 'sh', args: ['-c', 'command -v timeout >/dev/null'] }).pipe(Effect.map(result => result.code === 0))
 
 /**
+ * Defines `timeout <seconds> <command…>` in a remote shell whose host has none (macOS): like coreutils it runs the command
+ * in a process group of its own, sends that group TERM when the time is up and exits 124. Double quotes stay out of the
+ * Perl text, so the line holds in sh, bash and zsh, whichever is the login shell over there.
+ */
+const remoteTimeout = `command -v timeout >/dev/null || timeout() { perl -e '${[
+  '$s = shift; $p = fork; if (!$p) { setpgrp 0, 0; exec @ARGV; exit 127 }',
+  '$SIG{TERM} = sub { kill q(TERM), -$p }; $SIG{ALRM} = sub { $late = 1; kill q(TERM), -$p }; alarm $s',
+  '1 while waitpid($p, 0) < 0; exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8)',
+].join('; ')}' "$@"; }`
+
+/**
  * A command for a remote shell that ends with its ssh client. A killed client (a deadline, an early refusal, the queue's
  * stop) left Vitest running over there, in the folder the next gate ships its tree to. Without a pty nothing tells the
  * remote shell, but its parent, sshd's process for the connection, is gone: a watcher that holds no output stream sees it.
@@ -131,4 +142,4 @@ const withClient = (command: string) =>
     `wait $run; code=$?; kill $watch 2>/dev/null; exit $code`,
   ].join('\n')
 
-export const Runner = { withClient, capture, toFile, ignore, detectTimeout }
+export const Runner = { withClient, remoteTimeout, capture, toFile, ignore, detectTimeout }

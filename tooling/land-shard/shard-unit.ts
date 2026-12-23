@@ -251,7 +251,7 @@ const program = Effect.gen(function* () {
   const gateMarker = "mkdir -p /tmp/land-shard-gates && : >/tmp/land-shard-gates/$$ && trap 'rm -f /tmp/land-shard-gates/$$' EXIT; "
   const rpath =
     gateMarker +
-    `${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}true` +
+    `${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}${Runner.remoteTimeout}` +
     (promote ? promotion : '')
 
   const sshCommand = (port: string) => `ssh -p ${port} -o ConnectTimeout=6 -o BatchMode=yes`
@@ -465,9 +465,7 @@ const program = Effect.gen(function* () {
   // The unit project leaves a quarantined file out, so a batch of only such files ends without a summary and drops its host.
   const quarantined = yield* SystemProject.quarantinedIn(tree)
   const awayListed =
-    awayEnv === ''
-      ? []
-      : (yield* readText(awayEnv)).split('\n').filter(file => file !== '' && !(picked ?? []).includes(file) && !quarantined.has(file))
+    awayEnv === '' ? [] : (yield* readText(awayEnv)).split('\n').filter(file => file !== '' && !(picked ?? []).includes(file) && !quarantined.has(file))
   const awayFiles = yield* Effect.filter(awayListed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)))
   const awayHost = active.find(h => targets[h] !== 'local')
   let awayWhy = awayHost === undefined ? 'none answered' : `${awayHost} did not finish`
