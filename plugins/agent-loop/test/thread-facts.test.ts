@@ -434,6 +434,41 @@ describe('threads.facts', () => {
     }),
   )
 
+  // 2026-12-23: a page of 40 rows ranked every run the installation ever kept, twice, 810 times an hour.
+  live('rows, counts and drafts read the newest runs of the threads they show, never of the whole history', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const named = yield* Ref.make<ReadonlyArray<ReadonlyArray<string> | undefined>>([])
+      const recorder = definePlugin({
+        id: 'fixture-newest-reads',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsList).prepare({
+            name: 'record-newest-reads',
+            map: input => Effect.as(input.perThread === undefined ? Effect.void : Ref.update(named, all => [...all, input.threadIds]), input),
+          }),
+        ]),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [recorder] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [shown, other] = yield* Effect.all([kernel.invoke(threadsCreate, { title: 'shown' }), kernel.invoke(threadsCreate, { title: 'other' })])
+          const readsOf = <A, E, R>(read: Effect.Effect<A, E, R>) => Ref.set(named, []).pipe(Effect.andThen(read), Effect.andThen(Ref.get(named)))
+
+          assert.deepStrictEqual(yield* readsOf(kernel.invoke(threadsFacts, { threads: [shown.id] })), [[shown.id], [shown.id]])
+          const both = [shown.id, other.id].toSorted()
+          const counted = yield* readsOf(kernel.invoke(threadsCounts, {}))
+          const listed = yield* readsOf(kernel.invoke(threadsList, {}))
+          for (const reads of [counted, listed]) {
+            assert.isAbove(reads.length, 0, 'the read asks for the newest runs')
+            for (const threads of reads) assert.deepStrictEqual(threads?.toSorted(), both)
+          }
+        }),
+      )
+    }),
+  )
+
   live('a thread whose turn ended with a named background wait reads as waiting on its background jobs', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

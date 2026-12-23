@@ -5,7 +5,7 @@ import { runsList, runsStatusLines, runsWatchLifecycle } from '@notrecode/runs/c
 import { messagesList, StartedBy, type StartedByCreator, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
-import { Effect, Stream } from 'effect'
+import { Array, Effect, Stream } from 'effect'
 import { turnRunKind } from './contracts.ts'
 import { questionsList } from './question-contracts.ts'
 
@@ -87,21 +87,34 @@ const liveOf = (runs: ReadonlyArray<{ readonly kind: string; readonly state: str
   return states.includes('working') ? ('working' as const) : states.includes('waiting') ? ('waiting' as const) : null
 }
 
+/** The most threads one `runs.list` call names. */
+const threadsPerRead = 1000
+
+/** Each named thread's newest run, of one kind or of any. */
+const newestRuns = Effect.fn('thread facts newest runs')(function* (threads: ReadonlyArray<string>, kind?: string) {
+  const kernel = yield* Kernel
+  const runs = yield* Effect.forEach(Array.chunksOf(threads, threadsPerRead), threadIds =>
+    kernel.invoke(runsList, { threadIds, ...(kind === undefined ? {} : { kind }), perThread: 1, limit: threadsPerRead }),
+  )
+
+  return runs.flat()
+})
+
 /**
  * The runs a page's facts are placed by, read in a fixed handful of bulk calls for the whole page (the same reading as
  * `threads.placementFacts`): parked waits, each thread's last turn, the runs still going, and each thread's newest run of
  * any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred rows costs four reads,
- * never one per row. `threads` narrows the reads to a few threads' own runs.
+ * never one per row. The newest runs are asked for by thread: each is found on the index, whatever the history holds.
  */
-const bulkRuns = Effect.fn('thread facts runs')(function* (threads?: ReadonlyArray<string>) {
+const bulkRuns = Effect.fn('thread facts runs')(function* (threads: ReadonlyArray<string>) {
   const kernel = yield* Kernel
-  const only = threads === undefined ? {} : { threadIds: threads }
   const [waits, lastTurns, going, anyRuns] = yield* Effect.all(
     [
       personWaits,
-      kernel.invoke(runsList, { ...only, kind: turnRunKind, perThread: 1, limit: 1000 }),
-      kernel.invoke(runsList, { ...only, states: goingOn, limit: 1000 }),
-      kernel.invoke(runsList, { ...only, perThread: 1, limit: 1000 }),
+      newestRuns(threads, turnRunKind),
+      // Few runs are ever still going, so they are read by state and matched to the rows here.
+      kernel.invoke(runsList, { states: goingOn, limit: 1000 }),
+      newestRuns(threads),
     ],
     { concurrency: 4 },
   )
@@ -212,10 +225,10 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
  * The placement facts of every thread at once (`threads.placementFacts`, what `threads.counts` counts): the same reading
  * of runs as a row's facts (`stateFromRuns`), from the bulk reads of `bulkRuns`.
  */
-const placementsOf = (facts: ReadonlyArray<PlacementFacts>, threads: ReadonlyArray<string> | undefined) =>
+const placementsOf = (facts: ReadonlyArray<PlacementFacts>) =>
   facts.length === 0
     ? Effect.succeed(facts)
-    : bulkRuns(threads).pipe(
+    : bulkRuns(facts.map(fact => fact.thread)).pipe(
         Effect.map(runs =>
           facts.map(base => {
             const { last, turnGoes, placed, backgroundJobs } = placedOf(base, runs)
@@ -233,8 +246,11 @@ const placementsOf = (facts: ReadonlyArray<PlacementFacts>, threads: ReadonlyArr
 const hasAnyRun = (threads: ReadonlyArray<string>) =>
   threads.length === 0
     ? Effect.succeed<ReadonlyArray<boolean>>([])
-    : bulkRuns().pipe(
-        Effect.map(runs => threads.map(thread => runs.used.has(thread))),
+    : newestRuns(threads).pipe(
+        Effect.map(runs => {
+          const used = new Set(runs.map(run => run.threadId))
+          return threads.map(thread => used.has(thread))
+        }),
         Effect.orElseSucceed(() => threads.map(() => false)),
       )
 
@@ -259,7 +275,7 @@ const threadFactsContribution = whenLoaded(
       output.facts.length === 0
         ? Effect.succeed(output)
         : // Every row reads the newest run of any kind: its model, and whether an empty row was ever used.
-          bulkRuns().pipe(
+          bulkRuns(output.facts.map(fact => fact.thread)).pipe(
             Effect.flatMap(runs => factsWithRuns({ base: output.facts, runs })),
             Effect.map(facts => ({ facts })),
             Effect.orElseSucceed(() => output),
@@ -363,7 +379,7 @@ const countsChangesContribution = whenLoaded(
 const placementFactsContribution = whenLoaded(
   contribute(threadsPlacementFacts).finalize({
     name: 'agent-loop-state',
-    map: (output, input) => Effect.map(placementsOf(output.facts, input.threads), facts => ({ facts })),
+    map: output => Effect.map(placementsOf(output.facts), facts => ({ facts })),
   }),
 )
 
