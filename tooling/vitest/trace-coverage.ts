@@ -16,7 +16,8 @@ import { type EntityTable, type FileCoverage, FunctionCarry, type FunctionEntry,
  * one module graph per worker a file can call what another file's run built, and its observation would miss the
  * function that built it. A worker that does not isolate records nothing, so a missing observation keeps a file selected.
  *
- * Each worker starts V8's precise call-count coverage once; every test file resets it when this setup file runs (before
+ * Each worker starts V8's precise coverage once, asking whether a function ran and not how often: counting keeps V8 from
+ * optimizing, and cost 10 s on a 4.5 s file where this costs 4 s, for the same observations (2026-12-24, 57 files); every test file resets it when this setup file runs (before
  * the file's own imports) and takes it in its last hook. V8 counts in the code Vite evaluated, so each executed function
  * is mapped back through the module's source map to the source the map carries, and found there by its span. A function
  * that maps nowhere makes its module **opaque** for that file: any edit to the module keeps the file selected.
@@ -84,7 +85,7 @@ const session = isolated
       created.connect()
       post(created, 'Debugger.enable')
       post(created, 'Profiler.enable')
-      post(created, 'Profiler.startPreciseCoverage', { callCount: true, detailed: false })
+      post(created, 'Profiler.startPreciseCoverage', { callCount: false, detailed: false })
       return created
     })())
   : undefined
