@@ -31,9 +31,10 @@ node --run test:remote -- system plugins/tools-core/test/shell.system.test.ts
 node --run test:remote -- acceptance 13
 ```
 
-Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
-wrote them, ends with one merged report (a status line and the tail of each worker's transcript) and returns the first
-failing shard's exit code. When no worker answers the run refuses and names the workers it tried; nothing
+A whole project is refused: name files. The files wait in a queue on the hosts and survive a cut command: run the same
+command again to join them. The command ends with one verdict line for each run, the names of the red tests and the end of
+their output, and returns the first red's exit code. With `NOTRECODE_SCREENSHOTS=1` or `NOTRE_COMMAND_BUDGET=write` the
+files a run records come back into this workspace. When no worker answers the run refuses and names the workers it tried; nothing
 runs on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`). A `system` or
 `acceptance` run drives browsers and served processes, so allow it here only for a file you name; `preflight` never runs here.
 
@@ -51,7 +52,7 @@ typecheck. When the workspace's record cannot answer (a new module, a toolchain 
 tests), it runs the touched tests, the tree guards and the tests nearest the change, and the last line says how many
 files were left to the unit run on main, and why. A change that reaches more than 600 files is refused: name the files. `--typecheck` runs the whole-repository typecheck beside the tests. Unit files and the typecheck wait in a queue
 on the hosts and survive a cut command: run the same command again to join them
-([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)). For `system` and `acceptance`, each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
+([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)). For the nightly run on main, each worker host takes at most `slots` shards at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
 default 2), whichever machine sent them; the next run waits for a free slot. A host paused on this installation's
 fleet (`notre fleet pause <host>`) takes no run until it is resumed or its pause ends: `"host": "<fleet host id>"`
 names it when the worker's `name` differs, and the run prints each worker it skipped. When no worker is configured, none answers
@@ -65,10 +66,10 @@ and `node --run check` sends its typecheck step there rather than skipping it. T
 the SSH stdin it holds open), and the next run removes any a
 crash left behind for more than 12 hours.
 
-Several machines run the same project as shards, one per worker, in parallel:
+Several machines share the files of one run, split by recorded duration:
 
 ```sh
-NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node --run test:remote -- system
+NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node --run test:remote -- system <test files>
 ```
 
 The workers come from configuration only; the repository names no machine. `NOTRECODE_TEST_REMOTE_WORKERS` carries
@@ -82,7 +83,7 @@ run need not retype it. A workspace without that file falls back to the user-lev
 
 The environment variables win over the workspace file, which wins over the user-level file.
 
-With neither configured, `system` and `acceptance` refuse and print both forms. Each
+With neither configured, `system` and `acceptance` refuse and print both forms. For the nightly run on main, each
 worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not a
 failure), and the merged report names every shard, the worker that ran it, its exit status and time. A worker that
 never joins is reported with its reason and the plan is made again over the workers that did, so no file is skipped; a

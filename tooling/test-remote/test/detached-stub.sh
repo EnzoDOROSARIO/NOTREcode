@@ -43,6 +43,11 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
   fs.appendFileSync(`${process.env.STUB}/ran`, `${file}\n`)
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
   if (text.includes('SILENT')) continue
+  if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
+    fs.writeFileSync('shots/one.png', Buffer.from([...Buffer.from('new\0image'), 255]))
+    fs.writeFileSync('shots/added.txt', 'added\n')
+    fs.writeFileSync('shots/budget.txt', 'budget 2\n')
+  }
   if (red) rc = 1
   console.log(`\n@@notre-file ${JSON.stringify({ file, state: red ? 'failed' : 'passed', at, ms: 5, passed: red ? 0 : 1, failed: red ? 1 : 0, skipped: 0, reds: red ? ['is red'] : [] })}`)
 }
@@ -211,5 +216,22 @@ out=$(remote preflight); rc=$?
 check "a red test beside green static checks leaves no stamp" '[ $rc = 1 ] && echo "$out" | grep -q "✗ t/new.test.ts > is red" && echo "$out" | grep -q "^Green: 1 files, 0 tests" && [ "$(stamps)" = "$before" ]'
 touch "$T/off-a"; count=$(statics); echo '// off' >t/new.test.ts; git add -A && git commit -qm off; remote preflight --fresh >/dev/null; rc=$?; rm "$T/off-a"
 check "no host answers: refused, and it never runs here" '[ $rc != 0 ] && grep -q "never runs on this machine" "$T/err" && [ "$(statics)" = "$count" ] && [ "$(stamps)" = "$before" ]'
+fi
+if want record; then
+# Two system tests: one records an image, a new file and a shared text file, the other nothing.
+hosts a=a,b=b; : >"$T/ran"; mkdir -p shots; printf 'old\0image' >shots/one.png; printf 'budget 1\n' >shots/budget.txt
+echo '// RECORD' >t/look.system.test.ts; echo '// plain' >t/plain.system.test.ts; git add -A && git commit -qm shots && git update-ref refs/remotes/origin/main HEAD
+out=$(remote system t/look.system.test.ts look.system plain.system); rc=$?
+check "system files run on the queue, once each, and rewrite nothing here without the switch" '[ $rc = 0 ] && echo "$out" | grep -q "^Green: 2 files, 2 tests" && [ "$(ran look.system)" = 1 ] && [ -z "$(git status --porcelain)" ]'
+export NOTRECODE_SCREENSHOTS=1
+out=$(remote system look.system plain.system); rc=$?
+check "a recording run is another run, on one host, and its files come back byte for byte" '[ $rc = 0 ] && [ "$(ran look.system)" = 2 ] && [ "$(grep -c "KB sent" "$T/err")" = 1 ] && grep -q "3 recorded files brought back" "$T/err" && printf "new\0image\377" | cmp -s - shots/one.png && [ "$(cat shots/added.txt)" = added ]'
+git checkout -q -- . && rm shots/added.txt; id=$(remote submit system look.system plain.system); remote wait "$id" 20 >/dev/null; first=$?; remote wait "$id" 20 >/dev/null; rc=$?
+check "a later wait brings them back too, and a second one changes nothing" '[ $first = 0 ] && [ $rc = 0 ] && [ "$(ran look.system)" = 2 ] && [ "$(cat shots/budget.txt)" = "budget 2" ] && ! grep -q "brought back" "$T/err"'
+git checkout -q -- . && rm shots/added.txt; echo mine >shots/budget.txt; remote wait "$id" 20 >/dev/null; rc=$?
+check "a file edited since is not overwritten: nothing is written, the patch is kept, and the exit code says so" '[ $rc = 1 ] && [ "$(cat shots/budget.txt)" = mine ] && [ ! -e shots/added.txt ] && ls .notrecode/recorded-"$id"-*.patch >/dev/null && grep -q "do not fit" "$T/err"'
+unset NOTRECODE_SCREENSHOTS; git checkout -q -- .
+remote system plain.system --shards 2 >/dev/null; rc=$?
+check "the shard options are refused, with the command that works" '[ $rc != 0 ] && grep -q "test:remote -- system <test files>" "$T/err"'
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

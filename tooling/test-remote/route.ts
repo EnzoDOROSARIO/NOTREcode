@@ -10,7 +10,7 @@ import type { RemoteWorker } from './worker.ts'
 
 export const usage = [
   'Usage: node --run test:remote -- unit [--typecheck] [--allow-local] <file filters>',
-  '       node --run test:remote -- <system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [--allow-local] <file filters>',
+  '       node --run test:remote -- <system|acceptance> [--typecheck] [--allow-local] <file filters>',
   '       node --run test:remote -- unit --changed [--typecheck] [--allow-local]',
   '       node --run test:remote -- typecheck [--allow-local]',
   '       node --run test:remote -- preflight [--fresh]',
@@ -18,22 +18,19 @@ export const usage = [
   '--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin); when the record cannot',
   '               answer, the tree guards and the tests nearest the change, and the last line says how many were left to main',
   '--typecheck    the whole-repository typecheck too, beside the tests',
-  '--shards N     plan N small shards pulled from one work queue as worker slots free up (`auto` sizes the baseline)',
-  '--state <f>    write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
-  '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
-  '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
   '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
-  'Unit files, the typecheck and the preflight wait in a queue on the hosts (`run`, below) and survive a cut command; the same',
+  'Test files, the typecheck and the preflight wait in a queue on the hosts (`run`, below) and survive a cut command; the same',
   'command joins them. preflight --fresh repeats one that ended on the same tree.',
-  'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a shard rewrites come back into this workspace',
-  'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows the system run rewrites come back the same way',
+  'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a run rewrites come back into this workspace',
+  'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows a run rewrites come back the same way',
   "preflight    every static landing check at once (node --run preflight), plus the gate's test plan (checks.select files",
   '             and every tree guard), on the line merged onto main@origin; green writes .notrecode/preflight/<merged tree>.json,',
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
   'With no worker answering a run refuses and names the workers it tried; the preflight never runs here.',
   'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
-  "--nightly-main  the queue host's nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main",
+  "--nightly-main  the queue host's nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main,",
+  '                 as shards; --shards N|auto, --state <f>, --durations <f> and --yield-lane <f> belong to it',
 ].join('\n')
 
 type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
@@ -52,6 +49,8 @@ export interface TestRequest {
   readonly yieldLane?: string | undefined
   /** `--allow-local`: run the batch on this machine when no worker answers or every worker stays busy. */
   readonly allowLocal?: boolean | undefined
+  /** The queue host's whole system run on main: the one request that still runs as shards. */
+  readonly nightlyMain?: boolean | undefined
   /** `preflight --fresh`: run it again on a tree that already has an answer. */
   readonly fresh?: boolean | undefined
 }
@@ -125,11 +124,10 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
-  if (first === 'unit' && [shards, stateFile, durations, yieldLane].some(option => option !== undefined))
+  if (!nightlyMain && [shards, stateFile, durations, yieldLane].some(option => option !== undefined))
     return {
       _tag: 'Usage',
-      message:
-        '--shards, --state, --durations and --yield-lane are for system and acceptance. For unit files run `node --run test:remote -- unit <test files>` without them: the queue on the hosts splits the files and keeps the results',
+      message: `--shards, --state, --durations and --yield-lane belong to the nightly main run. Run \`node --run test:remote -- ${first} <test files>\` without them: the queue on the hosts splits the files and keeps the results`,
     }
   if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: "--nightly-main is the queue host's nightly system run on main alone" }
   if (!changed && !nightlyMain && files.length === 0)
@@ -148,6 +146,7 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     ...(durations === undefined ? {} : { durations }),
     ...(yieldLane === undefined ? {} : { yieldLane }),
     ...(allowLocal ? { allowLocal: true } : {}),
+    ...(nightlyMain ? { nightlyMain: true } : {}),
   }
 }
 
@@ -167,18 +166,24 @@ export const fromSelection = (input: { readonly request: TestRequest; readonly f
 }
 
 /**
- * A run ends at the host's 10-minute limit; this many unit files stay under it on one worker beside a gate. Measured on
- * 2026-12-23 (cachyos, load 19): such a worker got through 63 files of a tooling change in 577 s, and a run of 150 was cut.
+ * A run ends at the host's 10-minute limit; this many files stay under it on one worker beside a gate. Measured on
+ * 2026-12-23 (cachyos, load 19): such a worker got through 63 unit files of a tooling change in 577 s, and a run of 150
+ * was cut. A system file takes 36 s on average (757 recorded files, median 20 s), so twelve are about 7 minutes.
  */
-const unitFilesPerRun = 50
+const filesPerRun = { unit: 50, system: 12, acceptance: 12 }
 
-/** Unit files as runs of the detached queue. */
-const unitRuns = (files: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> => Array.chunksOf(files, unitFilesPerRun).map(chunk => ['unit', ...chunk])
+/** Test files as runs of the detached queue. */
+const testRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
+  const { project } = request
+  if (project === 'none' || project === 'preflight') return Array.chunksOf(request.files, filesPerRun.unit).map(chunk => ['unit', ...chunk])
 
-/** The runs of the detached queue that answer this request; none for system and acceptance, which run as shards. */
+  return Array.chunksOf(request.files, filesPerRun[project]).map(chunk => [project, ...chunk])
+}
+
+/** The runs of the detached queue that answer this request; none for the nightly main run, which runs as shards. */
 export const queuedRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
-  if (request.project === 'system' || request.project === 'acceptance') return []
-  const runs = [...unitRuns(request.files), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
+  if (request.nightlyMain === true) return []
+  const runs = [...testRuns(request), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
 
   return request.fresh === true ? runs.map(run => [...run, '--fresh']) : runs
 }

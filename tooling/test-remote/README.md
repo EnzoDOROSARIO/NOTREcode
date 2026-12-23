@@ -32,10 +32,10 @@ typecheck covers the packages the line can reach, as the landing gate's does.
 
 ## A run that outlives its caller
 
-`unit <files>`, `unit --changed`, `typecheck` and `preflight` all run this way: the command submits, waits
+`unit`, `system` and `acceptance` with files, `unit --changed`, `typecheck` and `preflight` all run this way: the command submits, waits
 until every run has ended and exits with the first red. If it is cut, the same command again joins the runs it left. More
-than 50 unit files become several runs, so none meets the time limit. `system` and `acceptance` still run as shards
-through `worker.sh`.
+than 50 unit files, or 12 system files (36 s each on average), become several runs, so none meets the time limit. A single
+system file that needs over 10 minutes ends `Incomplete`. Only the nightly run on main still goes out as shards through `worker.sh`.
 
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
 later, from any workspace: exit 0 green, 1 red, 75 still running. `run` does both. An agent whose command is cut, or
@@ -58,6 +58,10 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
   runs. `test:remote -- ls` says how big they are. Only the stub test has exercised this so far: it has not yet run on a real host.
+- **Recordings come back as a patch.** `NOTRECODE_SCREENSHOTS` and `NOTRE_COMMAND_BUDGET` travel with a run, which then stays on
+  one host and is never joined by a run without them. What it rewrote (ignored files aside) is applied to the workspace that
+  waits, whether the tests were green or red. If a file changed there since, nothing is written: the patch is kept in
+  `.notrecode/`, the exit code is 1 and the message names the command that merges it.
 - A host a person paused in the fleet roster takes no new run; `wait` still collects what it already holds.
 - A host needs `flock`; one without it is left out by name, with what to install.
 - **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not

@@ -219,6 +219,7 @@ const program = Effect.gen(function* () {
     yieldLane: parsedRequest.yieldLane,
     allowLocal: parsedRequest.allowLocal,
     fresh: parsedRequest.fresh,
+    nightlyMain: parsedRequest.nightlyMain,
   }
   if (asked.project === 'preflight') return yield* preflight({ request: asked, root })
   const { request, left } = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : { request: asked, left: undefined }
@@ -235,11 +236,6 @@ const program = Effect.gen(function* () {
     workerBusyGiveUpMs: Config.Number('NOTRECODE_TEST_REMOTE_BUSY_GIVE_UP_MS').pipe(Config.withDefault(90_000)),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
-  if (request.project === 'unit' && (configured.screenshots !== '' || configured.commandBudget !== ''))
-    return yield* new RemoteTestFailure({
-      message: 'a unit run brings no recorded file (screenshot, command budget) back from the host',
-      hint: 'Record that one file here: `pnpm exec vitest run --project unit <test file>` with the same variable. A system or acceptance test that records still runs on a host: `node --run test:remote -- system <test file>`.',
-    })
   const queued = queuedRuns(request)
   if (queued.length > 0) {
     const code = yield* detached({ runs: queued, note: left }).pipe(

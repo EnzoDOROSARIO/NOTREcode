@@ -39,7 +39,7 @@ const fleetOf = (argv: ReadonlyArray<string>): string => {
   const shape = FullRunGuard.shapeOf(argv)
   const project = shape.projects.find(each => heavyProjects.has(each)) ?? 'system'
 
-  return ['node --run test:remote --', project, '--shards 1', ...shape.filters].join(' ')
+  return ['node --run test:remote --', project, ...shape.filters].join(' ')
 }
 
 /** What a caller says about the work it is about to start. */

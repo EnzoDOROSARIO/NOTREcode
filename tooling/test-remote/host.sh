@@ -3,6 +3,7 @@
 #   status ID BASE                    what this host has: room, queue, whether ID exists, the newest commit it can diff from
 #   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT  a run; the file list and the git pack follow on fd 0
 #   wait ID SECONDS                   the run's state, and its results once it ended
+#   recorded ID                       what a recording run rewrote in its checkout, as a git patch
 #   stop ID | drop ID ATTEMPT | ls | drain   ATTEMPT names one submission of ID, so a drop never hits a newer one
 # A run is a folder; nothing here is a service. `drain` is the one process that starts runs: every submit tries to start
 # it, a lock lets one live, and it ends when nothing is queued or running. Bash 3.2 (macOS) reads this file.
@@ -162,7 +163,8 @@ run_one() { # ID LANE WORKERS, in its own session
   fi
   mark "$id" synced
   if [[ $rc = 0 ]]; then
-    local -a files command
+    local -a files command recording; recording=()
+    while IFS= read -r file; do [[ -n $file ]] && recording+=("$file"); done <"$dir/recording"
     files=()
     while IFS= read -r file; do files+=("$file"); done <"$dir/files"
     command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
@@ -170,7 +172,7 @@ run_one() { # ID LANE WORKERS, in its own session
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local began; began=$(now_ms)
     # The run is one process group: the cap, a stop and a normal end all leave nothing of it behind.
-    CI=1 NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS=$workers nice -n 10 perl -e '
+    env CI=1 NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" ${recording[@]+"${recording[@]}"} nice -n 10 perl -e '
       my ($m, $stop) = (shift, shift); my ($p, $asked);
       my $end = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; exit shift };
       $SIG{TERM} = $SIG{INT} = sub { $p ? $end->(143) : ($asked = 1) }; $SIG{ALRM} = sub { $end->(124) };
@@ -183,6 +185,10 @@ run_one() { # ID LANE WORKERS, in its own session
     if [[ $project = typecheck || $project = preflight ]] && [[ $rc = [01] ]]; then
       printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))"
     fi
+  fi
+  # Taken before the run counts as ended: the next run of this lane starts by cleaning it.
+  if [[ -s $dir/recording && -e $lane/.git ]]; then
+    git -C "$lane" add -A && git -C "$lane" diff --cached --binary --no-renames --no-ext-diff --no-color HEAD >"$dir/recorded"
   fi
   mark "$id" ended
   echo "$rc" >"$dir/rc"
@@ -277,6 +283,7 @@ report() { # ID
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids queued | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
+  [[ -s $dir/recorded ]] && echo "recorded $(grep -a -c '^diff --git ' "$dir/recorded")"
   grep -a -o '@@notre-file .*' "$dir/log" 2>/dev/null
   # A preflight says what each step answered: up to 40 lines for each of its eight when red, one for each when green.
   local tail=120
@@ -303,11 +310,12 @@ case $verb in
     touch "$root/durations.tsv"; awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
     exit 0;;
   submit)
-    # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -); stdin: the file list, then the pack.
+    # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -); stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
     command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
     id=$1; valid_id "$id"; dir=$runs/$id
     [[ $4 =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad owner" >&2; exit 2; }
+    [[ ${11:--} =~ ^(-|[A-Z_]+=[A-Za-z0-9_.-]+(,[A-Z_]+=[A-Za-z0-9_.-]+)*)$ ]] || { echo "bad recording switch" >&2; exit 2; }
     [[ -d $root/repo.git ]] || git init -q --bare "$root/repo.git"
     mkdir -p -- "$root/incoming"; part=$(mktemp -d "$root/incoming/XXXXXXXX"); trap 'rm -rf -- "$part"' EXIT
     perl -e 'binmode STDIN; my $n = shift; while ($n > 0) { my $r = sysread(STDIN, my $b, $n); exit 1 unless $r; syswrite(STDOUT, $b); $n -= $r }' "$7" >"$part/files" || exit 74
@@ -315,6 +323,7 @@ case $verb in
     git -C "$root/repo.git" update-ref "refs/runs/$id" "$2" || exit 73
     git -C "$root/repo.git" merge-base --is-ancestor refs/heads/main "$3" 2>/dev/null || ! git -C "$root/repo.git" rev-parse -q --verify refs/heads/main >/dev/null && git -C "$root/repo.git" update-ref refs/heads/main "$3"
     printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
+    printf '%s\n' "${11:--}" | tr ',' '\n' | grep -v '^-$' >"$part/recording"
     now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo queued >"$part/state"
     # The rename is the admission: a second identical request finds the folder and joins it. `mv -T` is GNU only.
     if perl -e 'exit(rename($ARGV[0], $ARGV[1]) ? 0 : 1)' "$part" "$dir"; then echo submitted
@@ -333,6 +342,7 @@ case $verb in
     if [[ $(state_of "$1") = queued ]]; then echo 143 >"$runs/$1/rc"; set_state "$1" done
     elif [[ $(state_of "$1") = running ]] && ps -o command= -p "$pid" | grep -q -- "_run $1 "; then pkill -TERM -P "$pid" perl; fi
     state_of "$1";;
+  recorded) valid_id "$1"; cat -- "$runs/$1/recorded";;
   drop)
     # A request that reached only some hosts must leave nothing to join. One already started is stopped by its own id.
     valid_id "$1"; [[ $(cat "$runs/$1/attempt" 2>/dev/null) = "${2:-}" ]] || { state_of "$1"; exit 0; }

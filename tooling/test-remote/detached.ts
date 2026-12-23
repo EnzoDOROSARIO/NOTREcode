@@ -167,6 +167,8 @@ export interface PartReport {
   readonly attempt: number
   /** What a narrowed run left out and why; empty for a run of exactly the files somebody named. */
   readonly note: string
+  /** Files a recording run rewrote on the host; they wait there as a patch. */
+  readonly recorded: number
   readonly results: ReadonlyArray<FileReport>
   readonly log: ReadonlyArray<string>
 }
@@ -210,6 +212,7 @@ export const parseReport = (workerId: string, text: string): PartReport => {
     project: fields.get('project') ?? '',
     attempt: Number(fields.get('attempt') ?? 0),
     note: Result.getOrElse(Base64Url.decodeString((fields.get('note') ?? '-').replace(/^-$/u, '')), () => ''),
+    recorded: Number(fields.get('recorded') ?? 0),
     results,
     log: logAt === -1 ? [] : lines.slice(logAt + 1),
   }

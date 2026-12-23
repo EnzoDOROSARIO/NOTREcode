@@ -201,14 +201,19 @@ describe('the requests the detached queue takes', () => {
     ])
   })
 
-  it('leaves system and acceptance to the shards', () => {
-    for (const project of ['system', 'acceptance'] as const) assert.deepEqual(queuedRuns({ ...unit, project }), [])
+  it('takes system and acceptance files too, few enough for the time limit, and leaves the nightly main run to the shards', () => {
+    const files = Array.from({ length: 13 }, (_, index) => `${String(index)}.system.test.ts`)
+    for (const project of ['system', 'acceptance'] as const) {
+      const runs = queuedRuns({ project, typecheck: true, files })
+      assert.deepEqual(runs, [[project, ...files.slice(0, 12)], [project, ...files.slice(12)], ['typecheck']])
+    }
+    assert.deepEqual(queuedRuns({ project: 'system', typecheck: false, files: [], nightlyMain: true }), [])
   })
 
-  it('refuses the shard options on a unit run: the queue splits it', () => {
-    for (const option of ['--shards', '--state', '--durations', '--yield-lane'])
-      assert.equal(parseRequest(['unit', 'a.test.ts', option, option === '--shards' ? '2' : 'f'])._tag, 'Usage')
-    assert.equal(parseRequest(['system', 'a.test.ts', '--shards', '2'])._tag, 'Request')
+  it('refuses the shard options on a queued run: the queue splits it', () => {
+    for (const project of ['unit', 'system', 'acceptance'])
+      for (const option of ['--shards', '--state', '--durations', '--yield-lane'])
+        assert.equal(parseRequest([project, 'a.test.ts', option, option === '--shards' ? '2' : 'f'])._tag, 'Usage')
   })
 })
 

@@ -40,6 +40,8 @@ const silentRounds = 3
 const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'preflight'])
 /** tooling/typecheck's own default; the host gives it fewer when it has less room. */
 const wholeTreeWorkers = 4
+/** A system file drives browsers and served processes, each beside its own worker: the shards ran two at a time as well. */
+const heavyWorkers = 2
 /** Past this many red files the repeat command says which to name instead of listing them. */
 const repeatFiles = 8
 
@@ -181,9 +183,16 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     root: Config.String('NOTRECODE_TEST_DETACHED_ROOT').pipe(Config.withDefault('')),
     launcher: Config.String('NOTRECODE_TEST_DETACHED_LAUNCHER').pipe(Config.withDefault('')),
     owner: Config.String('NOTRECODE_TEST_DETACHED_OWNER').pipe(Config.withDefault('')),
+    // The recording switches (golden rule 9): they travel with the run, and what it rewrites comes back as a patch.
+    screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
+    commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
     // Under the 290 s an agent's shell command lives, so the wait always answers before it is cut.
     waitSeconds: Config.Number('NOTRECODE_TEST_DETACHED_WAIT_SECONDS').pipe(Config.withDefault(240)),
   })
+  const recording = [
+    ...(env.screenshots === '' ? [] : [`NOTRECODE_SCREENSHOTS=${env.screenshots}`]),
+    ...(env.commandBudget === '' ? [] : [`NOTRE_COMMAND_BUDGET=${env.commandBudget}`]),
+  ].join(',')
   const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
   const home = installationHomeOf({ env: { NOTRECODE_HOME: env.notrecodeHome, HOME: env.home }, path })
   const parsed = parseRemoteWorkers({
@@ -206,14 +215,40 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const settings = `export NOTRECODE_TEST_DETACHED_ROOT="$R"${env.launcher === '' ? '' : ` NOTRECODE_TEST_DETACHED_LAUNCHER="${env.launcher}"`}`
   // The script travels with every first call of a command (12 KB on a connection that is open anyway) and is kept by hash.
   const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} my $t="$ARGV[0].$$"; open(F,">",$t); print F $d; close F; rename $t,$ARGV[0]' ${String(script.length)} "$R/${scriptName}"`
-  const call = (worker: RemoteWorker, args: ReadonlyArray<string>, input?: Uint8Array) =>
+  const callBytes = (worker: RemoteWorker, args: ReadonlyArray<string>, input?: Uint8Array) =>
     exec({
       binary: 'ssh',
       args: sshArgs(worker, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`),
       stdin: concat(script, input ?? new Uint8Array(0)),
-    }).pipe(Effect.map(bytes => text.decode(bytes)))
+    })
+  const call = (...asking: Parameters<typeof callBytes>) => callBytes(...asking).pipe(Effect.map(bytes => text.decode(bytes)))
   const everyWorker = <A, E, R>(workers: ReadonlyArray<RemoteWorker>, run: (worker: RemoteWorker) => Effect.Effect<A, E, R>) =>
     Effect.forEach(workers, worker => run(worker).pipe(Effect.timeout('12 seconds'), Effect.result), { concurrency: 'unbounded' })
+
+  /** Writes what a recording run rewrote into this workspace, all of it or nothing: `git apply` refuses a file edited since. */
+  const bringBack = Effect.fn('detached recordings')(function* (id: string, part: PartReport) {
+    const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
+    if (worker === undefined || part.recorded === 0) return true
+    const patch = yield* callBytes(worker, ['recorded', id])
+    const apply = (...flags: ReadonlyArray<string>) =>
+      exec({ binary: 'git', args: ['apply', '--binary', '--whitespace=nowarn', ...flags, '-'], stdin: patch }).pipe(Effect.result)
+    // A second `wait` finds them here already.
+    if ((yield* apply('--check', '--reverse'))._tag === 'Success') return true
+    const applied = yield* apply()
+    if (applied._tag === 'Success') {
+      yield* Console.error(`[remote] ${String(part.recorded)} recorded files brought back from ${part.workerId}`)
+
+      return true
+    }
+    const kept = path.resolve('.notrecode', `recorded-${id}-${part.workerId}.patch`)
+    yield* fs.makeDirectory(path.dirname(kept), { recursive: true })
+    yield* fs.writeFile(kept, patch)
+    yield* Console.error(
+      `[remote] the ${String(part.recorded)} recorded files of ${part.workerId} do not fit this workspace, where they changed since the run was sent; nothing was written. They are in ${kept}: merge them with \`git apply --3way\` on that file, or record again.\n${applied.failure.message}`,
+    )
+
+    return false
+  })
 
   const collect = Effect.fn('detached collect')(function* (id: string, seconds: number, known?: string) {
     const answers = yield* Effect.forEach(
@@ -275,8 +310,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       `${verdict._tag}${note === '' ? '' : ' (narrowed)'}: ${String(verdict.files)} files, ${String(verdict.tests)} tests, ${String(verdict.reds.length)} red, ${String(verdict.missing.length)} never finished (${id})${verdict._tag === 'Green' ? '' : `. Run it again: ${repeat}`}`,
     )
     if (known === undefined && note !== '') yield* Console.log(note)
+    const brought = yield* Effect.forEach(reports, part => bringBack(id, part))
 
-    return { code: verdict._tag === 'Green' ? 0 : 1, state: 'ended' } as const
+    return { code: verdict._tag === 'Green' && !brought.includes(false) ? 0 : 1, state: 'ended' } as const
   })
   /** Asks until the run has ended: an older verb's caller reads its exit code once. The run itself is safe if this is cut. */
   const hold = Effect.fn('detached hold')(function* (id: string, note: string) {
@@ -316,7 +352,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         message: `no ${project} test file matches ${nothing.join(', ')}`,
         hint: 'Name a test file of this workspace, or part of its path.',
       })
-    const id = (yield* digest.digestHex(Digest.sha256, utf8.encode([snapshot.sha, project, ...files].join('\n')))).slice(0, 16)
+    const id = (yield* digest.digestHex(
+      Digest.sha256,
+      utf8.encode([snapshot.sha, project, ...(recording === '' ? [] : [recording]), ...files].join('\n')),
+    )).slice(0, 16)
     const fileList = utf8.encode(`${files.join('\n')}\n`)
     const synced = yield* Clock.currentTimeMillis
     for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
@@ -359,7 +398,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           hint: 'Make room there (`df -h ~/.cache`), then run it again.',
           tried: hosts.map(host => host.workerId),
         })
-      const parts = planParts({ files, hosts: usable }).map(part => (wholeTree.has(project) ? { ...part, workers: wholeTreeWorkers } : part))
+      // Two hosts that record would each send their own version of a file both rewrite (the command budgets).
+      const roomiest = [...usable].sort((left, right) => right.room - left.room || left.queued - right.queued).slice(0, 1)
+      const parts = planParts({ files, hosts: recording === '' ? usable : roomiest }).map(part => {
+        if (wholeTree.has(project)) return { ...part, workers: wholeTreeWorkers }
+        return project === 'unit' ? part : { ...part, workers: Math.min(heavyWorkers, part.workers) }
+      })
       yield* Effect.forEach(
         parts,
         part =>
@@ -391,6 +435,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
                 String(files.length),
                 String(attempt),
                 note === '' ? '-' : Base64Url.encode(note),
+                recording === '' ? '-' : recording,
               ],
               concat(mine, pack),
             )
