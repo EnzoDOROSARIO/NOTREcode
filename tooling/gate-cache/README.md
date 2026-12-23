@@ -20,6 +20,8 @@ if (outcome.cached) yield * Console.log('docs/reference: skipped, its inputs and
    but whose cheap steps must still run (`map --check` reads the registry through three CLI boots, then resolves its own
    evidence paths every time).
 3. `fingerprint` on its own, when the caller wants the key and not the cache.
+4. A tool that asks several gates in a row passes them one `reads: GateCache.reads()`: the folders and files one gate read
+   are not read again by the next, and every key stays the one the gate takes alone. Only for a run that writes no input.
 
 ## The rules
 

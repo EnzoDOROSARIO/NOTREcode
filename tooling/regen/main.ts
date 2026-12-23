@@ -154,6 +154,8 @@ const check = Effect.fn('regen check')(function* (options: {
   readonly noCache: boolean
 }) {
   const failed: Array<{ readonly name: string; readonly verdict: CheckVerdict }> = []
+  // A check writes nothing, so every generator is keyed on one reading of the tree.
+  const reads = GateCache.reads()
   yield* Effect.forEach(
     options.entries,
     entry =>
@@ -164,6 +166,7 @@ const check = Effect.fn('regen check')(function* (options: {
             root: options.root,
             globs: cacheInputsOf(entry),
             noCache: options.noCache || options.root !== options.checkout,
+            reads,
           },
           run: Effect.gen(function* () {
             const states = yield* readPaths({ root: options.root, paths: entry.paths })

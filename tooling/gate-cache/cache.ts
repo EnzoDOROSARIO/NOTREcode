@@ -20,6 +20,18 @@ export interface GateScope {
   readonly globs: ReadonlyArray<string>
   /** The `--no-cache` flag: run the gate even when its inputs are unchanged. */
   readonly noCache: boolean
+  /** What earlier gates of the same run already read of `root` (`GateCache.reads`); absent, every read goes to disk. */
+  readonly reads?: GateReads
+}
+
+/**
+ * The folders listed and the files read so far under one root, for a tool that asks several gates in a row: their globs
+ * overlap almost whole, and each used to walk and read the tree again. It holds the tree as it was first seen, so it
+ * belongs to one run of checks that write no input, never to a process that regenerates files.
+ */
+export interface GateReads {
+  readonly folders: Map<string, ReadonlyArray<string>>
+  readonly files: Map<string, Uint8Array>
 }
 
 /** A failure of the cache itself. The inputs could not be read, so "unchanged" cannot be claimed. */
@@ -88,9 +100,12 @@ const walkOf = (glob: string): Walk => {
 const walk = Effect.fn('gate-cache walk')(function* (options: {
   readonly root: string
   readonly directory: string
+  readonly reads: GateReads
 }): Effect.fn.Return<ReadonlyArray<string>, GateCacheFailure, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const known = options.reads.folders.get(options.directory)
+  if (known !== undefined) return known
   const list = (relative: string) =>
     fs.readDirectory(relative === '' ? options.root : path.join(options.root, relative)).pipe(
       Effect.catchTag('PlatformError', error => (error.reason._tag === 'NotFound' ? Effect.succeed<ReadonlyArray<string>>([]) : Effect.fail(error))),
@@ -103,14 +118,16 @@ const walk = Effect.fn('gate-cache walk')(function* (options: {
         if (skipped.has(name)) return []
         const relative = options.directory === '' ? name : `${options.directory}/${name}`
         const info = yield* fs.stat(path.join(options.root, relative)).pipe(Effect.mapError(error => unreadable(relative, error)))
-        if (info.type === 'Directory') return yield* walk({ root: options.root, directory: relative })
+        if (info.type === 'Directory') return yield* walk({ root: options.root, directory: relative, reads: options.reads })
 
         return [relative]
       }),
     { concurrency: 8 },
   )
+  const found = files.flat()
+  options.reads.folders.set(options.directory, found)
 
-  return files.flat()
+  return found
 })
 
 const slug = (gate: string) =>
@@ -174,22 +191,27 @@ const keyOrMiss = (scope: GateScope): Effect.Effect<GateFingerprint | undefined,
 
 /** Reading and writing the gates' cache entries, and the hash that decides whether one may be reused. */
 export class GateCache {
+  /** An empty memory of one root, to hand to every gate of one run. */
+  static readonly reads = (): GateReads => ({ folders: new Map(), files: new Map() })
+
   /** The repository-relative files one gate's globs select, sorted: the input set its hash covers. */
   static readonly inputsOf = (options: {
     readonly root: string
     readonly globs: ReadonlyArray<string>
+    readonly reads?: GateReads
   }): Effect.Effect<ReadonlyArray<string>, GateCacheFailure, FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const selected = new Set<string>()
+      const reads = options.reads ?? GateCache.reads()
       for (const glob of options.globs) {
         const entry = walkOf(glob)
         if (entry.literal) {
           if (yield* fs.exists(path.join(options.root, glob)).pipe(Effect.orElseSucceed(() => false))) selected.add(glob)
           continue
         }
-        for (const file of yield* walk({ root: options.root, directory: entry.directory })) {
+        for (const file of yield* walk({ root: options.root, directory: entry.directory, reads })) {
           if (entry.pattern.test(file)) selected.add(file)
         }
       }
@@ -201,17 +223,31 @@ export class GateCache {
   static readonly fingerprint = (options: {
     readonly root: string
     readonly globs: ReadonlyArray<string>
+    readonly reads?: GateReads
   }): Effect.Effect<GateFingerprint, GateCacheFailure, FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const digest = yield* Digest.Digest
       const encoder = new TextEncoder()
-      const files = yield* GateCache.inputsOf(options)
+      const reads = options.reads ?? GateCache.reads()
+      const files = yield* GateCache.inputsOf({ ...options, reads })
+      const contents = yield* Effect.forEach(
+        files,
+        file =>
+          Effect.gen(function* () {
+            const known = reads.files.get(file)
+            if (known !== undefined) return [file, known] as const
+            const bytes = yield* fs.readFile(path.join(options.root, file)).pipe(Effect.mapError(error => unreadable(file, error)))
+            reads.files.set(file, bytes)
+
+            return [file, bytes] as const
+          }),
+        { concurrency: 16 },
+      )
       const chunks: Array<Uint8Array> = []
       let size = 0
-      for (const file of files) {
-        const bytes = yield* fs.readFile(path.join(options.root, file)).pipe(Effect.mapError(error => unreadable(file, error)))
+      for (const [file, bytes] of contents) {
         const header = encoder.encode(`${file}\u0000${bytes.byteLength}\u0000`)
         chunks.push(header, bytes)
         size += header.byteLength + bytes.byteLength

@@ -82,6 +82,25 @@ describe('gate cache inputs', () => {
   )
 })
 
+describe('gate cache shared reads', () => {
+  it.effect('gives every gate of a run the key it takes alone, from one reading of the tree', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'package.json': '{}', 'plugins/a/package.json': '{}', 'plugins/a/src/x.ts': 'x', 'plugins/b/src/y.ts': 'y' })
+      const gates = [['**/package.json'], ['plugins/*/src/**/*.ts', 'package.json'], ['plugins/b/src/*.ts'], ['plugins/*/package.json']]
+      const alone = yield* Effect.forEach(gates, globs => GateCache.fingerprint({ root, globs }))
+      const reads = GateCache.reads()
+      assert.deepStrictEqual(yield* Effect.forEach(gates, globs => GateCache.fingerprint({ root, globs, reads })), alone)
+      // Nothing is read twice: the same reads still answer once the tree is gone, and a new run sees the new tree.
+      yield* fs.remove(path.join(root, 'plugins'), { recursive: true })
+      const kept = yield* GateCache.fingerprint({ root, globs: ['plugins/*/src/**/*.ts', 'plugins/*/package.json'], reads })
+      assert.strictEqual(kept.files, 3)
+      assert.strictEqual((yield* GateCache.fingerprint({ root, globs: ['plugins/*/src/**/*.ts'] })).files, 0)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
 describe('gate cache skips', () => {
   it.effect('runs once, then reports a hit while the inputs are unchanged', () =>
     Effect.gen(function* () {
