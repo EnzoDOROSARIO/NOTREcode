@@ -216,6 +216,8 @@ export interface TransportClient {
  */
 export type InvalidateWhere = Readonly<Record<string, string | number | boolean | null | { readonly above: number }>>
 
+type ContractComparison = Pick<typeof import('./contract-compat.ts'), 'compareServed'>
+
 export interface ConnectOptions {
   readonly token: string
   /** Shown every frame and the client's maps, for its `inspect` (`syncProbe` from `./sync-snapshot`). Default: none. */
@@ -252,6 +254,8 @@ export interface ConnectOptions {
    * call by id.
    */
   readonly catalogs?: ReadonlyArray<string>
+  /** Loads the schema comparison a drifted contract needs. Default: this package's own module, imported on first use. */
+  readonly comparison?: () => Promise<ContractComparison>
 }
 
 type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
@@ -515,6 +519,7 @@ export const connect = Effect.fn('client connect')(function* (
   let negotiated = 1
   const range = options.protocol ?? supportedProtocol
   const window = Math.max(1, options.streamWindow ?? defaultStreamWindow)
+  const loadComparison = options.comparison ?? (() => import('./contract-compat.ts'))
   const grantEvery = Math.max(1, Math.floor(window / 2))
 
   /** Sends one `Invoke` on this connection and waits for its answer; interrupting it cancels the call on the server. */
@@ -566,7 +571,12 @@ export const connect = Effect.fn('client connect')(function* (
             () => Effect.fail(contractDrift(drift)),
           ),
         )
-        const { compareServed } = yield* Effect.promise(() => import('./contract-compat.ts'))
+        // An upgraded server may no longer hold this build's chunks, and that is when contracts differ: a comparison that
+        // cannot load refuses the call, so the page still offers its reload.
+        const { compareServed } = yield* Effect.tryPromise({
+          try: loadComparison,
+          catch: cause => contractDrift({ ...drift, reason: `the comparison that could prove it safe did not load (${String(cause)})` }),
+        })
         known.set(drift.remote, yield* compareServed({ operation, remote: drift.remote, answer }))
         comparisons.set(operation, known)
       }

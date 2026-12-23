@@ -183,6 +183,30 @@ describe('a contract that differs from the server’s', () => {
       }),
     )
 
+    it.effect('a comparison that cannot load refuses the call and ends a resumed subscription, instead of leaving them without an answer', () =>
+      Effect.gen(function* () {
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const oldScope = yield* Scope.make()
+        const old = yield* serveNotes({ kernel: yield* makeKernel([contractsPlugin(asked, before), oldNotes]) }).pipe(Scope.provide(oldScope))
+        const client = yield* connect(old.wsUrl, {
+          token: 'alice-token',
+          reconnect: Schedule.spaced('10 millis'),
+          comparison: () => Promise.reject(new Error('Failed to fetch dynamically imported module')),
+        })
+        const received = yield* Queue.unbounded<string>()
+        const running = yield* Effect.forkScoped(client.stream(before.watch, {}).pipe(Stream.runForEach(note => Queue.offer(received, note.text))))
+        assert.strictEqual(yield* Queue.take(received), 'old')
+
+        yield* Scope.close(oldScope, Exit.void)
+        yield* serveNotes({ kernel: yield* makeKernel([contractsPlugin(asked, after), newNotes]), port: Number(new URL(old.url).port) })
+        assert.include(refusalOf(yield* Effect.flip(Fiber.join(running))), 'did not load')
+        assert.include(
+          refusalOf(yield* Effect.flip(client.invoke(before.save, { text: 'a' }))),
+          'did not load (Error: Failed to fetch dynamically imported module)',
+        )
+      }),
+    )
+
     it.effect('a hot reload that changes the contract under a live connection is compared again', () =>
       Effect.gen(function* () {
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
