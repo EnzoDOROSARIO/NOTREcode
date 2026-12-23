@@ -8,6 +8,7 @@ import { inboxList } from '@notrecode/inbox/contracts'
 import { usageRequests, usageThread } from '@notrecode/usage/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
+import { RunStates } from '@notrecode/runs/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsArchive, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
@@ -77,18 +78,40 @@ const drainGate = (draining: { on: boolean }) =>
     ]),
   })
 
-/** Records each `messages.list` read: a recovery pass over a thread with nothing unread reads only past the turn's prompt. */
-const messageReads = (reads: Array<typeof messagesList.input.Type>) =>
-  definePlugin({
+/**
+ * Records each `messages.list` read as it is asked: a recovery pass over a thread with nothing unread reads only past the
+ * turn's prompt. `followedUp[n]` completes once the read a settled turn's own follow-up makes (the thread's newest page)
+ * is recorded, for the n-th turn that settled: it runs beside the settled row, so a test that only waits for the row can
+ * still meet it later.
+ */
+const messageReads = (reads: Array<typeof messagesList.input.Type>, followedUp: ReadonlyArray<Deferred.Deferred<void>> = []) => {
+  let settled = 0
+  return definePlugin({
     id: 'test-message-reads',
     version: '1.0.0',
     setup: Effect.succeed([
-      contribute(messagesList).observe({
+      contribute(messagesList).around({
         name: 'record',
-        tap: event => (event._tag === 'Succeeded' ? Effect.sync(() => reads.push(event.input)) : Effect.void),
+        wrap: next => input =>
+          Effect.suspend(() => {
+            reads.push(input)
+            const followed = input.order === 'desc' ? followedUp[settled - 1] : undefined
+
+            return followed === undefined ? next(input) : Effect.andThen(Deferred.succeed(followed, undefined), next(input))
+          }),
+      }),
+      contribute(runsStart).around({
+        name: 'count-settled',
+        wrap: next => input =>
+          Effect.tap(next(input), run =>
+            Effect.sync(() => {
+              if (input.kind === claudeTurnKind && RunStates.isTerminal(run.state)) settled += 1
+            }),
+          ),
       }),
     ]),
   })
+}
 
 /** The thread's turns of this kind once `count` of them exist and every one settled. */
 const settledTurns = (threadId: string, count: number) =>
@@ -778,6 +801,8 @@ describe.concurrent('external agent runtimes', () => {
     () => {
       const draining = { on: false }
       const reads: Array<typeof messagesList.input.Type> = []
+      const firstFollowedUp = Deferred.makeUnsafe<void>()
+      const secondFollowedUp = Deferred.makeUnsafe<void>()
       return withSession(
         'claude',
         () =>
@@ -785,6 +810,7 @@ describe.concurrent('external agent runtimes', () => {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('first task')
             yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            yield* Deferred.await(firstFollowedUp)
             draining.on = true
             const refused = yield* Effect.exit(
               kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true, message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] } }),
@@ -793,6 +819,8 @@ describe.concurrent('external agent runtimes', () => {
             draining.on = false
             yield* kernel.invoke(runsRecover, {})
             yield* settledTurns(threadId, 2)
+            // The settled turn's own follow-up reads the newest page: it is not the next pass's read.
+            yield* Deferred.await(secondFollowedUp)
             reads.length = 0
             yield* kernel.invoke(runsRecover, {})
             // Nothing is left unread: the pass (it runs beside runs.recover) reads the few messages past the latest turn's
@@ -810,7 +838,7 @@ describe.concurrent('external agent runtimes', () => {
             assert.include(text, 'prompt:sent while draining')
             assert.strictEqual(promptsIn(text), 2)
           }),
-        { plugins: [drainGate(draining), messageReads(reads)] },
+        { plugins: [drainGate(draining), messageReads(reads, [firstFollowedUp, secondFollowedUp])] },
       )
     },
     spawns(2),
