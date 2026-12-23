@@ -4,12 +4,12 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversAbandonWork, leftoversInspect, leftoversLand, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
-import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { threadsMark } from '@notrecode/threads/facts'
 import { runsPlugin } from '@notrecode/runs'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { type Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Clock, type Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
 import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import { workspacesCreate } from '../src/contracts.ts'
@@ -56,6 +56,33 @@ const archivedWorkspace = (kernel: KernelShape, project: string, title: string) 
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
 
     return { thread, workspace }
+  })
+
+/** An archived thread with a workspace whose last message and archive happened that many days ago: exported, purged and adopted back with those dates. */
+const agedWorkspace = (
+  kernel: KernelShape,
+  project: string,
+  input: { readonly title: string; readonly messageDaysAgo: number; readonly archivedDaysAgo: number },
+) =>
+  Effect.gen(function* () {
+    const thread = yield* kernel.invoke(threadsCreate, { title: input.title, project })
+    yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(withInvocation(asThread(thread.id)))
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'done' }] })
+    yield* kernel.invoke(threadsArchive, { thread: thread.id })
+    const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
+    yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true })
+    const now = yield* Clock.currentTimeMillis
+    const messageAt = now - input.messageDaysAgo * 86_400_000
+    const archivedAt = now - input.archivedDaysAgo * 86_400_000
+    yield* kernel.invoke(threadsAdopt, {
+      document: {
+        ...document,
+        thread: { ...document.thread, createdAt: messageAt, updatedAt: archivedAt, archivedAt },
+        messages: document.messages.map(message => ({ ...message, at: messageAt })),
+      },
+    })
+
+    return `workspace:${thread.id}`
   })
 
 /** Describes the copy's work, pushes it to `origin` under `bookmark`, then deletes the local bookmark: only the remote one keeps it. */
@@ -111,6 +138,28 @@ describe.concurrent('leftovers kind workspace', () => {
         assert.isFalse(yield* fs.exists(archived.workspace.path))
         assert.isFalse(yield* fs.exists(purged.workspace.path))
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0 })).items, [])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'counts the grace period from the last message, so an auto-archived thread’s workspace does not wait it out twice',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* kernelWith()
+
+        const idle = yield* agedWorkspace(kernel, root, { title: 'idle for 9 days, archived 2 days ago', messageDaysAgo: 9, archivedDaysAgo: 2 })
+        // Still inside its grace: its last message is younger than 7 days.
+        yield* agedWorkspace(kernel, root, { title: 'written 3 days ago', messageDaysAgo: 3, archivedDaysAgo: 2 })
+        // Archived within the last day: an archive made by mistake can still be undone.
+        yield* agedWorkspace(kernel, root, { title: 'archived just now', messageDaysAgo: 30, archivedDaysAgo: 0 })
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => item.id),
+          [idle],
+        )
       }).pipe(Effect.provide(services)),
     30_000,
   )

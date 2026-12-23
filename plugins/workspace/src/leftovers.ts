@@ -3,7 +3,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
-import { threadsGet } from '@notrecode/threads/contracts'
+import { messagesList, threadsGet } from '@notrecode/threads/contracts'
+import type { Thread } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { Array, Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import type { GitCommandFailed, JjCommandFailed, Workspace } from './contracts.ts'
@@ -11,6 +12,9 @@ import { workspacesList, workspacesRemove } from './contracts.ts'
 import type { Jj } from './jj.ts'
 
 const dayMillis = 86_400_000
+
+/** An archived thread keeps its workspace this long whatever its age, so an archive made by mistake can be undone. */
+const undoArchiveMillis = dayMillis
 
 type Criteria = { readonly olderThanDays: number; readonly project: string | null }
 
@@ -42,6 +46,31 @@ const threadOf = (workspace: Workspace) =>
     Effect.map(Option.some),
     Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
   )
+
+/** When the thread's newest message was posted; a thread nobody wrote in counts from its creation. */
+const lastMessageAt = (thread: Thread) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1, view: 'text' })
+
+    return page.messages[0]?.at ?? thread.createdAt
+  })
+
+/**
+ * Whether an archived thread is past the grace period, counted from its last message and not only from its archive:
+ * auto-archive already waited `threads.archiveAfterDays` of silence, so counting again from the archive date kept a
+ * finished workspace for the sum of both delays. A thread archived while still fresh waits out the rest of its grace.
+ */
+const pastGrace = (input: { readonly thread: Thread; readonly archivedAt: number; readonly now: number; readonly cutoff: number }) => {
+  if (input.archivedAt <= input.cutoff) return Effect.succeed(true)
+  if (input.archivedAt > input.now - undoArchiveMillis) return Effect.succeed(false)
+
+  // Messages nobody can read are a doubt, and a doubt keeps the workspace until the archive date alone is old enough.
+  return lastMessageAt(input.thread).pipe(
+    Effect.map(at => at <= input.cutoff),
+    Effect.orElseSucceed(() => false),
+  )
+}
 
 /**
  * The workspace side of the leftovers seam: a recorded thread workspace whose checkout is gone (a record that points
@@ -94,7 +123,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               commits: yield* unlandedOf(deps, workspace),
             }
           const archivedAt = thread.value.archivedAt
-          if (archivedAt === null || archivedAt > cutoff) return undefined
+          if (archivedAt === null || !(yield* pastGrace({ thread: thread.value, archivedAt, now, cutoff }))) return undefined
 
           return {
             id: `workspace:${workspace.thread}`,
