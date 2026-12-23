@@ -268,7 +268,10 @@ describe('the raw stdin path', () => {
             scene: 'raw-stdin',
             fixtures: [
               { operation: 'threads.watch', reply: { ok: true, output: { _tag: 'Snapshot', threads: [seeded] } } },
-              { operation: 'messages.watch', reply: { ok: true, output: { _tag: 'Snapshot', thread: 't1', messages: [message(1, 'Alpha beta gamma')], cursor: 1 } } },
+              {
+                operation: 'messages.watch',
+                reply: { ok: true, output: { _tag: 'Snapshot', thread: 't1', messages: [message(1, 'Alpha beta gamma')], cursor: 1 } },
+              },
             ],
           })
           const connection = sceneConnection({ kernel })
