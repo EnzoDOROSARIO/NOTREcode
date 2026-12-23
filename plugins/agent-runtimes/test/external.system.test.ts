@@ -16,7 +16,20 @@ import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { agentOscKind } from '../src/notification.ts'
-import { accountIn, findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import {
+  accountIn,
+  findPart,
+  firstBootInSetup,
+  live,
+  messagesOf,
+  scratch,
+  session,
+  sessionMarkers,
+  spawns,
+  textOf,
+  threadWith,
+  withSession,
+} from './harness.ts'
 
 const claudeTurnKind = 'agent.external.claude-code'
 
@@ -134,6 +147,8 @@ const saysWorking = (messages: ReadonlyArray<Message>) =>
 
 /** How many times the thread's text sent a prompt to a CLI: one per turn that actually spawned one. */
 const promptsIn = (text: string) => text.split('prompt:').length - 1
+
+firstBootInSetup()
 
 describe.concurrent('external agent runtimes', () => {
   live(

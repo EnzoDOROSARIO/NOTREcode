@@ -300,17 +300,20 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
 }
 
 /**
- * The first boot in a worker loads every builtin plugin module through Vite: measured 6.2 and 9.1 s on a loaded fleet host
- * against 0.6 and 1.2 s for the boot after it. A file calls this once, so its cases' timeouts cover their own turns; the
- * 60 s hook timeout is for this shared boot alone.
+ * The limit of the shared first boot alone, never of a case. With an empty transform cache that boot loads every built-in
+ * plugin module through Vite: the first case of `external.system.test.ts`, which paid for it, took 10 to 28 s on a loaded
+ * fleet host (12 runs, 2026-12-23), so cases failed their 20 and 25 s limits before their own turn was measured.
  */
+const firstBootLimit = 60_000
+
+/** Boots once before a file's cases, so their limits cover their own turns. */
 export const firstBootInSetup = () =>
   beforeAll(
     () =>
       Effect.runPromise(
         Effect.flatMap(scratch, dirs => session({ ...dirs, mode: 'protocols' }, Effect.void)).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       ),
-    60_000,
+    firstBootLimit,
   )
 
 /**
