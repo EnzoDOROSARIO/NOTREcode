@@ -70,7 +70,6 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/composition/test/packages-no-plugin.test.ts',
   'tooling/composition/test/boundary.test.ts',
   'tooling/composition/test/cli-core-gate.test.ts',
-  'tooling/composition/test/god-plugins.test.ts',
   // Test files share a migrated database only for plugins known to be ours: a new one outside plugins/ is named (2026-12-23).
   'tooling/composition/test/database-copy-plugins.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
@@ -80,7 +79,7 @@ export const treeGuards: ReadonlyArray<string> = [
   // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,
   // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations, the
   // scripted jj flags (owner, 2026-12-07), conflict markers in Markdown, the test free-disk floor, watch tails, Node imports, the one highlighter, the words of a view, clickable rows and the
-  // composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.
+  // composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15, and the god-plugin ranking.
   'tooling/tree-rules/test/tree-rules.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',
