@@ -29,6 +29,14 @@ import { statusChipKit } from './status-chip.kit.ts'
 import { statusDotKit } from './status-dot.kit.ts'
 import { switchKit } from './switch.kit.ts'
 import { tabStripKit } from './tab-strip.kit.ts'
+import { identityKit } from './identity.kit.ts'
+import { referenceChipKit } from './reference-chip.kit.ts'
+import { stepTrailKit } from './step-trail.kit.ts'
+import { commandLineKit } from './command-line.kit.ts'
+import { hintActionsKit } from './hint-actions.kit.ts'
+import { sandboxedPageKit } from './sandboxed-page.kit.ts'
+import { partsKit } from './parts.kit.ts'
+import { settingControlsKit } from './settings-form/controls.kit.ts'
 
 /** This package's components in the kit, each declared beside its component (`<component>.kit.ts`). */
 export const kitEntries: ReadonlyArray<KitEntry> = [
@@ -61,5 +69,13 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   dragPreviewKit,
   dialogChromeKit,
   drawerKit,
+  identityKit,
+  referenceChipKit,
+  stepTrailKit,
+  commandLineKit,
+  hintActionsKit,
+  sandboxedPageKit,
+  partsKit,
+  settingControlsKit,
   ...effectUiKitKit,
 ]

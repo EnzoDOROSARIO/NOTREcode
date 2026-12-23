@@ -6,7 +6,7 @@ export const meterBarKit: KitEntry = {
   title: 'Meter bar',
   group: 'Display',
   source: "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
-  covers: ['@notrecode/web-plugin/meter-bar'],
+  covers: ['@notrecode/web-plugin/meter-bar', '@effect/ui-kit#Meter', '@effect/ui-kit#Progress'],
   description: 'A quantity against its limit as a thin bar: spend against a budget, a quota window, disk used, sub-items done.',
   keywords: ['meter', 'progress', 'bar', 'quota', 'usage'],
   props: [

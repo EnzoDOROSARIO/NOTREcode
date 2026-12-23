@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { AlertDialog, Combobox, Dialog, Menu, Popover, PreviewCard, Tooltip } from '@effect/ui-kit'
+import { AlertDialog, Collapsible, Combobox, Dialog, Input, Popover, PreviewCard, Tooltip } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
 import { anchoredPanel } from './anchored-panel.ts'
@@ -9,7 +9,10 @@ import { closeButton, dialogClasses } from './dialog-chrome.ts'
 import { phoneTargets } from './design.ts'
 import { headerChip } from './header-chip.ts'
 import { iconMasks } from './icons.ts'
-import { KitAction, type KitEntry } from './kit.ts'
+import { KitAction, type KitEntry, kitLayout } from './kit.ts'
+import { NavigateListRows } from './list-keys.ts'
+import { Menu } from './menu.ts'
+import { Ui } from './parts.ts'
 
 /**
  * The kit's overlays (`@effect/ui-kit` is headless: the caller owns `open` and the look) as small live demos, each a
@@ -405,6 +408,24 @@ const PreviewCardDemo = Html.component({ name: 'KitPreviewCardDemo', props: NoPr
     }),
 })
 
+const CollapsibleDemo = Html.component({ name: 'KitCollapsibleDemo', props: NoProps, model: Open, message: OpenMessage, events: KitAction }).make({
+  init: () => ({ open: false }),
+  update: { Toggled: ($, { open }) => $.evolve({ open }).emit(acted(open ? 'Opened' : 'Closed')), Picked: $ => $.model },
+  view: (h, model) =>
+    Collapsible(h, {
+      key: 'kit-collapsible',
+      props: { open: model.open },
+      onEmit: { Toggled: ({ open }) => OpenMessage.Toggled({ open }), Settled: () => undefined },
+      view: parts =>
+        parts
+          .root(h.div)
+          .children(
+            parts.trigger(h.button).class(buttonClasses.ghost).children('What changed'),
+            parts.panel(h.div)?.children(h.p.class(styles.text).children('Two files, both in the parser.')),
+          ),
+    }),
+})
+
 const overlay = (options: {
   readonly id: string
   readonly title: string
@@ -486,7 +507,8 @@ export const effectUiKitKit: ReadonlyArray<KitEntry> = [
   overlay({
     id: 'menu',
     title: 'Menu',
-    covers: ['@effect/ui-kit#Menu', '@effect/ui-kit#MenuTrigger'],
+    source: "import { Menu } from '@notrecode/web-plugin/menu'",
+    covers: ['@notrecode/web-plugin/menu', '@effect/ui-kit#Menu', '@effect/ui-kit#MenuTrigger'],
     description:
       "A list of commands from a trigger: arrow keys, typeahead, Enter picks; MenuTrigger opens a menu drawn elsewhere (a right click's context menu).",
     keywords: ['dropdown', 'context menu', 'actions', 'commands'],
@@ -576,4 +598,79 @@ export const effectUiKitKit: ReadonlyArray<KitEntry> = [
       },
     ],
   }),
+  {
+    id: 'collapsible',
+    title: 'Collapsible',
+    group: 'Layout',
+    source: "import { Collapsible } from '@effect/ui-kit'",
+    covers: ['@effect/ui-kit#Collapsible'],
+    description: 'A row that opens to show its content in place; the trigger says whether it is open.',
+    keywords: ['disclosure', 'accordion', 'details', 'fold'],
+    usage: 'Collapsible(h, { key, props: { open }, onEmit: { Toggled, Settled }, view: parts => … })',
+    examples: [
+      {
+        id: 'toggle',
+        label: 'Press to open',
+        states: ['default', 'open'],
+        code: "Collapsible(h, { key: 'changes', props: { open: model.open }, onEmit: { Toggled: ({ open }) => Message.Toggled({ open }), Settled: () => undefined }, view: parts => parts.root(h.div).children(parts.trigger(h.button).class(buttonClasses.ghost).children('What changed'), parts.panel(h.div)?.children(content)) })",
+        render: (h, act) => CollapsibleDemo(h, { key: 'kit-collapsible-demo', props: {}, onEmit: event => act(event.label) }),
+      },
+    ],
+  },
+  {
+    id: 'input',
+    title: 'Input',
+    group: 'Forms',
+    source: "import { Input } from '@effect/ui-kit'",
+    covers: ['@effect/ui-kit#Input'],
+    description: 'A one-line text field that sends each new value.',
+    keywords: ['text', 'field', 'search'],
+    usage: "Input(h, { props: { value: model.name }, onUpdate: ({ value }) => Message.Named({ value }) }).class(Ui.input).attr('aria-label', 'Name')",
+    examples: [
+      {
+        id: 'text',
+        label: 'Text',
+        states: ['default'],
+        code: "Input(h, { props: { value: model.name }, onUpdate: ({ value }) => Message.Named({ value }) }).class(Ui.input).attr('aria-label', 'Name')",
+        render: (h, act) =>
+          Input(h, { props: { value: 'build-box' }, onUpdate: ({ value }) => act(`Typed ${value}`) })
+            .class(Ui.input)
+            .attr('aria-label', 'Name'),
+      },
+    ],
+  },
+  {
+    id: 'list-keys',
+    title: 'List keys',
+    group: 'Layout',
+    source: "import { NavigateListRows } from '@notrecode/web-plugin/list-keys'",
+    covers: ['@notrecode/web-plugin/list-keys', '@notrecode/web-plugin/keyboard-list', '@effect/ui-kit#ListNavigation'],
+    description: 'Arrow keys, Home and End over the rows of a list, with one Tab stop, the row the keys are on kept in view.',
+    keywords: ['keyboard', 'arrows', 'roving', 'focus'],
+    usage: "h.div.onMount(NavigateListRows({ row: '[data-row]' })).children(…rows)",
+    examples: [
+      {
+        id: 'rows',
+        label: 'Tab in, then use the arrow keys',
+        states: ['default'],
+        code: "h.div.attr('role', 'group').onMount(NavigateListRows({ row: '[data-kit-row]' })).children(...rows.map(row => h.button.attr('data-kit-row', '').class(Ui.listRow).children(row)))",
+        render: (h, act) =>
+          h.div
+            .class(kitLayout.column)
+            .attr('role', 'group')
+            .attr('aria-label', 'Views')
+            .onMount(NavigateListRows({ row: '[data-kit-row]' }))
+            .children(
+              ...['Threads', 'Runs', 'Inbox'].map(name =>
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-kit-row', '')
+                  .class(buttonClasses.ghost)
+                  .on('click', act(`Pressed ${name}`))
+                  .children(name),
+              ),
+            ),
+      },
+    ],
+  },
 ]

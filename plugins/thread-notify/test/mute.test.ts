@@ -1,4 +1,4 @@
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
@@ -22,7 +22,15 @@ const userText = (request: ModelRequest) => request.messages.flatMap(message => 
 /** The scripted agent: it acknowledges a turn-end notice and answers anything else with its standard line. */
 const script = (request: ModelRequest) => (userText(request).includes('[thread notice]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
 
+/** The first runtime a worker boots loads every built-in, 3.5 s alone and more on a loaded host; it is paid here, not by the first case. */
+const firstStart = Effect.gen(function* () {
+  const dirs = yield* scratch
+  yield* session({ home: dirs.home, script }, Effect.asVoid(Kernel))
+}).pipe(Effect.scoped)
+
 describe('thread-notify: muting one subscription', () => {
+  beforeAll(() => Effect.runPromise(firstStart), 120_000)
+
   it.live(
     'a muted subscription records the turn but wakes nobody, and unmuting wakes again',
     () =>

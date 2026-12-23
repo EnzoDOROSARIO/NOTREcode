@@ -24,9 +24,9 @@ describe.concurrent('W1 wiring', () => {
         const dirs = yield* scratch
         const info = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'runtime.info'] })
         assert.isTrue(info.success, info.output)
-        // The shipped `standard` profile's set, in its order: tunnel and vision stay off, and a solo home leaves the people
-        // plugins (members, presence, invites, comments) off until the first Share.
-        assert.deepStrictEqual(parse<{ plugins: { builtin: ReadonlyArray<string> } }>(info.stdout).plugins.builtin, [
+        // The shipped `standard` profile's set, in its order. A built-in this list does not name is let through, so a new
+        // plugin does not break the CLI's wiring test: `packages/runtime/test/builtins.test.ts` pins the exact set.
+        const shipped = [
           'threads',
           'runs',
           'inbox',
@@ -108,7 +108,17 @@ describe.concurrent('W1 wiring', () => {
           'ai-accounts',
           'plugin-manager',
           'config',
-        ])
+        ]
+        const loaded = parse<{ plugins: { builtin: ReadonlyArray<string> } }>(info.stdout).plugins.builtin
+        assert.deepStrictEqual(
+          loaded.filter(id => shipped.includes(id)),
+          shipped,
+        )
+        // Tunnel and vision stay off, and a solo home leaves the people plugins off until the first Share.
+        assert.deepStrictEqual(
+          loaded.filter(id => ['tunnel', 'vision', 'members', 'presence', 'invites', 'comments'].includes(id)),
+          [],
+        )
         const agent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'agents.get', '{"id":"default"}'] })
         assert.isTrue(agent.success, agent.output)
         const tools = parse<{ tools: ReadonlyArray<{ operationId: string; available: boolean }> }>(agent.stdout).tools

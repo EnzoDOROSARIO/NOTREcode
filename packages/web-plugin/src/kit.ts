@@ -1,7 +1,7 @@
 import { UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { Schema } from 'effect'
+import { Schema, type Scope } from 'effect'
 import type { KernelClient } from './client.ts'
 import type { IslandParams } from './island.ts'
 
@@ -20,8 +20,8 @@ import type { IslandParams } from './island.ts'
 export const KitAction = UiSchema.TaggedEnum({ Acted: { label: Schema.String } })
 export type KitAction = typeof KitAction.Type
 
-/** What an example may use: what an island may (the page's connection, its params). */
-export type KitRequirements = KernelClient | IslandParams
+/** What an example may use: what an island may (the page's connection, its params), and the Scope a mount runs in. */
+export type KitRequirements = KernelClient | IslandParams | Scope.Scope
 
 /** The states an example shows, as the viewer's filter chips name them. */
 const kitStates = ['default', 'size', 'variant', 'disabled', 'error', 'loading', 'empty', 'selected', 'open', 'long'] as const

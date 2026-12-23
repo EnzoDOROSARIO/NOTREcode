@@ -1,5 +1,5 @@
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -60,7 +60,15 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 
+/** The first runtime a worker boots loads every built-in, 3.8 s alone and more on a loaded host; it is paid here, not by the first case. */
+const firstStart = Effect.gen(function* () {
+  const dirs = yield* fixture
+  yield* session({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'once', watchConfig: true }, use: Effect.asVoid(Kernel) })
+}).pipe(Effect.scoped, Effect.provide(platform))
+
 describe('trust file watch', () => {
+  beforeAll(() => Effect.runPromise(firstStart), 120_000)
+
   it.live(
     'a trust.json written by another process grants and revokes the project without a restart',
     () =>

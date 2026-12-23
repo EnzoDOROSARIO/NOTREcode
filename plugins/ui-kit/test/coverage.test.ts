@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { KitCatalogs } from '../src/catalog.ts'
 
@@ -58,9 +58,80 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/inline-refs': 'reference parsing; drawn by the Markdown entry',
     '@notrecode/web-plugin/operation-form': "a placeholder the page fills with an operation's form",
     '@notrecode/web-plugin/settings-form': "a placeholder the page fills with a plugin's settings",
+    '@notrecode/web-plugin/web-client': "builds a plugin's part of the page's connection",
+    '@notrecode/web-plugin/page-batch': 'joins the reads of a drawn page',
+    '@notrecode/web-plugin/runtime-info': 'a shared read',
+    '@notrecode/web-plugin/id-picker-component':
+      "the shell's picker for a model, account or secret setting, fed by the installation's own lists; its popup is the Combobox entry's",
+    '@notrecode/web-plugin/id-picker-control': "registers the shell's picker as a setting control",
+    '@notrecode/web-plugin/share-intent': 'a hand-off between two dialogs',
+    '@notrecode/web-plugin/hover-intent': 'the open and close timing of a shared hover card; the card is the Preview card entry',
+    '@notrecode/web-plugin/reload-save': 'a save the page runs before it reloads',
+    '@notrecode/web-plugin/reload-quiet': 'counts input before a reload',
+    '@notrecode/web-plugin/document-column': 'marks and widths the page column handle reads',
+    '@notrecode/web-plugin/find-marks': 'highlights text the timeline drew',
+    '@notrecode/web-plugin/scroll-to-turn': 'scrolling',
+    '@notrecode/web-plugin/in-view': 'watches scrolling',
+    '@notrecode/web-plugin/composer-route': 'what a composer runs with, as data',
+    '@notrecode/web-plugin/settings-fix': 'a channel to a settings section',
+    '@notrecode/web-plugin/settings-origin': 'a URL parameter',
+    '@notrecode/web-plugin/settings-sections-part': "the seam the config plugin's Settings list is held through; the page draws it",
+    '@notrecode/web-plugin/turn-list': 'the turns of a thread, as data',
+    '@notrecode/web-plugin/asked-operations': 'operations an island may ask for',
+    '@notrecode/web-plugin/transient': 'a Schema annotation',
+    '@notrecode/web-plugin/device-store': 'a value in localStorage',
+    '@notrecode/web-plugin/link': 'what a press on a link does; it adds no look',
+    '@notrecode/web-plugin/approval-views': 'which views answer an approval, as data',
+    '@notrecode/web-plugin/panel-channel': 'one channel per panel',
+    '@notrecode/web-plugin/thread-titles': 'reads thread titles',
+    '@notrecode/web-plugin/id-scope': 'element ids',
+    '@notrecode/web-plugin/palette-command': "a command's id and input",
+    '@notrecode/web-plugin/composer-requests': 'a request bus',
+    '@notrecode/web-plugin/composer-answers': 'a channel',
+    '@notrecode/web-plugin/compact-age': 'age wording',
+    '@notrecode/web-plugin/visibility': 'whether the page is shown',
+    '@notrecode/web-plugin/change-signals': 'when a view reads again',
+    '@notrecode/web-plugin/page-registry': "the page's registry of kinds and slot items",
+    '@notrecode/web-plugin/thread-header-channels': 'channels to the header islands',
+    '@notrecode/web-plugin/open-link': 'opens a link from code',
+    '@notrecode/web-plugin/settings-form/labels': 'label wording',
+    '@notrecode/web-plugin/settings-form/shape': "reads a setting's Schema",
+    '@notrecode/web-plugin/page-route': 'address parsing',
+    '@notrecode/web-plugin/page-theme': 'theme choices, as data',
+    '@notrecode/web-plugin/page/gallery': 'the `?gallery` page itself, drawn in place of the app',
+    '@notrecode/web-plugin/run-control': 'the run facts two cards share',
+    '@notrecode/web-plugin/thread-launchers': 'which views the thread header offers',
+    '@notrecode/web-plugin/format': 'text formatting',
+    '@notrecode/web-plugin/page-url': 'URL state',
+    '@notrecode/web-plugin/page-settings-url': 'URL state',
+    '@notrecode/web-plugin/settings-groups': 'the sections of Settings, as data',
+    '@notrecode/web-plugin/settings-panel-link': 'which view a settings section links to',
+    '@notrecode/web-plugin/context-column': "the context column's place, as data",
+    '@notrecode/web-plugin/page-settings': 'reads page settings',
+    '@notrecode/web-plugin/followed-reads': 'a read kept until it changes',
+    '@notrecode/web-plugin/fleet-link': 'the state of a link to a machine',
+    '@notrecode/web-plugin/add-machine-draft': 'a draft, as data',
+    '@notrecode/web-plugin/add-flow': "a seam; each plugin's own dialog draws",
+    '@notrecode/web-plugin/thread-views': 'a seam; the plugins that own the two views draw them',
+    '@notrecode/web-plugin/presence-reads': 'a seam for reads',
+    '@notrecode/web-plugin/agent-reads': 'a seam for reads',
+    '@notrecode/web-plugin/attachment-reads': 'a seam for reads',
+    '@notrecode/web-plugin/testing': 'test harness',
+    '@notrecode/web-plugin/testing-registry': 'test harness',
+    '@notrecode/web-plugin/testing-popover-api': 'test harness',
+    '@notrecode/web-plugin/theme': 'the theme, as data',
+    '@notrecode/web-plugin/theme-part': "the theme's state and commands; Settings and the rail draw the choice",
+    '@notrecode/web-plugin/tab-menu-view': "the shell's tab menu, drawn by the page around its own tabs; its rows are the Menu entry's",
+    '@notrecode/web-plugin/rail-offers': 'remembers which rail tabs were offered',
+    '@notrecode/web-plugin/panel-offers': 'which views a menu offers, as data',
+    '@notrecode/web-plugin/theme-painter': 'paints theme variables on the document',
+    '@notrecode/web-plugin/unless-not-exposed': 'an error handler',
+    '@notrecode/web-plugin/ui-source': 'reads source attributes',
+    '@notrecode/web-plugin/vite-ui-source': 'a dev server transform',
     '@notrecode/web-plugin/kit': 'this kit',
     '@notrecode/web-plugin/kit-entries': 'this kit',
     '@notrecode/docklayout': 'the layout plugin',
+    '@notrecode/docklayout/builtin': 'the built-in declaration, as data',
     '@notrecode/docklayout/contracts': 'operations',
     '@notrecode/docklayout/plugin': 'the layout plugin',
     '@notrecode/docklayout/sources': 'panel sources',
@@ -115,6 +186,10 @@ const usedKitComponents = Effect.gen(function* () {
 })
 
 describe('kit coverage', () => {
+  // The first load imports every shared component with its examples, 10 s with an empty module cache on the Linux fleet
+  // host. It is paid here, once, so the cases time the checks and not the imports.
+  beforeAll(() => Effect.runPromise(KitCatalogs.load()), 120_000)
+
   it.effect('every shared component has a kit entry with at least one example', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path

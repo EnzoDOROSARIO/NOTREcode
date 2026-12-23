@@ -6,7 +6,7 @@ export const cardTabsKit: KitEntry = {
   title: 'Card tabs',
   group: 'Navigation',
   source: "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
-  covers: ['@notrecode/web-plugin/card-tabs'],
+  covers: ['@notrecode/web-plugin/card-tabs', '@effect/ui-kit#Tabs'],
   description: "A context card's views as quiet text tabs: muted words and counts, the active one in full ink over a 1 px rule, a red ✗n for failures.",
   keywords: ['tabs', 'filter', 'segmented', 'views'],
   props: [

@@ -17,54 +17,6 @@
       "issue": "plans/17-verification-debt.md Q10"
     },
     {
-      "file": "plugins/ui-kit/test/coverage.test.ts",
-      "name": "every shared component has a kit entry with at least one example",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "it scans every shared source file and loads every kit catalog against the default 10 s budget; the 03:42 main-check of 2026-12-08 recorded it red on main when it timed out at load 27 while its sibling case passed in 5 ms",
-      "issue": "plans/17-verification-debt.md Q11"
-    },
-    {
-      "file": "packages/runtime/test/config-watch.test.ts",
-      "name": "a file store arms its watchers > reports an edit saved the moment `armed` resolves, with nothing between them",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (4 runs, 0 red); it waits on a real fs.watch event within the 10 s budget, the budget plans/17 CW1 says macOS 27 can miss and a saturated host can too; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q13"
-    },
-    {
-      "file": "plugins/federation/test/sharing.test.ts",
-      "name": "federation sharing: agents and workers across installations, discovery, redaction > workers.share: B and C each share a fleet worker with alice on A; A dispatches to both, then edits on A and tests on B and C as one durable run; revoke cuts A off and the audit shows it",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded the workers.share case red on main while the file passes alone on cachyos (5 runs, 0 red); the case starts three real installations, two workers and sqlite databases and waits on their ready signals inside the 10 s budget; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q14"
-    },
-    {
-      "file": "plugins/fleet/test/limits.test.ts",
-      "name": "fleet transfer limits > fleet.run refuses a workspace over the snapshot cap before any blob reaches the worker",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q15"
-    },
-    {
-      "file": "plugins/fleet/test/limits.test.ts",
-      "name": "fleet transfer limits > fleet.run refuses one file over the per-file cap before any blob reaches the worker",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q15"
-    },
-    {
-      "file": "plugins/fleet/test/limits.test.ts",
-      "name": "fleet transfer limits > with no cap set, fleet.run ships the same big workspace as today",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q15"
-    },
-    {
       "file": "packages/runtime/test/config-missing-directory-watch.test.ts",
       "name": "a config store whose watched directory is not there yet > picks up a fresh installation home the same way: its first config.json arrives once the home appears",
       "owner": "main-green lead",
@@ -81,67 +33,11 @@
       "issue": "plans/17-verification-debt.md Q12"
     },
     {
-      "file": "plugins/thread-notify/test/mute.test.ts",
-      "name": "a muted subscription records the turn but wakes nobody, and unmuting wakes again",
-      "owner": "web-ux lead",
-      "since": "2026-12-21",
-      "reason": "The case boots real SQLite and scripted turns live and hits its own 10 s ceiling under load: 9.6 s for the case on cachyos at load 32, and it also timed out on main at 00:24 when run beside other suites. Alone the file passes (2/2, 15.9 s on cachyos; 2/2 on the Mac), so the work is a deterministic clock or a signal instead of the wall clock, not a logic fix.",
-      "issue": "plans/17-verification-debt.md Q5"
-    },
-    {
-      "file": "apps/cli/test/remote-plugins.test.ts",
-      "name": "the plugin-manager batch prints what the hand-written commands printed > every migrated command prints the same over --remote-url as it does here",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf (2026-12-08) recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 9.0 s and 14.3 s. It boots the whole CLI profile once per migrated command over a real loopback --remote-url, so two shared unit workers starve it. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
       "file": "apps/cli/test/repl-first-operation-bench.test.ts",
       "name": "the first-usable-REPL bench > reads the marker in both modes: behind a local boot, and attached to a daemon that was ready first",
       "owner": "main-green lead",
       "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 10.4 s and 16 s. It boots a daemon and a REPL and reads their boot markers, a wall-clock read the gate host cannot meet at two workers. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/cli/test/w1.test.ts",
-      "name": "W1 wiring > checkpoints: a turn records one, diff shows its edit, rewind restores the file and forks the conversation",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this and its two siblings (inbox, trust) red on main; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s for all six cases. Each case boots the CLI on one scratch home, and the gate host runs two workers over 1870 files. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/cli/test/w1.test.ts",
-      "name": "W1 wiring > trust: an untrusted project never has its config read; `notre trust` asks, --yes grants, revoke forgets",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and inbox siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI four times to ask, grant and revoke trust on one scratch home. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/web/test/empty-states.scene.test.ts",
-      "name": "web: every empty view offers one next action, and the shell answers it > the thread list: the root draws its host, and its Start a thread opens the new-thread page",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:02 main-check of 166955cf14c1 (2026-12-08) recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 3.1 s and 4 s. It drives the shell scene in happy-dom and waits on the drawn thread list, a scene boot the gate host times out. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "packages/runtime/test/trust-file-watch.test.ts",
-      "name": "trust file watch > an unreadable trust.json fails closed with a hint, and the project stops serving",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:02 main-check of 166955cf14c1 and the 19:36 main-check of ea90eff693ac each recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 3.1 s and 6 s. It waits on a real fs.watch event inside the 10 s budget, the event plans/17 CW1 shows the platform can miss. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "packages/runtime/test/trust-file-watch.test.ts",
-      "name": "trust file watch > a trust.json written by another process grants and revokes the project without a restart",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:36 main-check of ea90eff693ac recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 3.1 s and 6 s. It waits on a real fs.watch event inside the 10 s budget, the event plans/17 CW1 shows the platform can miss. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
@@ -167,14 +63,6 @@
       "since": "2026-12-13",
       "reason": "red on main 386b4ebb711f on the M4: after New profile, Saving to never shows the `work0 profile` button pressed within 45 s; also red on d48fa766 (before b5f383529623), so not the paths change. The assertions stay",
       "issue": "plans/17-verification-debt.md Q19"
-    },
-    {
-      "file": "plugins/integration-queue/test/fleet-thread.test.ts",
-      "name": "a thread of the fleet repo lands through the fleet (R5a) > a refusal the consumer excuses reopens the entry, and settles it with the verdict that follows, unless a newer entry exists",
-      "owner": "landing lead",
-      "since": "2026-12-22",
-      "reason": "the 22:15 main-check of 2d1dcbcd2b6e on 2026-12-22 timed this case out at its 60 s cap on the loaded m1 shard, where the twelve sibling cases took up to 21 s each and the whole file 190 s; the file passed whole on m1 at 79ebbb011b11. The case makes two repositories with five workspaces, three hand-overs and four real ledger waits; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q20"
     },
     {
       "file": "packages/language-host/test/call-as.test.ts",

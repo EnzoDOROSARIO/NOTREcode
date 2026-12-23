@@ -5,7 +5,7 @@ import { Clock, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { fixedClock } from '@notrecode/cli-testing/clock'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
-import { runCliIn } from '@notrecode/cli-testing'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
 import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -110,6 +110,9 @@ const revertTarget = (history: string) => {
 
 const setState = (dirs: Scratch, args: ReadonlyArray<string>) => notre(dirs, args)
 
+/** What a command printed and why it failed: a refused command may print nothing, and its failure alone names the cause. */
+const said = (result: CliResult) => [result.output, result.failure?.message ?? ''].filter(text => text !== '').join('\n')
+
 /**
  * The built-ins the plugin-manager baselines boot: one enabled built-in with a content-hashed version (`mcp`), one
  * disabled by default (`tracing`, the `○` glyph), the one that owns the commands under test, and `threads`/`runs` for
@@ -142,9 +145,9 @@ describe('the plugin-manager batch prints what the hand-written commands printed
 
         // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
         const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
-        assert.isTrue(installed.success, installed.output)
+        assert.isTrue(installed.success, said(installed))
         const configured = yield* setState(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}'])
-        assert.isTrue(configured.success, configured.output)
+        assert.isTrue(configured.success, said(configured))
 
         // With a plugin file loaded: its history entry, an installed row and its onboarding step.
         yield* check('plugins-history-installed', ['plugins', 'history'])
@@ -164,7 +167,7 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes']).pipe(
           Effect.provideService(Clock.Clock, fixedClock(Date.UTC(2026, 10, 26, 12))),
         )
-        assert.isTrue(packInstalled.success, packInstalled.output)
+        assert.isTrue(packInstalled.success, said(packInstalled))
         yield* packs.check('packs-list-installed', ['packs', 'list'])
         yield* packs.check('packs-remove', ['packs', 'remove', 'coding-default', '--yes'])
         yield* packs.check('packs-remove-missing', ['packs', 'remove', 'coding-default', '--yes'])
@@ -184,9 +187,9 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         const check = parity.check
         // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
         const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
-        assert.isTrue(installed.success, installed.output)
+        assert.isTrue(installed.success, said(installed))
         const history = yield* setState(dirs, ['plugins', 'history'])
-        assert.isTrue(history.success, history.output)
+        assert.isTrue(history.success, said(history))
         const target = revertTarget(history.stdout)
         assert.notStrictEqual(target, '0')
         yield* check('plugins-revert-same', ['plugins', 'revert', target])
@@ -209,9 +212,9 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         const remote = yield* remoteParity(dirs, { expose: ['@default', '@admin'], env: remoteEnv })
         // `trusted`: the greeter runs in-process, so a loaded machine cannot time its isolated setup out.
         const installed = yield* setState(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
-        assert.isTrue(installed.success, installed.output)
+        assert.isTrue(installed.success, said(installed))
         const configured = yield* setState(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}'])
-        assert.isTrue(configured.success, configured.output)
+        assert.isTrue(configured.success, said(configured))
 
         // Reads: generated commands (`plugins list`, `plugins info`, `packs list`) and hand-written ones with `--remote`.
         yield* remote.check('plugins-history', ['plugins', 'history'])
@@ -229,7 +232,7 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         // Not parity: the generation counter a write reports is the runtime's own (the server has swapped generations
         // since it booted), so the write is asserted on the server instead of compared.
         const onServer = yield* notre(dirs, ['plugins', 'configure', 'greeter', '{"greeting":"hey"}', '--remote-url', remote.url], remoteEnv)
-        assert.isTrue(onServer.success, onServer.output)
+        assert.isTrue(onServer.success, said(onServer))
         assert.include(onServer.stdout, 'configured greeter')
         // Asking first happens before the call, so the refusal reads the same on both sides.
         yield* remote.check('plugins-remove-unconfirmed', ['plugins', 'remove', 'greeter'])
@@ -238,15 +241,15 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         // A destructive call consumes the state its local twin would need, so the server's side is asserted instead of
         // compared: it answers here, the plugin unloads there, and the files it removed are this home's files.
         const removed = yield* notre(dirs, ['plugins', 'remove', 'greeter', '--yes', '--remote-url', remote.url], remoteEnv)
-        assert.isTrue(removed.success, removed.output)
+        assert.isTrue(removed.success, said(removed))
         assert.include(removed.stdout, 'removed greeter')
         assert.include(removed.stdout, '-greeter')
         assert.notInclude((yield* notre(dirs, ['plugins', 'list'])).stdout, 'greeter')
 
         const packInstalled = yield* setState(dirs, ['packs', 'install', 'coding-default', '--yes'])
-        assert.isTrue(packInstalled.success, packInstalled.output)
+        assert.isTrue(packInstalled.success, said(packInstalled))
         const packRemoved = yield* notre(dirs, ['packs', 'remove', 'coding-default', '--yes', '--remote-url', remote.url], remoteEnv)
-        assert.isTrue(packRemoved.success, packRemoved.output)
+        assert.isTrue(packRemoved.success, said(packRemoved))
         assert.include(packRemoved.stdout, 'removed pack coding-default')
         assert.include(packRemoved.stdout, 'restored plugin checkpoints')
 
@@ -255,7 +258,7 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         // a file it does not watch. The refusal crosses the wire as a sentence, with the command that lists what it can
         // restore, never as an encoding of its Schema.
         const history = yield* notre(dirs, ['plugins', 'history'])
-        assert.isTrue(history.success, history.output)
+        assert.isTrue(history.success, said(history))
         const target = revertTarget(history.stdout)
         assert.notStrictEqual(target, '0', history.stdout)
         const refused = yield* notre(dirs, ['plugins', 'revert', target, '--remote-url', remote.url], remoteEnv)
@@ -291,7 +294,7 @@ describe('the full profile lists every built-in the CLI registers', () => {
           Effect.gen(function* () {
             const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
 
-            assert.isTrue(result.success, result.output)
+            assert.isTrue(result.success, said(result))
             return result.stdout
           })
         // Every entry a full boot composes: the runtime's own, the plugin manager, one per capability and `config` last.
