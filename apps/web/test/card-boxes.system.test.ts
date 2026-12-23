@@ -8,7 +8,7 @@ import { areTouchTargets, boxOf, clickOn, door, makeProject, openThreadId, seeFi
  * The sizes and places of a thread's cards whose content is checked in the test process (`checks-card`, `question-card`,
  * `workflow-card`, `phone-approval` and `pinned-step`): only a real browser lays them out. On a desk a check's output and a workflow row
  * stay inside the column. On a phone every control named below is a 44 px target, nothing scrolls sideways, the
- * plan's step has its chip, and an approval's answers sit under one thumb with its wait named from the history. The panels' boxes are in `panel-boxes`, so two workers can share them.
+ * plan's step has its chip, and an approval's answers sit under one thumb and stay in sight from the history. The panels' boxes are in `panel-boxes`, so two workers can share them.
  *
  * Screenshots of the phone's chip under `plugins/agent-plan/artifacts/pinned-step/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -131,8 +131,9 @@ const turnMark = '[data-part="turn-rail"] [data-turn-mark]'
 
 /**
  * A phone's approval, from the coding-agent phone apps (owner, 2026-12-16): Reject and Allow once side by side under one
- * thumb with Allow for this thread under them (Orca); the back-to-newest arrow says what waits below while the run is
- * live (t3code's status pill); the turn rail's marks keep to a 44 px gutter above the composer.
+ * thumb with Allow for this thread under them (Orca); the request stays on the message box while the reader is back in the
+ * history (RM-1), so the back-to-newest arrow does not repeat it (RM-6); the turn rail's marks keep to a 44 px gutter and
+ * end above the request.
  */
 const approvalIsUnderOneThumb = (page: Page) =>
   Effect.gen(function* () {
@@ -159,12 +160,11 @@ const approvalIsUnderOneThumb = (page: Page) =>
     assert.approximately(mark.x + mark.width, page.viewportSize()?.width ?? 0, 1, 'the marks keep to the right edge')
     assert.isFalse(yield* Effect.promise(() => page.locator('[data-part="turn-previous"]').first().isVisible()), 'a phone draws no arrows')
     yield* Effect.promise(() => page.locator('[id$="thread-scroll"]').evaluate(node => node.scrollBy(0, -900)))
-    yield* seeVisible(page, '[id$="to-bottom"][data-status="waitingApproval"]')
-    yield* seeText(page, '[id$="to-bottom"]', 'Needs your approval')
-    const rail = yield* boxOf(page, '[data-part="turn-rail"]')
-    assert.isAtMost(rail.y + rail.height, (yield* boxOf(page, '[id$="composer-card"]')).y, 'the marks stay above the composer')
+    yield* seeVisible(page, '[id$="to-bottom"]')
+    yield* seeVisible(page, '#approval #approve')
+    assert.strictEqual(yield* Effect.promise(() => page.locator('[id$="to-bottom"]').textContent()), '', 'nothing said twice')
     const later = yield* boxOf(page, turnMark)
-    assert.isAtMost(later.y + later.height, (yield* boxOf(page, '[id$="to-bottom"]')).y, 'the marks stay above the back-to-newest arrow')
+    assert.isAtMost(later.y + later.height, (yield* boxOf(page, '#approval')).y, 'the marks end above the request, never over its answers')
     yield* clickOn(page, '[id$="to-bottom"]')
     yield* seeVisible(page, '#approval #approve')
     // The rail shrinks once the approval has its height: read both together until they agree.

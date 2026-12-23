@@ -27,9 +27,10 @@ export const goalBand = {
   rank: 100,
   query: { operation: 'goals.get', input: { threadId: '{threadId}' }, watch: 'goals.watch' },
   needs: [
-    { when: { field: 'goal.phase', equals: 'blocked' }, text: ['Goal blocked'] },
+    // The first that holds is said: why it stopped comes before the bare phase it left the goal in.
     { when: { field: 'goal.reason.code', equals: 'budget' }, text: ['Goal out of budget'] },
     { when: { field: 'goal.reason.code', equals: 'round-limit' }, text: ['Goal at its round limit'] },
+    { when: { field: 'goal.phase', equals: 'blocked' }, text: ['Goal blocked'] },
   ],
   counts: [
     { when: { field: 'goal.phase', equals: 'active' }, text: ['1 goal'] },

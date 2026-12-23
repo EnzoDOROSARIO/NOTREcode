@@ -151,6 +151,21 @@ const nothingOverMessages = (page: Page) =>
     assert.deepStrictEqual(over, [], 'nothing lies over the end of the messages')
   })
 
+/** Scrolled up, its line out of sight, the open Status ends on the message box's edge: no message shows between them. */
+const endsOnTheMessageBox = (page: Page) =>
+  Effect.gen(function* () {
+    const between = yield* Effect.promise(() =>
+      page.evaluate(() => {
+        const status = document.querySelector('[data-part="thread-status"][data-open]')?.getBoundingClientRect()
+        const box = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+        return status === undefined || box === undefined ? null : box.top - status.bottom
+      }),
+    )
+    assert.isNotNull(between, 'Status and the message box are drawn')
+    // The gutter of the button back to the newest message is 28 px.
+    assert.isTrue(between !== null && between >= -1 && between <= 34, `Status ends on the message box (${String(between)} px over it)`)
+  })
+
 /** The open Status holds the recap and the paused goal, and each row starts where the one before it ends. */
 const rowsAreOneStack = (page: Page) =>
   Effect.gen(function* () {
@@ -222,6 +237,7 @@ describe('web: what ran while you were away', () => {
           yield* openStatus(back)
           yield* seeText(back, '[data-catch-up="recap"]', '3 turns · 2 tool calls')
           yield* rowsAreOneStack(back)
+          yield* endsOnTheMessageBox(back)
           yield* seeText(back, '[data-catch-up="recap"]', 'away: all three turns are done.')
           const landed = yield* place(back)
           assert.isNotNull(landed.line, 'the line is drawn')
@@ -263,6 +279,8 @@ describe('web: what ran while you were away', () => {
           const phoneLanded = yield* place(onPhone)
           assert.isFalse(phoneLanded.atBottom, 'the phone opens on the line too')
           yield* rowsAreOneStack(onPhone)
+          const arrow = onPhone.getByRole('button', { name: 'back to the newest message' })
+          assert.isFalse(yield* Effect.promise(() => arrow.isVisible()), 'the open sheet does not cut the arrow on its edge')
           yield* paths.shoot(onPhone, 'phone-status.png')
           yield* Effect.promise(() => onPhone.close())
           assert.deepStrictEqual(pageErrors, [])

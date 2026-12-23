@@ -24,7 +24,7 @@ describe('the open Status box and the thread’s line', () => {
   it('grows no taller than the room under the header, however far a card on the composer pushes it up', () => {
     assert.strictEqual(statusRoom({ over: 38, column, conversation }), 478)
     // A phone with an approval card up: the column starts high, and 40 % of the window would run off its top.
-    assert.strictEqual(statusRoom({ over: null, column: { top: 364, bottom: 780 }, conversation: { top: 53, bottom: 780 } }), 255)
+    assert.strictEqual(statusRoom({ over: null, column: { top: 364, bottom: 780 }, conversation: { top: 53, bottom: 780 } }), 307)
     assert.strictEqual(statusRoom({ over: 38, column: { top: 120, bottom: 780 }, conversation }), 88, 'it still shows and scrolls')
   })
 })

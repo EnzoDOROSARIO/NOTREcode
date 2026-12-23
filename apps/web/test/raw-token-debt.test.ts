@@ -346,6 +346,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '-1px',
     count: 1,
   },
+  // The gutter over the composer is exactly the 28 px edge buttons it holds, and the spacing scale has no such step.
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.composerColumn',
+    property: 'paddingTop',
+    value: '28px',
+    count: 1,
+  },
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
   {

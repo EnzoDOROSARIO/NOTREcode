@@ -7,17 +7,14 @@ import { Effect, Stream } from 'effect'
  * box follows the line while it is open, through one CSS variable on the box itself; folded, nothing is watched.
  */
 
-/** How far over the composer's column the box ends; unset, the line is out of sight and the box clears the button back to the newest message. */
+/** How far over the composer's column the box ends; unset, the line is out of sight and the box ends right on the gutter of the button back to the newest message (`thread-edge.ts`), with no gap for a sliver of text to show through. */
 const overVariable = '--status-over'
 
 /** How tall the open box may grow before it would cover the thread's header: an approval card on the composer pushes it up. */
 const roomVariable = '--status-room'
 
-/** The gap between the box and the line. */
+/** The gap between the box and the line under it, and under the header. */
 const gap = 4
-
-/** The box's distance over the column with the line out of sight: clear of the button back to the newest message. */
-const overButton = 52
 
 /** Two rows a finger can press: in a window too short for the box and what is under it, it still shows and scrolls. */
 const leastRoom = 88
@@ -37,7 +34,7 @@ export const statusOver = (options: { readonly line: Edges; readonly column: Edg
 
 /** The room between the header and where the box ends, for a box `over` the column (`null`: the line is out of sight). */
 export const statusRoom = (options: { readonly over: number | null; readonly column: Edges; readonly conversation: Edges }): number =>
-  Math.max(leastRoom, Math.floor(options.column.top - (options.over ?? overButton) - options.conversation.top - gap))
+  Math.max(leastRoom, Math.floor(options.column.top - (options.over ?? 0) - options.conversation.top - gap))
 
 export const FollowLine = Mount.makeStream('FollowLine', { args: {} }, (status: HTMLElement) =>
   Stream.callback<never>(() =>

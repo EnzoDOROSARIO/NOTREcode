@@ -2,7 +2,7 @@ import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
-import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { freshSince, showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { MirroredWorks, ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { emptyFacts } from '@notrecode/threads/facts'
 
@@ -86,6 +86,34 @@ describe('thread panel part', () => {
     assert.isFalse(refused.model.dropping)
     assert.deepStrictEqual(refused.commands, [])
     assert.isFalse(ThreadPanelPart.update(idle, ThreadPanelMessage.DragLeft()).model.dropping)
+  })
+
+  it('counts the messages with words that arrived since the reader left the newest one, not tool calls and not older pages', () => {
+    const person = { id: 'local', kind: 'human' as const, installation: null }
+    const message = (seq: number, parts: ThreadPanelModel['threadView']['messages'][number]['parts']) => ({
+      id: `m${String(seq)}`,
+      thread: 't1',
+      seq,
+      parts,
+      author: person,
+      onBehalfOf: null,
+      correlationId: `c${String(seq)}`,
+      at: 0,
+    })
+    const words = (seq: number) => message(seq, [{ _tag: 'Text', text: 'Words.' }])
+    const holding = (model: ThreadPanelModel, messages: ThreadPanelModel['threadView']['messages']): ThreadPanelModel => ({
+      ...model,
+      threadView: { ...model.threadView, messages },
+    })
+    const scrolled = (model: ThreadPanelModel, top: number) =>
+      ThreadPanelPart.update(model, ThreadPanelMessage.Scrolled({ threadId: 't1', place: { top, messageId: null, offset: 0 } })).model
+    const away = scrolled(holding(onThread('t1', 'Fix login'), [words(5), words(6)]), -500)
+    assert.strictEqual(freshSince(away), 0)
+    const later = holding(away, [words(4), words(5), words(6), words(7), message(8, []), words(9)])
+    assert.strictEqual(freshSince(scrolled(later, -700)), 2, 'scrolling on keeps the place the reader left from')
+    assert.strictEqual(freshSince(scrolled(later, 0)), 0, 'back at the newest message')
+    const unloaded = scrolled(onThread('t1', 'Fix login'), -500)
+    assert.strictEqual(freshSince(holding(unloaded, [words(1), words(2)])), 0, 'a place restored before the messages loaded counts none of them')
   })
 
   it('a turn a header child started is the one the header follows', () => {

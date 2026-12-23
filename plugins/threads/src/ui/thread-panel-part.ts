@@ -39,6 +39,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
 import { FollowLine } from './status-place.ts'
+import { ThreadEdge } from './thread-edge.ts'
 import {
   decodeRoutePick,
   openThread,
@@ -158,6 +159,8 @@ export const ThreadPanelModel = Schema.Struct({
   threadView: ThreadViewModel,
   /** Where this panel's reader was in the thread; null lets a fresh thread land on its unread line. */
   reading: Schema.NullOr(ReadingPlace),
+  /** The newest message there was when the reader left it, 0 when none was loaded: what came later is "2 new". */
+  leftSeq: Schema.Number,
   turnScope: TurnScope,
   /**
    * The conversation column's width in px, from its handle (DSH's width handle); `null` is the default 768 px. Each
@@ -552,6 +555,7 @@ const init = (): ThreadPanelStep => {
       runControl: RunControlPart.init(''),
       threadView: opened.model,
       reading: null,
+      leftSeq: 0,
       turnScope: 'all',
       queue: 0,
       dropping: false,
@@ -637,7 +641,10 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     ScrolledToTurn: (): ThreadPanelStep => ({ model, commands: [] }),
     SavedTurnScope: (): ThreadPanelStep => ({ model, commands: [] }),
     Scrolled: (message): ThreadPanelStep => ({
-      model: message.threadId === model.threadView.threadId ? { ...model, reading: message.place } : model,
+      model:
+        message.threadId === model.threadView.threadId
+          ? { ...model, reading: message.place, leftSeq: isFollowing(model.reading) ? newestSeq(model.threadView.messages) : model.leftSeq }
+          : model,
       commands: [],
     }),
     OpenedPanel: (message): ThreadPanelStep => ({
@@ -810,6 +817,7 @@ export const showThread = (
     threadView: thread.cloning === true && thread.threadId === '' ? { ...opened, adding: { flow: 'clone', source: '', parent: '~' } } : opened,
     runControl: RunControlPart.init(thread.runId),
     reading: null,
+    leftSeq: 0,
     queue: 0,
     dropping: false,
     titleDraft: null,
@@ -999,7 +1007,7 @@ const styles = {
     '&[data-find-open]': { top: '100px' },
     right: '6px',
     bottom: '160px',
-    // Above the column handle (1), the back-to-bottom button (2) and the open Status (3): a mark's card opens over
+    // Above the column handle (1), the composer's edge buttons (2) and the open Status (3): a mark's card opens over
     // them all, never under the rows at the transcript's foot.
     zIndex: 6,
     // A narrow pane gives it a row of its own. Each offset is reset by name: as atoms, `inset: auto` lost to `top: 20px`
@@ -1200,19 +1208,19 @@ const styles = {
     'body:has([data-part="context-sheet"]) &': { $raw: { paddingBottom: 'max(0px, calc(50dvh - 240px))' } },
     'body:has([data-part="context-sheet"][data-tall]) &': { $raw: { paddingBottom: 'max(0px, calc(92dvh - 240px))' } },
   }),
-  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0.75 }),
+  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0 }),
   composerColumn: css.class(columnBase, {
     position: 'relative',
     flex: 'none',
     order: 1,
-    paddingTop: 0,
+    // The gutter the buttons on its top edge sit in (`thread-edge.ts`), kept whether they are drawn or not.
     display: 'flex',
     flexDirection: 'column',
-    $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+    $raw: { paddingTop: '28px', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
     // The anchor the phone's turn arrows sit on (`rail`): the composer's top moves with the draft and the dock.
     // The rail's marks end above the composer, so it takes their 44 px gutter back (`conversation`): its busy row needs them.
-    phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px', paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
-    '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
+    phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px', paddingTop: 4, paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
+    '[data-thread-empty="true"] &': { marginBottom: 'auto', paddingTop: 0, $raw: { paddingBottom: '12dvh' } },
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
@@ -1239,7 +1247,8 @@ const styles = {
       position: 'absolute',
       left: '12px',
       right: '12px',
-      bottom: 'calc(100% + 6px)',
+      // Over the gutter above the card.
+      bottom: 'calc(100% - 26px)',
       zIndex: 4,
       paddingBlock: 0.75,
       paddingInline: 1.25,
@@ -1338,8 +1347,6 @@ const styles = {
     '@container (inline-size < 480px)': { paddingInline: 0.5, paddingTop: 0, paddingBottom: 0.5 },
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
-  // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the
-  // card's edge (the column's padding), once the reader scrolls up.
   // GitHub's "Skip to content": hidden until the keyboard reaches it, then a small raised button at the panel's top.
   skipToComposer: css.class({
     position: 'absolute',
@@ -1369,36 +1376,6 @@ const styles = {
     },
     phone: { minHeight: '44px' },
   }),
-  toBottom: css.class({
-    position: 'absolute',
-    right: '24px',
-    top: '-48px',
-    zIndex: 2,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '36px',
-    height: '36px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'full',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
-    color: 'fg-muted',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-    // A narrow pane pads its column 16 px, and the button grows to a 44 px target there.
-    paneNarrow: { right: '16px', top: '-56px' },
-    // A phone names what waits below while the run is live, as t3code's floating status pill does (owner, 2026-12-16):
-    // the arrow grows into a pill, warm while the run waits on the person.
-    phoneLayout: {
-      '&[data-status]': { width: 'auto', gap: 0.5, paddingInline: 1.5, color: 'fg' },
-      '&[data-status="waitingApproval"]': { borderColor: 'warning', color: 'warning-ink' },
-    },
-  }),
-  /** The run's state in the phone's pill (`bottomStatus`); a wider screen keeps the bare arrow. */
-  toBottomStatus: css.class({ display: 'none', phoneLayout: { display: 'inline', fontSize: 'sm', fontWeight: 'medium', whiteSpace: 'nowrap' } }),
   // The Working row and its line's items (`thread.composer.working`) as one row of the stack: the Working card draws
   // its own shared banner frame.
   live: css.class({
@@ -1469,9 +1446,8 @@ const styles = {
       position: 'absolute',
       // The composer's own edges (`columnBase`): the box is the rows' one frame, so its titles start where a bar's do.
       insetInline: '24px',
-      // Right on the thread's line, wherever it is (`FollowLine`). With the line out of sight the box clears the button
-      // back to the newest message (`toBottom`), which ends 48 px above the card.
-      bottom: 'calc(100% + var(--status-over, 52px))',
+      // Right on the thread's line, wherever it is (`FollowLine`); with the line out of sight, right on the column's gutter, so no text shows between.
+      bottom: 'calc(100% + var(--status-over, 0px))',
       // The dock's gap to the card is not the box's: the measured distance is the whole of it.
       marginBottom: 0,
       zIndex: 3,
@@ -2001,27 +1977,28 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               ),
                               h.p.class(styles.statusEmpty).attr('data-part', 'status-empty').children('Nothing is running, waiting or queued.'),
                             ),
-                          // A host that is always there: the button coming and going with every scroll must not shift the composer and
-                          // the meter line after it, which remounted them and blanked the line under the card (owner round 13).
-                          h.span.class(styles.host).children(
-                            !isFollowing(model.reading) &&
-                              h.button
-                                .attr('type', 'button')
-                                .attr('id', scopedId('to-bottom'))
-                                .class(classes(styles.toBottom, phoneTargets))
-                                .attr(
-                                  'aria-label',
-                                  bottomStatus(model) === '' ? 'Back to the newest message' : `${bottomStatus(model)}: back to the newest message`,
-                                )
-                                .attr('data-tip', 'Back to the newest message')
-                                .attr('data-tip-side', 'left')
-                                .attr('data-status', bottomStatus(model) === '' ? undefined : model.runControl.state)
-                                .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
-                                .children(
-                                  h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true'),
-                                  bottomStatus(model) !== '' && h.span.class(styles.toBottomStatus).children(bottomStatus(model)),
+                          model.threadView.threadId !== '' &&
+                            ThreadEdge(h, {
+                              key: `edge:${inputs.panel}:${model.threadView.threadId}`,
+                              props: {
+                                threadId: model.threadView.threadId,
+                                away: !isFollowing(model.reading),
+                                fresh: freshSince(model),
+                                working: bottomStatus(model),
+                                open: model.status.open,
+                                bottomId: scopedId('to-bottom'),
+                                urgentId: scopedId('thread-urgent'),
+                                controls: scopedId('thread-status'),
+                              },
+                              onEmit: event =>
+                                inputs.wrap(
+                                  event._tag === 'Returned'
+                                    ? ThreadPanelMessage.PressedBottom()
+                                    : event._tag === 'LeftStatus'
+                                      ? ThreadPanelMessage.ClosedStatus()
+                                      : ThreadPanelMessage.ToggledStatus({ opener: scopedId('thread-urgent') }),
                                 ),
-                          ),
+                            }),
                           inputs.region(ThreadRegions.composer, {
                             'core:request': () =>
                               requestOnComposer(model) ? h.div.class(styles.request).attr('data-part', 'thread-request').children(runCard()) : null,
@@ -2422,16 +2399,24 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     )
 }
 
-/**
- * What the phone's back-to-newest pill says while the run is live: what waits under the scroll. Empty when the run
- * rests, and the pill is the bare arrow.
- */
+/** What the phone's way back to the newest message says while the run is live and nothing new is there to count. Empty at rest. */
 const bottomStatus = (model: ThreadPanelModel): string => {
   const backgroundJobs = backgroundWaitOf(model)
-  if (model.runControl.state === 'waitingApproval') return 'Needs your approval'
+  // A request is on the message box already, in sight at every place in the messages.
+  if (model.runControl.state === 'waitingApproval') return requestOnComposer(model) ? '' : 'Needs your approval'
   if (backgroundJobs > 0) return ThreadRow.backgroundWords(backgroundJobs)
   return working(model.threadView) ? 'Working' : ''
 }
+
+const newestSeq = (messages: ThreadPanelModel['threadView']['messages']): number => messages.reduce((newest, message) => Math.max(newest, message.seq), 0)
+
+/** Messages with words that arrived since the reader left the newest one; a turn's tool calls are not counted. */
+export const freshSince = ({ reading, leftSeq, threadView }: ThreadPanelModel): number =>
+  isFollowing(reading) || leftSeq === 0
+    ? 0
+    : threadView.messages.filter(
+        message => message.seq > leftSeq && message.parts.some(part => part._tag === 'Text' && part.audience !== 'agent' && part.text.trim() !== ''),
+      ).length
 
 /**
  * The turns this panel hands its islands (`turnList`): the rail's own numbering as a row id, and the words the rail draws,

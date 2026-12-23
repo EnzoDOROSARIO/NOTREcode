@@ -6,6 +6,7 @@ import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
+import { lineViews } from './line-views.ts'
 
 /**
  * What the bands above the composer say while they are folded, in one line at the end of the messages (owner 2026-12-22,
@@ -113,25 +114,11 @@ const styles = {
   chevron: css.class({ flex: 'none', color: 'fg-subtle', transform: 'rotate(-90deg)', '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' } }),
 }
 
-/**
- * The last answer of each thread this page showed: a thread opened again draws its line on the first frame, and a
- * reconnect keeps it while the next read runs.
- */
-const remembered = new Map<string, ReadonlyArray<ThreadBandView>>()
-const rememberedMax = 50
-
-const remember = (threadId: string, views: ReadonlyArray<ThreadBandView>) => {
-  remembered.delete(threadId)
-  remembered.set(threadId, views)
-  const oldest = remembered.keys().next()
-  if (remembered.size > rememberedMax && oldest.done !== true) remembered.delete(oldest.value)
-}
-
 /** One read of the bands. A read that fails, or a server without it, changes nothing: the line is never an error. */
 const read = ([threadId, version, round]: readonly [string, string, number]) =>
   Stream.fromEffect(
     // Several things move at once when a turn ends (the run, the queue, the last tool): one read answers them all.
-    Effect.sleep(remembered.has(threadId) || version !== '' || round > 0 ? '250 millis' : 0).pipe(
+    Effect.sleep(lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0).pipe(
       Effect.andThen(KernelClient.use(client => client.invoke(uiThreadBands, { threadId }))),
       Effect.timeout('15 seconds'),
       Effect.map(views => ThreadLineMessage.Read({ threadId, views })),
@@ -159,7 +146,7 @@ export const ThreadLine = Html.component({
   message: ThreadLineMessage,
   events: ThreadLineEvents,
 }).make({
-  init: $ => $.set({ views: remembered.get($.props.threadId) ?? [], round: 0 }),
+  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), round: 0 }),
   subscriptions: $ => [
     Subscription.make('read', [$.props.threadId, $.props.version, $.model.round] as const, read),
     Subscription.make('watched', $.props.threadId, watched),
@@ -167,7 +154,7 @@ export const ThreadLine = Html.component({
   ],
   update: {
     Read: ($, { threadId, views }) => {
-      remember(threadId, views)
+      lineViews.of(threadId).publish(views)
       return threadId === $.props.threadId ? $.evolve({ views }) : $.evolve({})
     },
     Refresh: $ => $.evolve({ round: $.model.round + 1 }),
