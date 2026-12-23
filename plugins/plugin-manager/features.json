@@ -393,6 +393,21 @@
       "proof": [
         {
           "kind": "system",
+          "file": "plugins/plugin-manager/test/cut-move.system.test.ts",
+          "test": "git: leaves a marker that finishes the move and the install, and keeps an edit made after the cut"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/cut-move.system.test.ts",
+          "test": "jj: leaves a marker that finishes the move and the install"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/cut-move.system.test.ts",
+          "test": "an install that failed keeps the marker, and the next update finishes it although nothing landed since"
+        },
+        {
+          "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
           "test": "reads nothing new until fetched, lists the fetched revisions newest first, then fast-forwards onto them"
         },

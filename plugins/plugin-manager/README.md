@@ -256,6 +256,12 @@ After VS Code's About and Raycast's update pane: the installed version (version,
 leads, then one status card with Check for updates and Update…, the revisions and their impact. A directory git does not
 see as a work tree answers `unavailable` with the setting that points at a checkout, never git's raw error.
 
+An update can be cut in the middle of its move or before its install ended, which leaves a checkout made of two revisions. Before it
+moves anything it writes `notrecode-update.sh` in the checkout's git directory, and removes it once the checkout and its
+dependencies agree. The file is the marker and the repair: `sh <file>` finishes the move with git or jj alone, because the
+checkout's own code may be mixed. A lock the killed command left is removed only when no git or jj process that old works in
+the checkout. The next Update runs it first. A server start does not look for it yet.
+
 ## Tests
 
 `pnpm exec vitest run plugins/plugin-manager`:

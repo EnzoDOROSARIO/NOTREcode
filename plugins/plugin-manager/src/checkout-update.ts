@@ -1,7 +1,7 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
-import { Array, Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Schedule, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, FileSystem, Option, Path, type PlatformError, PubSub, Schedule, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type {
@@ -15,6 +15,7 @@ import type {
   UpdateCheckout,
   UpdateStatus,
 } from './contracts.ts'
+import { CutMove } from './cut-move.ts'
 import { Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -166,6 +167,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   readonly restartPlan?: Effect.Effect<RestartPlan | null> | undefined
   /** How a fetch or a move waits for a lock another process holds. */
   readonly whileBusy?: Schedule.Schedule<unknown> | undefined
+  /** Seconds the repair of a cut move watches a lock before it looks for the holder (`./cut-move.ts`). */
+  readonly lockWait?: number | undefined
 }) {
   const install = options.install ?? ['pnpm', 'install', '--frozen-lockfile']
   const build = options.build ?? ['node', buildScript, '--no-binaries']
@@ -383,7 +386,9 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const incomingFiles =
         behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
       const local = ahead === 0 ? [] : (yield* git(directory, ['log', `--max-count=${named}`, '--format=%h %s', `${tracking}..HEAD`])).split('\n')
-      const changed = behind === 0 ? [] : yield* changedFiles(vcs, directory, snapshot)
+      // A cut move's half-written files are no local changes: the next update finishes that move first.
+      const cut = (yield* cutMoveOf(directory)).script !== null
+      const changed = behind === 0 || cut ? [] : yield* changedFiles(vcs, directory, snapshot)
 
       const blocked = behind === 0 ? null : blockerOf({ vcs, ahead, local, changed })
       return {
@@ -404,6 +409,29 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         unavailable: null,
       } satisfies UpdateStatus
     })
+
+  /** The marker of a move that did not finish (`./cut-move.ts`), and where this checkout keeps it. */
+  const cutMoveOf = Effect.fn('checkout cut move read')(function* (directory: string) {
+    const marker = path.join(yield* git(directory, ['rev-parse', '--absolute-git-dir']), CutMove.file)
+    const script = yield* fs.exists(marker).pipe(
+      Effect.flatMap((there): Effect.Effect<string | null, PlatformError.PlatformError> => (there ? fs.readFileString(marker) : Effect.succeed(null))),
+      Effect.mapError(error => Store.failed(`${marker} could not be read: ${error.message}`, `Finish the update by hand: sh ${marker}`)),
+    )
+
+    return { marker, script }
+  })
+
+  /** Written whole or not at all: a half-written marker would be a half-written repair. */
+  const markMove = (marker: string, content: string) =>
+    fs.writeFileString(`${marker}.tmp`, content).pipe(
+      Effect.andThen(fs.rename(`${marker}.tmp`, marker)),
+      Effect.mapError(error =>
+        Store.failed(`The update could not write ${marker}: ${error.message}`, 'Nothing moved. Make that directory writable, then Update.'),
+      ),
+    )
+
+  /** One move at a time: a second press would take the first one's marker for a cut update. */
+  const moving = yield* Semaphore.make(1)
 
   const pointAt = `point Update NOTREcode at the checkout with \`notre config set plugin-manager.updates '{"checkout":"<directory>"}'\``
 
@@ -461,13 +489,15 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
 
   /**
    * The install (when the lockfile changed) and the build, in order, after the checkout moved. A step that fails stops
-   * the rest: the update stays applied, and `next` names the failed step onward for a person to run by hand.
+   * the rest: the update stays applied, and `next` names the failed step onward for a person to run by hand. `installed`
+   * runs once the checkout and its dependencies agree, before the build: a failed build leaves the source whole.
    */
-  const finish = (directory: string, installs: boolean) =>
+  const finish = (directory: string, installs: boolean, installed: Effect.Effect<void, PluginOperationFailed>) =>
     Effect.gen(function* () {
       const hasBuild = yield* fs.exists(path.join(directory, buildScript)).pipe(Effect.orElseSucceed(() => false))
       const steps = [...(installs ? [install] : []), ...(hasBuild ? [build] : [])]
       const ran: globalThis.Array<string> = []
+      if (!installs) yield* installed
       for (const [index, step] of steps.entries()) {
         const [command = '', ...args] = step
         const line = step.join(' ')
@@ -480,6 +510,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
               : `${line} exited with ${outcome.success.exitCode}: ${(outcome.success.stderr || outcome.success.stdout).split('\n').slice(-5).join('\n')}`
         if (failure !== null) return { ran, problem: failure, next: [...steps.slice(index).map(rest => `cd ${directory} && ${rest.join(' ')}`), restart] }
         ran.push(line)
+        if (step === install) yield* installed
       }
 
       return { ran, problem: null, next: [restart] }
@@ -500,35 +531,57 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     // A fetch this one joined may have started before the newest land, so the update takes its own right after it.
     const first = yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
     if (first[1]) yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
+    // A move an earlier process did not finish is finished first, install included, by the script it left.
+    const { marker, script: cut } = yield* cutMoveOf(directory)
+    if (cut !== null) {
+      const repaired = yield* ToCompletion.run(provide(run({ command: 'sh', args: [marker], cwd: directory, timeout: '10 minutes' })))
+      if (repaired.exitCode !== 0)
+        return yield* Store.failed(
+          `An earlier update was cut short and could not be finished: ${repaired.stderr || repaired.stdout}`,
+          `Fix what it names, then Update again, or finish it by hand: sh ${marker}`,
+        )
+    }
     const before = yield* statusIn(directory, true)
-    if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Nothing landed since: there is nothing to apply.')
+    if (before.behind === 0 && cut === null)
+      return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Nothing landed since: there is nothing to apply.')
     if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
-    // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
-    yield* ToCompletion.run(
-      before.checkout?.vcs === 'jj'
-        ? writeRefs({ command: 'jj', args: ['new', ...undescribed, `${options.branch}@${options.remote}`], cwd: directory })
-        : writeRefs({ command: 'git', args: ['merge', '--ff-only', '--quiet', tracking], cwd: directory }),
-    )
-    const from = before.checkout?.head ?? ''
+    const head = yield* git(directory, ['rev-parse', 'HEAD'])
+    const from = (cut === null ? null : CutMove.fromOf(cut)) ?? head
+    const vcs = before.checkout?.vcs ?? 'git'
+    if (before.behind > 0) {
+      const to = yield* git(directory, ['rev-parse', `refs/remotes/${tracking}`])
+      yield* markMove(marker, CutMove.script({ directory, marker, vcs, from: head, to, install: before.installs ? install : null, lockWait: options.lockWait }))
+      // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
+      // Both name the revision the marker does, whatever another workspace fetches in between.
+      yield* ToCompletion.run(
+        vcs === 'jj'
+          ? writeRefs({ command: 'jj', args: ['new', ...undescribed, to], cwd: directory })
+          : writeRefs({ command: 'git', args: ['merge', '--ff-only', '--quiet', to], cwd: directory }),
+      )
+    }
     // Unknown when git cannot name them: every reader then treats the land as touching everything.
     const files = yield* git(directory, ['diff', '--name-only', from, 'HEAD']).pipe(
       Effect.map((listing): ReadonlyArray<string> | null => listing.split('\n').filter(line => line !== '')),
       Effect.orElseSucceed(() => null),
     )
     if (input?.moved !== undefined && files !== null) yield* input.moved({ directory, files })
-    const finished = yield* finish(directory, before.installs)
+    const unmark = fs
+      .remove(marker, { force: true })
+      .pipe(Effect.mapError(error => Store.failed(`The update could not remove ${marker}: ${error.message}`, `Finish it by hand: sh ${marker}`)))
+    const finished = yield* finish(directory, before.behind > 0 && before.installs, unmark)
     const after = yield* statusIn(directory, false)
 
     const applied: UpdateApplied = {
-      from,
+      from: from.slice(0, before.checkout?.head.length ?? 8),
       to: after.checkout?.head ?? '',
-      count: before.behind,
+      count: cut === null ? before.behind : Number(yield* git(directory, ['rev-list', '--count', `${from}..HEAD`])),
       files,
       ran: finished.ran,
       problem: finished.problem,
       next: finished.next,
       status: after,
     }
+
     return applied
   })
 
@@ -641,7 +694,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     status,
     fetch: () => touchingRefs(fetch()),
     apply: (input?: { readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined }) =>
-      touchingRefs(apply(input)),
+      touchingRefs(moving.withPermits(1)(apply(input))),
     keep: () => changingWorkingCopy(keep()),
     drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
     changes,
