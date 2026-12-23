@@ -464,8 +464,13 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
             })
           }
           const info = yield* fs.stat(held.real).pipe(Effect.option)
-          if (Option.isNone(info) || info.value.type !== 'File')
-            return yield* new FileNotFound({ path: path.basename(held.real), hint: 'The file was moved or deleted since the link was made.' })
+          // The rules judged this very path when the link was made: one that now leads elsewhere is another file.
+          const leads = yield* fs.realPath(held.real).pipe(Effect.option)
+          if (Option.isNone(info) || info.value.type !== 'File' || !Option.contains(leads, held.real))
+            return yield* new FileNotFound({
+              path: path.basename(held.real),
+              hint: 'The file was moved, replaced or deleted since the link was made. Click it again in NOTREcode for a fresh link.',
+            })
 
           return fs.stream(held.real).pipe(Stream.mapError(toFsFailure(path.basename(held.real))))
         }),

@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 import { Clock, Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { FsDownloadExpired, fsDownload, fsDownloadBytes, FsPathRefused, NotAFile } from '../src/contracts.ts'
+import { FileNotFound, FsDownloadExpired, fsDownload, fsDownloadBytes, FsPathRefused, NotAFile } from '../src/contracts.ts'
 import { alice, workspace } from './harness.ts'
 
 /**
@@ -92,6 +92,18 @@ describe('fs.download', () => {
       const { kernel } = yield* workspace({})
       const refused = yield* Effect.flip(kernel.stream(fsDownloadBytes, { ticket: '0'.repeat(64) }).pipe(Stream.runDrain))
       assert.instanceOf(refused, FsDownloadExpired)
+    }),
+  )
+
+  // The rules are read when the link is made: a path that has since become a link elsewhere is not the file they allowed.
+  it.live('refuses a file replaced by a link to another one since the download link was made', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'out.zip': 'PK', '.env': 'TOKEN=hunter2' } })
+      const link = yield* kernel.invoke(fsDownload, { path: 'out.zip' })
+      yield* fs.remove(path.join(root, 'out.zip'))
+      yield* fs.symlink(path.join(root, '.env'), path.join(root, 'out.zip'))
+      const refused = yield* Effect.flip(kernel.stream(fsDownloadBytes, { ticket: ticketOf(link.url) }).pipe(Stream.runDrain))
+      assert.instanceOf(refused, FileNotFound)
     }),
   )
 
