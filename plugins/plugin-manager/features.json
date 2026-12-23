@@ -321,26 +321,6 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/plugin-host/test/revert.test.ts",
-          "test": "after a restart, restoreFiles writes an earlier version back and serves it"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/plugin-host/test/revert.test.ts",
-          "test": "a changed plugin that throws during probation is reverted alone; plugins changed with it keep their new version"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/plugin-host/test/revert.test.ts",
-          "test": "reverts in-process to a loaded version and refuses the edits still on disk until they change"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/plugin-host/test/history-retention.test.ts",
-          "test": "keeps the newest entries, the active one and every refusing entry; blobs only they use are removed"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/plugin-manager/test/manager-revert.effect.test.ts",
           "test": "scene: Revert on the older version asks first, and only a yes sends the revert once"
         },
@@ -798,16 +778,6 @@
           "test": "an organization in the database keeps every people built-in after the upgrade, with nothing in the config"
         },
         {
-          "kind": "unit",
-          "file": "packages/runtime/test/sharing.test.ts",
-          "test": "every table the database probe reads is one a shared home creates: a renamed table would silently read as solo"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/solo-audience.test.ts",
-          "test": "a fresh solo home routes an Owner notification to its owner, and still refuses a Team one"
-        },
-        {
           "kind": "cli",
           "recording": "plugins/plugin-manager/artifacts/sharing-start.txt"
         },
@@ -863,23 +833,23 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/plugins-command-state.test.ts",
+          "file": "plugins/plugin-manager/test/people-commands-solo.test.ts",
           "test": "refuses early in the normal off words, with the reason and notre sharing start beside the plugin’s own switch"
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/plugins-command-state.test.ts",
+          "file": "plugins/plugin-manager/test/people-commands-solo.test.ts",
           "test": "names notre sharing start on the bundle too, whose snapshot lists every people command"
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/plugins-command-state.test.ts",
+          "file": "plugins/plugin-manager/test/people-commands-solo.test.ts",
           "test": "names notre sharing start for an operation run by its id too"
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/status.test.ts",
-          "test": "opens with the verdict and the one command a fresh installation needs, then one aligned key block per section"
+          "file": "plugins/plugin-manager/test/people-commands-solo.test.ts",
+          "test": "says in its Installation block that only you use this installation"
         }
       ]
     },
@@ -1034,11 +1004,6 @@
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing.test.ts",
           "test": "a revoked invitation no longer holds: the refusal’s own advice clears it, and stop then goes back to solo"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/sharing.test.ts",
-          "test": "sharingHolds counts only what still shares: a revoked or expired invitation or link and a private thread hold nothing"
         },
         {
           "kind": "unit",

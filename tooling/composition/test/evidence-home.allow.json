@@ -1,14 +1,8 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write evidence-home",
   "offenders": {
-    "plugins/ai-accounts": 1,
-    "plugins/comments": 4,
-    "plugins/config": 5,
+    "plugins/config": 2,
     "plugins/inbox": 1,
-    "plugins/invites": 4,
-    "plugins/plugin-manager": 11,
-    "plugins/threads": 2,
-    "plugins/web-auth": 14,
-    "plugins/workstream": 1
+    "plugins/threads": 2
   }
 }

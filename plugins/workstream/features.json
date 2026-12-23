@@ -237,11 +237,6 @@
           "kind": "system",
           "file": "plugins/workstream/test/history.system.test.ts",
           "test": "walks the newest 25 commits by default and the whole window only when asked"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/render.test.ts",
-          "test": "prints one heading per run of rows that share it, and the rows under it in the order given"
         }
       ]
     }

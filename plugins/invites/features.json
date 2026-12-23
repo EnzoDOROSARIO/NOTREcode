@@ -127,8 +127,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-invites-link-guests-1280-dark.webp",
-          "phone": "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"
+          "desktop": "plugins/invites/artifacts/scene-invites-link-guests-1280-dark.webp",
+          "phone": "plugins/invites/artifacts/scene-invites-link-guests-phone-390-dark.webp"
         },
         {
           "kind": "cli",
@@ -138,7 +138,10 @@
       "evidence": {
         "web": {
           "scenes": ["invites-link-guests", "invites-link-guests-phone"],
-          "screenshots": ["apps/web/artifacts/scene-invites-link-guests-1280-dark.webp", "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"],
+          "screenshots": [
+            "plugins/invites/artifacts/scene-invites-link-guests-1280-dark.webp",
+            "plugins/invites/artifacts/scene-invites-link-guests-phone-390-dark.webp"
+          ],
           "recordings": []
         }
       }
@@ -244,12 +247,12 @@
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/invites-exposure.test.ts",
+          "file": "plugins/invites/test/exposure.test.ts",
           "test": "serves creating, listing and revoking to a full client, and never to a @default token"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/invites-exposure.test.ts",
+          "file": "plugins/invites/test/exposure.test.ts",
           "test": "keeps invites.audit on @admin: it names who acted, like every read of other people’s sessions"
         }
       ]

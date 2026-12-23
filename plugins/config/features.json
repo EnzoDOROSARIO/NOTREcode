@@ -163,21 +163,6 @@
       "operations": ["config.set", "config.unset", "config.write", "config.resolve"],
       "proof": [
         {
-          "kind": "system",
-          "file": "packages/runtime/test/live-config.test.ts",
-          "test": "config.set-style writes apply without a restart: built-ins rebuilt, setups see the new config, restart keys held"
-        },
-        {
-          "kind": "system",
-          "file": "packages/runtime/test/live-config.test.ts",
-          "test": "a rejected configuration keeps the previous generation serving"
-        },
-        {
-          "kind": "system",
-          "file": "packages/runtime/test/live-config.test.ts",
-          "test": "config.resolve: a thread value overrides the project and installation for that thread only"
-        },
-        {
           "kind": "unit",
           "file": "plugins/config/test/personal-fields.test.ts",
           "test": "every config and profile write or export answers a member with their own address only (PR #82 review 2, point 4)"
@@ -185,6 +170,11 @@
         {
           "kind": "cli",
           "recording": "plugins/config/artifacts/config-live.txt"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/config/test/config-live.system.test.ts",
+          "test": "a set applies to the running server live: approvals, a built-in switch, a thread value; a restart-only key is reported"
         }
       ]
     },

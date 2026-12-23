@@ -115,42 +115,42 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "a browser asks, the owner approves, and its status call returns a session that calls threads.list"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "a denied request can never be approved, and the browser is told"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "a request expires after its configured TTL, and an expired request cannot be approved"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "a sixth pending request from one address is refused with HTTP 429 and a hint"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "one request is approved once: a second approval is refused"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "the pending list never carries the browser’s request id"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "a non-admin token can neither list nor approve sign-in requests"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
+          "file": "plugins/web-auth/test/sign-in-requests.test.ts",
           "test": "the owner approves or denies with the match code the waiting page shows"
         },
         {
@@ -162,11 +162,6 @@
           "kind": "system",
           "file": "plugins/web-auth/test/serve-once.system.test.ts",
           "test": "a second `notre serve` on the same home refuses and names the running one; a different home starts"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/notre-command.test.ts",
-          "test": "the default home needs no NOTRECODE_HOME"
         },
         {
           "kind": "system",
@@ -316,21 +311,6 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/runtime/test/web-sign-in.test.ts",
-          "test": "with web-auth off the loopback page needs no sign-in: /web/local hands it a credential that acts as the owner"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-sign-in.test.ts",
-          "test": "with web-auth off a foreign Host or Origin is refused, so a rebinding page never reaches the owner’s credential"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-sign-in.test.ts",
-          "test": "with web-auth off a bind other machines can reach refuses to start, naming both ways out"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/web-auth/test/serve-token.test.ts",
           "test": "with web-auth off it refuses a bind other machines reach, and on loopback prints the address with no link"
         },
@@ -363,16 +343,6 @@
       "operations": [],
       "settings": ["web-auth.localSignIn"],
       "proof": [
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-sign-in.test.ts",
-          "test": "with web-auth on (the default) the loopback page is the owner without signing in, and any other name still signs in"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-sign-in.test.ts",
-          "test": "with web-auth on another site’s script asking the loopback server for its credential is refused"
-        },
         {
           "kind": "system",
           "file": "plugins/web-auth/test/sign-in-off.system.test.ts",

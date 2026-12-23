@@ -11313,12 +11313,18 @@ importers:
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../members
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport

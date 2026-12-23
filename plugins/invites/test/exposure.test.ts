@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { guestExposure } from '../src/index.ts'
-import { expand } from './distributed-operations.ts'
+import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
+import { makeInvitesPlugin } from '../src/plugin.ts'
+
+/** `server.expose` expanded as the server expands it, over every operation this plugin registers. */
+const operations = makeInvitesPlugin().operations ?? []
+const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
 
 /**
  * The invites family's exposure, pinned as data (invite-collab §2.7): creating, listing and revoking an invitation is a

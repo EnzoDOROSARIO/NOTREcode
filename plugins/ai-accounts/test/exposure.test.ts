@@ -1,5 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { expand } from './distributed-operations.ts'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
+import { aiAccountsPlugin } from '../src/plugin.ts'
+
+/** `server.expose` expanded as the server expands it, over every operation this plugin registers. */
+const operations = aiAccountsPlugin().operations ?? []
+const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
 
 /**
  * Settings › Accounts reads the stored accounts, asks a CLI for its sign-in state, and lists one enabled account's

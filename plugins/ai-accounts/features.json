@@ -343,7 +343,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/accounts-exposure.test.ts",
+          "file": "plugins/ai-accounts/test/exposure.test.ts",
           "test": "serves the one-call update — a notification action — to the installation owner only, like the plan it replaces"
         },
         {

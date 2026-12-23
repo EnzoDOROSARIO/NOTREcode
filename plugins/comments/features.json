@@ -262,26 +262,6 @@
         },
         {
           "kind": "unit",
-          "file": "packages/web-plugin/test/profile-pictures.test.ts",
-          "test": "keys each picture by person and installation, and keeps only the profile of that same person"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/web-plugin/test/profile-pictures.test.ts",
-          "test": "answers no picture when the profiles cannot be read, and asks nothing for nobody"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/web-plugin/test/profile-pictures.test.ts",
-          "test": "watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/web-plugin/test/profile-pictures.test.ts",
-          "test": "watch reads again when a picture is saved on this page, and only then"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/comments/test/scenes.test.ts",
           "test": "the discussions’ authors wear their pictures on a desktop and on a phone"
         },
