@@ -186,7 +186,7 @@ describe('day in the life', () => {
         assert.isTrue(yield* waitForAgentText(client, thread, 'The pull request was merged'))
 
         // 9. The budget alert: nine model calls of twelve crossed the 50 % alert once, into the inbox.
-        const inbox = JSON.stringify(yield* notreJson('inbox', '--all'))
+        const inbox = JSON.stringify(yield* notreJson('inbox', '--status', 'all'))
         assert.include(inbox, 'model-calls')
 
         // 10. Rewind the workspace files to the checkpoint taken before the first turn.
