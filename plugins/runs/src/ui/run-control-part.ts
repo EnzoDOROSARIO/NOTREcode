@@ -58,7 +58,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   Reject: { reason: Schema.String },
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
   Retry: {},
-  Answered: { state: Schema.String, decided: Decided },
+  /** `approval`: the wait this answer was for; the reply can arrive after the run's stream already moved on. */
+  Answered: { approval: Schema.String, state: Schema.String, decided: Decided },
   /** `participants.resolve` named the participant who answered: the receipt reads the name, not the id. */
   NamedDecider: { by: Schema.String, name: Schema.String },
   /** `runs.retry` answered: the run is live again, so the failure line goes and the thread works. */
@@ -149,9 +150,9 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
           Effect.flatMap(result => {
             const decision = result.decision
             return result.recorded || decision === null
-              ? Effect.succeed(RunControlMessage.Answered({ state: result.run.state, decided: null }))
+              ? Effect.succeed(RunControlMessage.Answered({ approval, state: result.run.state, decided: null }))
               : nameOf(client, decision.by).pipe(
-                  Effect.map(name => RunControlMessage.Answered({ state: result.run.state, decided: { kind: decision.kind, name, race: true } })),
+                  Effect.map(name => RunControlMessage.Answered({ approval, state: result.run.state, decided: { kind: decision.kind, name, race: true } })),
                 )
           }),
           // The call changed after the card drew it: the words the phone card uses (multiplayer §8.8), not the server's.
@@ -408,10 +409,13 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
       model.state !== 'failed' || model.answering || model.runId === ''
         ? { model, commands: [] }
         : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] },
-    Answered: (message): RunControlStep => ({
-      model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided ?? model.decided, error: '', errorTag: '' },
-      commands: [],
-    }),
+    Answered: (message): RunControlStep => {
+      // The run asked again before this reply came: the next wait keeps its card and its buttons.
+      if (model.pendingApproval !== null && model.pendingApproval.key !== message.approval) return { model, commands: [] }
+      const settled = { ...model, answering: false, decided: message.decided ?? model.decided, error: '', errorTag: '' }
+      // The stream already took the answered wait away: its state is newer than the reply's.
+      return { model: model.pendingApproval === null ? settled : { ...settled, state: message.state, pendingApproval: null }, commands: [] }
+    },
     Retried: (message): RunControlStep => ({
       model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' },
       commands: [],

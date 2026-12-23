@@ -40,8 +40,29 @@ describe('run control part', () => {
       [['AnswerApproval', { runId: 'run-1', approval: 'approval-1', approve: true, request: null, remember: true, reason: '' }]],
     )
     assert.deepStrictEqual(RunControlPart.update(remembered.model, RunControlMessage.Reject({ reason: '' })).commands, [])
-    const answered = RunControlPart.update(approved.model, RunControlMessage.Answered({ state: 'running', decided: null })).model
+    const answered = RunControlPart.update(approved.model, RunControlMessage.Answered({ approval: 'approval-1', state: 'running', decided: null })).model
     assert.deepInclude(answered, { state: 'running', pendingApproval: null, answering: false })
+  })
+
+  it('a reply that comes after the run asked again leaves the next approval on screen', () => {
+    const event = (cursor: number, state: 'running' | 'waitingApproval' | 'completed', key: string | null) =>
+      RunControlMessage.ReceivedRunEvent({
+        event: {
+          cursor,
+          runId: 'run-1',
+          at: cursor,
+          event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: key === null ? null : { key, reason: 'fs.write' } },
+        },
+      })
+    const reply = RunControlMessage.Answered({ approval: 'approval-1', state: 'running', decided: null })
+    const running = RunControlPart.update(RunControlPart.update(parked, RunControlMessage.Approve()).model, event(2, 'running', null)).model
+    const next = RunControlPart.update(running, event(3, 'waitingApproval', 'approval-2')).model
+    const late = RunControlPart.update(next, reply).model
+    assert.deepInclude(late, { state: 'waitingApproval', answering: false })
+    assert.strictEqual(late.pendingApproval?.key, 'approval-2')
+    assert.lengthOf(RunControlPart.update(late, RunControlMessage.Approve()).commands, 1, 'the next approval can be answered')
+    // The turn ended before the reply came: it does not run again on screen.
+    assert.strictEqual(RunControlPart.update(RunControlPart.update(running, event(3, 'completed', null)).model, reply).model.state, 'completed')
   })
 
   it('watches the run under the panel prefix, the approval views while a wait is unread, and nothing without a run', () => {

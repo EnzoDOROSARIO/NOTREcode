@@ -263,7 +263,10 @@ describe('Retry runs the failed turn again through runs.retry', () => {
 describe('a lost approval race names the answer that won (M3 D6)', () => {
   it('Answered carries the winner, and a new approval clears the line', () => {
     const model = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true }
-    const lost = RunControlPart.update(model, PartMessage.Answered({ state: 'completed', decided: { kind: 'approve', name: 'Alice', race: true } }))
+    const lost = RunControlPart.update(
+      model,
+      PartMessage.Answered({ approval: 'approval-1', state: 'completed', decided: { kind: 'approve', name: 'Alice', race: true } }),
+    )
     assert.deepInclude(lost.model, { decided: { kind: 'approve', name: 'Alice', race: true }, pendingApproval: null, answering: false })
     const next = RunControlPart.update(
       lost.model,
@@ -332,7 +335,7 @@ describe('everyone watching reads who answered an approval (multiplayer M5)', ()
   it('the person who answered keeps the receipt when their own answer lands after it', () => {
     const answering = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true, pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
     const receipt = RunControlPart.update(answering, answeredEvent('running')).model
-    const own = RunControlPart.update(receipt, PartMessage.Answered({ state: 'running', decided: null }))
+    const own = RunControlPart.update(receipt, PartMessage.Answered({ approval: 'approval-1', state: 'running', decided: null }))
     assert.deepStrictEqual(own.model.decided, { kind: 'approve', name: 'guest:inv_1:1', race: false })
   })
 
