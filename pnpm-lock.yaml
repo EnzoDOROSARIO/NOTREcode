@@ -2910,9 +2910,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../../packages/kernel/test
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
