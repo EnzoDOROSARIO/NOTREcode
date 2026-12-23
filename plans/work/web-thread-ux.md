@@ -618,3 +618,11 @@ Set aside so they cannot hold the line up (orchestrator, 2026-12-24):
 - [ ] **NOT STARTED** Status opened in the first half second of a deep link closes again, when the stored layout replaces the first one. ^st0c1swp
 - [ ] **NOT STARTED** Check whether the line can starve its own read: a changed version restarts it (`thread-line.ts`), so very fast changes with a slow read could keep cancelling it. Read in the code, not seen happening. ^rd5trstv
 - [ ] **NOT STARTED** The page's first load has 110 bytes left under its limit (421,890 of 422,000 gzip, measured 2026-12-24 on cachyos). Load what is rarely on screen after the page: first look at the hot-reload indicator (`apps/web/src/web/shell/hot-indicator.ts`, 12.9 KB before compression), the tab menu (`tab-menu.ts`, 6.1 KB) and the thread replay (`thread-replay.ts`, 5.8 KB). ^ht7fr5tk
+
+## Left by the tab memory work (2026-12-24, ask00064)
+
+Seen while proving that a tab lets go of far messages. The first and the third are on main without that change too; the second was not checked there.
+
+- [ ] A thread somebody is reading stays open: one minute after the server starts, and then every hour, auto-archive closes the tab of a thread nobody has written to for `archiveAfterDays` (7), also while it is on screen. Measured on plain main: the thread list sends `Removed` and the tab goes (`plugins/threads/src/housekeeping.ts`, `thread-titles.ts`). Probably also why 2 of 24 slowed phone loads lost their thread; those loads kept no event log (ask00064) ^phn7sq4w
+- [ ] A phone that reloads on a slow machine draws the phone layout first, not the wide one for a moment (ask00064) ^wde3fr8k
+- [x] The space above a long thread has its height with the first rows, a guess from the number of messages above until the rows are measured. Before, a CPU slowed six times drew it 5 to 40 frames after them, and a fast throw hit the end of the range (ask00064) ^kq5tn8xd
