@@ -1,6 +1,7 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Order, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { StackText } from './lane-candidates.ts'
+import type { PushTurnPort } from './landing-ledger-shared.ts'
 
 /**
  * Publication (integration-queue-step2 S4): the queue host's half of a landing, decision for decision as `landq.sh`
@@ -114,6 +115,8 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   /** Seconds between fetch attempts grow by this step (15 s: m1 drops ssh for seconds at a time). */
   readonly fetchBackoffSeconds?: number
   readonly pushWaitSeconds?: number
+  /** The shared queue's one push turn, asked after this host's own mutex (S5); absent, this host is the only pusher. */
+  readonly turn?: PushTurnPort | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -158,9 +161,9 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
 
   /**
    * `push_mutex_begin`: one pusher at a time; a dead or 5-minute-old holder is taken over; none after the wait. The tries
-   * left are the wait: `publish` passes `lastTry` and gives up at once instead.
+   * left are the wait: `publish` passes the last one and gives up at once instead.
    */
-  const acquire: (seqs?: string, attempt?: number) => Effect.Effect<Option.Option<string>, never> = Effect.fnUntraced(function* (seqs = '', attempt = 0) {
+  const acquireMutex: (seqs: string, attempt: number) => Effect.Effect<Option.Option<string>> = Effect.fnUntraced(function* (seqs, attempt) {
     const taken = yield* fs.makeDirectory(mutex).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
@@ -179,17 +182,42 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     const old = Option.isSome(modified) && now - modified.value.getTime() > 300_000
     if ((pid !== '' && !(yield* input.alive(pid))) || old) {
       yield* fs.remove(mutex, { recursive: true }).pipe(Effect.ignore)
-      return yield* acquire(seqs, attempt)
+      return yield* acquireMutex(seqs, attempt)
     }
     if (attempt + 1 >= tries) return Option.some(`push mutex held by ${holder === '' ? 'a live pusher' : holder} past ${String(input.pushWaitSeconds ?? 120)}s`)
     yield* Effect.sleep('500 millis')
 
-    return yield* acquire(seqs, attempt + 1)
+    return yield* acquireMutex(seqs, attempt + 1)
   })
 
-  const release = Effect.fn('landing push mutex release')(function* () {
+  const releaseMutex = Effect.gen(function* () {
     const holder = yield* fs.readFileString(path.join(mutex, 'pid')).pipe(Effect.option)
     if (Option.isSome(holder) && holder.value.split(' ')[0] === input.consumerPid) yield* fs.remove(mutex, { recursive: true }).pipe(Effect.ignore)
+  })
+
+  /** This host's mutex, then the shared queue's turn within the same wait; the mutex is given back when the turn is refused. */
+  const acquire = Effect.fn('landing push acquire')(function* (seqs = '', attempt = 0): Effect.fn.Return<Option.Option<string>> {
+    const busy = yield* acquireMutex(seqs, attempt)
+    if (Option.isSome(busy) || input.turn === undefined) return busy
+    let answer = yield* input.turn.take
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one question per try, half a second apart
+    for (let tried = attempt + 1; answer === 'waiting' && tried < tries; tried++) {
+      yield* Effect.sleep('500 millis')
+      answer = yield* input.turn.take
+    }
+    if (answer === 'granted') return Option.none()
+    yield* releaseMutex
+
+    return Option.some(
+      answer === 'lost'
+        ? 'the lease of this batch in the shared store ended before its push'
+        : `the shared store gave no push turn within ${String(input.pushWaitSeconds ?? 120)}s: another host pushes, or the store did not answer`,
+    )
+  })
+
+  const release = Effect.fn('landing push release')(function* () {
+    if (input.turn !== undefined) yield* input.turn.give
+    yield* releaseMutex
   })
 
   /** `ensure_repo`: the bare repository, created with its origin on first use. */

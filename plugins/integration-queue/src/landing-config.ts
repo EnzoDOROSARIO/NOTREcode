@@ -237,6 +237,11 @@ export interface QueueConfig {
   readonly leads: ReadonlyArray<string>
   /** The `main_check_notify` log: one line per new red on main, and one per day for a red on one host only. */
   readonly notify: Option.Option<string>
+  /**
+   * `landing_store` / `landing_store_token`: the store several hosts share this queue through, and the file its token is
+   * in. In force only once `landq.sh share` moved this ledger to it (`landing-shared-queue.ts`).
+   */
+  readonly sharedStore: Option.Option<{ readonly url: string; readonly tokenFile: Option.Option<string> }>
 }
 
 /** Why the queue cannot start, with the setup step that fixes it. */
@@ -346,6 +351,8 @@ const confKeys = new Set([
   'origin',
   'hold_on_red',
   'queue',
+  'landing_store',
+  'landing_store_token',
 ])
 
 /** One `printf %q` word back to its text: backslash escapes, '…', "…" and $'…'. */
@@ -651,6 +658,13 @@ export class QueueConfigRules {
       },
       leads: words(Option.getOrElse(Option.fromNullishOr(keys.get('main_check_leads')), () => '')),
       notify: Option.filter(Option.fromNullishOr(keys.get('main_check_notify')), found => found !== ''),
+      sharedStore: Option.map(
+        Option.filter(Option.fromNullishOr(keys.get('landing_store')), found => found !== ''),
+        url => ({
+          url: url.replace(/\/+$/u, ''),
+          tokenFile: Option.filter(Option.fromNullishOr(keys.get('landing_store_token')), found => found !== ''),
+        }),
+      ),
     }
   }
 

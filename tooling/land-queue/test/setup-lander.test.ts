@@ -224,6 +224,10 @@ describe('setup-lander', () => {
           'on',
           '--queue-file',
           path.join(dir, 'land-queue.txt'),
+          '--landing-store',
+          'https://landing.example.invalid/queues/main',
+          '--landing-store-token',
+          path.join(dir, 'landing-token'),
           '--host',
           `elsewhere,ssh=elsewhere,config=/srv/lander.conf,cmd=bash /srv/run-land-git.sh`,
           '--host',
@@ -241,6 +245,8 @@ describe('setup-lander', () => {
         assert.match(text, /^# landq\.conf — written by setup-lander\.ts /u)
         assert.strictEqual(yield* shellValue(conf, 'fleet'), path.join(dir, 'fleet'))
         assert.strictEqual(yield* shellValue(conf, 'state'), path.join(dir, 'state'))
+        assert.strictEqual(yield* shellValue(conf, 'landing_store'), 'https://landing.example.invalid/queues/main')
+        assert.strictEqual(yield* shellValue(conf, 'landing_store_token'), path.join(dir, 'landing-token'))
         assert.strictEqual(yield* shellValue(conf, 'repo'), path.join(dir, 'repo'))
         assert.strictEqual(yield* shellValue(conf, 'checkout'), path.join(dir, 'checkout'))
         assert.strictEqual(yield* shellValue(conf, 'delete_landed'), path.join(dir, 'delete-landed.ts'))

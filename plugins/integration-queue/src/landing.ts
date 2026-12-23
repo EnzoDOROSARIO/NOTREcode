@@ -38,15 +38,17 @@ import {
   LandingWriteFailed,
 } from './contracts.ts'
 import { BaseStatusRules, makeBaseStatusStore } from './base-status.ts'
-import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
+import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import type { LedgerMirror } from './landing-ledger-mirror.ts'
 import type { QueueState } from './landing-queue-state.ts'
 import { makeStoredLandingLedger } from './landing-ledger-stored.ts'
 import { ConsumerLockStatus, output, unpushedBranches } from './landing-host-steps.ts'
-import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
+import { type SharedLedger, SharedMarkers } from './landing-ledger-shared.ts'
+import { type HostLedger, LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup, findConf } from './landing-setup.ts'
+import { openSharedLedger, openSharedStore } from './landing-shared-queue.ts'
 import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
 import { makeHttpLandingStore } from './landing-store-http.ts'
 import { makeLocalLandingStore } from './landing-store-local.ts'
@@ -200,8 +202,33 @@ const moveLine =
     return [...rest.slice(0, at), moving, ...rest.slice(at)]
   }
 
-/** The ledger beside the configured `ledger.tsv`, the one the consumer drains, written as `landq.sh` writes it. */
-export const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
+/** This queue on the shared store: its landq.conf, once `landq.sh share` put its ledger there. None while it keeps its own. */
+const sharedConfigOf = Effect.fnUntraced(function* (deps: LandingDeps) {
+  const fleet = yield* fleetOf(deps)
+  const directory = deps.path.dirname(fleet.ledger)
+  const marker = yield* onFiles(deps, SharedMarkers.read(directory))
+  if (Option.isNone(marker)) return Option.none<QueueConfig>()
+
+  return Option.some<QueueConfig>({ ...(yield* queueConfigOf(deps)).config, directory })
+})
+
+const onFiles = <A, E>(deps: LandingDeps, effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+  effect.pipe(Effect.provideService(FileSystem.FileSystem, deps.fs), Effect.provideService(Path.Path, deps.path))
+
+/** The shared ledger the server's consumer gates from, with its leases. */
+export const sharedLedgerOf = Effect.fn('fleet shared ledger open')(function* (deps: LandingDeps) {
+  const config = yield* sharedConfigOf(deps)
+
+  return Option.isNone(config) ? Option.none<SharedLedger>() : yield* onFiles(deps, openSharedLedger(config.value))
+})
+
+/** The ledger the consumer drains: the shared store's once this queue is on it, else the configured `ledger.tsv`, written as `landq.sh` writes it. */
+export const ledgerOf = Effect.fn('fleet ledger open')(function* (
+  deps: LandingDeps,
+): Effect.fn.Return<HostLedger, LandingQueueUnavailable | LandingWriteFailed> {
+  const shared = yield* sharedLedgerOf(deps)
+  // The table follows the file, and the file follows the store: `landing.history` reads the same rows either way.
+  if (Option.isSome(shared)) return shared.value
   const fleet = yield* fleetOf(deps)
   if (fleet.state === 'storage') {
     if (deps.mirror === undefined)
@@ -481,8 +508,14 @@ const httpStoreOf = Effect.fn('fleet landing store http open')(function* (leases
   return yield* makeHttpLandingStore({ url: leases.url, token }).pipe(Effect.provide(FetchHttpClient.layer))
 })
 
-const storeOf = Effect.fn('fleet landing store open')(function* (deps: LandingDeps) {
+const storeOf = Effect.fn('fleet landing store open')(function* (
+  deps: LandingDeps,
+): Effect.fn.Return<LandingStore, LandingQueueUnavailable | LandingWriteFailed> {
   const fleet = yield* fleetOf(deps)
+  const config = yield* sharedConfigOf(deps)
+  const named = Option.flatMap(config, found => found.sharedStore)
+  // One queue, one store: the one its consumers land through answers `landing.claim` too.
+  if (Option.isSome(named)) return yield* onFiles(deps, openSharedStore(named.value))
   if (fleet.leases === undefined)
     return yield* Effect.fail(
       new LandingQueueUnavailable({

@@ -122,6 +122,24 @@ describe('fleet queue plugin settings', () => {
     ),
   )
 
+  it.effect('reads the shared landing store and its token file, never a token', () =>
+    withScratch(context =>
+      Effect.gen(function* () {
+        const { conf, text } = yield* writeConf(context, confOf(context.path, context.root))
+        const own = QueueConfigRules.decode(conf, text, envOf())
+        if (QueueConfigRules.problem(own)) return assert.fail(own.message)
+        assert.isTrue(Option.isNone(own.sharedStore))
+        const shared = QueueConfigRules.decode(
+          conf,
+          `${text}\nlanding_store=https://landing.example.invalid/queues/main/\nlanding_store_token=/keys/landing\n`,
+          envOf(),
+        )
+        if (QueueConfigRules.problem(shared)) return assert.fail(shared.message)
+        assert.deepStrictEqual(shared.sharedStore, Option.some({ url: 'https://landing.example.invalid/queues/main', tokenFile: Option.some('/keys/landing') }))
+      }),
+    ),
+  )
+
   it.effect('reads the setting’s paths first when a setup form asks where the queue files are', () =>
     withScratch(context =>
       Effect.sync(() => {

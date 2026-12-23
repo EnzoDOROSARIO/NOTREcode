@@ -97,7 +97,17 @@ export const makeLocalLandingStore = Effect.fnUntraced(function* (input: {
     cancel: request => transact(state => Model.StoreModel.cancel(state, request)),
     releaseTurn: request => transact(state => Model.StoreModel.releaseTurn(state, request)),
     mark: request => transact(state => Model.StoreModel.mark(state, request)),
-    adopt: request => transact(state => Model.StoreModel.adopt(state, request)),
+    adopt: request =>
+      transact(state => Model.StoreModel.adopt(state, request)).pipe(
+        // The next number is read off the ledger itself: a queue that brings no waiting line still brings its count.
+        Effect.tap(result =>
+          result._tag === 'Adopted' && request.nextSeq > 1
+            ? (input.stored?.ledger ?? files)
+                .note({ seq: request.nextSeq - 1, branch: '-', detail: `numbers continue after this one: the queue came from ${request.by}` })
+                .pipe(Effect.mapError(unavailable))
+            : Effect.void,
+        ),
+      ),
     // The ledger only grows, so a row's place in it is the id its readers continue from.
     events: after =>
       (input.stored?.ledger.rows ?? files.rows).pipe(

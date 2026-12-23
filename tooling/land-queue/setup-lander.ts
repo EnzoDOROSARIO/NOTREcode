@@ -25,7 +25,8 @@ import { Runner } from '../land-shard/runner.ts'
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
  *     [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
  *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
- *     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
+ *     [--landing-store <https://… or file://<folder>> [--landing-store-token <file>]]
+ *     --host <name>[,ssh=<alias, or local for this host>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
  */
 
 interface Options {
@@ -142,6 +143,8 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'batch', flag: 'batch' },
   { key: 'test_refill', flag: 'test-refill' },
   { key: 'queue', flag: 'queue-file' },
+  { key: 'landing_store', flag: 'landing-store' },
+  { key: 'landing_store_token', flag: 'landing-store-token' },
 ]
 
 const landerRequired = ['clone', 'wt', 'main-wt', 'gates', 'gate-logs', 'test-map', 'known-reds', 'flakes', 'gates-file', 'shard-hosts']

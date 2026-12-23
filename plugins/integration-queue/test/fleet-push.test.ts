@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IdleTime } from '@notrecode/kernel-test/idle-time'
 import { Clock, Effect, FileSystem, Layer, Option, Path, type Scope } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
+import type { PushTurnPort } from '../src/landing-ledger-shared.ts'
 import { LandedOutput, makeLandingPush } from '../src/landing-push.ts'
 import { readyFolder } from './ready-folder.ts'
 import { gitRunner, makeRepositories } from './ready-repositories.ts'
@@ -56,7 +57,7 @@ const fixture = Effect.gen(function* () {
     })
   /** The branches on hold now: a test puts one there while its commit waits for the push. */
   const holds = new Set<string>()
-  const push = (pid: string, alive: (pid: string) => boolean = () => true, lane = 1) =>
+  const push = (pid: string, alive: (pid: string) => boolean = () => true, lane = 1, turn?: PushTurnPort) =>
     makeLandingPush({
       directory: queue,
       repo: path.join(queue, 'git'),
@@ -65,6 +66,7 @@ const fixture = Effect.gen(function* () {
       consumerPid: pid,
       alive: holder => Effect.succeed(alive(holder)),
       held: (output, sha) => Effect.sync(() => LandedOutput.mayCarry(output, sha, [...holds])),
+      turn,
     })
 
   return {
@@ -391,6 +393,31 @@ describe('fleet push', () => {
         yield* first.release()
         yield* rescuer.release()
         assert.isTrue(Option.isNone(yield* second.acquire()), 'released, the next pusher takes it at once')
+      }),
+    ),
+  )
+
+  // Planted fault: a pusher that keeps its mutex when the shared store refuses the turn blocks this host's other lane.
+  it.live('on a shared queue it pushes in the store’s turn only, and gives both locks back', () =>
+    live(
+      Effect.gen(function* () {
+        const { push } = yield* fixture
+        const answers: Array<'granted' | 'waiting' | 'lost'> = ['waiting', 'granted', 'lost']
+        const given: Array<string> = []
+        const turn: PushTurnPort = { take: Effect.sync(() => answers.shift() ?? 'waiting'), give: Effect.sync(() => void given.push('given')) }
+        const shared = yield* push('100', () => true, 1, turn)
+        const other = yield* push('200')
+        assert.isTrue(Option.isNone(yield* shared.acquire()), 'another host pushed first: it waited for its turn')
+        yield* shared.release()
+        assert.deepStrictEqual(given, ['given'])
+        const lost = yield* shared.acquire()
+        assert.isTrue(Option.isSome(lost) && lost.value.includes('lease'), 'a batch whose lease ended pushes nothing')
+        assert.isTrue(Option.isNone(yield* other.acquire()), 'the refused pusher left the mutex free')
+        yield* other.release()
+        const from = yield* Clock.currentTimeMillis
+        const late = yield* shared.acquire()
+        assert.strictEqual((yield* Clock.currentTimeMillis) - from, 119_500, 'one question each half second for two minutes')
+        assert.isTrue(Option.isSome(late) && late.value.includes('no push turn within 120s'))
       }),
     ),
   )
