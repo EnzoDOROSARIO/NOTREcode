@@ -117,7 +117,7 @@ export const notreuiStatePut = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Write one NOTREui card's state after a person used it (a field, a pick, Change). Runs only from the card a person pressed. `expectedRevision` must be the revision read; otherwise nothing changes and the error carries the current state. Variables whose name the card marks secret (a password field) are never stored.",
+    "Write one NOTREui card's state after a person used it (a field, a pick, Change). Runs only when a person pressed the card. `expectedRevision` must be the revision read; otherwise nothing changes and the error carries the current state. Variables whose name the card marks secret (a password field) are never stored.",
   input: Schema.Struct({
     threadId: ThreadId,
     cardKey: CardKey,
