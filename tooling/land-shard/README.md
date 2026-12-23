@@ -64,7 +64,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    file never completed (the lander turns 75 into `HOST_FAILED`, which requeues instead of refusing). `shards.note` is
    one line the lander prints in its VERDICT: `sharded 3m40s: m1 4w 803f i0s 2m31s; emi 8w 1189f i29s 3m38s;
    ends m1 2m31s emi 3m38s spread 1m07s; queue 2035 files, longest 86s, rounds m1 3 emi 2`.
-   The ends count from one common start, so a host that started late shows it.
+   The ends count from one common start, so a host that started late shows it. It ends with the files whose tests a host
+   skipped (`skipped tests: a.test.ts 5/5 on emi`): green there, but a missing tool or platform proved nothing. A line's own
+   file is named so in `away.note`; the lander runs that file itself in every gate.
 6. **Record.** With `--record`, the static split runs one Vitest per host with `--experimental.recordDependencies`
    (a batched run would have to merge the dependency record and the read traces after every batch); the per-host
    `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, scaled by

@@ -7,12 +7,14 @@ import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan, type StaticPlan } from './shard-plan.ts'
 import { mergeRecordCaches } from './shard-record.ts'
+import { ShardSkips } from './shard-skips.ts'
 
 /**
  * `node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--record]` — the whole `unit` Vitest project
  * of one checkout split across the fleet hosts in parallel and merged into `<out-dir>`:
  *   tests.log      every shard's output, one `=== shard <host>` header each
- *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread
+ *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread, and the
+ *                  files with skipped tests (shard-skips.ts)
  *   rc             0 green, 1 a test failed (every file ran), 75 a file never completed (host failure)
  *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
  *                  77 (--record) ended at SHARD_TOTAL_TIMEOUT: tests.log holds what ran, not-run.txt names the other files
@@ -968,6 +970,10 @@ const program = Effect.gen(function* () {
     let tests = ''
     for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
     yield* writeText(path.join(out, 'tests.log'), tests)
+    const skips = ShardSkips.note({
+      logs: yield* Effect.forEach(finals, log => Effect.map(readText(log), text => ({ host: path.basename(log, '.log'), log: text }))),
+      files: new Set((yield* Effect.forEach(running, h => readText(path.join(queue, `record-${h}.files`)))).flatMap(text => text.split('\n'))),
+    })
     let rc = 0
     for (const log of finals) {
       const host = path.basename(log, '.log').replace(/-retry$/u, '')
@@ -989,7 +995,10 @@ const program = Effect.gen(function* () {
       cut = ` TOTAL LIMIT ${secs(totalTimeout)} reached: ${String(planned.length - notRun.length)} of ${String(planned.length)} files ran;`
       rc = 77
     }
-    const noteLine = `sharded ${secs((yield* nowSeconds) - start)}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}`.replace(/;$/u, '')
+    const noteLine = `sharded ${secs((yield* nowSeconds) - start)}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}${skips}`.replace(
+      /;$/u,
+      '',
+    )
     yield* writeText(path.join(out, 'shards.note'), `${noteLine}\n`)
     if (rc !== 75 && rc !== 77) {
       yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations })
@@ -1020,19 +1029,19 @@ const program = Effect.gen(function* () {
   yield* writeText(path.join(out, 'plan.txt'), `${plan.value.planLine}\n`)
   // Nothing but away files: this host and the ones that would only wait stay out.
   const hosts = plan.value.files.length > 0 ? active : active.filter(h => h === awayHost && awayFiles.length > 0)
-  const awayNote = Effect.suspend(() => {
-    if (awayFiles.length === 0) return Effect.void
+  const awayNote = Effect.fnUntraced(function* (logs: Parameters<typeof ShardSkips.note>[0]['logs']) {
+    if (awayFiles.length === 0) return
     const names = awayFiles.join(', ')
 
-    return writeText(
+    yield* writeText(
       path.join(out, 'away.note'),
       awayWhy === ''
-        ? `host-bound, also ran on ${awayHost ?? ''}: ${names}\n`
+        ? `host-bound, also ran on ${awayHost ?? ''}: ${names}${ShardSkips.note({ logs, files: new Set(awayFiles) })}\n`
         : `host-bound, not run on another host (${awayWhy}): ${names}, left to main-check\n`,
     )
   })
   if (hosts.length === 0) {
-    yield* awayNote
+    yield* awayNote([])
     yield* writeText(path.join(out, 'tests.log'), '')
     yield* writeText(path.join(out, 'shards.note'), 'sharded 0m00s: nothing to run\n')
     yield* writeText(path.join(out, 'rc'), '0\n')
@@ -1103,10 +1112,12 @@ const program = Effect.gen(function* () {
   let tests = ''
   for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
   yield* writeText(path.join(out, 'tests.log'), tests)
-  yield* awayNote
+  const logs = yield* Effect.forEach(finals, log => Effect.map(readText(log), text => ({ host: path.basename(log, '.log'), log: text })))
+  yield* awayNote(logs)
+  const skips = ShardSkips.note({ logs, files: new Set(plan.value.files.map(({ file }) => file)) })
   const rc = left.size > 0 ? 75 : red ? 1 : 0
   const spread = ends.length === 0 ? 0 : Math.max(...ends) - Math.min(...ends)
-  const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${endsNote} spread ${secs(spread)}; ${plan.value.planLine}, rounds${roundsNote}${retried}`
+  const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${endsNote} spread ${secs(spread)}; ${plan.value.planLine}, rounds${roundsNote}${retried}${skips}`
   yield* writeText(path.join(out, 'shards.note'), `${collapseNote(raw)}\n`)
   yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)
   if (rc !== 0) return yield* new ToolExit({ code: rc })

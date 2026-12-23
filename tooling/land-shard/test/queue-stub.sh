@@ -83,7 +83,8 @@ fi
 rm "$FAKE_ROOT/drops-$host" 2>/dev/null && { echo "Killed"; exit 137; }
 red=0
 for f in "${files[@]}"; do
-  if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " FAIL  |unit| $f > it works"; red=$((red + 1)); else echo " ✓ |unit| $f (1 test) 3ms"; fi
+  if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " FAIL  |unit| $f > it works"; red=$((red + 1))
+  elif grep -qxF "$host $f" "$FAKE_ROOT/skips" 2>/dev/null; then echo " ↓ |unit| $f (2 tests | 2 skipped)"; else echo " ✓ |unit| $f (1 test) 3ms"; fi
 done
 echo " Test Files  $red failed | $((${#files[@]} - red)) passed (${#files[@]})"
 [ "$red" = 0 ]
@@ -102,6 +103,10 @@ check "a host ten times slower leaves the long file to the fast one, though it a
 check "a file with tests that skip here runs on the host where they run" 'grep -q "^cachyos .*s.test.ts" "$S/calls"'
 check "the answer log has one section per host that ran" '[ "$(grep -c "^=== shard" "$out/tests.log")" -ge 2 ]'
 check "the note names the queue, the ends and their spread" 'grep -q "queue 7 files, longest 90s, rounds" "$out/shards.note" && grep -q "ends .*spread" "$out/shards.note"'
+
+check "nothing skipped: the note does not mention it" '! grep -q "skipped tests" "$out/shards.note"'
+printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/skips"; out=$S/run1s; run "$out"; : >"$S/skips"
+check "skipped: exit 0, and the note names the file" '[ "$(cat "$out.rc")" = 0 ] && grep -q "; skipped tests: b.test.ts 2/2 on " "$out/shards.note"'
 
 # 2. A red file leaves the run at 1 and its FAIL line is in the merged log.
 printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run2; run "$out"
@@ -145,6 +150,8 @@ check "own file alone: it runs on one other host, not here, and the plain one no
 check "own file alone: the note names the host" 'grep -q "also ran on emi: s.test.ts" "$out/away.note"'
 out=$S/run5b; away "$out" "$S/selected.files"
 check "own file beside a selection: every file once, the own one elsewhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | tr "\n" " ")" = "a.test.ts c.test.ts s.test.ts " ] && ! grep -q "^local .*s.test.ts" "$S/calls"'
+echo "emi s.test.ts" >"$S/skips"; out=$S/run5g; away "$out" "$S/empty.files"; : >"$S/skips"
+check "own file skipped elsewhere: still green, and the note says it was skipped there" '[ "$(cat "$out.rc")" = 0 ] && grep -q "also ran on emi: s.test.ts; skipped tests: s.test.ts 2/2 on emi$" "$out/away.note"'
 echo "emi s.test.ts" >"$S/rules"; out=$S/run5c; away "$out" "$S/empty.files"; : >"$S/rules"
 check "own file red elsewhere: exit 1 and its FAIL line is in the merged log" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| s.test.ts" "$out/tests.log"'
 touch "$S/dies-emi"; out=$S/run5d; away "$out" "$S/selected.files"; rm -f "$S/dies-emi"

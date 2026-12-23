@@ -121,7 +121,7 @@ printf '{"file":"b.test.ts","passed":false,"modules":{"m1.ts":${shared}}}' >node
 printf '{"version":2,"projects":{"unit":{"modules":["m1","m2"],"files":{"a.test.ts":{"at":1,"deps":[0,1]},"b.test.ts":{"at":2,"deps":[1]}},"config":{"at":1,"deps":[0]}}}}' >"${cache}/dependencies.json"
 printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":1000},"b.test.ts":{"duration":2000,"failed":true}}}}}' >"${cache}/results.json"
 printf '{"file":"a.test.ts","read":["data/a.txt"],"listed":["data"],"probed":["data/missing.txt"]}' >node_modules/.vitest/reads/a.test.ts.json
-printf ' Test Files  2 passed (2)\\n      Tests  2 passed (2)\\n'
+printf ' ✓ |unit| a.test.ts (3 tests | 1 skipped) 9ms\\n Test Files  2 passed (2)\\n      Tests  2 passed (2)\\n'
 exit 0
 `,
   )
@@ -195,6 +195,7 @@ describe('shard-unit', () => {
           const { root, read } = yield* recordFixture
           assert.strictEqual((yield* read('rc')).trim(), '0')
           assert.match(yield* read('tests.log'), /^=== shard local\n/u)
+          assert.match(yield* read('shards.note'), /; skipped tests: a\.test\.ts 1\/3 on local$/mu)
           const dependencies = decodeDependencies(yield* read('dependencies.json'))
           assert.deepStrictEqual(dependencies.projects['unit'], {
             modules: ['m1', 'm2'],

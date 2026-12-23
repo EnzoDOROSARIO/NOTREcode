@@ -46,6 +46,7 @@ if (process.env.SHARD_AWAY_FILES && !fs.existsSync("$T/old-shard")) {
   const away = fs.readFileSync(process.env.SHARD_AWAY_FILES, 'utf8').trim()
   fs.writeFileSync("$T/shard-away", away)
   if (away) fs.writeFileSync(out + '/away.note', 'stub ran ' + away)
+  if (fs.existsSync("$T/skip-shard")) fs.appendFileSync(out + '/away.note', '; skipped tests: ' + away + ' 2/2 on stub')
 }
 fs.writeFileSync(out + '/tests.log', files.map(file => ' ✓ ' + file + ' (1 test) 3ms').join('\n') + '\n')
 fs.writeFileSync(out + '/shards.note', 'stub\n')
@@ -194,6 +195,13 @@ check "a sharded gate hands its shards the line's own host-bound file beside the
 touch "$T/hold-floor"; OWN=old.test.ts run guard.test.ts changed.test.ts old.test.ts; rm "$T/hold-floor"
 check "an unsharded gate sends that file alone, beside its floor" '[ "$RC" = 0 ] && [ -e "$T/shard-was-beside" ] && [ "$(cat "$T/shard-away")" = changed.test.ts ] && [ -z "$(tr -d "\n" <"$T/shard-files")" ] && [ "$(ran changed.test.ts)" = 1 ]'
 check "its note says where the file ran, and a rerun may use the fleet folders only now" 'grep -q "stub ran changed.test.ts" "$G/select.note" && [ -f "$G/shards.none" ]'
+# Skipped there, that file has only this host's run as its proof (2026-12-23): it runs here whatever the other host did.
+touch "$T/skip-shard"
+for rest in extra1.test.ts ""; do
+  run guard.test.ts changed.test.ts $rest
+  check "the line's own file wholly skipped on the other host ran here, and the note names the skip (${rest:-unsharded})" '[ "$RC" = 0 ] && [ "$(ran changed.test.ts)" = 1 ] && grep -q "skipped tests: changed.test.ts 2/2 on stub" "$G/select.note"'
+done
+rm "$T/skip-shard"
 touch "$T/red-shard"; run guard.test.ts changed.test.ts
 check "a red there refuses an unsharded gate whose own run is green, and triage reads it" 'red && grep -q "changed.test.ts (1 test)" "$G/tests.log" && [ "$(cat "$G/tests.floor.rc")" = 0 ]'
 run
