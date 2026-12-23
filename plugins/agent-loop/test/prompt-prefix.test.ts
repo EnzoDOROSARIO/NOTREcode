@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { MemoryPrompt } from '../src/memory.ts'
+import { mentionsForMessage } from '../src/mentions.ts'
 import { PromptPrefix } from '../src/prompt-prefix.ts'
 
 const memory = (text: string): MemoryPrompt => ({ text, notes: 1, bytes: text.length, truncated: false })
@@ -90,6 +93,26 @@ describe('prompt prefix migrations', () => {
       assert.deepStrictEqual(
         tables.map(row => row.name),
         ['prompt_mention_snapshots', 'prompt_prefixes'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
+  )
+})
+
+describe('mention snapshots', () => {
+  // Opening a thread of 10,000 messages wrote 18 MB: one commit per message, for blocks that were all empty.
+  it.live('stores a row for the message that mentions something and none for the others', () =>
+    Effect.gen(function* () {
+      yield* PromptPrefix.migrate()
+      const kernel = yield* makeKernel([])
+      const read = (messageId: string, text: string) => mentionsForMessage({ threadId: 't', messageId, text }).pipe(Effect.provideService(Kernel, kernel))
+      assert.strictEqual(yield* read('plain', 'mail me at a@b.c'), '')
+      assert.strictEqual(yield* read('other-kind', 'see @note:x'), '')
+      assert.include(yield* read('mentions', 'read @file:src/main.ts'), '@file:src/main.ts')
+      const sql = yield* SqlClient.SqlClient
+      const rows = yield* sql<{ readonly message_id: string }>`SELECT message_id FROM prompt_mention_snapshots ORDER BY message_id`
+      assert.deepStrictEqual(
+        rows.map(row => row.message_id),
+        ['mentions'],
       )
     }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
   )

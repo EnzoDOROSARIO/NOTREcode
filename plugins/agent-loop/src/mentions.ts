@@ -181,7 +181,7 @@ const mentionsBlock = Effect.fn('mentions block')(function* (input: { readonly t
 })
 
 /**
- * One mention block per stored message, resolved once and reused on every later step: a file edited while the thread
+ * One mention block per stored message that mentions something, resolved once and reused on every later step: a file edited while the thread
  * runs must not move the bytes of the message that mentioned it, or the prefix a provider cached busts. Persisted in
  * `prompt_mention_snapshots` so a serve restart resolves the same bytes as before; the in-process map is an LRU read
  * cache in front of it.
@@ -203,6 +203,8 @@ export const mentionsForMessage = Effect.fn('mentions for message')(function* (i
   readonly messageId: string
   readonly text: string
 }) {
+  // Most messages mention nothing: a row each would be one commit per message the first time a long thread opens.
+  if (!Mentions.parse(input.text).some(isLoopMention)) return ''
   const known = snapshots.get(input.messageId)
   if (known !== undefined) {
     keptSnapshot(input.messageId, known)
