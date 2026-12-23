@@ -164,6 +164,10 @@ describe('the consumer checkout', () => {
 
         const runs = yield* t.push('v2\n')
         assert.deepStrictEqual(yield* self.behind, Option.some({ from, to: runs, drain: false, changed: 'code.ts' }))
+        // Planted fault: fetch again in `moveTo`, and the move fails on an origin that no longer answers.
+        yield* t.fs.rename(t.path.join(t.directory, 'origin.git'), t.path.join(t.directory, 'away.git'))
+        assert.deepStrictEqual(yield* self.moveTo({ from, to: runs }), Option.none())
+        assert.strictEqual(yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD']), runs)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

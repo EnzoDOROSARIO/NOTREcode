@@ -119,9 +119,10 @@ interface ConsumerSettings {
    */
   readonly kind?: 'landq run' | 'notre serve' | undefined
   /**
-   * The consumer's own checkout, read every `every` seconds while work waits. Behind main@origin it moves when both lanes
-   * are idle, and the run ends. A move that drains lets no new batch start until then; any other does so only once it
-   * waited `limit` seconds. None in tests and when turned off.
+   * The consumer's own checkout, read every `every` seconds, also while nothing waits: read only while a line waited, that
+   * line paid for all of it (21 of its 29 s on 2026-12-23). Behind main@origin it moves when both lanes are idle, and the
+   * run ends. A move that drains lets no new batch start until then; any other does so only once it waited `limit`
+   * seconds. None in tests and when turned off.
    */
   readonly selfUpdate: Option.Option<{
     readonly every: number
@@ -495,9 +496,9 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         lanes[n] = undefined
         yield* board.write(n, 'idle\n')
       }
-      if (Option.isSome(input.selfUpdate) && lanes[1] === undefined) {
+      if (Option.isSome(input.selfUpdate) && lanes[1] === undefined && !stopping) {
         const self = input.selfUpdate.value
-        if (Option.isNone(draining) && (yield* seconds) - lastSelfRead >= self.every && (yield* pending) > 0) {
+        if (Option.isNone(draining) && (yield* seconds) - lastSelfRead >= self.every) {
           lastSelfRead = yield* seconds
           const read = Option.filter(yield* self.behind, move => move.to !== skipped)
           const since = Option.match(offered, { onNone: () => lastSelfRead, onSome: open => open.since })

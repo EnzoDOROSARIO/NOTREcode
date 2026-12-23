@@ -826,6 +826,23 @@ describe('the landing consumer', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  // Planted fault: read main only while a line waits, and this consumer never moves (the case times out).
+  it.live('moves its checkout and hands over while nothing waits, so the next line does not pay for it', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      const consumer = yield* t.consumer(
+        {},
+        2,
+        false,
+        Option.some({ behind: Effect.succeed(Option.some(behindMain)), moveTo: () => Effect.succeed(Option.none()) }),
+      )
+      yield* consumer.run()
+      assert.deepStrictEqual(yield* consumer.handover, Option.some(behindMain))
+      assert.deepStrictEqual(yield* t.ledger.rows, [])
+      assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('keeps landing on its checkout when the move fails, and drains for that main sha only once', () =>
     Effect.gen(function* () {
       const t = yield* fixture

@@ -45,6 +45,8 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
   })
 
   let running = yield* head
+  // The last main that changed nothing this process runs: read each minute, it is fetched and compared once.
+  let unrelated = ''
   let runs: Option.Option<{ readonly at: string; readonly paths: ReadonlyArray<string> }> = Option.none()
   /**
    * What the consumer runs, as the checkout's `tooling/land-queue/consumer-runs.ts` lists it; none when it cannot say. A
@@ -103,9 +105,11 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
     if (running === '') running = yield* head
     const remote = yield* git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main'])
     const to = remote.ok ? (lastLine(remote.output).split('\t')[0] ?? '') : ''
-    if (running === '' || to === '' || running === to) return Option.none<CheckoutMove>()
+    if (running === '' || to === '' || running === to || unrelated === to) return Option.none<CheckoutMove>()
+    const move = yield* runsChanged(running, to)
+    if (Option.isNone(move)) unrelated = to
 
-    return yield* runsChanged(running, to)
+    return move
   })
 
   /**
@@ -114,8 +118,12 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
    */
   const moveTo = Effect.fnUntraced(function* (move: Pick<CheckoutMove, 'from' | 'to'>) {
     const viaJj = yield* isJj
-    const fetched = yield* ToCompletion.run(viaJj ? jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : git(['fetch', '-q', 'origin', 'main']))
-    if (!fetched.ok) return Option.some(`fetch failed: ${lastLine(fetched.output)}`)
+    // `behind` just fetched main with git. jj may not know that commit yet, and then it fetches by its own way.
+    const known = viaJj ? yield* jj(['log', '--no-graph', '-r', move.to, '-T', 'commit_id']) : yield* git(['cat-file', '-e', `${move.to}^{commit}`])
+    if (!known.ok) {
+      const fetched = yield* ToCompletion.run(viaJj ? jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : git(['fetch', '-q', 'origin', 'main']))
+      if (!fetched.ok) return Option.some(`fetch failed: ${lastLine(fetched.output)}`)
+    }
     const here = yield* head
     if (!(yield* git(['merge-base', '--is-ancestor', here, move.to])).ok) return Option.some(`${here.slice(0, 12)} is not on main: left as it is`)
     const clean = viaJj
