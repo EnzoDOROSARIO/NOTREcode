@@ -542,6 +542,20 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       : Effect.asVoid(insert)
   }
 
+  /**
+   * The full-text table indexes words, not entry ids: asked for one entry it reads the text of every message ever sent,
+   * and a rename did that while holding the write lock. The old title's own words find its row instead. A title with no
+   * word in it, or a row that no longer says what the thread said, is still found by reading the table.
+   */
+  const renameSearchRow = (input: { readonly entry: string; readonly from: string; readonly to: string }) =>
+    Effect.gen(function* () {
+      const [row] = yield* sql<{ readonly rowid: number }>`SELECT rowid FROM threads_search_fts
+        WHERE threads_search_fts MATCH ${ThreadSearch.ftsPhrase(input.from)} AND entry_id = ${input.entry} LIMIT 1`
+      yield* row === undefined
+        ? sql`UPDATE threads_search_fts SET text = ${input.to} WHERE entry_id = ${input.entry}`
+        : sql`UPDATE threads_search_fts SET text = ${input.to} WHERE rowid = ${row.rowid}`
+    })
+
   const indexEntries = (entries: ReadonlyArray<SearchEntry>) => Effect.forEach(entries, entry => indexEntry(entry), { discard: true, concurrency: 1 })
 
   const entriesOfMessage = (message: NewMessage): ReadonlyArray<SearchEntry> => {
@@ -870,7 +884,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         )
         const entry = titleEntryId(input.thread)
         yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${entry}`
-        if (options.fullTextSearch) yield* sql`UPDATE threads_search_fts SET text = ${input.title} WHERE entry_id = ${entry}`
+        if (options.fullTextSearch) yield* renameSearchRow({ entry, from: current.title, to: input.title })
 
         return renamed
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),

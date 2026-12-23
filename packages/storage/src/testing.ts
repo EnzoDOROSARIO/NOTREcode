@@ -1,4 +1,4 @@
-import { Effect, Exit, Schema, type Scope } from 'effect'
+import { Effect, Exit, Schema, type Scope, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { migrate, type Migration, transaction } from './index.ts'
 
@@ -176,3 +176,46 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
       }),
   },
 ]
+
+/** One statement a piece of work sent, and the steps SQLite's planner chose for it. */
+export interface StatementPlan {
+  readonly statement: string
+  readonly steps: ReadonlyArray<string>
+}
+
+/**
+ * Runs `work` and returns the plan of every statement it sent that `about` keeps, in order. A test states which index a
+ * hot query reads by, on the SQL the product really sent: a query that falls back to reading a whole table then fails
+ * the test the day it is written, however small the test's table is. The SQL client names each statement on its span, so
+ * nothing in the product knows it is being watched.
+ */
+export const statementPlans = Effect.fn('test statementPlans')(function* <A, E, R>(
+  sql: SqlClient.SqlClient,
+  work: Effect.Effect<A, E, R>,
+  about: (statement: string) => boolean,
+) {
+  const statements: Array<string> = []
+  const recording = Tracer.make({
+    span: options => {
+      const span = new Tracer.NativeSpan(options)
+      const attribute = span.attribute.bind(span)
+      span.attribute = (key, value) => {
+        if (key === 'db.query.text' && typeof value === 'string' && about(value)) statements.push(value)
+        attribute(key, value)
+      }
+      return span
+    },
+  })
+  yield* Effect.provideService(work, Tracer.Tracer, recording)
+
+  return yield* Effect.forEach(statements, statement =>
+    Effect.map(
+      // The plan never depends on the bound values here, only on how many there are.
+      sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement}`,
+        Array.from({ length: statement.split('?').length - 1 }, () => 'x'),
+      ),
+      (plan): StatementPlan => ({ statement, steps: plan.map(step => step.detail) }),
+    ),
+  )
+})

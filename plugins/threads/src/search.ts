@@ -154,7 +154,12 @@ export class ThreadSearch {
   static ftsMatchExpression(terms: ReadonlyArray<string>): string | undefined {
     const words = [...new Set(terms.flatMap(term => [term, ...wordsOf(term)]))].slice(0, maxQueryWords)
     if (words.length === 0) return undefined
-    return words.map(word => `"${word.replaceAll('"', '""')}"*`).join(' OR ')
+    return words.map(word => `${ThreadSearch.ftsPhrase(word)}*`).join(' OR ')
+  }
+
+  /** Text as one FTS5 phrase: its words in that order, whatever quotes or operators it holds. Without a word it matches nothing. */
+  static ftsPhrase(text: string): string {
+    return `"${text.replaceAll('"', '""')}"`
   }
 
   static likePattern(term: string): string {
