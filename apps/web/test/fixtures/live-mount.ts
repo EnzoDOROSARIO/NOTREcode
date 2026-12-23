@@ -24,7 +24,7 @@ export const mountPage: LiveApp<never>['mount'] = async ({ container, server, to
   const scope = Effect.runSync(Scope.make())
   const kernel = kernelClientLayer({ url: server.wsUrl, token }).pipe(Layer.provide(sockets), Layer.orDie)
   // The address is loaded once the page is drawn; its connection and its panels follow, as after a browser's `load`.
-  PageMount.open({ container, kernel, connected: Effect.void }).pipe(
+  PageMount.open({ container, address: { search: globalThis.location.search, hash: globalThis.location.hash }, kernel, connected: Effect.void }).pipe(
     Scope.provide(scope),
     Effect.exit,
     Effect.flatMap(exit =>

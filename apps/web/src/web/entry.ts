@@ -108,13 +108,15 @@ const servedConnection = () => {
   return Effect.runPromise(signIn.enter({ container, mountShell: mountServedShell }))
 }
 
+const pageAddress = () => ({ search: globalThis.location.search, hash: globalThis.location.hash })
+
 /** The page on its connection, for the page's lifetime: a connected route's page when one takes it (`?setup`), else the shell. */
 const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) =>
-  void Effect.runFork(PageMount.open({ container, kernel, connected }).pipe(Effect.andThen(Effect.never), Effect.scoped))
+  void Effect.runFork(PageMount.open({ container, address: pageAddress(), kernel, connected }).pipe(Effect.andThen(Effect.never), Effect.scoped))
 
 const start = async () => {
   if (served) return servedConnection()
-  const address = { search: globalThis.location.search, hash: globalThis.location.hash }
+  const address = pageAddress()
   for (const route of detachedRoutes) if (await Effect.runPromise(route.open({ container, address }))) return
   const relay = connection() === 'relay' ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)

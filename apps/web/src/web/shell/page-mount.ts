@@ -15,6 +15,8 @@ import { makeShellRoot } from './root.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 
+type PageAddress = Parameters<Extract<PageRoute, { readonly _tag: 'Connected' }>['open']>[0]['address']
+
 type PageResources = Layer.Layer<KernelClient | PageThemeHost>
 
 /**
@@ -45,6 +47,8 @@ export class PageMount {
    */
   static readonly open = (options: {
     readonly container: HTMLElement
+    /** The page's address when it mounts, for the plugin page it may name; only the caller reads the address bar. */
+    readonly address: PageAddress
     readonly kernel: Layer.Layer<KernelClient>
     readonly connected: Effect.Effect<void, never, KernelClient>
   }): Effect.Effect<void, never, Scope.Scope> =>
@@ -56,16 +60,19 @@ export class PageMount {
       views.providePageViews()
       // The Settings part loads beside the connection, so it adds no round trip before connecting; only the mount waits.
       const settingsPart = yield* Effect.forkChild(views.SettingsPartLoad.effect(), { startImmediately: true })
-      if (yield* PageMount.#taken({ container: options.container, resources })) return
+      if (yield* PageMount.#taken({ container: options.container, address: options.address, resources })) return
       yield* Fiber.join(settingsPart)
       yield* PageMount.#shell({ ...options, resources })
     })
 
   /** The first connected route that takes the page, on its connection and the host's services; none leaves it to the shell. */
-  static readonly #taken = Effect.fn('page route open')(function* (options: { readonly container: HTMLElement; readonly resources: PageResources }) {
-    const address = { search: globalThis.location.search, hash: globalThis.location.hash }
+  static readonly #taken = Effect.fn('page route open')(function* (options: {
+    readonly container: HTMLElement
+    readonly address: PageAddress
+    readonly resources: PageResources
+  }) {
     const resources = Layer.provideMerge(contributed, options.resources)
-    for (const route of connectedRoutes) if (yield* route.open({ container: options.container, address, resources })) return true
+    for (const route of connectedRoutes) if (yield* route.open({ container: options.container, address: options.address, resources })) return true
 
     return false
   })
