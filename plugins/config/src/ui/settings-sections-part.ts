@@ -52,7 +52,7 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
  * The section's `Open …` row: the view it names opens as a tab where the settings are (the dialog's or the panel's group),
  * which the layout splits when a tab already holds that place, so the settings stay in view beside it. A phone has no room
  * beside the settings: it shows one panel at a time, so there the row is offered disabled rather than opening a view over
- * the settings with no way back to them.
+ * the settings with no way back to them. The Settings dialog covers the panels, so the shell closes it for the view.
  */
 const OpenPanel = Command.make(
   'OpenSettingsSectionView',
@@ -533,7 +533,10 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           .attr('disabled', disabled ? 'true' : undefined)
           .attr('aria-disabled', String(disabled))
           .class(styles.openLink)
-          .attr('aria-label', disabled ? `${link.label} beside the settings, on a wider screen` : `${link.label} beside the settings`),
+          .attr(
+            'aria-label',
+            disabled ? `${link.label} beside the settings, on a wider screen` : inputs.panel === '' ? link.label : `${link.label} beside the settings`,
+          ),
         {
           as: 'button',
           disabled,

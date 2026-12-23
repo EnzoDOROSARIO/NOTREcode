@@ -253,6 +253,11 @@ const StepHistory = Command.make('StepHistory', { args: { delta: Schema.Number }
 const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
+/**
+ * Whether a Settings row's message puts a panel in front of the person. One opened in the background, or kept in the
+ * sidebar from the row's menu, leaves them in Settings.
+ */
+const showsPanel = (message: LayoutMessage): boolean => message._tag === 'OpenedPanel' && message.background !== true && message.to?._tag !== 'Dock'
 /** Which of the settings part's commands go back to it rather than into the layout as a panel move. */
 const isSettingsSectionsMessage: (message: unknown) => message is SettingsSectionsMessage = Schema.is(SettingsSectionsMessage)
 /** A rail view's name as its tab says it: the thread's title, the panel's own, else its kind's. */
@@ -1079,10 +1084,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     // The More sheet's own rows close it themselves (`PickedSheetRow`): a panel the page opens at boot (a rail offer,
     // the landing) is no reason to put away a sheet the person just opened.
     const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
-    // A Settings row dragged out of the dialog: the modal backdrop takes the presses a drop target needs, so the
-    // dialog closes once the press becomes a drag and the layout's own drop zones show through.
-    const draggedFromSettings =
-      next.model.gesture.value === 'dragging' && next.model.gesture.context.source?.kind === shellKinds.settingsSection && model.settings.isOpen
+    // A Settings row dragged out of the dialog (a section, or the panel a row like Usage opens): the modal backdrop takes
+    // the presses a drop target needs, so the dialog closes once the press becomes a drag and the layout's own drop
+    // zones show through.
+    const draggedFromSettings = next.model.gesture.value === 'dragging' && next.model.gesture.context.source !== null && model.settings.isOpen
     const base = draggedFromSettings ? closeSettings(model) : model
     const offerSaved = model.railOfferSave !== null && next.model.saved >= model.railOfferSave
     // A thread tab opened while its thread is pinned (the list's facts) takes the pin too: one pin concept.
@@ -1618,6 +1623,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const next = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
         return { ...next, model: { ...next.model, sidebarOpen: false } }
       },
+      PickedSettingsRow: (message): ShellStep => {
+        const next = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
+        // Settings as a tab stays where it is: the panel opens beside it.
+        return showsPanel(message.message) && model.settings.isOpen ? { ...next, model: closeSettings(next.model) } : next
+      },
       GotPanelsMessage: (message): ShellStep => {
         // The answer is a different arrangement from the one this page painted: another device wrote the layout since this
         // browser kept its copy, so that arrangement is what the page draws, and the one save this page issued before the
@@ -1692,7 +1702,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { ...model, settingsSections: next.model, settingsTab: next.selected ?? model.settingsTab },
           // Its commands are the layout's own (a section's `Open …` row) or messages back to the part.
           lifted(next.commands, inner =>
-            isSettingsSectionsMessage(inner) ? ShellMessage.GotSettingsSectionsMessage({ message: inner }) : ShellMessage.GotPanelsMessage({ message: inner }),
+            isSettingsSectionsMessage(inner) ? ShellMessage.GotSettingsSectionsMessage({ message: inner }) : ShellMessage.PickedSettingsRow({ message: inner }),
           ),
         )
       },

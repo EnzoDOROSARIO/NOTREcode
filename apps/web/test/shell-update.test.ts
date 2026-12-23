@@ -323,6 +323,53 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
     }).pipe(Effect.scoped),
   )
 
+  it.effect('a Settings row that shows a panel closes the dialog over it, and one that shows none leaves it open', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const placed = yield* page.step(yield* page.withThreadA, ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' }))
+      const opened = yield* page.step(placed, ShellMessage.OpenedSettings())
+      const dialog: ShellModel = { ...opened, settings: { ...opened.settings, isOpen: true } }
+
+      // Usage in the section list, as Traces, Agents and Secrets: the row is a link to the plugin's panel.
+      const usage = yield* page.step(dialog, ShellMessage.PickedSettingsRow({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      assert.strictEqual(shownPanel(usage)?.kind, 'usage')
+      assert.isFalse(usage.settings.isOpen, 'the panel is in reach')
+
+      // The `Open …` row a section ends with.
+      const view = (background: boolean) =>
+        page.step(
+          dialog,
+          ShellMessage.GotSettingsSectionsMessage({
+            message: SettingsSectionsMessage.OpenedView({ kind: 'traces', params: {}, section: 'plugin:tracing', ...(background ? { background } : {}) }),
+          }),
+        )
+      const traces = yield* view(false)
+      assert.strictEqual(shownPanel(traces)?.kind, 'traces')
+      assert.isFalse(traces.settings.isOpen, 'the view is in reach')
+
+      assert.isTrue((yield* view(true)).settings.isOpen, 'a view opened in the background leaves the person in Settings')
+      const kept = yield* page.step(
+        dialog,
+        ShellMessage.PickedSettingsRow({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }) }),
+      )
+      assert.isTrue(kept.settings.isOpen, 'keeping a page in the sidebar leaves the person in Settings')
+      const byAgent = yield* page.step(dialog, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      assert.isTrue(byAgent.settings.isOpen, 'a panel something else opened does not take Settings away')
+
+      // Dragged out instead of pressed: the drop zones are under the dialog too. Only a wide page has them.
+      const wide = yield* page.step(dialog, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) }))
+      const source = { kind: 'usage', params: {}, title: 'Usage' }
+      const pressed = yield* page.step(wide, ShellMessage.PickedSettingsRow({ message: LayoutMessage.PressedSource({ source, x: 40, y: 200 }) }))
+      assert.isTrue(pressed.settings.isOpen, 'a press alone closes nothing')
+      const dragged = yield* page.step(
+        pressed,
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.PointerMoved({ x: 900, y: 300, target: null, extent: 0, width: 1000, height: 800 }) }),
+      )
+      assert.isFalse(dragged.settings.isOpen, 'the drop zones are in reach')
+    }).pipe(Effect.scoped),
+  )
+
   it('a boot address naming a Settings section opens it where web.settingsOpensIn says, once that is read', () => {
     const names = (commands: ReadonlyArray<{ readonly name: string }>) => commands.map(command => command.name)
     const booted = shell.init('settings=usage')

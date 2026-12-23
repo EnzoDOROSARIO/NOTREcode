@@ -564,6 +564,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotPanelsMessage: { message: LayoutMessage },
   /** A row of the phone's More sheet (`part: 'phone-more'`): the layout's message, then the sheet makes way for what it showed. */
   PickedSheetRow: { message: LayoutMessage },
+  /** A row of Settings that shows a panel: the layout's message, then the dialog makes way for that panel. */
+  PickedSettingsRow: { message: LayoutMessage },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */
   RanTabMenu: { panel: Schema.String, command: PaletteCommand },
   ToggledTabSubmenu: { submenu: Schema.String },

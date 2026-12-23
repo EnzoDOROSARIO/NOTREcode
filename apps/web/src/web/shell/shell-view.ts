@@ -541,7 +541,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       rail: SettingsGroups.rail(model.panels.layout),
       wrap: message => ShellMessage.GotSettingsSectionsMessage({ message }),
       run: command => ShellMessage.PressedCommand({ command }),
-      layout: message => toPanels(message),
+      layout: message => ShellMessage.PickedSettingsRow({ message }),
       pluginTitle: plugin => model.settingsIndex.plugins.find(each => each.id === plugin)?.title,
     })
 
