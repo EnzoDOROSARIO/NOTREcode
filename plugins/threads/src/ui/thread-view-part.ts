@@ -48,6 +48,8 @@ import {
   AuthorName,
   CallGroups,
   type Item,
+  type PostedRows,
+  postedRows,
   SteerStatus,
   type TimelineInput,
   timelineItems,
@@ -2391,6 +2393,58 @@ const itemsOf = (model: ThreadViewModel) => (model.scrub !== null && model.scrub
 const replayItemsOf = (model: ThreadViewModel, scrub: ThreadReplayState) =>
   liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), ownSend: null, live: idleStep, unposted: [], toolStatus: {}, busy: false, steers: {} })
 
+/** A value kept for the exact inputs it was built from, compared by identity. */
+interface Kept<A> {
+  readonly inputs: ReadonlyArray<unknown>
+  readonly value: A
+}
+
+/**
+ * The value `build` gave for these messages and `inputs` last time, or a new one. Keyed by the message list, so two threads
+ * drawn side by side each keep theirs, and a list nobody holds any more takes its value with it.
+ */
+const keptFor = <A>(
+  kept: WeakMap<ReadonlyArray<ThreadMessage>, Kept<A>>,
+  messages: ReadonlyArray<ThreadMessage>,
+  inputs: ReadonlyArray<unknown>,
+  build: () => A,
+): A => {
+  const known = kept.get(messages)
+  if (known !== undefined && known.inputs.length === inputs.length && inputs.every((input, index) => input === known.inputs[index])) return known.value
+  const value = build()
+  kept.set(messages, { inputs, value })
+  return value
+}
+
+const keptPosted = new WeakMap<ReadonlyArray<ThreadMessage>, Kept<PostedRows>>()
+
+/** The rows the messages draw, kept while a step streams: a word that arrives reads no posted message again. */
+const postedOf = (model: ThreadViewModel, input: TimelineInput): PostedRows =>
+  keptFor(
+    keptPosted,
+    input.messages,
+    [
+      input.live.runId,
+      input.runId,
+      input.toolStatus,
+      input.me,
+      input.defaultAuthor,
+      input.busy,
+      input.steers,
+      input.expanded,
+      input.seenThrough,
+      model.threadId,
+      model.ownSend,
+      // `input.names` is built from these two on each call.
+      model.names,
+      model.pictures,
+      // The slots a plugin fills (`partViews`, `partGroups`).
+      pageRegistry.of(),
+      pageRegistry.of().version(),
+    ],
+    () => postedRows(input),
+  )
+
 const liveItemsOf = (model: ThreadViewModel) => {
   const input: TimelineInput = {
     messages: model.messages,
@@ -2420,7 +2474,8 @@ const liveItemsOf = (model: ThreadViewModel) => {
   // A message this page sent shows at once, marked as sending, instead of a bare "Working": a new thread waits seconds
   // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
   // own status.
-  return timelineItems(model.ownSend === null ? input : { ...input, sending: { ...model.ownSend, ...underPeerKey(model) } })
+  const whole: TimelineInput = model.ownSend === null ? input : { ...input, sending: { ...model.ownSend, ...underPeerKey(model) } }
+  return timelineItems(whole, postedOf(model, whole))
 }
 
 /** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
@@ -4379,14 +4434,8 @@ export const openThread = (
  */
 const seenThrough = (model: ThreadViewModel): number => (model.seen.thread === model.threadId && model.seen.line !== 'follow' ? model.seen.seq : 0)
 
-/** The rows one draw computed, and the Model fields they came from. */
-interface RowsMemo {
-  readonly inputs: ReadonlyArray<unknown>
-  readonly items: ReadonlyArray<Item>
-}
-
-/** The rows `itemsOf` drew for the last draw's inputs: a keystroke in the composer redraws the view, not the rows. */
-let lastRows: RowsMemo = { inputs: [], items: [] }
+/** The rows `itemsOf` drew for a thread's last inputs: a keystroke in the composer redraws the view, not the rows. */
+const keptRows = new WeakMap<ReadonlyArray<ThreadMessage>, Kept<ReadonlyArray<Item>>>()
 
 const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   // The registry's version: a plugin's card registered after the rows were drawn pins its tool out of the fold.
@@ -4407,11 +4456,14 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.pictures,
     model.expanded,
     seenThrough(model),
+    // Kept per thread now, so each of these redraws the rows itself instead of waiting for another thread's draw.
+    model.threadAgent,
+    model.foldsOpen,
+    MirroredWorks.workingSince(model),
+    pageRegistry.of(),
     pageRegistry.of().version(),
   ]
-  if (inputs.length === lastRows.inputs.length && inputs.every((input, index) => input === lastRows.inputs[index])) return lastRows.items
-  lastRows = { inputs, items: itemsOf(model) }
-  return lastRows.items
+  return keptFor(keptRows, model.messages, inputs, () => itemsOf(model))
 }
 
 /**

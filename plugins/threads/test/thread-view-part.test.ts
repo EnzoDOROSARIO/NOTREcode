@@ -1258,6 +1258,100 @@ describe('the new-thread page connects a computer in the background', () => {
   })
 })
 
+describe('timeline rows while a step streams', () => {
+  /** `count` stamped answers whose parts count their reads: what a draw costs, without a clock. */
+  const counted = (count: number, run: string) => {
+    const reads = { parts: 0 }
+    const messages = Array.from({ length: count }, (_, index): ThreadMessage => {
+      const plain: ThreadMessage = {
+        ...message(index + 1),
+        id: `${run}-${String(index + 1)}`,
+        author: { id: 'agent:default', kind: 'agent', installation: null },
+        parts: [
+          { _tag: 'Text', text: `${run} ${String(index + 1)}` },
+          { _tag: 'Extension', kind: 'agent.step', data: { runId: run, step: index + 1, promptThrough: 0 } },
+        ],
+      }
+      return Object.defineProperty({ ...plain }, 'parts', {
+        enumerable: true,
+        get: () => {
+          reads.parts++
+          return plain.parts
+        },
+      })
+    })
+    return { reads, messages }
+  }
+  const streaming = (model: ThreadViewModel, run: string, text: string): ThreadViewModel => ({
+    ...model,
+    busy: true,
+    live: { runId: run, step: 99, text, reasoning: '', calls: [] },
+  })
+  const texts = (model: ThreadViewModel) => Recording.timeline(model).items.flatMap(item => (item._tag === 'Prose' ? [item.text] : []))
+
+  it('a streamed word reads no posted message again, and is drawn after them', () => {
+    const { reads, messages } = counted(50, 'run-1')
+    const model = { ...threadViewInitial('t1', 'Long'), messages }
+    assert.strictEqual(texts(streaming(model, 'run-1', 'Hel')).at(-1), 'Hel')
+    reads.parts = 0
+    const next = texts(streaming(model, 'run-1', 'Hello'))
+    assert.strictEqual(reads.parts, 0, 'the posted half is kept')
+    assert.strictEqual(next.at(-1), 'Hello')
+    assert.strictEqual(next.length, 51, 'the word before it left no row behind')
+  })
+
+  it('the step gives way to its message once that lands, and a tool that settles redraws its row', () => {
+    const { messages } = counted(3, 'run-2')
+    const model = { ...threadViewInitial('t1', 'Long'), messages }
+    assert.deepStrictEqual(texts({ ...streaming(model, 'run-2', 'twice'), live: { runId: 'run-2', step: 3, text: 'twice', reasoning: '', calls: [] } }), [
+      'run-2 1',
+      'run-2 2',
+      'run-2 3',
+    ])
+    const called: ThreadMessage = {
+      ...message(4),
+      author: { id: 'agent:default', kind: 'agent', installation: null },
+      parts: [{ _tag: 'ToolCall', callId: 'c1', tool: 'fs.read', input: {} }],
+    }
+    const calls = [...messages, called]
+    const statuses = (toolStatus: ThreadViewModel['toolStatus']) =>
+      Recording.timeline({ ...model, messages: calls, busy: true, toolStatus }).items.flatMap(item =>
+        item._tag === 'Tool' ? [item.status] : item._tag === 'Calls' ? item.calls.map(call => call.status) : [],
+      )
+    assert.deepStrictEqual([statuses({ c1: 'running' }), statuses({ c1: 'done' })], [['running'], ['done']])
+  })
+
+  it('two threads side by side each keep their rows', () => {
+    const left = counted(20, 'left')
+    const right = counted(20, 'right')
+    const one = { ...threadViewInitial('t1', 'Left'), messages: left.messages }
+    const two = { ...threadViewInitial('t2', 'Right'), messages: right.messages }
+    const drawn = Recording.timeline(one).items
+    Recording.timeline(two)
+    left.reads.parts = 0
+    assert.strictEqual(Recording.timeline(one).items, drawn, 'the other thread drew in between')
+    assert.strictEqual(left.reads.parts, 0)
+  })
+
+  it('opening finished work by default redraws a thread already drawn', () => {
+    const step = (seq: number, parts: ThreadMessage['parts']): ThreadMessage => ({
+      ...message(seq),
+      author: { id: 'agent:default', kind: 'agent', installation: null },
+      parts: [...parts, { _tag: 'Extension', kind: 'agent.step', data: { runId: 'run-3', step: seq, promptThrough: 0 } }],
+    })
+    const messages = [
+      step(1, [
+        { _tag: 'ToolCall', callId: 'c1', tool: 'fs.read', input: {} },
+        { _tag: 'ToolResult', callId: 'c1', output: 'ok', isError: false },
+      ]),
+      step(2, [{ _tag: 'Text', text: 'Done.' }]),
+    ]
+    const model = { ...threadViewInitial('t1', 'Folds'), messages, foldsOpen: false }
+    const open = (foldsOpen: boolean) => Recording.timeline({ ...model, foldsOpen }).items.flatMap(item => (item._tag === 'Fold' ? [item.open] : []))
+    assert.deepStrictEqual([open(false), open(true)], [[false], [true]])
+  })
+})
+
 describe('timeline scroll range', () => {
   it('counts the messages above the drawn window, and reserves nothing for a thread that fits its first page', () => {
     const short = { ...threadViewInitial('t1', 'Short'), messages: [message(1), message(2)], shown: timelinePage, earlier: null }

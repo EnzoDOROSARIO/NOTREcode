@@ -382,9 +382,20 @@ const anchorOf = (message: ThreadMessage): MessageAnchor | undefined => {
 const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Number })
 const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
-const stampOf = (message: ThreadMessage) => {
+const readStamp = (message: ThreadMessage) => {
   for (const part of message.parts) if (part._tag === 'Extension' && part.kind === stepKind) return Option.getOrUndefined(decodeStamp(part.data))
   return undefined
+}
+
+/** A message never changes in place (a new copy is a new object), so its stamp is decoded once however often it is drawn. */
+const stamps = new WeakMap<ThreadMessage, { readonly stamp: ReturnType<typeof readStamp> }>()
+
+const stampOf = (message: ThreadMessage) => {
+  const known = stamps.get(message)
+  if (known !== undefined) return known.stamp
+  const stamp = readStamp(message)
+  stamps.set(message, { stamp })
+  return stamp
 }
 
 /**
@@ -395,12 +406,8 @@ const stampOf = (message: ThreadMessage) => {
 const toolKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string, fallback: string): string =>
   stamp === undefined ? fallback : `tool:${stamp.runId}:${stamp.step}:${callId}`
 
-/** Whether the live step's durable message has arrived, so the streamed preview gives way to it. */
-const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boolean =>
-  messages.some(message => {
-    const stamp = stampOf(message)
-    return stamp !== undefined && stamp.runId === live.runId && stamp.step === live.step
-  })
+/** One step of one run, as the set of posted steps holds it: a live step found there gives way to its durable message. */
+const stepKey = (step: { readonly runId: string; readonly step: number }): string => `${step.runId}:${String(step.step)}`
 
 const nameOf = (id: string, names: ReadonlyMap<string, AuthorName> | undefined): string => names?.get(id)?.name ?? id.replace(/^agent:/, '')
 
@@ -451,11 +458,18 @@ const withWaits = (items: ReadonlyArray<Item>, inFlight: SteerWait | undefined):
   inFlight === undefined ? items : items.map(item => (item._tag === 'User' && item.steer?.state === 'queued' ? { ...item, wait: inFlight } : item))
 
 /**
- * The thread as rows to draw: user bubbles, assistant prose, one row per tool call with its result folded in, and the
- * running step's streamed text and calls until its message is posted. Seq numbers, step stamps and ids stay out, except
- * in a row's key, which names the call's step so live and posted rows are one row (`toolKey`).
+ * What the posted half reads: every input but the ones a streamed word moves, so a caller can keep the half while a step
+ * streams. Of the live step it reads the run alone.
  */
-export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
+export type PostedInput = Omit<TimelineInput, 'live' | 'unposted' | 'subagentSince' | 'waiting' | 'pinned' | 'foldsOpen'> & {
+  readonly live: Pick<LiveStep, 'runId'>
+}
+
+/** The rows the thread's own messages draw, and what the live step and the folds continue from. */
+export type PostedRows = ReturnType<typeof postedRows>
+
+/** The posted half of a timeline: it reads every message, and nothing of the running step but its run. */
+export const postedRows = (input: PostedInput) => {
   const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
   const stepResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
   // A CLI turn posts one message per line of its CLI, so a call's answer lands in a later step of the same run (QA rerun
@@ -478,8 +492,10 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     stepResults.get(key) ?? (runId === '' ? undefined : (runResults.get(`${runId}:${callId}`) ?? repeatedResults.get(callId)))
   // A stopped run's last call that answered with an error was killed by the stop (Claude Code reports it as a failure).
   const lastCallOfRun = new Map<string, string>()
+  const steps = new Set<string>()
   for (const message of input.messages) {
     const stamp = stampOf(message)
+    if (stamp !== undefined) steps.add(stepKey(stamp))
     const called = new Set(message.parts.flatMap(part => (part._tag === 'ToolCall' ? [part.callId] : [])))
     for (const part of message.parts) {
       if (part._tag === 'ToolResult') {
@@ -683,6 +699,20 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       }),
     input.partGroups,
   )
+  return { rows: shown, steps, drawn, runOfItem, runSpan, running, expanded, callKey, resultOf, statusOf, sentKey, echoed, previousAt }
+}
+
+/**
+ * The thread as rows to draw: user bubbles, assistant prose, one row per tool call with its result folded in, and the
+ * running step's streamed text and calls until its message is posted. Seq numbers, step stamps and ids stay out, except
+ * in a row's key, which names the call's step so live and posted rows are one row (`toolKey`). `posted` is the half the
+ * messages draw, from a caller that kept it for these same inputs.
+ */
+export const timelineItems = (input: TimelineInput, posted: PostedRows = postedRows(input)): ReadonlyArray<Item> => {
+  const { drawn, runOfItem, runSpan, running, expanded, callKey, resultOf, statusOf, sentKey, echoed, previousAt } = posted
+  const sending = input.sending
+  // A copy: the kept half stays as it was for the next streamed word.
+  const shown: Array<Item> = [...posted.rows]
   const pending = sending !== undefined && !echoed
   // Above the streamed steps: this page's last send started the turn they are of.
   if (pending) {
@@ -705,7 +735,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     })
   }
   for (const step of [...(input.unposted ?? []), input.live]) {
-    if (step.runId === '' || livePosted(input.messages, step)) continue
+    if (step.runId === '' || posted.steps.has(stepKey(step))) continue
     if (step.text !== '')
       shown.push({
         _tag: 'Prose',
@@ -849,13 +879,11 @@ const quietMs = 30 * 60 * 1000
 const needsDivider = (before: number, at: number): boolean =>
   before === 0 || at - before > quietMs || new Date(before).toDateString() !== new Date(at).toDateString()
 
-/** The newest non-empty line of a reasoning stream: what DSH's shimmer preview shows. */
-const lastLine = (text: string): string =>
-  text
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line !== '')
-    .at(-1) ?? ''
+/** The newest non-empty line of a reasoning stream, read from its end: what DSH's shimmer preview shows. */
+const lastLine = (text: string): string => {
+  const said = text.trimEnd()
+  return said.slice(said.lastIndexOf('\n') + 1).trim()
+}
 
 /**
  * Folds each finished run's settled tool rows under one `Fold` row placed where the first of them was: the answer stays
@@ -1019,6 +1047,9 @@ const toolImagesOf = (output: Json, depth = 0): ReadonlyArray<ToolImage> => {
 /** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
 const codexSpelling = 'notrecode/'
 
+/** The conversation of each list of rows still held (`TimelineRead.conversation`). */
+const conversations = new WeakMap<ReadonlyArray<Item>, ReadonlyArray<Item>>()
+
 export class TimelineRead {
   /** The kernel's name of a tool Codex calls through NOTREcode's MCP server (`notrecode/agents.send`): its view and card are under that name. */
   static readonly kernelTool = (tool: string): string => (tool.startsWith(codexSpelling) ? tool.slice(codexSpelling.length) : tool)
@@ -1042,9 +1073,12 @@ export class TimelineRead {
   /**
    * The conversation alone (the rail's "User/Agent messages"): the person's messages and each agent turn's final answer,
    * its last prose before the turn ends, with the day lines, "Since you left" and the running turn. Tool calls, folds,
-   * thoughts, notices and trigger rows are the work between them, so they drop out.
+   * thoughts, notices and trigger rows are the work between them, so they drop out. The same rows give the same list: the
+   * timeline redraws when its list changes, so a new one per draw redrew it for every key typed in the composer.
    */
   static readonly conversation = (items: ReadonlyArray<Item>): ReadonlyArray<Item> => {
+    const known = conversations.get(items)
+    if (known !== undefined) return known
     const kept: Array<Item> = []
     let answer: Item | undefined
     const closeTurn = () => {
@@ -1062,6 +1096,7 @@ export class TimelineRead {
       }
     }
     closeTurn()
+    conversations.set(items, kept)
     return kept
   }
 

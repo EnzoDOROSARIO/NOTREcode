@@ -54,6 +54,15 @@ const calledIds = (items: ReadonlyArray<Item>) =>
   items.flatMap(item => (item._tag === 'Tool' ? [item.callId] : item._tag === 'Calls' ? item.calls.map(call => call.callId) : []))
 
 describe('timeline', () => {
+  it('the conversation of the same rows is the same list, so a composer keystroke redraws nothing', () => {
+    const drawn = timelineItems(input({ messages: [message(1, me, [{ _tag: 'Text', text: 'Hi' }]), stamped(2, 'run-1', 1, 'Hello.')] }))
+    assert.strictEqual(TimelineRead.conversation(drawn), TimelineRead.conversation(drawn))
+    assert.deepStrictEqual(
+      TimelineRead.conversation(drawn).flatMap(item => (item._tag === 'User' || item._tag === 'Prose' ? [item.text] : [])),
+      ['Hi', 'Hello.'],
+    )
+  })
+
   // Owner 2026-12-14: a running subagent's thread drew no "Working" line while its rows arrived: it has no turn of its own.
   it('draws the "Working" line, timed from its start, for the CLI subagent a thread mirrors, and none once it settled', () => {
     const messages = [message(1, agent, [{ _tag: 'Text', text: 'Read the plugin' }])]

@@ -37,7 +37,8 @@ it('derives timeline rows once for each updated model', () => {
   iterations = 0
   Recording.timeline(delta)
   ThreadViewPart.update(delta, { _tag: 'ShowedEarlier' })
-  assert.strictEqual(iterations, 2)
+  // A streamed word reads no posted message again.
+  assert.strictEqual(iterations, 0)
   const approval = ThreadViewPart.update(delta, {
     _tag: 'ReceivedAgentEvent',
     event: { _tag: 'ApprovalNeeded', runId: 'r1', threadId: 't1', step: 1, callId: 'c1', reason: 'Review' },
