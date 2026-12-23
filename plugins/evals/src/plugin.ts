@@ -1,6 +1,8 @@
+import { Host } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Effect, FileSystem, Path, SubscriptionRef } from 'effect'
@@ -19,6 +21,7 @@ import {
   evalsTasks,
   operations,
 } from './contracts.ts'
+import { runEnvironment } from './environment.ts'
 import { exposures } from './exposures.ts'
 import type { EvalsOptions } from './options.ts'
 import { makeRunner } from './runner.ts'
@@ -45,6 +48,8 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         fs: yield* FileSystem.FileSystem,
         path: yield* Path.Path,
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+        environment: runEnvironment(yield* Host, options.environment ?? []),
+        secrets: yield* Effect.serviceOption(Secrets),
         playing: yield* SubscriptionRef.make<ReadonlyMap<string, EvalProgress>>(new Map()),
       })
 

@@ -4,7 +4,7 @@
     {
       "id": "run",
       "title": "Run eval tasks under several agent configurations, isolated, cost-gated and scored",
-      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget, or a claude or codex subscription account; evals.ask is that judge turn for other plugins) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.notrecode/evals/<name>.eval.json`) that runs dry at once. Only accounts listed in evals.accounts are used: each run, judge call and draft on one is an ordinary agent turn (lease, plan guard, mid-turn check) in a throwaway folder, no login is copied, and evals.routes lists those accounts and the priced API models for a form. Dry runs replay scripted transcripts at zero tokens.",
+      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget, or a claude or codex subscription account; evals.ask is that judge turn for other plugins) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.notrecode/evals/<name>.eval.json`) that runs dry at once. Only accounts listed in evals.accounts are used: each run, judge call and draft on one is an ordinary agent turn (lease, plan guard, mid-turn check) in a throwaway folder, no login is copied, an API account's key reaches only the paid turn on its stdin and no other server variable reaches a run, and evals.routes lists those accounts and the priced API models for a form. Dry runs replay scripted transcripts at zero tokens.",
       "surfaces": ["cli", "agent", "mcp", "web"],
       "evidence": {
         "web": {
@@ -51,6 +51,21 @@
           "kind": "unit",
           "file": "plugins/evals/test/accounts.test.ts",
           "test": "reads only the files of its own folder: a link the contestant left to another file is neither judged nor kept"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/evals/test/accounts.test.ts",
+          "test": "hands the key that pays to the turn alone, on its stdin: no other command, argument or variable holds it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/evals/test/scorers.test.ts",
+          "test": "a command check gets the scratch home and the variables listed by name, never another variable of the server"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/evals/test/evals-environment.system.test.ts",
+          "test": "the shell of an agent an API account pays for finds the key in no environment and no argument, its parents’ included"
         },
         {
           "kind": "unit",

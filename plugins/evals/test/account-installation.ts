@@ -8,9 +8,10 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsList } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs/contracts'
+import { SecretNotFound, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { type Message, messagesList, type Thread, threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
-import { Deferred, Effect, FileSystem, Layer, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
 
 /** One `agent.run` the installation was asked for, and the folder its thread works in. */
 export interface TurnAsked {
@@ -65,6 +66,8 @@ export const quotaAt = (account: string, usedPercent: number): Quota => ({
 export const accountInstallation = Effect.fnUntraced(function* (input: {
   readonly accounts: ReadonlyArray<AccountView>
   readonly evals: EvalsOptions
+  /** The installation's secrets, by reference (`secret:ALIAS`); made-up values only. */
+  readonly secrets?: Readonly<Record<string, string>>
   /** The providers `models.list` answers for, one callable model `<provider>/m` each: what a key in the environment makes available. */
   readonly providers?: ReadonlyArray<string>
   /** What the agent does in its folder, and the reply it ends with. Default: says it is done. */
@@ -167,7 +170,17 @@ export const accountInstallation = Effect.fnUntraced(function* (input: {
   })
   // Built into the test's scope: the results are written after the kernel is made.
   const database = yield* Layer.build(SqliteClient.layer({ filename: ':memory:' }))
-  const kernel = yield* makeKernel([installation, evalsPlugin(input.evals)]).pipe(Effect.provideContext(database))
+  const kernel = yield* makeKernel([installation, evalsPlugin(input.evals)]).pipe(
+    Effect.provideContext(database),
+    Effect.provideService(Secrets, {
+      resolve: ref => {
+        const value = input.secrets?.[ref]
+        return value === undefined
+          ? Effect.fail(new SecretNotFound({ ref, variable: 'NONE', message: `${ref} is not set`, hint: 'Set it.' }))
+          : Effect.succeed(Redacted.make(value))
+      },
+    }),
+  )
 
   return { kernel, asked, purged }
 })

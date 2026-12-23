@@ -1,5 +1,6 @@
 import { Duration, Effect, type FileSystem, JsonSchema, Option, type Path, Schema, SchemaRepresentation, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { RunEnvironment } from './environment.ts'
 import type { EvalTask, ScoreLine, Scorer } from './options.ts'
 import { ownFile } from './own-file.ts'
 
@@ -14,6 +15,8 @@ export type Judge = (request: JudgeRequest) => Effect.Effect<{ readonly score: n
 /** What a run left for its scorers: its workspace, its final reply and the skills its turn loaded. */
 interface ScoreInput {
   readonly workspace: string
+  /** The `$HOME` of its command checks: the run's own, never the person's. */
+  readonly user: string
   readonly task: EvalTask
   readonly reply: string
   readonly judge: Judge
@@ -24,6 +27,7 @@ interface ScorerServices {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly environment: RunEnvironment
 }
 
 const labelOf = (scorer: Scorer) => {
@@ -67,11 +71,18 @@ export const makeScorers = (services: ScorerServices) => {
       Option.isNone(real) ? Effect.succeed(Option.none<string>()) : Effect.option(fs.readFileString(real.value)),
     )
 
-  const command = (workspace: string, scorer: Extract<Scorer, { readonly type: 'command' }>) =>
+  const command = (at: { readonly workspace: string; readonly user: string }, scorer: Extract<Scorer, { readonly type: 'command' }>) =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* services.spawner.spawn(
-          ChildProcess.make('sh', ['-c', scorer.run], { cwd: workspace, extendEnv: true, stdout: 'pipe', stderr: 'pipe', forceKillAfter: '1 second' }),
+          ChildProcess.make('sh', ['-c', scorer.run], {
+            cwd: at.workspace,
+            env: { ...(yield* services.environment), HOME: at.user },
+            extendEnv: false,
+            stdout: 'pipe',
+            stderr: 'pipe',
+            forceKillAfter: '1 second',
+          }),
         )
         const [output, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(Stream.merge(handle.stdout, handle.stderr))), handle.exitCode], {
           concurrency: 'unbounded',
@@ -114,7 +125,7 @@ export const makeScorers = (services: ScorerServices) => {
           return verdict(pattern.value.test(actual.value), `${scorer.path} does not match /${scorer.pattern}/`)
         }
         case 'command':
-          return yield* command(input.workspace, scorer)
+          return yield* command(input, scorer)
         case 'json-schema': {
           const actual = yield* read(input.workspace, scorer.path)
           if (Option.isNone(actual)) return missing(scorer.path)

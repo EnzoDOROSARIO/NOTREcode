@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, it, vi } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { runEnvironment } from '../src/environment.ts'
 import type { EvalTask } from '../src/options.ts'
 import { makeScorers } from '../src/scorers.ts'
 
@@ -16,7 +18,12 @@ const workspaceWith = (files: Record<string, string>) =>
   })
 
 const scorers = Effect.gen(function* () {
-  return makeScorers({ fs: yield* FileSystem.FileSystem, path: yield* Path.Path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
+  return makeScorers({
+    fs: yield* FileSystem.FileSystem,
+    path: yield* Path.Path,
+    spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+    environment: runEnvironment(yield* Host, ['EVALS_TEST_NAMED']),
+  })
 })
 
 const task = (fields: Pick<EvalTask, 'scorers'> & Partial<EvalTask>): EvalTask => ({
@@ -35,6 +42,7 @@ describe('evals scorers', () => {
       const workspace = yield* workspaceWith({ 'a.txt': 'hello world\n', 'data.json': '{"name":"demo","count":2}' })
       const scored = yield* (yield* scorers).score({
         workspace,
+        user: workspace,
         reply: '',
         skillsLoaded: [],
         judge: noJudge,
@@ -68,6 +76,7 @@ describe('evals scorers', () => {
       const workspace = yield* workspaceWith({ 'data.json': '{"name":1}' })
       const scored = yield* (yield* scorers).score({
         workspace,
+        user: workspace,
         reply: '',
         skillsLoaded: [],
         judge: noJudge,
@@ -85,6 +94,7 @@ describe('evals scorers', () => {
       const seen: Array<string> = []
       const scored = yield* (yield* scorers).score({
         workspace,
+        user: workspace,
         reply: 'Here is the plan.',
         skillsLoaded: [],
         judge: request => {
@@ -109,11 +119,42 @@ describe('evals scorers', () => {
       assert.isTrue(scored.pass)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('a command check gets the scratch home and the variables listed by name, never another variable of the server', () =>
+    Effect.gen(function* () {
+      const workspace = yield* workspaceWith({})
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubEnv('EVALS_TEST_KEY', 'made-up').stubEnv('EVALS_TEST_NAMED', 'named')),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      )
+      const scored = yield* (yield* scorers).score({
+        workspace,
+        user: '/scratch-home',
+        reply: '',
+        skillsLoaded: [],
+        judge: noJudge,
+        task: task({
+          scorers: [
+            { type: 'command', run: 'test -z "${EVALS_TEST_KEY+set}"' },
+            { type: 'command', run: 'test "$EVALS_TEST_NAMED" = named' },
+            { type: 'command', run: 'test "$HOME" = /scratch-home' },
+            { type: 'command', run: 'command -v node' },
+          ],
+        }),
+      })
+      assert.deepStrictEqual(
+        scored.lines.map(line => line.score),
+        [1, 1, 1, 1],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a skill-loaded scorer passes when the turn loaded the skill, and with not: true when it stayed out', () =>
     Effect.gen(function* () {
       const workspace = yield* workspaceWith({})
       const scored = yield* (yield* scorers).score({
         workspace,
+        user: workspace,
         reply: '',
         skillsLoaded: ['changelog'],
         judge: noJudge,

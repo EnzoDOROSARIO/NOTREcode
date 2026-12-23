@@ -265,6 +265,7 @@ describe('a run on a listed account', () => {
           accountView('work', { kind: 'codex', profileDir: at.profile }),
         ],
         // A `notre` that only writes down what it was asked and what its home holds: no turn runs.
+        secrets: { 'secret:EVAL_KEY': 'made-up-key' },
         evals: {
           scratchRoot: at.runs,
           tasks: [writes],
@@ -282,6 +283,49 @@ describe('a run on a listed account', () => {
       assert.deepStrictEqual(accounts, ['accounts add --id key --kind api --provider openai --secret secret:EVAL_KEY --json'])
       assert.deepStrictEqual(asked, [], 'an API model is not an account turn')
       assert.deepStrictEqual(yield* at.left, [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('hands the key that pays to the turn alone, on its stdin: no other command, argument or variable holds it', () =>
+    Effect.gen(function* () {
+      const at = yield* profileAndRuns
+      const log = at.path.join(at.path.dirname(at.runs), 'log.txt')
+      const play = Effect.fnUntraced(function* (secrets: Readonly<Record<string, string>>) {
+        const { kernel } = yield* accountInstallation({
+          accounts: [accountView('key', { kind: 'api', provider: 'openai', secret: 'secret:EVAL_KEY' })],
+          secrets,
+          evals: {
+            scratchRoot: at.runs,
+            tasks: [writes],
+            accounts: ['key'],
+            // A `notre` that writes its arguments, how many of its variables hold the key, and what stdin holds for a turn.
+            cli: {
+              command: '/bin/sh',
+              args: ['-c', `{ echo "args $*"; echo "variables $(env | grep -c made-up-key)"; case "$1" in --secrets-stdin) echo "stdin $(cat)";; esac; } >> ${log}`, 'notre'],
+            },
+          },
+        })
+        return yield* kernel.invoke(evalsRun, {
+          budgetMicros: 1_000,
+          acceptTotalMicros: 1_000,
+          configs: [{ label: 'a', model: 'openai/m', price: { inputPerMillion: 1, outputPerMillion: 1 } }],
+        })
+      })
+      yield* play({ 'secret:EVAL_KEY': 'made-up-key' })
+      const lines = (yield* at.fs.readFileString(log)).split('\n')
+      assert.deepStrictEqual(
+        lines.filter(line => line.includes('made-up-key')),
+        ['stdin {"EVAL_KEY":"made-up-key"}'],
+      )
+      const handed = lines.filter(line => line.startsWith('args --secrets-stdin'))
+      assert.strictEqual(handed.length, 1)
+      assert.include(handed[0], 'args --secrets-stdin -p ')
+      assert.isTrue(lines.filter(line => line.startsWith('variables')).every(line => line === 'variables 0'))
+
+      yield* at.fs.remove(log)
+      const unset = yield* play({})
+      assert.include(unset.results[0]?.detail, 'the key of the account key was not found')
+      assert.isFalse(yield* at.fs.exists(log), 'nothing starts without the key')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

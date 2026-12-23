@@ -4,7 +4,7 @@ import { leadingSettings } from './exposed/load.ts'
 /**
  * The flags this CLI declares for every command, whatever the command is: the settings a person may put before the command
  * words (`leadingSettings`: `--json`, `--quiet`/`-q`, `--no-color`), the two `GlobalFlag.Setting`s every command carries
- * (`--verbose`, `--safe`, `cli.ts`), the leading `--profile`, and effect's built-ins `--help`/`-h` and `--version`. A new
+ * (`--verbose`, `--safe`, `cli.ts`), the leading `--profile` and `--secrets-stdin`, and effect's built-ins `--help`/`-h` and `--version`. A new
  * global setting belongs here too, or its neighbour could be read as a value.
  */
 const globalFlags: ReadonlySet<string> = new Set([
@@ -19,6 +19,7 @@ const globalFlags: ReadonlySet<string> = new Set([
   '--safe',
   '--no-safe',
   '--profile',
+  '--secrets-stdin',
   '--help',
   '-h',
   '--version',

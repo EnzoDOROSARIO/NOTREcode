@@ -17,6 +17,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runs": "workspace:*",

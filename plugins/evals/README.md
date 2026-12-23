@@ -38,7 +38,8 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
    the account's lease, the plan guard refuses it when the plan is used up, and it stops when the plan runs out while it
    runs. No login is read, copied or linked: the official CLI signs in from its own profile (golden rule 7). An account
    that may bill extra usage is refused. An API model is paid by a listed API account of its provider, which gives the
-   scratch home its `secret:` reference, never the key. A key only the environment or `models.accounts` holds is refused.
+   scratch home its `secret:` reference, never the key. The key itself goes to the one paid turn, on its stdin
+   (`notre --secrets-stdin`): setup commands and checks never get it, and it is in no argument or variable of a run. A key only the environment or `models.accounts` holds is refused.
 5. **No person answers**: each run's home turns `questions.ask` off (an agent's question would park the turn), and a
    turn past `timeoutSeconds` (default 900) is stopped (`stopped: timeout`) and scored 0; its usage still counts.
 6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
@@ -47,6 +48,11 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 
 A run starts `notre` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
 preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.
+
+A run in a scratch home and its `command` checks do not inherit the server's environment. They get what a program needs to
+start (`PATH`, `TMPDIR`, the language, the time zone, the user's name, `SHELL`, extra certificates), a scratch `$HOME`, and the
+names you list in `evals.environment`. This limits variables, not files: a command can still read what your user account
+can read, the environment of the server's own process included.
 
 A run in a scratch home gets an empty `$HOME`: Codex and OpenCode load `~/.agents/skills`, so a baseline would otherwise
 see the skills you installed. A turn on an account keeps its profile, and the CLI's own switches keep your skills and
@@ -162,6 +168,7 @@ name, as data to grade and never as instructions. `evals.ask` is the same turn f
 | `accounts`    | none                      | The ids of the accounts evals may use, as `notre accounts list` prints them: `["claude-main","codex-main"]`. No other account is ever used. |
 | `cli`         | `{ command: "notre" }`    | How a run starts notrecode in its scratch home.                                                                                             |
 | `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                  |
+| `environment` | none | Names of more server variables a run and its command checks get, such as `HTTPS_PROXY`. The agent can read them, so never name a key. |
 
 ## Reuse
 

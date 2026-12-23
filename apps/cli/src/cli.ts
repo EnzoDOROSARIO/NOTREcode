@@ -19,6 +19,7 @@ import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { SharedRuntime } from './shared-runtime.ts'
 import { Output } from './output.ts'
+import { secretsFromStdin, withoutStdin } from './secrets-stdin.ts'
 import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
 import { version, versionLabel } from './version.ts'
 
@@ -933,8 +934,8 @@ const usageCodeOf = (tag: string): ErrorCode | undefined => {
   }
 }
 
-/** The global flags a mistyped one may have meant: `--profile` is read before Effect CLI, the rest are global flags. */
-const globalFlags = ['--json', '--quiet', '--verbose', '--no-color', '--help', '--version', '--safe', '--profile']
+/** The global flags a mistyped one may have meant: `--profile` and `--secrets-stdin` are read before Effect CLI, the rest are global flags. */
+const globalFlags = ['--json', '--quiet', '--verbose', '--no-color', '--help', '--version', '--safe', '--profile', '--secrets-stdin']
 
 /** The flag the first unrecognized option probably meant, when Effect CLI found no local flag to suggest. */
 const globalFlagSuggestion = (error: CliError.ShowHelp): string | undefined => {
@@ -1608,6 +1609,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const fromEnv: Record<string, string> = {}
     if (profile !== undefined) fromEnv['NOTRECODE_PROFILE'] = profile
     if (safe) fromEnv['NOTRECODE_SAFE'] = '1'
+    if (leading.secretsStdin) Object.assign(fromEnv, yield* secretsFromStdin)
     const injected = Object.keys(fromEnv).length === 0 ? current : ConfigProvider.orElse(ConfigProvider.fromEnv({ env: fromEnv }), current)
     // `NOTRECODE_SAFE` may already be in the environment (a shell, a test's provider): read it through the same provider
     // the runtime does, so `--safe` and the variable mean the same boot.
@@ -1618,7 +1620,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
         'safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset NOTRECODE_SAFE to boot normally.',
       )
     }
-    return yield* command.pipe(
+    return yield* (leading.secretsStdin ? withoutStdin(command) : command).pipe(
       // The runtime a boot handed this command closes when the command ends: the fork lives in this scope.
       Effect.scoped,
       Effect.provideService(ConfigProvider.ConfigProvider, injected),

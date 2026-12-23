@@ -26,6 +26,9 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 `notre profiles list|show|create|use|diff|export|import|remove` manage them ([config README](../../plugins/config/README.md#named-user-profiles-profiles),
 recorded in [plugins/config/artifacts/profiles-session.txt](../../plugins/config/artifacts/profiles-session.txt)).
 
+`notre --secrets-stdin <command>` (before the command too) reads `{"<ALIAS>":"<value>"}` from stdin, and that one command
+resolves `secret:<ALIAS>` to the value: a program hands over a key this way because other programs can read a variable.
+
 **Safe mode.** `notre --safe <command>` (or `NOTRECODE_SAFE=1`) is the recovery boot: no user profile, no project config,
 no plugin files — only the runtime's core built-ins and the command's own compiled capabilities. `--safe` is a global
 flag, so it also works after the command (`notre serve --safe`). It prints `safe mode: core plugins only, no profile or

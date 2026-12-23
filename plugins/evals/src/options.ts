@@ -116,6 +116,9 @@ export type ScoreLine = typeof ScoreLine.Type
 /** An account id as `notre accounts list` prints it. */
 const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/))
 
+/** An environment variable's name. */
+const VariableName = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
+
 /** The `evals.*` settings (`notre config search evals`). */
 export const EvalsOptions = Schema.Struct({
   /** The only accounts an eval or a judge may spend, by id. Unset: none. */
@@ -133,6 +136,11 @@ export const EvalsOptions = Schema.Struct({
   /** Where runs make their scratch directories; default: the system temporary directory. */
   scratchRoot: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The directory runs make their scratch homes and workspaces in. Default: the system temporary directory.',
+  }),
+  /** Names of more server variables a run and its command checks get. */
+  environment: Schema.optionalKey(Schema.Array(VariableName)).annotate({
+    description:
+      'More environment variables of the server, by name, that a run in a scratch home and the command checks get, such as `HTTPS_PROXY`. The agent under test can read them, so never name a key. Unset: only what a program needs to start (`PATH`, the language, the temporary directory).',
   }),
 })
 export type EvalsOptions = typeof EvalsOptions.Type

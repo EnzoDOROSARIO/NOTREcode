@@ -16,24 +16,38 @@ const valueOf = (args: ReadonlyArray<string>, name: string): string | undefined 
 }
 
 /**
- * The options a user may put before a command: `notre --profile <name> <command>`, and `--safe` anywhere before `--`.
- * `--profile` is read only before the command, so a command's own `--profile` (`notre dsh import --profile`, a DSH
- * profile) keeps its meaning; `--safe` is also declared as a global flag, so `notre serve --safe` parses.
+ * The options a user may put before a command: `notre --profile <name> <command>`, `notre --secrets-stdin <command>`, and
+ * `--safe` anywhere before `--`. `--profile` is read only before the command, so a command's own `--profile` (`notre dsh
+ * import --profile`, a DSH profile) keeps its meaning; `--safe` is also declared as a global flag, so `notre serve --safe`
+ * parses.
  */
 export interface LeadingOptions {
   readonly profile: string | undefined
   readonly safe: boolean
+  /** Stdin holds secrets for this one command (`secrets-stdin.ts`). */
+  readonly secretsStdin: boolean
   readonly args: ReadonlyArray<string>
 }
 
 export const leadingOptions = (args: ReadonlyArray<string>): LeadingOptions => {
   const safe = beforeOperands(args).includes('--safe')
   let rest = args
-  while (rest[0] === '--safe') rest = rest.slice(1)
-  const [first, second, ...tail] = rest
-  if (first === '--profile') return { profile: second ?? '', safe, args: tail }
-  if (first?.startsWith('--profile=') === true) return { profile: first.slice('--profile='.length), safe, args: rest.slice(1) }
-  return { profile: undefined, safe, args: rest }
+  let secretsStdin = false
+  let profile: string | undefined
+  for (;;) {
+    const [first] = rest
+    if (first === '--safe') rest = rest.slice(1)
+    else if (first === '--secrets-stdin') {
+      secretsStdin = true
+      rest = rest.slice(1)
+    } else if (first === '--profile' && profile === undefined) {
+      profile = rest[1] ?? ''
+      rest = rest.slice(2)
+    } else if (first?.startsWith('--profile=') === true && profile === undefined) {
+      profile = first.slice('--profile='.length)
+      rest = rest.slice(1)
+    } else return { profile, safe, secretsStdin, args: rest }
+  }
 }
 
 export interface SettingsEnvironment {

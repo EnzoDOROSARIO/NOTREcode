@@ -4,8 +4,9 @@ import { maintainedModelIds } from '@notrecode/ai-accounts/maintained-models'
 import { PlanGuard } from '@notrecode/ai-accounts/plan-guard'
 import { fallbackProviders, modelsList } from '@notrecode/models/contracts'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import type { SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { keptUnderIsolation } from '@notrecode/runtime-contracts/turn-isolation'
-import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream, SubscriptionRef } from 'effect'
+import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Redacted, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountTurn, agentOfKind, type CliSeat, isCliKind, throwawayFolder } from './account-turn.ts'
@@ -27,6 +28,7 @@ import { accountCall, modelCall } from './judge-call.ts'
 import { type JudgeSeat, lanesOf, shareJudge } from './lanes.ts'
 import type { EvalsOptions, EvalTask } from './options.ts'
 import { ownFile } from './own-file.ts'
+import type { RunEnvironment } from './environment.ts'
 import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
 import { loadTaskFiles, scaffoldOf } from './task-files.ts'
@@ -48,6 +50,8 @@ interface Payer {
   readonly cli: CliSeat | null
   readonly api: ApiSeat | null
 }
+/** Secrets by alias for one `notre` process, which reads them on its stdin (`notre --secrets-stdin`). */
+type HandedSecrets = Readonly<Record<string, Redacted.Redacted<string>>>
 const nobody: Payer = { cli: null, api: null }
 
 const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
@@ -222,6 +226,10 @@ interface RunnerServices {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  /** The server's variables a run and its command checks get. */
+  readonly environment: RunEnvironment
+  /** Reads the key that pays for an API model's turn; none where the installation has no secret store. */
+  readonly secrets: Option.Option<SecretsShape>
   /** The runs in play under a `progressKey`, for evals.progress; a key leaves when its run ends, however it ends. */
   readonly playing: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, EvalProgress>>
 }
@@ -616,21 +624,40 @@ export const makeRunner = (services: RunnerServices) => {
     }))
 
   /** `notre <args>` in one scratch home, alive until the caller's scope closes (a termination signal, then a kill). */
-  const spawnNotre = (args: ReadonlyArray<string>, place: Place, forceKillAfter: Duration.Input) =>
-    services.spawner.spawn(
-      ChildProcess.make(cli.command, [...cli.args, ...args], {
+  const spawnNotre = Effect.fnUntraced(function* (options: {
+    readonly args: ReadonlyArray<string>
+    readonly place: Place
+    readonly forceKillAfter: Duration.Input
+    /** The secrets of this one process, handed over on its stdin. */
+    readonly secrets?: HandedSecrets | undefined
+  }) {
+    const { place, secrets } = options
+    const handed = secrets === undefined ? undefined : Object.fromEntries(Object.entries(secrets).map(([alias, value]) => [alias, Redacted.value(value)]))
+
+    return yield* services.spawner.spawn(
+      ChildProcess.make(cli.command, [...cli.args, ...(handed === undefined ? [] : ['--secrets-stdin']), ...options.args], {
         cwd: place.cwd,
         // The run's workspace is its project: an inherited one (the server's unit, an agent turn's shell) would have the
         // agent under test write into the person's own project, and leave the workspace its scorers read empty.
         // An empty HOME for the same reason: Codex and OpenCode load `~/.agents/skills`, so a baseline without a skill
         // would still see the ones the person installed.
-        env: { HOME: place.user, NOTRECODE_HOME: place.home, NOTRECODE_PROJECT: place.cwd, NOTRECODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
-        extendEnv: true,
+        // Of the server's own variables only the short list: the rest hold keys nobody listed for evals.
+        env: {
+          ...(yield* services.environment),
+          HOME: place.user,
+          NOTRECODE_HOME: place.home,
+          NOTRECODE_PROJECT: place.cwd,
+          NOTRECODE_SCRIPTED_MODEL: place.script,
+          NO_COLOR: '1',
+        },
+        extendEnv: false,
+        ...(handed === undefined ? {} : { stdin: Stream.encodeText(Stream.make(JSON.stringify(handed))) }),
         stdout: 'pipe',
         stderr: 'pipe',
-        forceKillAfter,
+        forceKillAfter: options.forceKillAfter,
       }),
     )
+  })
 
   const startFailure = (error: { readonly message: string }) =>
     new EvalFailure({
@@ -642,7 +669,7 @@ export const makeRunner = (services: RunnerServices) => {
   const notre = (args: ReadonlyArray<string>, place: Place) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* spawnNotre(args, place, '1 second')
+        const handle = yield* spawnNotre({ args, place, forceKillAfter: '1 second' })
         const [stdout, stderr, exitCode] = yield* Effect.all(
           [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
           { concurrency: 'unbounded' },
@@ -664,10 +691,11 @@ export const makeRunner = (services: RunnerServices) => {
     readonly price: TurnPrice | null
     readonly budgetMicros: number
     readonly timeoutSeconds: number
+    readonly secrets: HandedSecrets | undefined
   }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* spawnNotre(options.args, options.place, '5 seconds')
+        const handle = yield* spawnNotre({ args: options.args, place: options.place, forceKillAfter: '5 seconds', secrets: options.secrets })
         const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
         const spentMicros = options.price === null ? 0 : promptMicros(options.prompt, options.price)
         const watched = yield* watchTurn({
@@ -685,7 +713,24 @@ export const makeRunner = (services: RunnerServices) => {
       }),
     ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval turn run'))
 
-  /** Registers an API account in one run's home by its secret reference; the run resolves the key itself. */
+  /**
+   * The key that pays for one turn, read here because the run's empty home sees neither this server's variables nor its
+   * secret stores. Only the turn gets it: no setup command, usage read or check does.
+   */
+  const keyOf = (account: ApiSeat) =>
+    Effect.gen(function* () {
+      if (Option.isNone(services.secrets)) return yield* new SetupRefused({ message: `the key of the account ${account.id} cannot be read here` })
+      const value = yield* services.secrets.value.resolve(account.secret)
+      const handed: HandedSecrets = { [account.secret.replace(/^secret:/u, '')]: value }
+
+      return handed
+    }).pipe(
+      Effect.catchTag('SecretNotFound', error =>
+        Effect.fail(new SetupRefused({ message: `the key of the account ${account.id} was not found: ${error.message}` })),
+      ),
+    )
+
+  /** Registers an API account in one run's home by its secret reference; the turn gets the key beside it (`keyOf`). */
   const register = (account: ApiSeat, place: Place) =>
     setup(['accounts', 'add', '--id', account.id, '--kind', 'api', '--provider', account.provider, '--secret', account.secret, '--json'], place)
 
@@ -697,7 +742,7 @@ export const makeRunner = (services: RunnerServices) => {
         : Effect.fail(new SetupRefused({ message: `notre ${args.slice(0, 3).join(' ')} failed: ${failureLine(result.stderr)}` })),
     )
 
-  const scorers = makeScorers({ fs, path, spawner: services.spawner })
+  const scorers = makeScorers({ fs, path, spawner: services.spawner, environment: services.environment })
 
   /** The agent's final reply on a run's thread: the text of its last message that has any. */
   const replyOf = (threadId: string, place: Place) =>
@@ -784,16 +829,14 @@ export const makeRunner = (services: RunnerServices) => {
   }
 
   /** One dry or API-model turn: `notre -p` in a scratch home of its own, under a hard budget. */
-  const playInHome = (input: Playing, at: { readonly root: string; readonly workspace: string }) =>
+  const playInHome = (input: Playing, at: { readonly root: string; readonly workspace: string; readonly user: string }) =>
     Effect.gen(function* () {
       const cell = input.cell
       const home = path.join(at.root, 'home')
-      const user = path.join(at.root, 'user')
       yield* fs.makeDirectory(home, { recursive: true })
-      yield* fs.makeDirectory(user, { recursive: true })
       const script = input.dry ? path.join(at.root, 'script.json') : undefined
       if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script ?? []))
-      const place = { cwd: at.workspace, home, user, script }
+      const place = { cwd: at.workspace, home, user: at.user, script }
       // An installed skill sits where the run's skills plugin reads: the agent must find it by its description.
       if (cell.skill?.mode === 'installed')
         for (const [file, content] of Object.entries(cell.skill.files)) {
@@ -813,7 +856,8 @@ export const makeRunner = (services: RunnerServices) => {
           Effect.ignore,
         ),
       )
-      const refused = yield* Effect.gen(function* () {
+      const prepared = yield* Effect.gen(function* () {
+        const secrets = cell.payer.api === null ? undefined : yield* keyOf(cell.payer.api)
         if (cell.payer.api !== null) yield* register(cell.payer.api, place)
         // The hard budget lives in the run's own home: the budgets plugin refuses a model call past it.
         yield* setup(
@@ -839,8 +883,9 @@ export const makeRunner = (services: RunnerServices) => {
         for (const plugin of cell.config.plugins ?? []) yield* setup(['plugins', 'enable', plugin, '--json'], place)
         for (const [key, value] of Object.entries(cell.config.settings ?? {})) yield* setup(['config', 'set', key, JSON.stringify(value), '--json'], place)
 
-        return null
-      }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
+        return { refused: null, secrets }
+      }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed({ refused: error.message, secrets: undefined })))
+      const refused = prepared.refused
       const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
       const prompt = promptOf(cell)
       const turn =
@@ -852,6 +897,7 @@ export const makeRunner = (services: RunnerServices) => {
               price: cell.price,
               budgetMicros: input.budgetMicros,
               timeoutSeconds: input.timeoutSeconds,
+              secrets: prepared.secrets,
             })
           : { lines: [], stderr: refused, exitCode: 1, stopped: null, outputMicros: 0, estimateMicros: 0 }
       const summary = turn.stopped === null ? summaryOf(turn.lines) : Option.none()
@@ -952,7 +998,10 @@ export const makeRunner = (services: RunnerServices) => {
         const started = yield* Clock.currentTimeMillis
         const root = yield* throwawayFolder({ fs, path, scratchRoot: options.scratchRoot, prefix: `eval-${input.evalId}-` })
         const workspace = path.join(root, 'workspace')
+        // An empty $HOME for the run and its checks: neither reads the person's own skills, logins or settings.
+        const user = path.join(root, 'user')
         yield* fs.makeDirectory(workspace, { recursive: true })
+        yield* fs.makeDirectory(user, { recursive: true })
         for (const [file, content] of Object.entries(cell.task.files ?? {})) {
           yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true })
           yield* fs.writeFileString(path.join(workspace, file), content)
@@ -966,12 +1015,12 @@ export const makeRunner = (services: RunnerServices) => {
           wantsReply: input.keep || cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false),
         }
         const { turn, state, reason, reply, skillsLoaded, toolCalls, usage } =
-          seat === null ? yield* playInHome(playing, { root, workspace }) : yield* playOnAccount(playing, { workspace, seat })
+          seat === null ? yield* playInHome(playing, { root, workspace, user }) : yield* playOnAccount(playing, { workspace, seat })
         // A turn that never ran left nothing to grade: scoring the untouched fixture would credit it and spend the judge.
         const scored =
           state === undefined
             ? { lines: [], score: 0, pass: false }
-            : yield* scorers.score({ workspace, task: cell.task, reply, judge: input.judge.judge, skillsLoaded })
+            : yield* scorers.score({ workspace, user, task: cell.task, reply, judge: input.judge.judge, skillsLoaded })
         const submission = input.keep && state !== undefined ? yield* submissionOf(workspace, cell.task, reply) : null
         const judgeCostMicros = yield* input.judge.spent
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)

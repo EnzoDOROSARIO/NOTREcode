@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runEnvironment } from '../src/environment.ts'
 import type { EvalTask } from '../src/options.ts'
 import { makeScorers } from '../src/scorers.ts'
 import { loadTaskFiles } from '../src/task-files.ts'
@@ -75,7 +77,8 @@ describe('the repository’s eval tasks', () => {
           'todo-report',
           'ui-copy',
         ])
-        const scorers = makeScorers({ fs, path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
+        const scorers = makeScorers({ fs, path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner, environment: runEnvironment(yield* Host, []) })
+        const user = yield* fs.makeTempDirectoryScoped({ prefix: 'evals-home-' })
         // The judge is out of scope here: a perfect verdict isolates the deterministic checks.
         const judge = () => Effect.succeed({ score: 1, reason: '' })
         // Every scoring has a workspace of its own, so the tasks and the two scorings of each go side by side.
@@ -84,13 +87,13 @@ describe('the repository’s eval tasks', () => {
           ({ task }) =>
             Effect.gen(function* () {
               const starting = Effect.scoped(
-                Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge, skillsLoaded: [] })),
+                Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, user, task, reply: '', judge, skillsLoaded: [] })),
               )
               const solved = Effect.scoped(
                 Effect.gen(function* () {
                   const workspace = yield* workspaceOf(task)
                   for (const command of commandsOf(task)) assert.strictEqual(yield* sh(command, workspace), 0, `${task.id}: its script runs`)
-                  return yield* scorers.score({ workspace, task, reply: 'the plan', judge, skillsLoaded: [] })
+                  return yield* scorers.score({ workspace, user, task, reply: 'the plan', judge, skillsLoaded: [] })
                 }),
               )
               const [before, after] = yield* Effect.all([starting, solved], { concurrency: 2 })
