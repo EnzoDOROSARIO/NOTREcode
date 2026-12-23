@@ -89,6 +89,19 @@ describe('live thread tabs', () => {
             assert.strictEqual(yield* Effect.promise(() => composerValue(inPanel(page, second, '#message-draft'))), 'draft for B')
             yield* paths.shoot(page, `workbench/${viewport.name}-06-live-tabs.png`)
 
+            // Each tab's `+` opens its own menu with the caret in its filter, also after the focus went to the other tab and came back.
+            for (const panel of [first, second, first, second]) {
+              yield* Effect.promise(() => inPanel(page, panel, '#message-draft').click())
+              yield* Effect.promise(() => page.locator(`[data-wb-body="${panel}"] [data-context-island="plus"] button`).click())
+              yield* Effect.promise(() => page.locator('[role="listbox"][aria-label="Mentions and commands"] [data-mention="command"]').first().waitFor())
+              const caret = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label')))
+              assert.strictEqual(caret, 'Filter commands and skills', 'the caret is in the menu')
+              yield* pressKey(page, 'Escape')
+              yield* Effect.promise(() => page.locator('[role="listbox"][aria-label="Mentions and commands"]').waitFor({ state: 'detached' }))
+              const back = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.closest('[data-wb-body]')?.getAttribute('data-wb-body')))
+              assert.strictEqual(back, panel, 'the menu gives the focus back to the field of its own tab')
+            }
+
             // Approving in A's tab continues A only.
             yield* Effect.promise(() => inPanel(page, first, '#approve').click())
             yield* wait(page, first, '#messages', 'Alpha saved.')

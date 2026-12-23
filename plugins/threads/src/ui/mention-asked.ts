@@ -5,7 +5,8 @@
  */
 import { Effect, Option, Queue, Stream } from 'effect'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
-import { composerMenuOpens, composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { menuPresses } from '@notrecode/threads/web/menu-presses'
 import type { Host } from '@notrecode/threads/web/mention-composer'
 
 /** Whether a draft could ask for the list: a mention anywhere, or a slash command at its start. */
@@ -20,11 +21,10 @@ export const mentionsAsked = (host: Host): Effect.Effect<void> =>
     const form = host.element.parentElement?.querySelector('form') ?? null
     const field = form === null ? null : composerFieldIn(form)
     if (!(host.element instanceof HTMLElement) || field === null) return Effect.never
-    const menuId = host.element.dataset.menuId ?? 'mentions'
-    const drafted = Stream.callback<'drafted'>(queue =>
+    const drafted = Stream.callback<null>(queue =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const onInput = () => (mayAskForMentions(field.value) ? Queue.offerUnsafe(queue, 'drafted') : undefined)
+          const onInput = () => (mayAskForMentions(field.value) ? Queue.offerUnsafe(queue, null) : undefined)
           field.addEventListener('input', onInput)
           onInput()
           return onInput
@@ -32,9 +32,13 @@ export const mentionsAsked = (host: Host): Effect.Effect<void> =>
         onInput => Effect.sync(() => field.removeEventListener('input', onInput)),
       ),
     )
-    const pressed = composerMenuOpens(menuId).pipe(Stream.map(() => 'pressed' as const))
-    return Stream.runHead(Stream.merge(drafted, pressed)).pipe(
-      Effect.flatMap(asked => Effect.sync(() => (Option.getOrUndefined(asked) === 'pressed' ? composerRequest({ _tag: 'OpenCommands', menuId }) : undefined))),
+    return Stream.runHead(Stream.merge(drafted, menuPresses(host.element))).pipe(
+      Effect.flatMap(asked =>
+        Effect.sync(() => {
+          const menuId = Option.getOrNull(asked)
+          if (menuId !== null) composerRequest({ _tag: 'OpenCommands', menuId })
+        }),
+      ),
     )
   })
 

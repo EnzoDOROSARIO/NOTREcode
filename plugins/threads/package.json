@@ -35,6 +35,7 @@
     "./read-per-window": "./src/ui/read-per-window.ts",
     "./web/clone-draft": "./src/ui/clone-draft.ts",
     "./web/message-copy": "./src/ui/message-copy.ts",
+    "./web/menu-presses": "./src/ui/menu-presses.ts",
     "./web/recent-threads": "./src/ui/recent-threads.ts",
     "./web/start-memory": "./src/ui/start-memory.ts",
     "./web/new-thread-route": "./src/ui/new-thread-route.ts",

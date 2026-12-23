@@ -22,7 +22,8 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
-import { composerMenuOpens, composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { menuPresses } from '@notrecode/threads/web/menu-presses'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { mentionIcon } from '@notrecode/threads/web/mention-chips'
 import { bindReferences } from '@notrecode/threads/web/mention-references'
 import { type CommandRun, type MentionAnswer, type MentionRow, MentionRows } from '@notrecode/threads/web/mention-rows'
@@ -437,6 +438,8 @@ export const compose = (host: Host) =>
         busy = false
         if (next === null) {
           menu.remove()
+          // Out with the list, so the next opening puts the filter back in and focuses it.
+          filterBox.remove()
           announce(field, null)
           announce(filter, null)
           return
@@ -535,8 +538,13 @@ export const compose = (host: Host) =>
       /** Whether the list on screen is the `+` menu's, which answers no draft. */
       let browse = false
 
-      // The `+` beside this composer opens its list: requests name the menu by its host's id.
-      yield* composerMenuOpens(menu.id).pipe(
+      // The `+` beside this composer opens its list: requests name the menu by its host's id, which the pane's focus changes.
+      const named = (menuId: string) => {
+        if (menu.id === menuId) return
+        menu.id = menuId
+        if (list !== null && !busy) paint(list, generation)
+      }
+      yield* menuPresses(mode, named).pipe(
         Stream.runForEach(() => Effect.sync(() => Queue.offerUnsafe(events, { _tag: 'Browse' }))),
         Effect.forkScoped,
       )

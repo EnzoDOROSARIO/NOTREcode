@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Stream } from 'effect'
+import { Effect, Fiber, Queue, Stream } from 'effect'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { mentionsAsked } from '@notrecode/threads/web/mention-asked'
+import { menuPresses } from '@notrecode/threads/web/menu-presses'
 import { composerMenuOpens, composerRequest } from '@notrecode/web-plugin/composer-requests'
 
 /**
@@ -36,8 +37,9 @@ const typed = (field: ComposerEditor, value: string) => {
   field.dispatchEvent(new Event('input'))
 }
 
-/** Whether the list was asked for, once the page had a turn to answer. */
-const askedYet = (fiber: Fiber.Fiber<unknown>) => Effect.yieldNow.pipe(Effect.andThen(Effect.sync(() => fiber.pollUnsafe() !== undefined)))
+/** Whether the list was asked for, once the page had its turns to answer. */
+const askedYet = (fiber: Fiber.Fiber<unknown>) =>
+  Effect.yieldNow.pipe(Effect.repeat({ times: 9 }), Effect.andThen(Effect.sync(() => fiber.pollUnsafe() !== undefined)))
 
 describe('the composer list loads when a draft first asks for it', () => {
   it.effect('plain words ask for nothing; an @ or a leading / does', () =>
@@ -67,7 +69,7 @@ describe('the composer list loads when a draft first asks for it', () => {
     Effect.gen(function* () {
       const drawn = yield* composer('m-plus')
       const asked = yield* mentionsAsked({ element: drawn.host }).pipe(Effect.forkScoped)
-      yield* Effect.yieldNow
+      assert.isFalse(yield* askedYet(asked))
       composerRequest({ _tag: 'OpenCommands', menuId: 'm-other' })
       assert.isFalse(yield* askedYet(asked))
       composerRequest({ _tag: 'OpenCommands', menuId: 'm-plus' })
@@ -75,6 +77,31 @@ describe('the composer list loads when a draft first asks for it', () => {
       // The list that binds once its chunk loads opens for the press that loaded it.
       const opened = yield* Stream.runHead(composerMenuOpens('m-plus')).pipe(Effect.forkScoped)
       assert.isTrue(yield* askedYet(opened), 'the + that asked opens the list it loaded')
+    }),
+  )
+
+  it.effect('a pane that gains or loses the focus renames its list, and its + still reaches it', () =>
+    Effect.gen(function* () {
+      const drawn = yield* composer('mentions--p18')
+      const heard = yield* Queue.unbounded<string>()
+      const names = yield* Queue.unbounded<string>()
+      yield* menuPresses(drawn.host, name => Queue.offerUnsafe(names, name)).pipe(
+        Stream.runForEach(name => Queue.offer(heard, name)),
+        Effect.forkScoped,
+      )
+      assert.strictEqual(yield* Queue.take(names), 'mentions--p18')
+      drawn.host.dataset.menuId = 'mentions'
+      assert.strictEqual(yield* Queue.take(names), 'mentions')
+      composerRequest({ _tag: 'OpenCommands', menuId: 'mentions' })
+      assert.strictEqual(yield* Queue.take(heard), 'mentions')
+      // The pane loses the focus: the plain name is another composer's now.
+      drawn.host.dataset.menuId = 'mentions--p18'
+      assert.strictEqual(yield* Queue.take(names), 'mentions--p18')
+      composerRequest({ _tag: 'OpenCommands', menuId: 'mentions--p18' })
+      assert.strictEqual(yield* Queue.take(heard), 'mentions--p18')
+      composerRequest({ _tag: 'OpenCommands', menuId: 'mentions' })
+      yield* Effect.yieldNow
+      assert.strictEqual(yield* Queue.size(heard), 0, 'a + in the focused pane opens nothing here')
     }),
   )
 })
