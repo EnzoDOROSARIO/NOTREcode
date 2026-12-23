@@ -129,6 +129,8 @@ export interface QueueConfig {
   readonly state: string
   readonly repo: string
   readonly origin: Option.Option<string>
+  /** `base=`: the branch of origin this queue lands on, `main` unless the repository names another. */
+  readonly base: string
   readonly deleteLanded: Option.Option<string>
   /** `delete_landed_jj`: a jj checkout whose local bookmarks of a landed line `delete_landed` forgets too. Unset = remote only. */
   readonly deleteLandedJj: Option.Option<string>
@@ -263,6 +265,7 @@ export const configEnvironmentNames = [
   'LANDQ_AUTO_DEPLOY',
   'LANDQ_BATCH',
   'LANDQ_BATCH_SECONDS',
+  'LANDQ_BASE',
   'LANDQ_CHECKOUT',
   'LANDQ_DELETE_LANDED',
   'LANDQ_DELETE_LANDED_JJ',
@@ -327,6 +330,9 @@ export const configEnvironmentNames = [
   'NOTRECODE_FLEET_DIR',
 ] as const
 
+/** A branch name that is one plain word in a shell. */
+const BASE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/u
+
 const confKeys = new Set([
   'fleet',
   'checkout',
@@ -349,6 +355,7 @@ const confKeys = new Set([
   'spare_alert',
   'lanes',
   'origin',
+  'base',
   'hold_on_red',
   'queue',
   'landing_store',
@@ -541,6 +548,13 @@ export class QueueConfigRules {
     }
     const directory = Option.getOrElse(Option.fromNullishOr(settings?.directory), () => Option.getOrElse(value('LANDQ_DIR'), () => `${fleet.value}/landq`))
     const repo = Option.getOrElse(value('LANDQ_REPO', 'repo'), () => `${directory}/git`)
+    const base = Option.getOrElse(value('LANDQ_BASE', 'base'), () => 'main')
+    // The name goes into git and shell commands on the landing hosts.
+    if (!BASE_BRANCH.test(base)) {
+      return {
+        message: `landq: base=${base} in ${conf} is not a branch name (letters, digits, dots, dashes and slashes): write it with node tooling/land-queue/setup-lander.ts --queue --base <branch>`,
+      }
+    }
     const systemWorkers = Option.filter(Option.fromNullishOr(keys.get('main_system_workers')), found => found !== '')
     const budgets: FleetBudgets = Option.getOrElse(Option.fromNullishOr(settings?.budgets), () => ({}))
     const budgetValue = (key: keyof FleetBudgets) => Option.fromNullishOr(budgets[key])
@@ -559,6 +573,7 @@ export class QueueConfigRules {
       state: Option.getOrElse(Option.fromNullishOr(settings?.state), () => Option.getOrElse(value('LANDQ_STATE', 'state'), () => `${directory}/state`)),
       repo,
       origin: value('LANDQ_ORIGIN_URL', 'origin'),
+      base,
       deleteLanded: value('LANDQ_DELETE_LANDED', 'delete_landed'),
       deleteLandedJj: value('LANDQ_DELETE_LANDED_JJ', 'delete_landed_jj'),
       deleteLandedReplaced: value('LANDQ_DELETE_LANDED_REPLACED', 'delete_landed_replaced'),

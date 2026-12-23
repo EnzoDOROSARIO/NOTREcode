@@ -122,6 +122,18 @@ describe('fleet queue plugin settings', () => {
     ),
   )
 
+  it('lands on main unless base= names another branch, and refuses a name a shell would read as more than one word', () => {
+    const text = 'fleet=/f\nhost a,config=/c,cmd=bash /land-project.sh'
+    const read = (more: string) => QueueConfigRules.decode('/f/landq.conf', `${text}${more}\n`, envOf())
+    const own = read('')
+    const trunk = read('\nbase=release/2.x')
+    const bad = read("\nbase='main; rm x'")
+    if (QueueConfigRules.problem(own)) return assert.fail(own.message)
+    if (QueueConfigRules.problem(trunk)) return assert.fail(trunk.message)
+    assert.deepStrictEqual([own.base, trunk.base], ['main', 'release/2.x'])
+    assert.isTrue(QueueConfigRules.problem(bad), 'planted fault: the name reaches `bash -c` on every landing host')
+  })
+
   it.effect('reads the shared landing store and its token file, never a token', () =>
     withScratch(context =>
       Effect.gen(function* () {

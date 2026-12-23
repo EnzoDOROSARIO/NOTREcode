@@ -136,6 +136,8 @@ const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 export const makeLandingLanes = Effect.fnUntraced(function* (input: {
   readonly directory: string
   readonly landers: ReadonlyArray<string>
+  /** The branch of origin the queue lands on; `main` when the caller names none. */
+  readonly base?: string
   readonly settings: LaneSettings
   readonly transport: LaneTransport
   /** Every lane's text, when the lanes are kept in plugin storage (R3b-3); absent, each `lane<n>` file is read. */
@@ -144,6 +146,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const { settings } = input
+  const main = `origin/${input.base ?? 'main'}`
   const read = (file: string) =>
     fs.readFileString(file).pipe(
       Effect.map(Option.some),
@@ -200,7 +203,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     if (Option.isNone(dir)) return Option.none<string>()
     const answer = yield* input.transport.run(
       host,
-      `cd ${quoted(dir.value)} && git fetch -q origin 2>/dev/null; git diff --name-only origin/main...origin/${quoted(branch)} 2>/dev/null`,
+      `cd ${quoted(dir.value)} && git fetch -q origin 2>/dev/null; git diff --name-only ${main}...origin/${quoted(branch)} 2>/dev/null`,
     )
     if (Option.isNone(answer)) return Option.none<string>()
     yield* fs.makeDirectory(path.dirname(cache), { recursive: true }).pipe(Effect.ignore)
@@ -253,7 +256,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       if ((yield* down(host)) || !(yield* probeOk(host))) continue
       const dir = yield* clone(host)
       if (Option.isNone(dir)) continue
-      const loop = `for b in ${branches.map(quoted).join(' ')}; do f=$(git diff --name-only origin/main...origin/$b 2>/dev/null); t=0; [ -n "$f" ] && printf '%s\\n' "$f" | grep -qE ${quoted(settings.fullPattern)} && t=1; echo "$b $(printf '%s\\n' "$f" | grep -c .) $t"; done`
+      const loop = `for b in ${branches.map(quoted).join(' ')}; do f=$(git diff --name-only ${main}...origin/$b 2>/dev/null); t=0; [ -n "$f" ] && printf '%s\\n' "$f" | grep -qE ${quoted(settings.fullPattern)} && t=1; echo "$b $(printf '%s\\n' "$f" | grep -c .) $t"; done`
       const answer = yield* input.transport.run(host, `cd ${quoted(dir.value)} && ${loop}`)
       if (Option.isNone(answer)) continue
       return LaneRules.changedLines(answer.value)
@@ -281,7 +284,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       if (Option.isNone(dir)) continue
       // Landed: every commit has a patch-equivalent on main (git cherry: a rebased or re-stacked landing), or the merge
       // into main leaves main's tree as it is (a squashed one). A branch origin does not have is never landed.
-      const loop = `m=$(git rev-parse 'origin/main^{tree}') && for l in ${branches.map(quoted).join(' ')}; do git rev-parse -q --verify "origin/$l" >/dev/null || continue; if [ -z "$(git cherry origin/main "origin/$l" 2>/dev/null | grep '^+')" ] || [ "$(git merge-tree --write-tree origin/main "origin/$l" 2>/dev/null)" = "$m" ]; then echo "$l"; fi; done`
+      const loop = `m=$(git rev-parse '${main}^{tree}') && for l in ${branches.map(quoted).join(' ')}; do git rev-parse -q --verify "origin/$l" >/dev/null || continue; if [ -z "$(git cherry ${main} "origin/$l" 2>/dev/null | grep '^+')" ] || [ "$(git merge-tree --write-tree ${main} "origin/$l" 2>/dev/null)" = "$m" ]; then echo "$l"; fi; done`
       const answer = yield* input.transport.run(host, `cd ${quoted(dir.value)} && git fetch -q origin 2>/dev/null; ${loop}`)
       if (Option.isNone(answer)) continue
       return new Set(answer.value.split('\n').filter(branch => branches.includes(branch)))

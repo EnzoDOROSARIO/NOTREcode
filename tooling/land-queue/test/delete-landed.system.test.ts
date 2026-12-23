@@ -527,4 +527,52 @@ describe('delete-landed', () => {
     // About 50 starts of jj, git and node: 4 to 10 s on a busy host.
     40_000,
   )
+
+  it.live('a queue that lands on another branch than main judges against that branch and keeps it', () =>
+    live(
+      Effect.gen(function* () {
+        const { seed, git, run, heads, push, pushWork } = yield* fixture
+        yield* push(['next'])
+        yield* pushWork({ branch: 'l-piece', title: 'feat: piece', file: 'piece', text: 'piece\n' })
+        yield* git(seed, ['push', '-q', 'origin', 'l-piece:refs/heads/next'])
+        yield* push(['l-merged'])
+
+        const swept = yield* run(['origin', 'l-merged', 'next'], { env: { DELETE_LANDED_BASE: 'next' } })
+        assert.strictEqual(swept.exitCode, 0, swept.stderr)
+        assert.deepStrictEqual(yield* heads(), ['main', 'next'])
+      }),
+    ),
+  )
+
+  // Planted fault: judge the replaced versions against main, whatever branch the queue lands on.
+  it.live(
+    'a queue that lands on another branch looks for replaced versions above that branch',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { git, run, heads, line, local, jj } = yield* replacedFixture
+          yield* line({ from: 'main', branch: 'keep/n', text: 'n' })
+          // Another author's commit is on the base only: against main it would count as part of l-x and keep it.
+          const theirs = (yield* git(local, ['cat-file', 'commit', 'keep/n'])).stdout.replace('t@t', 'someone@else')
+          yield* hashed({ git, cwd: local, branch: 'next', text: theirs })
+          yield* line({ from: 'next@origin', branch: 'l-x', text: 'one' })
+          yield* line({ amend: 'l-x', branch: 'l-x-2', text: 'one, reworked' })
+          yield* jj(local, ['new', 'main@origin'])
+          const env = {
+            DELETE_LANDED_REPLACED: 'delete',
+            DELETE_LANDED_REFUSED: '-',
+            DELETE_LANDED_JJ_REPO: local,
+            DELETE_LANDED_SETTLED_SECONDS: '0',
+          }
+          const againstMain = yield* run(['origin', 'l-gone'], { env })
+          assert.notInclude(againstMain.stdout, 'SWEPT')
+          assert.deepStrictEqual(yield* heads(), ['keep/n', 'l-x', 'l-x-2', 'main', 'next'])
+          const { stdout } = yield* run(['origin', 'l-gone'], { env: { ...env, DELETE_LANDED_BASE: 'next' } })
+          assert.match(stdout, /SWEPT l-x@.*: replaced by l-x-2/u, stdout)
+          assert.deepStrictEqual(yield* heads(), ['keep/n', 'l-x-2', 'main', 'next'])
+        }),
+      ),
+    // About 30 starts of jj, git and node: a few seconds on a busy host.
+    40_000,
+  )
 })

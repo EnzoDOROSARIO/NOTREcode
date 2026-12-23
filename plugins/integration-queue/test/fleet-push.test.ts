@@ -57,11 +57,12 @@ const fixture = Effect.gen(function* () {
     })
   /** The branches on hold now: a test puts one there while its commit waits for the push. */
   const holds = new Set<string>()
-  const push = (pid: string, alive: (pid: string) => boolean = () => true, lane = 1, turn?: PushTurnPort) =>
+  const push = (pid: string, alive: (pid: string) => boolean = () => true, lane = 1, turn?: PushTurnPort, base?: string) =>
     makeLandingPush({
       directory: queue,
       repo: path.join(queue, 'git'),
       origin: Option.some(origin),
+      base,
       lane,
       consumerPid: pid,
       alive: holder => Effect.succeed(alive(holder)),
@@ -146,6 +147,23 @@ describe('fleet push', () => {
         const late = yield* push('100')
         assert.strictEqual((yield* late.verify(output, token, lander)).code, 0)
         assert.strictEqual(yield* originMain, sha)
+      }),
+    ),
+  )
+
+  it.live('a queue on another branch moves that branch and leaves main where it was', () =>
+    live(
+      Effect.gen(function* () {
+        const { run, origin, sha, originMain, own, push, lander } = yield* fixture
+        const before = yield* originMain
+        yield* run(origin, ['branch', 'trunk', 'main'])
+        yield* own('100')
+        const pusher = yield* push('100', () => true, 1, undefined, 'trunk')
+        const token = yield* pusher.begin(7, 'host-a', 'l-x', 900)
+        const result = yield* pusher.verify(`LANDED ${token} ${sha}\nVERDICT agent-imp-l-x READY (git batch of 1) ${sha} gate 1m`, token, lander)
+        assert.deepStrictEqual(result.pushed, [sha])
+        assert.strictEqual(yield* run(origin, ['rev-parse', 'trunk']), sha)
+        assert.strictEqual(yield* originMain, before, 'planted fault: a fixed refs/heads/main in the push')
       }),
     ),
   )

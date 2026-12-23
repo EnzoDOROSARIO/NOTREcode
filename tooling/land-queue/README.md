@@ -261,6 +261,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_STATE`                  | overrides `state`, default `$LANDQ_DIR/state`                                                  |
 | `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
 | `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |
+| `LANDQ_BASE`                   | overrides `base`, the branch of origin the queue lands on (default `main`)                     |
 | `LANDQ_PROBE_TTL`              | seconds a cached probe result is trusted, default 600                                          |
 | `LANDQ_DOWN_TTL`               | seconds a lander stays down after a batch lost its ssh, default 300                            |
 | `LANDQ_MAIN_SYSTEM_EVERY`      | seconds since the last complete `main-system` run before the tick runs it again, default 21600 |

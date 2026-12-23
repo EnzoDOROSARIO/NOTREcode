@@ -22,6 +22,9 @@ describe('mergeability at enqueue', () => {
       const { spawner, repo, clean, conflicting } = yield* forked
       yield* requireMergeable({ spawner, repo, id: clean })
       const error = yield* Effect.flip(requireMergeable({ spawner, repo, id: conflicting }))
+      // A queue on another branch is checked against that branch, never against main: origin has no `trunk` here.
+      const elsewhere = yield* Effect.flip(requireMergeable({ spawner, repo, id: clean, base: 'trunk' }))
+      assert.include(elsewhere.message, 'against trunk@origin failed')
       assert.strictEqual(error._tag, 'LandingWriteFailed')
       assert.include(error.message, conflicting)
       assert.include(error.message, 'conflicted files: a.txt')

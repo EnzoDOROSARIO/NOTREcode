@@ -98,11 +98,11 @@ export class ProbeRules {
   }
 
   /** The script the host runs in its own login shell (the shell's one-liner, verbatim in what it checks and prints). */
-  static remote(host: LanderHost, requirePush: boolean) {
+  static remote(host: LanderHost, requirePush: boolean, base = 'main') {
     const script = ProbeRules.script(host.command)
     const proof = requirePush
-      ? 'GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/main:main'
-      : 'GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin main'
+      ? `GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/${base}:${base}`
+      : `GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin ${base}`
     const fail = requirePush ? 'cannot-push' : 'cannot-fetch'
     const keys = envKeys.join(' ')
 
@@ -113,8 +113,8 @@ export class ProbeRules {
       `[ -z "${script}" ] || [ -f ${script} ] || { echo missing-scripts:${script}; exit 1; }`,
       'cd "$LANDER_CLONE" || { echo no-clone; exit 1; }',
       'command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }',
-      'git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }',
-      `for t in ${helpers.join(' ')}; do git show origin/main:$t >/dev/null 2>&1 || { echo missing-scripts:$t; exit 1; }; done`,
+      `git rev-parse --verify -q origin/${base} >/dev/null || { echo no-origin-${base}; exit 1; }`,
+      `for t in ${helpers.join(' ')}; do git show origin/${base}:$t >/dev/null 2>&1 || { echo missing-scripts:$t; exit 1; }; done`,
       `${proof} >/dev/null 2>&1 || { echo ${fail}; exit 1; }`,
       `for k in ${keys}; do echo "@env $k=\${!k}"; done`,
     ].join('; ')
@@ -138,6 +138,8 @@ export const makeLandingHosts = Effect.fnUntraced(function* (input: {
   readonly conf: string
   readonly ttlSeconds: number
   readonly requirePush: boolean
+  /** The branch of origin the queue lands on; `main` when the caller names none. */
+  readonly base?: string
   readonly transport: Transport
 }) {
   const fs = yield* FileSystem.FileSystem
@@ -185,7 +187,7 @@ export const makeLandingHosts = Effect.fnUntraced(function* (input: {
     let why: string
     if (host.config === '' || host.command === '') why = 'missing-config'
     else {
-      const answer = yield* input.transport.run(host, ProbeRules.remote(host, input.requirePush))
+      const answer = yield* input.transport.run(host, ProbeRules.remote(host, input.requirePush, input.base))
       const lines = answer.output.split('\n')
       if (answer.ok) {
         const env = Array.flatMap(lines, line => (line.startsWith('@env ') ? [line.slice('@env '.length)] : []))

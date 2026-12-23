@@ -104,6 +104,8 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   /** The bare repository this host pushes main from (`$REPO`), and the origin it is created with when missing. */
   readonly repo: string
   readonly origin: Option.Option<string>
+  /** The branch of origin the queue lands on; `main` when the caller names none. */
+  readonly base?: string | undefined
   readonly lane: number
   /** The consumer's pid: a push lock is ours only while the consumer lock still names it. */
   readonly consumerPid: string
@@ -124,6 +126,7 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const run = (args: ReadonlyArray<string>) => git(args).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
   const inRepo = (args: ReadonlyArray<string>) => run(['--git-dir', input.repo, ...args])
+  const base = input.base ?? 'main'
   const lockFile = path.join(input.directory, `push.lane${String(input.lane)}.lock`)
   const mutex = path.join(input.directory, 'push.mutex')
   const seconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
@@ -260,12 +263,12 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return error
   })
 
-  /** A commit already on main stays pushed whatever was held since: this repository pushed it, so it can say so itself. */
+  /** A commit already on the base stays pushed whatever was held since: this repository pushed it, so it can say so itself. */
   const heldBack = Effect.fnUntraced(function* (output: string, sha: string) {
     if (published.has(sha) || !(yield* input.held(output, sha))) return false
-    yield* inRepo(['fetch', '-q', '--no-tags', 'origin', 'main'])
+    yield* inRepo(['fetch', '-q', '--no-tags', 'origin', base])
 
-    return !(yield* inRepo(['merge-base', '--is-ancestor', sha, 'origin/main'])).ok
+    return !(yield* inRepo(['merge-base', '--is-ancestor', sha, `origin/${base}`])).ok
   })
 
   /**
@@ -281,12 +284,12 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   const pushVerified = Effect.fn('landing push publish')(function* (sha: string, waits = 2): Effect.fn.Return<Option.Option<PushWhy>> {
     if (!(yield* ensureRepo())) return Option.some('no-push-repo')
     const attempt = Effect.gen(function* (): Effect.fn.Return<Option.Option<PushWhy>> {
-      if ((yield* inRepo(['push', '-q', 'origin', `${sha}:refs/heads/main`])).ok) return Option.none()
-      if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', 'main'])).ok) return Option.some('cannot-fetch-origin')
+      if ((yield* inRepo(['push', '-q', 'origin', `${sha}:refs/heads/${base}`])).ok) return Option.none()
+      if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', base])).ok) return Option.some('cannot-fetch-origin')
       // Already on main: this push moved it and lost the answer, or a consumer restarted between its push and its ledger row.
-      if ((yield* inRepo(['merge-base', '--is-ancestor', sha, 'origin/main'])).ok) return Option.none()
+      if ((yield* inRepo(['merge-base', '--is-ancestor', sha, `origin/${base}`])).ok) return Option.none()
 
-      return Option.some((yield* inRepo(['merge-base', '--is-ancestor', 'origin/main', sha])).ok ? 'push-refused' : 'main-moved')
+      return Option.some((yield* inRepo(['merge-base', '--is-ancestor', `origin/${base}`, sha])).ok ? 'push-refused' : 'main-moved')
     })
     let refused = false
     let waited = 0
@@ -321,13 +324,14 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
    * verified: main is read first, under the push mutex. Read from the gate's output, so a restarted consumer knows it.
    */
   const offItsBase = Effect.fnUntraced(function* (output: string, sha: string): Effect.fn.Return<Option.Option<PushWhy>> {
-    const base = StackText.base(output)
-    if (Option.isNone(base)) return Option.none()
+    const under = StackText.base(output)
+    if (Option.isNone(under)) return Option.none()
     if (!(yield* ensureRepo())) return Option.some('no-push-repo')
-    if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'])).ok) return Option.some('cannot-fetch-origin')
-    if ((yield* inRepo(['rev-parse', 'refs/remotes/origin/main'])).text === base.value) return Option.none()
+    if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`])).ok)
+      return Option.some('cannot-fetch-origin')
+    if ((yield* inRepo(['rev-parse', `refs/remotes/origin/${base}`])).text === under.value) return Option.none()
 
-    return (yield* inRepo(['merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main'])).ok ? Option.none() : Option.some('main-moved')
+    return (yield* inRepo(['merge-base', '--is-ancestor', sha, `refs/remotes/origin/${base}`])).ok ? Option.none() : Option.some('main-moved')
   })
 
   /**

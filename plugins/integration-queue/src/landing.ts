@@ -272,7 +272,7 @@ export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function*
         hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout the commit lives in.',
       }),
     )
-  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id })
+  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id, base: yield* baseOf(deps) })
   const unpushed = yield* unpushedBranches({ repo: fleet.repo, branches: [input.bookmark] }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
   )
@@ -349,7 +349,7 @@ const linkedWork = (thread: string) =>
     return WorkStamp.linkedIds(decodeThreadLinks(answer))
   }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
-/** WH25: what the lander stamps on this line (`WorkStamp.intake`), from the descriptions of `origin/main..id`. */
+/** WH25: what the lander stamps on this line (`WorkStamp.intake`), from the descriptions of the commits its base branch lacks. */
 const workOf = Effect.fn('fleet queue work stamp')(function* (
   deps: LandingDeps,
   input: { readonly repo: string; readonly directory: string; readonly id: string; readonly bookmark: string; readonly thread: string | undefined },
@@ -358,7 +358,7 @@ const workOf = Effect.fn('fleet queue work stamp')(function* (
   const log = yield* run({
     spawner: deps.spawner,
     command: 'git',
-    args: ['--git-dir', gitDir, 'log', '--format=%B%x00', `refs/remotes/origin/main..${input.id}`],
+    args: ['--git-dir', gitDir, 'log', '--format=%B%x00', `refs/remotes/origin/${yield* baseOf(deps)}..${input.id}`],
   }).pipe(Effect.orElseSucceed(() => ({ exitCode: 1, stdout: '', stderr: '' })))
   const file = WorkStamp.file({ join: deps.path.join, directory: input.directory, branch: input.bookmark })
 
@@ -601,7 +601,7 @@ const makeRefusalReading = (deps: LandingDeps) => {
     if (input.repo === undefined || input.bookmarks.length === 0) return { landed: new Set<string>(), gone: new Set<string>() }
     const key = input.bookmarks.join('\t')
     if (input.version !== null && current !== undefined && current.version === input.version && current.bookmarks === key) return current.facts
-    const facts = yield* askGit({ repo: input.repo, bookmarks: input.bookmarks })
+    const facts = yield* askGit({ repo: input.repo, bookmarks: input.bookmarks, base: yield* baseOf(deps) })
     if (input.version !== null) current = { version: input.version, bookmarks: key, facts }
 
     return facts
@@ -709,6 +709,13 @@ const historyAnswer = Effect.fn(function* (options: {
 })
 
 const statsLimitDefault = 120
+
+/** The branch this queue lands on, as its landq.conf names it; `main` where this host has no landq.conf to read. */
+const baseOf = (deps: LandingDeps) =>
+  queueConfigOf(deps).pipe(
+    Effect.map(found => found.config.base),
+    Effect.orElseSucceed(() => 'main'),
+  )
 
 export const queueConfigOf = Effect.fn('fleet queue config')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)

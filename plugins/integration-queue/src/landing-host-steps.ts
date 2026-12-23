@@ -345,6 +345,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     conf: config.conf,
     ttlSeconds: config.limits.probeTtl,
     requirePush: config.requirePush,
+    base: config.base,
     transport: {
       reachable: target =>
         isLocal(target.name)
@@ -369,6 +370,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const lanes = yield* makeLandingLanes({
     directory: config.directory,
     landers: config.landers,
+    base: config.base,
     lanes: input.board?.texts,
     settings: {
       batch: config.limits.batch,
@@ -416,8 +418,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const now = yield* seconds
     if (now - (Number(stamp) || 0) < config.guard.mainEvery) return cached
     const answer = yield* readWithReason({
-      what: 'git ls-remote origin main',
-      effect: local(output('git', [`--git-dir=${config.repo}`, 'ls-remote', 'origin', 'refs/heads/main'])),
+      what: `git ls-remote origin ${config.base}`,
+      effect: local(output('git', [`--git-dir=${config.repo}`, 'ls-remote', 'origin', `refs/heads/${config.base}`])),
     })
     // A read that timed out keeps the sha it last saw: the guard's answer is stale, never a stalled turn.
     if (Option.isNone(answer)) return cached
@@ -790,6 +792,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           directory: config.directory,
           repo: config.repo,
           origin: config.origin,
+          base: config.base,
           lane: number,
           consumerPid: input.pid,
           alive: pid => local(Effect.map(capture('kill', ['-0', pid]), answer => answer.ok)),
@@ -834,6 +837,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           deleteLanded: Option.map(config.deleteLanded, script => ({
             script,
             repo: config.repo,
+            base: config.base,
             log: path.join(config.fleet, 'delete-landed.log'),
             jjRepo: Option.getOrElse(config.deleteLandedJj, () => ''),
             replaced: Option.getOrElse(config.deleteLandedReplaced, () => 'preview'),

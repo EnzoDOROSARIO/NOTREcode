@@ -20,6 +20,7 @@ const runHook = (body: string, refused: ReadonlyArray<string> = ['l-red', 'l-stu
     const argv = LaneGate.deleteLandedArgv({
       script,
       repo: dir,
+      base: 'main',
       log,
       jjRepo: '',
       keep: ['l-open', 'l-held'],

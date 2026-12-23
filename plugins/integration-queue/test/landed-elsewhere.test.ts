@@ -91,6 +91,9 @@ describe('refusal facts', () => {
         const moved = yield* factsOf({ repo, bookmarks })
         assert.deepStrictEqual([...moved.landed].toSorted(), ['l-open', 'l-same-patch', 'l-same-title'])
         assert.deepStrictEqual(startedSince(), ['git', 'bash'])
+
+        const onAnother = yield* factsOf({ repo, bookmarks: ['l-same-title'], base: 'l-same-title' })
+        assert.deepStrictEqual([...onAnother.landed], ['l-same-title'], 'the branch the queue lands on is asked, not main')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

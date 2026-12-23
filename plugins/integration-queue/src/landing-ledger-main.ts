@@ -196,7 +196,7 @@ const stampWork = Effect.fnUntraced(function* (input: { readonly config: QueueCo
   if (Option.isNone(command)) return
   const log = yield* captureProcess({
     command: 'git',
-    args: ['-C', input.config.repo, 'log', '--format=%B%x00', `refs/remotes/origin/main..refs/remotes/origin/${input.branch}`],
+    args: ['-C', input.config.repo, 'log', '--format=%B%x00', `refs/remotes/origin/${input.config.base}..refs/remotes/origin/${input.branch}`],
     timeout: '30 seconds',
     maxBytes: 1024 * 1024,
   })
@@ -440,7 +440,7 @@ export const program = Effect.gen(function* () {
       config,
       readMain: local(
         Effect.gen(function* () {
-          yield* git(['fetch', '-q', 'origin', 'main'])
+          yield* git(['fetch', '-q', 'origin', config.base])
           return yield* output('git', [`--git-dir=${config.repo}`, 'rev-parse', 'FETCH_HEAD'])
         }),
       ),

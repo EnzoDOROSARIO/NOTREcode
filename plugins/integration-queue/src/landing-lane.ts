@@ -119,6 +119,8 @@ interface LaneInput {
   readonly deleteLanded: Option.Option<{
     readonly script: string
     readonly repo: string
+    /** The branch the queue lands on: the hook judges against it and never deletes it. */
+    readonly base: string
     readonly log: string
     readonly jjRepo: string
     readonly replaced: string
@@ -147,6 +149,7 @@ export class LaneGate {
   static deleteLandedArgv(input: {
     readonly script: string
     readonly repo: string
+    readonly base: string
     readonly log: string
     readonly jjRepo: string
     readonly keep: ReadonlyArray<string>
@@ -156,7 +159,7 @@ export class LaneGate {
   }) {
     return [
       '-c',
-      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" $tm ${HookRules.command(input.script)} origin "\${@:7}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
+      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" DELETE_LANDED_BASE="$7" $tm ${HookRules.command(input.script)} origin "\${@:8}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
       'landq-delete-landed',
       input.repo,
       input.log,
@@ -165,6 +168,7 @@ export class LaneGate {
       // The hook reads an empty variable as one nobody set, which is "not known": none refused is said as `-`.
       input.refused.join(' ') || '-',
       input.replaced,
+      input.base,
       ...input.branches,
     ]
   }
@@ -799,18 +803,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     const open = (yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))).filter(
       row => (row.state === 'queued' || row.state === 'held' || row.state === 'running') && !branches.includes(row.branch),
     )
-    const code = yield* shell(
-      LaneGate.deleteLandedArgv({
-        script: hook.script,
-        repo: hook.repo,
-        log: hook.log,
-        jjRepo: hook.jjRepo,
-        keep: open.map(row => row.branch),
-        refused: yield* refusedLines,
-        replaced: hook.replaced,
-        branches,
-      }),
-    )
+    const code = yield* shell(LaneGate.deleteLandedArgv({ ...hook, keep: open.map(row => row.branch), refused: yield* refusedLines, branches }))
     if (code === LaneGate.overBudgetExit)
       yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
     else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)

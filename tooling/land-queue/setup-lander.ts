@@ -23,7 +23,7 @@ import { Runner } from '../land-shard/runner.ts'
  *     [--main-check-hold-until <ISO time>] [--main-check-total-minutes <n>] [--main-check-coverage-seconds <n>]
  *     [--main-check-first-seconds <n>]]
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
- *     [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
+ *     [--never "<host> ..."] [--origin <url>] [--base <branch it lands on, default main>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
  *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
  *     [--landing-store <https://… or file://<folder>> [--landing-store-token <file>]]
  *     --host <name>[,ssh=<alias, or local for this host>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
@@ -138,6 +138,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'stats_cmd', flag: 'stats-cmd' },
   { key: 'never', flag: 'never' },
   { key: 'origin', flag: 'origin' },
+  { key: 'base', flag: 'base' },
   { key: 'hold_on_red', flag: 'hold-on-red' },
   { key: 'post_merge', flag: 'post-merge' },
   { key: 'batch', flag: 'batch' },

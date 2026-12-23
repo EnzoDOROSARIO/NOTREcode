@@ -72,7 +72,14 @@ export const fixture = Effect.gen(function* () {
   const answers: Array<string> = []
   const lane = (
     options: {
-      readonly deleteLanded?: { readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string; readonly replaced: string }
+      readonly deleteLanded?: {
+        readonly script: string
+        readonly repo: string
+        readonly base: string
+        readonly log: string
+        readonly jjRepo: string
+        readonly replaced: string
+      }
       readonly spareFailed?: (why: string) => Effect.Effect<void>
       /** Its number and what it shares with the other lane; alone on lane 1 without it. */
       readonly beside?: { readonly lane: number; readonly nextPush: NextPush; readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } }

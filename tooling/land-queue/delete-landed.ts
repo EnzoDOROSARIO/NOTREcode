@@ -10,7 +10,8 @@ import { ReplacedRules, type JudgedBranch } from './replaced.ts'
  * `node tooling/land-queue/delete-landed.ts <remote> <line>...` — after the lander pushed these lines straight to main,
  * delete each line's branch on `<remote>` and its companions (`autofix-<line>`, `agent-imp-<line>`,
  * `relay-autofix-<line>`), like GitHub's "delete branch on merge" (owner, 2026-12-07). Run from a git checkout that
- * has `<remote>`. A branch the remote no longer has is skipped, `main` is never deleted, and a failure here never
+ * has `<remote>`. A branch the remote no longer has is skipped, `main` and the branch the queue lands on (`DELETE_LANDED_BASE`,
+ * `main` when unset) are never deleted, and a failure here never
  * changes a verdict: it prints `DELETED <names>` or `DELETE_FAILED …`. The lane records `pushed` while this runs, so
  * whoever waited may push the same name again: each deletion holds only for the commit just listed, and a branch that
  * moved since stays (`KEPT <names>`). With `DELETE_LANDED_JJ_REPO` naming a jj
@@ -18,9 +19,9 @@ import { ReplacedRules, type JudgedBranch } from './replaced.ts'
  * or `FORGET_FAILED …`): a landed line's bookmarks otherwise stay in that repo for good.
  *
  * Then it sweeps: a line is often a merge of many pushed pieces, and only the merged line's name reaches this hook, so
- * the pieces stayed (530 branches on 2026-12-23, 438 of them landed). Every other branch whose work main holds
+ * the pieces stayed (530 branches on 2026-12-23, 438 of them landed). Every other branch whose work that base holds
  * (`landedAmong`, the rule the queue page uses) is deleted too, leased on the commit that was judged, after its tip is
- * kept as `refs/landed/<branch>` in this clone: a title can match a piece amended after it landed. It leaves `main`,
+ * kept as `refs/landed/<branch>` in this clone: a title can match a piece amended after it landed. It leaves `main`, the base,
  * `keep/…`, pull request heads and the lines `DELETE_LANDED_KEEP` names, and stops after `DELETE_LANDED_SWEEP_SECONDS`
  * (30; 0 turns it off), starting elsewhere next time.
  *
@@ -170,6 +171,7 @@ const short = ({ name, sha }: Tip) => `${name}@${sha.slice(0, 12)}`
 const basesIn = Effect.fn('delete-landed workspace bases')(function* (input: {
   readonly jjRepo: string
   readonly remote: string
+  readonly base: string
   readonly cwd: string
   readonly tips: ReadonlySet<string>
 }) {
@@ -185,7 +187,7 @@ const basesIn = Effect.fn('delete-landed workspace bases')(function* (input: {
       'log',
       '--no-graph',
       '-r',
-      `main@${input.remote}..working_copies()`,
+      `"${input.base}"@${input.remote}..working_copies()`,
       '-T',
       ReplacedRules.graphTemplate,
     ],
@@ -230,6 +232,7 @@ const historyIn = Effect.fn('delete-landed evolution')(function* (input: {
 /** Names the replaced versions among `candidates`, and with `remove` deletes the proven ones; answers the names that went. */
 const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   readonly remote: string
+  readonly base: string
   readonly cwd: string
   readonly gitDir: string
   readonly remove: boolean
@@ -237,7 +240,7 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   readonly branches: ReadonlyArray<Tip>
   readonly candidates: ReadonlyArray<Tip>
 }) {
-  const { remote, cwd, gitDir, branches, candidates } = input
+  const { remote, base, cwd, gitDir, branches, candidates } = input
   const none: ReadonlySet<string> = new Set<string>()
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -256,7 +259,7 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   // Judged on the listed commits, not on refs a push may move meanwhile.
   const read = yield* run({
     command: 'bash',
-    args: ['-c', ReplacedRules.changesScript, 'bash', `refs/remotes/${remote}/main`, ...branches.map(({ name, sha }) => `${name}=${sha}`)],
+    args: ['-c', ReplacedRules.changesScript, 'bash', `refs/remotes/${remote}/${base}`, ...branches.map(({ name, sha }) => `${name}=${sha}`)],
     cwd,
   })
   const judged = read.ok ? ReplacedRules.parseChanges(read.stdout) : []
@@ -267,7 +270,7 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   }
   const rest: ReadonlyArray<JudgedBranch> = judged.filter(({ name }) => name !== 'main')
   const looks = ReplacedRules.replacedAmong({ main: main.changes, branches: rest })
-  const bases = yield* basesIn({ jjRepo, remote, cwd, tips: new Set(branches.map(({ sha }) => sha)) })
+  const bases = yield* basesIn({ jjRepo, remote, base, cwd, tips: new Set(branches.map(({ sha }) => sha)) })
   const waiting = new Set(words(refused))
   const foreign = new Set(rest.filter(({ changes }) => !changes.every(({ mine }) => mine)).map(({ name }) => name))
   const stays = ({ name, sha }: Tip): string | undefined => {
@@ -327,12 +330,13 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
 
 const sweep = Effect.fn('delete-landed sweep')(function* (input: {
   readonly remote: string
+  readonly base: string
   readonly cwd: string
   readonly preview: boolean
   /** Branches pushed again while the landed ones were deleted: a title could still match what landed. */
   readonly pushedAgain: ReadonlySet<string>
 }) {
-  const { remote, cwd, preview, pushedAgain } = input
+  const { remote, base, cwd, preview, pushedAgain } = input
   const git = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd })
   const gitWrites = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd, writes: true })
   const seconds = yield* Config.Int('DELETE_LANDED_SWEEP_SECONDS').pipe(Config.withDefault(30))
@@ -355,7 +359,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
   const branches = refs.flatMap(({ sha, ref }) => (ref.startsWith('refs/heads/') ? [{ sha, name: ref.slice('refs/heads/'.length) }] : []))
   const left = new Map(branches.map(({ name, sha }) => [name, sha]))
   const candidates = branches.filter(
-    ({ name, sha }) => name !== 'main' && !name.startsWith('keep/') && !open.has(name) && !pushedAgain.has(name) && !pullHeads.has(sha),
+    ({ name, sha }) => name !== 'main' && name !== base && !name.startsWith('keep/') && !open.has(name) && !pushedAgain.has(name) && !pullHeads.has(sha),
   )
 
   if (seconds > 0 && candidates.length > 0) {
@@ -376,7 +380,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
     for (let index = 0; index < turned.length; index += sweepChunk) {
       if ((yield* Clock.currentTimeMillis) - started > seconds * 1000) break
       const chunk = turned.slice(index, index + sweepChunk)
-      const held = yield* landedAmong({ spawner, gitDir, bookmarks: chunk.map(({ name }) => name) }).pipe(
+      const held = yield* landedAmong({ spawner, gitDir, base, bookmarks: chunk.map(({ name }) => name) }).pipe(
         Effect.orElseSucceed((): ReadonlySet<string> => new Set<string>()),
       )
       const kept = yield* Effect.filter(
@@ -391,7 +395,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
       )
       landed.push(...kept)
     }
-    if (preview) for (const tip of landed) yield* Console.log(`WOULD_SWEEP ${short(tip)}: its work is on main`)
+    if (preview) for (const tip of landed) yield* Console.log(`WOULD_SWEEP ${short(tip)}: its work is on ${base}`)
     const swept = preview ? new Set(landed.map(({ name }) => name)) : yield* deleteTips({ remote, cwd, gitDir, tips: landed })
     for (const name of swept) left.delete(name)
     if (!preview && swept.size > 0) {
@@ -407,11 +411,12 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
       // Every branch may replace, only a candidate may go.
       const gone = yield* sweepReplaced({
         remote,
+        base,
         cwd,
         gitDir,
         remove: !preview && replacedMode === 'delete',
         record: !preview,
-        branches: branches.filter(({ name }) => name !== 'main' && left.has(name)),
+        branches: branches.filter(({ name }) => name !== 'main' && name !== base && left.has(name)),
         candidates: candidates.filter(({ name }) => left.has(name)),
       })
       for (const name of gone) left.delete(name)
@@ -426,10 +431,11 @@ const usage = 'delete-landed: usage: delete-landed.ts <remote> <line>... | --pre
 /** Deletes the landed lines' own branches and answers those pushed again since, which stay. */
 const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
   readonly remote: string
+  readonly base: string
   readonly lines: ReadonlyArray<string>
   readonly cwd: string
 }) {
-  const { remote, lines, cwd } = input
+  const { remote, base, lines, cwd } = input
   const kept = new Set<string>()
   const listed = yield* run({ command: 'git', args: ['ls-remote', '--heads', remote], cwd })
   if (!listed.ok) {
@@ -441,7 +447,7 @@ const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
   const gone: Array<{ readonly branch: string; readonly sha: string }> = []
   for (const line of lines) {
     for (const branch of [line, `autofix-${line}`, `agent-imp-${line}`, `relay-autofix-${line}`]) {
-      if (branch === 'main') continue
+      if (branch === 'main' || branch === base) continue
       names.push(branch)
       const sha = have.get(branch)
       if (sha !== undefined) gone.push({ branch, sha })
@@ -529,7 +535,8 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const cwd = path.resolve('.')
   const args = yield* (yield* Stdio.Stdio).args
-  if (args[0] === '--preview' && args[1] !== undefined) return yield* sweep({ remote: args[1], cwd, preview: true, pushedAgain: new Set() })
+  const base = yield* Config.String('DELETE_LANDED_BASE').pipe(Config.withDefault('main'))
+  if (args[0] === '--preview' && args[1] !== undefined) return yield* sweep({ remote: args[1], base, cwd, preview: true, pushedAgain: new Set() })
   const [remote, ...lines] = args
   if (remote === undefined || remote === '') {
     process.exitCode = 2
@@ -537,8 +544,8 @@ const program = Effect.gen(function* () {
     return
   }
   if (lines.length === 0) return
-  const pushedAgain = yield* deleteNamed({ remote, lines, cwd })
-  yield* sweep({ remote, cwd, preview: false, pushedAgain })
+  const pushedAgain = yield* deleteNamed({ remote, base, lines, cwd })
+  yield* sweep({ remote, base, cwd, preview: false, pushedAgain })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

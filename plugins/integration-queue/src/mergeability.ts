@@ -4,13 +4,10 @@ import { ChildProcessSpawner } from 'effect/process'
 import { LandingQueueUnavailable, LandingWriteFailed } from './contracts.ts'
 
 /**
- * Refuses a line at enqueue time when it would not merge onto main@origin, so a conflict costs the author one command
+ * Refuses a line at enqueue time when it would not merge onto the queue's base branch on origin, so a conflict costs the author one command
  * instead of a landing slot. `git merge-tree --write-tree` merges in memory: it reads the queue repo's object store and
  * writes nothing to any working copy, bookmark or operation log.
  */
-
-const rebaseCommand = 'jj rebase -d main@origin'
-const mainRef = 'refs/remotes/origin/main'
 
 export const run = (input: {
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
@@ -44,17 +41,19 @@ export const gitDirOf = Effect.fn('mergeability git dir')(function* (input: {
   return ran.stdout.trim()
 })
 
-/** Answers when `id` merges cleanly onto main@origin; otherwise refuses with the conflicted files and the fix. */
+/** Answers when `id` merges cleanly onto the base branch on origin (`main` unless the queue names another); otherwise refuses with the conflicted files and the fix. */
 export const requireMergeable = Effect.fn('mergeability check')(function* (input: {
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   readonly repo: string
   readonly id: string
+  readonly base?: string
 }) {
+  const base = input.base ?? 'main'
   const gitDir = yield* gitDirOf(input)
   const ran = yield* run({
     spawner: input.spawner,
     command: 'git',
-    args: ['--git-dir', gitDir, 'merge-tree', '--write-tree', '--name-only', '--no-messages', mainRef, input.id],
+    args: ['--git-dir', gitDir, 'merge-tree', '--write-tree', '--name-only', '--no-messages', `refs/remotes/origin/${base}`, input.id],
   }).pipe(
     Effect.mapError(
       error =>
@@ -62,20 +61,20 @@ export const requireMergeable = Effect.fn('mergeability check')(function* (input
     ),
   )
   if (ran.exitCode === 0) return
-  // git exits 1 for a conflict, and also for a commit it does not have: then it prints no tree and no files.
+  // git exits 1 for a conflict, and also for a commit or branch it does not have: then it prints no tree and no files.
   if (ran.exitCode !== 1 || ran.stdout.trim() === '')
     return yield* Effect.fail(
       new LandingWriteFailed({
-        message: `the mergeability check of ${input.id} against main@origin failed: ${ran.stderr.trim()}`,
-        hint: 'Run `jj git fetch` in the queue repo so main@origin and the commit are both there, then enqueue again.',
+        message: `the mergeability check of ${input.id} against ${base}@origin failed: ${ran.stderr.trim()}`,
+        hint: `Run \`jj git fetch\` in the queue repo so ${base}@origin and the commit are both there, then enqueue again.`,
       }),
     )
   const files = ran.stdout.trim().split('\n').slice(1).filter(Boolean)
 
   return yield* Effect.fail(
     new LandingWriteFailed({
-      message: `${input.id} does not rebase cleanly onto main@origin; conflicted files: ${files.join(', ')}`,
-      hint: `Run \`${rebaseCommand}\` on the line, resolve the conflicts, then enqueue the new commit id. Nothing was appended.`,
+      message: `${input.id} does not rebase cleanly onto ${base}@origin; conflicted files: ${files.join(', ')}`,
+      hint: `Run \`jj rebase -d ${base}@origin\` on the line, resolve the conflicts, then enqueue the new commit id. Nothing was appended.`,
     }),
   )
 })

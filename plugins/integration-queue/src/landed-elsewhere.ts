@@ -9,7 +9,7 @@ import { gitDirOf, run } from './mergeability.ts'
  * origin does not have is unknown and never answered.
  */
 const script = `export GIT_DIR="$1"; shift
-main=refs/remotes/origin/main
+main="refs/remotes/origin/$1"; shift
 tree=$(git rev-parse -q --verify "$main^{tree}") || exit 0
 titles=$(git log --format=%s -n 5000 "$main") || exit 0
 for l in "$@"; do
@@ -26,16 +26,18 @@ exit 0`
 export const landedAmong = Effect.fn('fleet landed among')(function* (input: {
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   readonly gitDir: string
+  /** The branch of origin the queue lands on. */
+  readonly base: string
   readonly bookmarks: ReadonlyArray<string>
 }) {
-  const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', script, 'bash', input.gitDir, ...input.bookmarks] })
+  const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', script, 'bash', input.gitDir, input.base, ...input.bookmarks] })
 
   return new Set(ran.stdout.split('\n').filter(line => input.bookmarks.includes(line)))
 })
 
 /** The two facts about refused lines only git can give. */
 export interface RefusalFacts {
-  /** The lines main@origin already holds under other commits. */
+  /** The lines the queue's base branch on origin already holds under other commits. */
   readonly landed: ReadonlySet<string>
   /** The lines whose branch origin no longer has. */
   readonly gone: ReadonlySet<string>
@@ -48,7 +50,7 @@ const unknownFacts: RefusalFacts = { landed: new Set(), gone: new Set() }
  * branches this checkout still has, never the network, so a line whose branch is gone costs no process of its own:
  * hundreds of refusals stay in the ledger and nearly all of them lost their branch (2026-12-24: 279 of 281, and one
  * `git rev-parse` each, twice, at every ledger line was 40 % of the process starts on that Mac). The costlier question,
- * whether main holds a line, is asked again only once main or one of those branches moved. A repo git cannot answer for,
+ * whether the base holds a line, is asked again only once the base or one of those branches moved. A repo git cannot answer for,
  * and a ref no fetch ever pruned, answer nothing: unknown is not gone.
  */
 export const makeRefusalFacts = (spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>) => {
@@ -56,7 +58,8 @@ export const makeRefusalFacts = (spawner: Context.Service.Shape<typeof ChildProc
   let known: { readonly refs: string; readonly landed: ReadonlySet<string> } | undefined
 
   return Effect.fn('fleet refusal git facts')(
-    function* (input: { readonly repo: string; readonly bookmarks: ReadonlyArray<string> }) {
+    function* (input: { readonly repo: string; readonly bookmarks: ReadonlyArray<string>; readonly base?: string }) {
+      const base = input.base ?? 'main'
       if (input.bookmarks.length === 0) return unknownFacts
       const gitDir = store?.repo === input.repo ? store.gitDir : yield* gitDirOf({ spawner, repo: input.repo })
       const listed = yield* run({
@@ -67,7 +70,7 @@ export const makeRefusalFacts = (spawner: Context.Service.Shape<typeof ChildProc
           gitDir,
           'for-each-ref',
           '--format=%(objectname) %(refname:strip=3)',
-          ...['main', ...input.bookmarks].map(name => `refs/remotes/origin/${name}`),
+          ...[base, ...input.bookmarks].map(name => `refs/remotes/origin/${name}`),
         ],
       })
       // A cut or failed listing would call every line it lacks gone.
@@ -78,7 +81,7 @@ export const makeRefusalFacts = (spawner: Context.Service.Shape<typeof ChildProc
       const here = input.bookmarks.filter(name => branches.has(name))
       const gone = new Set(input.bookmarks.filter(name => !branches.has(name)))
       if (known?.refs === refs) return { landed: known.landed, gone }
-      const landed = here.length === 0 ? new Set<string>() : yield* landedAmong({ spawner, gitDir, bookmarks: here })
+      const landed = here.length === 0 ? new Set<string>() : yield* landedAmong({ spawner, gitDir, base, bookmarks: here })
       known = { refs, landed }
 
       return { landed, gone }
