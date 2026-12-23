@@ -113,7 +113,7 @@ describe('notre bundle', () => {
           // shrink an already-created new space (measured: it stays at its cap). The build copies the entry's shebang there.
           assert.strictEqual(
             (yield* fs.readFileString(path.join(dist, 'notre.mjs'))).split('\n')[0],
-            '#!/usr/bin/env -S node --max-semi-space-size=2 --heap-growing-percent=50 --memory-saver-mode',
+            '#!/usr/bin/env -S node --max-semi-space-size=2',
             'the bundle caps the V8 young generation (plans/03-harness.md Performance budgets)',
           )
 

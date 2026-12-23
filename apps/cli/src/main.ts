@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node --max-semi-space-size=2 --heap-growing-percent=50 --memory-saver-mode
+#!/usr/bin/env -S node --max-semi-space-size=2
 /**
  * The entry imports only `version.ts` eagerly (import-free, so the bundler inlines it): the CLI loads from `start.ts` on
  * demand, so a build whose modules fail to load or evaluate still reaches the last-known-good fallback instead of a bare
@@ -9,6 +9,7 @@
  * compile, and the cache drops most of either (`@notrecode/host/compile-cache`).
  */
 import { enableCompileCache } from '@notrecode/host/compile-cache'
+import { capHeapGrowth } from '@notrecode/host/heap-growth'
 import { claimProcessName, titleProcess } from '@notrecode/host/process-name'
 import type { contributedEntries } from './contributed-entries.gen.ts'
 import { supervisorEntryOf } from './supervisor-entry.ts'
@@ -158,6 +159,8 @@ claimProcessName()
  */
 const keepsArgv = ['__backup', '__check-archive', '__browser-sidecar'].includes(args[0] ?? '')
 if (!keepsArgv) titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
+// A process still running after this long is a server, a screen or a wait: it keeps its heap small from here on.
+capHeapGrowth({ afterMs: 10_000 })
 // The build `notre-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.NOTRECODE_LKG_ID ?? '') !== ''
 /** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */

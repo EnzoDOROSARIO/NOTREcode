@@ -22,6 +22,14 @@ describe('every node launch of the CLI carries the heap flags', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('the entry caps heap growth itself once it outlives a short command', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const source = yield* fs.readFileString(new URL('../src/main.ts', import.meta.url).pathname)
+      assert.match(source, /^capHeapGrowth\(\{ afterMs: [\d_]+ \}\)$/mu)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it('the lkg shim passes them', () => {
     assert.include(shimScript({ home: '/tmp/home', root: '/tmp/root' }), `exec "$NODE" ${heapFlags.join(' ')} "$DIR/dist/notre.mjs" "$@"`)
   })

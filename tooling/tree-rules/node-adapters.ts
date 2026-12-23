@@ -19,6 +19,10 @@ export const adapters: ReadonlyArray<string> = [
   "packages/host/src/compile-cache.ts: from 'node:fs",
   // `FileStamp`: Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; a content memo needs both in nanoseconds.
   "packages/host/src/file-stamp.ts: from 'node:fs/promises",
+  // `capHeapGrowth`: V8's heap flags of a running process; no Effect service reaches the engine's heap policy.
+  "packages/host/src/heap-growth.ts: from 'node:v8",
+  // Its test's child prints V8's flag tag, the one value that says which flags are on.
+  "packages/host/test/fixtures/heap-growth-child.ts: from 'node:v8",
   // `Host.networkAddresses`, `Host.totalMemory` and `Host.freeMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
@@ -178,6 +182,8 @@ export const adapters: ReadonlyArray<string> = [
  * for; everything else is `Stdio`, `Config` or `effect/process`. Tests and the child scripts they spawn may use it.
  */
 export const processReaders: ReadonlyArray<string> = [
+  // `capHeapGrowth` runs before any Effect runtime and skips Bun, whose engine has no V8 flags.
+  'packages/host/src/heap-growth.ts',
   // The Host adapter itself.
   'packages/host/src/node.ts',
   // The name every process notrecode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
@@ -352,6 +358,8 @@ export const hostAdapters: ReadonlyArray<string> = [
   'packages/host/src/compile-cache.ts',
   // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
   'packages/host/src/file-stamp.ts',
+  // `capHeapGrowth`: V8's heap flags of a running process.
+  'packages/host/src/heap-growth.ts',
   // `Host.networkAddresses`, `Host.totalMemory` and `Host.freeMemory`: the machine's interfaces and its physical memory.
   'packages/host/src/node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
