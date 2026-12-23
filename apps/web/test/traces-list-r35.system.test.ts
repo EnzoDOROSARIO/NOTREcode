@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { notreCli, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -21,8 +21,8 @@ describe('web: the Traces list (r35)', () => {
       'the list is a table with its filters above, and By operation groups the repeats, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openLiveSession('[]')
-          yield* notreCli(home, ['plugins', 'enable', 'tracing'])
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession('[]')
+          yield* invoke('plugins.enable', { id: 'tracing' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)

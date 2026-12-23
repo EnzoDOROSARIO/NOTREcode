@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { composerValue, fill, notreCli, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -28,14 +28,14 @@ describe('web: the @ list in DSH sections', () => {
           const fs = yield* FileSystem.FileSystem
           // The session runs as this repository, so `@` has real folders and files to offer.
           const project = path.resolve(import.meta.dirname, '..', '..', '..')
-          const { open, home, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', project] })
+          const { open, home, invoke, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', project] })
           const skill = path.join(home, 'skills', 'release-notes')
           yield* fs.makeDirectory(skill, { recursive: true })
           yield* fs.writeFileString(path.join(skill, 'SKILL.md'), '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n')
 
-          // The backlog plugin is off by default: on, with one item, through the product's own commands.
-          yield* notreCli(home, ['plugins', 'enable', 'backlog'])
-          yield* notreCli(home, ['backlog', 'create', '--title', 'Ship the attachment strip', '--status', 'todo'])
+          // The backlog plugin is off by default: on, with one item, through the product's own operations.
+          yield* invoke('plugins.enable', { id: 'backlog' })
+          yield* invoke('backlog.create', { title: 'Ship the attachment strip', status: 'todo' })
           const page = yield* open(desktop)
           yield* fill(page, field, 'First')
           yield* press(page, field, 'Enter')

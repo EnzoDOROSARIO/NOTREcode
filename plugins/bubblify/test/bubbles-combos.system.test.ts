@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, liveTimeout, notreCli, openLiveSession, platform, runPageCommand, seeAttached, seeGone, seeVisible } from '@notrecode/web-plugin/testing'
+import { desktop, liveTimeout, openLiveSession, platform, runPageCommand, seeAttached, seeGone, seeVisible } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 
 /**
  * The bubblify plugin off and on (views-and-projects VP1, VP2, golden rule 1): off (a fresh install), today's shell
  * with no bubble; on, the bubbles once the layout scopes a project; off again, today's shell back. Each is a page booted
- * fresh on one scratch home and an ephemeral port, after the plugin was switched with `notre plugins enable|disable` as
- * a person does.
+ * fresh on one scratch home and an ephemeral port, after the plugin was switched on the running
+ * server, as Settings does.
  */
 
 /** The page's plugin contributions are read: a composer's model picker is drawn from them, whatever else is on. */
@@ -26,10 +26,10 @@ describe('web: project bubbles, the plugin off and on', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, home } = yield* openLiveSession('[]')
+          const { open, pageErrors, home, invoke } = yield* openLiveSession('[]')
           const project = path.join(home, '..', 'combos-app')
           yield* fs.makeDirectory(project, { recursive: true })
-          yield* notreCli(home, ['projects', 'add', project])
+          yield* invoke('projects.add', { path: project })
 
           // Off (VP2, a fresh install): today's shell, no bubbles.
           const off = yield* open(desktop)
@@ -38,7 +38,7 @@ describe('web: project bubbles, the plugin off and on', () => {
           assert.strictEqual(yield* drawnCount(off, '[data-project-bubble]'), 0, 'off: no bubble')
 
           // On: the bubbles once the layout scopes a project (scope off keeps today's rail).
-          yield* notreCli(home, ['plugins', 'enable', 'bubblify'])
+          yield* invoke('plugins.enable', { id: 'bubblify' })
           const on = yield* open(desktop)
           yield* settled(on)
           yield* runPageCommand({ page: on, command: 'page.layout.projectscope', input: { on: true } })
@@ -46,7 +46,7 @@ describe('web: project bubbles, the plugin off and on', () => {
           yield* seeVisible(on, `[data-project-bubble="${project}"]`, 30_000)
 
           // Off again: the layout still scopes a project, but nothing draws the bubbles and the page boots as today's.
-          yield* notreCli(home, ['plugins', 'disable', 'bubblify'])
+          yield* invoke('plugins.disable', { id: 'bubblify' })
           const again = yield* open(desktop)
           yield* settled(again)
           yield* seeGone(again, scopeItems)

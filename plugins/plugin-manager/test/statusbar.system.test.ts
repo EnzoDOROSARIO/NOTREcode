@@ -6,7 +6,6 @@ import {
   click,
   git,
   liveTimeout,
-  notreCli,
   openLiveSession,
   openMenu,
   platform,
@@ -67,11 +66,11 @@ describe('web: status bar update chip and rail foot', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const checkout = yield* behindCheckout(incoming)
-          const { open, paths, pageErrors, home } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]), {
+          const { open, paths, pageErrors, invoke } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]), {
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           // The running server reloads on the config change and follows the fixture from its next generation.
-          yield* notreCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
+          yield* invoke('plugins.configure', { id: 'plugin-manager', config: { updates: { checkout } } })
           yield* fs.makeDirectory(path.join(paths.artifacts, 'statusbar'), { recursive: true })
           const start = yield* git(checkout, 'rev-parse', 'HEAD')
 

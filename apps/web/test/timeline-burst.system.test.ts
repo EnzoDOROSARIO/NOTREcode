@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -49,12 +49,9 @@ describe('web: a burst of commands is one row while it runs', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-burst'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openLiveSession(script, { devArgs: ['--project', project] })
-          for (const args of [
-            ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
-            ['config', 'set', 'approvals.mode', 'full-access'],
-          ])
-            yield* notreCli(home, args)
+          const { open, paths, pageErrors, invoke } = yield* openLiveSession(script, { devArgs: ['--project', project] })
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', `Patch on ${viewport.name}`)

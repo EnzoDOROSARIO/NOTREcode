@@ -47,6 +47,16 @@ export const callerAt = (options: { readonly origin: string; readonly token: str
     return { ok: response.ok, body: Schema.decodeUnknownSync(Schema.Json)(await response.json()) }
   })
 
+/** What a session's `invoke` is: a seed the server refuses is a broken test, so it dies with the operation's name and the refusal. */
+export const seedAt = (options: { readonly origin: string; readonly token: string }) => {
+  const call = callerAt(options)
+
+  return (operation: string, input: Schema.Json) =>
+    call(operation, input).pipe(
+      Effect.flatMap(reply => (reply.ok ? Effect.succeed(reply.body) : Effect.die(new Error(`${operation} was refused: ${refusalMessage(reply.body)}`)))),
+    )
+}
+
 /** The dev session's own caller: the origin and token its server injected as page metadata. */
 export const pageCaller = (page: Page) =>
   Effect.promise(async () => {

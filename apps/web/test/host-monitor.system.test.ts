@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -66,7 +66,7 @@ describe('web: Host panel', () => {
       'opens from the palette, draws the machine and what notrecode runs on it, and asks before ending a process',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openLiveSession(JSON.stringify([{ text: ['On it.'] }]))
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession(JSON.stringify([{ text: ['On it.'] }]))
           // A thread with a supervised process: the panel names the process by its owner and sums it under the thread.
           const first = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
           yield* seeAttached(first, '#message-draft')
@@ -76,9 +76,9 @@ describe('web: Host panel', () => {
           yield* Effect.promise(() => first.waitForURL(url => (url.searchParams.get('thread') ?? '') !== '', { timeout: 10_000 }))
           const thread = new URL(first.url()).searchParams.get('thread') ?? ''
           yield* Effect.promise(() => first.close())
-          yield* notreCli(home, ['processes', 'start', '--name', 'web-dev', '--command', 'sleep 600', '--thread', thread])
+          yield* invoke('processes.start', { name: 'web-dev', command: 'sleep 600', thread })
           // A terminal records no thread: its name carries it, and the row reads as the Processes panel names it.
-          yield* notreCli(home, ['processes', 'start', '--name', `terminal:${thread}:p247`, '--command', 'sleep 600'])
+          yield* invoke('processes.start', { name: `terminal:${thread}:p247`, command: 'sleep 600' })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

@@ -1,9 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import {
   fill,
-  notreCli,
   openMenu,
   openSession,
   openSettings,
@@ -145,6 +144,8 @@ const focusedOnceIt = (page: Page, options: { readonly id: string; readonly on: 
   ).pipe(Effect.andThen(focused(page)))
 
 const focus = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().focus())
+
+const Created = Schema.Struct({ id: Schema.String })
 
 describe('web keyboard: the timeline, Settings tabs, the board and its sheet', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -321,13 +322,11 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
       'the thread list is one Tab stop (J/K, arrows, Enter into the composer); Alt+Up/Down step threads and / searches',
       () =>
         Effect.gen(function* () {
-          const { home, open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([]))
+          const { invoke, open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           // A thread nothing was sent in is an empty draft, folded away: pinned, each one is a row of its own.
           for (const title of ['alpha', 'beta', 'gamma']) {
-            const created = yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title })])
-            const thread = /"id":\s*"([^"]+)"/.exec(created)?.[1] ?? ''
-            assert.notStrictEqual(thread, '', `threads.create answered an id: ${created}`)
-            yield* notreCli(home, ['ops', 'run', 'threads.mark', JSON.stringify({ thread, pinned: true })])
+            const thread = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title })).id
+            yield* invoke('threads.mark', { thread, pinned: true })
           }
           for (const viewport of viewports) {
             const page = yield* open(viewport)

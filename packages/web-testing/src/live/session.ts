@@ -3,6 +3,7 @@ import { Effect, FileSystem, Path, Record, Scope, Semaphore } from 'effect'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { checkout } from '../checkout.ts'
 import type { openSession } from '../session.ts'
+import { seedAt } from '../paired.ts'
 import { pageLogs, waitStep } from '../see.ts'
 import type { Viewport } from '../viewports.ts'
 import { touchHolds } from '../act.ts'
@@ -335,6 +336,7 @@ const drawnHere = <R>(app: LiveApp<R>) =>
     return {
       home,
       pageErrors,
+      invoke: seedAt({ origin: server.wsUrl.replace(/^ws/u, 'http'), token: server.token }),
       openAt: (viewport: Viewport, address: string) => openAt(viewport, address),
       open: (viewport: Viewport, as: { readonly as?: string } = {}) =>
         openAt(viewport, '/', as.as).pipe(

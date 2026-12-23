@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { fill, liveTimeout, notreCli, openLiveSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A thread whose remembered route was lost (owner 2026-12-16, Q-B) is refused and named in the inbox. Its row opens that
@@ -16,12 +16,12 @@ describe('web: a thread that lost its model', () => {
       'its inbox row opens the thread on its model picker',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          const { open, invoke, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'Draft the release notes')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'First answer.')
-          const lost = Schema.decodeUnknownSync(Schema.fromJsonString(Threads))(yield* notreCli(home, ['threads', 'list', '--json'])).threads[0]?.id ?? ''
+          const lost = Schema.decodeUnknownSync(Threads)(yield* invoke('threads.list', {})).threads[0]?.id ?? ''
           assert.notStrictEqual(lost, '', 'the thread whose route is lost')
 
           // A second thread on screen, so the row has to switch threads before the picker opens.
@@ -30,10 +30,10 @@ describe('web: a thread that lost its model', () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Second answer.')
 
-          const route = JSON.stringify({ model: 'scripted/default', account: 'gone', effort: null })
-          yield* notreCli(home, ['config', 'set', 'agent-loop.modelRoute', route, '--thread', lost])
-          // The turn is refused (exit 1) and the notice is what this test reads.
-          yield* Effect.exit(notreCli(home, ['ops', 'run', 'agent.run', JSON.stringify({ threadId: lost, wait: true })]))
+          const route = { model: 'scripted/default', account: 'gone', effort: null }
+          yield* invoke('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: lost })
+          // The turn is refused and the notice is what this test reads.
+          yield* Effect.exit(invoke('agent.run', { threadId: lost, wait: true }))
 
           yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
           // A refused turn is a failure run, so it waits under Agents.

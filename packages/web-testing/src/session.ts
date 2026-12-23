@@ -5,6 +5,7 @@ import { checkout } from './checkout.ts'
 import { devReady as Ready, startDevChild } from './dev-child.ts'
 import { workerBrowser } from './engine.ts'
 import { builtPage } from './built-page.ts'
+import { seedAt } from './paired.ts'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { writeScreenshotReported } from './screenshot-write.ts'
 import { pageLogs, waitStep } from './see.ts'
@@ -334,7 +335,23 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
 
       return page
     })
-  return { paths, open, openAt, pageErrors, home }
+  /** The page's own credential, from the document this server serves: read once, when a test first seeds. */
+  const seeds = yield* Effect.cached(
+    Effect.promise(async () => {
+      const html = await (await fetch(ready.url)).text()
+      const token = /<meta name="notrecode-token" content="([^"]+)"/u.exec(html)?.[1]
+      if (token === undefined) throw new Error('the dev server serves a page without its token')
+      return seedAt({ origin: ready.wsUrl.replace(/^ws/u, 'http'), token })
+    }),
+  )
+  /**
+   * One operation on the running server with the page's own rights, before or after a page opened: how a test puts its data
+   * in place. `notreCli` starts a whole `notre` for it (seconds): it is for what is about the CLI, and for the operations a
+   * page may not call.
+   */
+  const invoke = (operation: string, input: Schema.Json) => Effect.flatMap(seeds, seed => seed(operation, input))
+
+  return { paths, open, openAt, pageErrors, home, invoke }
 })
 
 type Session = Effect.Success<ReturnType<typeof openSession>>

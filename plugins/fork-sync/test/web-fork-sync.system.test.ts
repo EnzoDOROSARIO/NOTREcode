@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { liveTimeout, notreCli, openLiveSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner round 26 (item 5): a notrecode fork, first-class. The installation watches a fork whose upstream released v0.2.0
@@ -70,11 +70,11 @@ describe('web: fork sync', () => {
         Effect.gen(function* () {
           const checkout = yield* forkFixture
           const path = yield* Path.Path
-          const { paths, open, home, pageErrors } = yield* openLiveSession('[]', {
+          const { paths, open, invoke, pageErrors } = yield* openLiveSession('[]', {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(paths.artifacts, { recursive: true })))
-          yield* notreCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
+          yield* invoke('config.set', { key: 'fork-sync.checkout', value: checkout })
           const page = yield* open(desktop)
           const chip = '[data-fork-sync="chip"]'
           yield* seeVisible(page, chip, 30_000)

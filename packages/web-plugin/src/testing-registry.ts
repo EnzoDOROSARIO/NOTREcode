@@ -50,6 +50,8 @@ interface WebSession {
   ) => WebEffect<Page>
   readonly pageErrors: ReadonlyArray<string>
   readonly home: string
+  /** One operation on the running server with the page's own rights: how a test puts its data in place without starting a `notre`. */
+  readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json>
 }
 
 /** The checkout paths a plugin test may name (`repositoryRootOf` reads them, never a dependency on the app). */

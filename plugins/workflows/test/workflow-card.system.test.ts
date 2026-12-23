@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path, Schema } from 'effect'
-import { liveTimeout, notreCli, openLiveSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -9,7 +9,7 @@ const viewports: ReadonlyArray<Viewport> = [
 const human = { id: 'local', kind: 'human', installation: null } as const
 const agent = { id: 'agent', kind: 'agent', installation: null } as const
 const at = Date.UTC(2026, 11, 12, 14, 0)
-const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const Imported = Schema.Struct({ id: Schema.String })
 
 describe('web: workflow card', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -18,10 +18,8 @@ describe('web: workflow card', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { openAt, paths, home, pageErrors } = yield* openLiveSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
-          const child = yield* Schema.decodeEffect(Imported)(
-            yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title: 'Review navigation' }), '--json']),
-          )
+          const { openAt, paths, invoke, pageErrors } = yield* openLiveSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          const child = yield* Schema.decodeUnknownEffect(Imported)(yield* invoke('threads.create', { title: 'Review navigation' }))
           const steps = [
             { id: 'navigation', state: 'done', thread: child.id, answer: 'All links work.', reason: null },
             { id: 'keyboard', state: 'done', thread: child.id, answer: 'Focus returns.', reason: null },
@@ -75,9 +73,7 @@ describe('web: workflow card', () => {
               },
             ],
           }
-          const parent = yield* Schema.decodeEffect(Imported)(
-            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document, asNew: true }), '--json']),
-          )
+          const parent = yield* Schema.decodeUnknownEffect(Imported)(yield* invoke('threads.import', { document, asNew: true }))
           for (const viewport of viewports) {
             // A cold dev server compiles the app inside `goto`; the 30 s default is what a loaded test host overruns.
             const page = yield* openAt(viewport, `/?thread=${encodeURIComponent(parent.id)}`, { navigationTimeout: 90_000 })

@@ -156,7 +156,7 @@ describe('web: Observe › Usage', () => {
       'draws a month of calls as dshfiles’ Overview, the request log, the quota of each account and the tools, at 1280 and 390',
       () =>
         Effect.gen(function* () {
-          const { open, home, pageErrors } = yield* openLiveSession(JSON.stringify([]))
+          const { open, home, invoke, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           const setup = yield* open(viewports[0]!)
           const call = yield* pageCaller(setup)
           const titles = ['Port the usage page from dshfiles', 'Fix the flaky web build', 'Write the release notes', 'Plan the fleet view']
@@ -168,9 +168,10 @@ describe('web: Observe › Usage', () => {
             threads.push({ id: created.id, project: projects[index % projects.length] ?? projects[0] })
             now = created.createdAt
           }
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
+          yield* invoke('accounts.add', { id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })
+          yield* invoke('accounts.add', { id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })
           const resets = now + 3 * 3_600_000
+          // The gateway's own reading: no page may write it, so the CLI does.
           yield* notreCli(home, [
             'ops',
             'run',

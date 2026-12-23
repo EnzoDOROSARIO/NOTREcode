@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, paletteRow, platform, type Viewport } from '@notrecode/web-testing'
+import { fill, paletteRow, platform, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -30,9 +30,9 @@ describe('web: open another in a tab', () => {
       "the sidebar's ⋯ and the palette open a second AI accounts in the main area; searching in one leaves the other",
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openLiveSession(JSON.stringify([]))
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
+          const { open, invoke, paths, pageErrors } = yield* openLiveSession(JSON.stringify([]))
+          yield* invoke('accounts.add', { id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })
+          yield* invoke('accounts.add', { id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `open-another-tab/${viewport.name}-${name}.png`)
