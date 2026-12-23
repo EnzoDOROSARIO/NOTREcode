@@ -73,6 +73,7 @@
     "@notrecode/models": "workspace:*",
     "@notrecode/multiplayer": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
+    "@notrecode/notreui": "workspace:*",
     "@notrecode/paired-servers": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/plans": "workspace:*",

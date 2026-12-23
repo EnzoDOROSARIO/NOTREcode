@@ -18,7 +18,9 @@ import type { UiContribution, uiContributions } from './ui-contribution.ts'
  * code span no scheme names (`a8c03454`), its text as `value`: an item says which spans it draws with a `matches` clause,
  * and a span no item claims stays code. `markdown.code:<language>` draws a closed fenced block
  * of that language (`mermaid`) in place of its code: the item gets `{ threadId, language, text }`, and a block no item
- * claims stays code. `timeline.part:<kind>` draws a message's `Extension`
+ * claims stays code. `markdown.comment:<name>` draws a block-level `<!--name ... -->` comment, which the reply never
+ * shows as text: the item gets `{ threadId, name }` and, as props that change while the reply streams, `{ text, open }`,
+ * `open` `'true'` while the closing `-->` has not arrived; a comment no item claims stays hidden. `timeline.part:<kind>` draws a message's `Extension`
  * part of that kind in place of the message's text: the item gets `{ threadId, messageId, at, data }`, `data` the part's
  * JSON as text.
  */
@@ -187,6 +189,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     name: 'markdown.code:<language>',
     params: ['threadId', 'language', 'text'],
     what: 'A closed fenced code block of that language, in place of its code; the bar keeps its actions and Copy.',
+  },
+  {
+    name: 'markdown.comment:<name>',
+    params: ['threadId', 'name'],
+    what: "A block-level `<!--name …-->` HTML comment in a reply, drawn where it stands. Its body comes as the component's props, `text` and `open` (`'true'` while its `-->` is still streaming), which change as it streams. A comment no item claims stays hidden.",
   },
   {
     name: 'setting.control:<kind>',

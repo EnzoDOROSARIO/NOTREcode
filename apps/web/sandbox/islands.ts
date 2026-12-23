@@ -817,6 +817,33 @@ const drawn = {
         })
       }),
   },
+  notreui: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        // The Saved cards panel's scenes draw the panel; every other scene is one card.
+        if (scene.startsWith('notreui-saved')) {
+          const saved = yield* loading(() => import('@notrecode/notreui/ui/saved'))
+          return yield* mountIsland({
+            component: saved.default.component,
+            events: saved.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+        }
+        // The comment each scene's card holds (`plugins/notreui/ui/scenes.ts`), as the Markdown renderer hands it.
+        const [module, declared] = yield* Effect.all([loading(() => import('@notrecode/notreui/ui/card')), loading(() => import('@notrecode/notreui/scenes'))])
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: declared.propsOf(scene),
+          element,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, name: 'notreui' })),
+          onEvent: () => {},
+        })
+      }),
+  },
   team: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
