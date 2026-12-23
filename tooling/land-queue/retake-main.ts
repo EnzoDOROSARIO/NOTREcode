@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Config, Console, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { classifyPath } from '../land-line/classify.ts'
 
 /**
  * `node tooling/land-queue/retake-main.ts`: retake on main every capture group `node --run captures:check` calls stale,
@@ -9,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * (`retake_main=` in landq.conf).
  *
  * Lines do not retake for main: a capture conflict takes main's side and drops the line's stamps
- * (`tooling/land-line/classify.sh` `capture`), and a line that changed a view without retaking lands with that group
+ * (`tooling/land-line/classify.ts` `capture`), and a line that changed a view without retaking lands with that group
  * stale. This job is what makes both fresh again, so neither refuses a line.
  *
  * The commit is pushed without a gate, so it holds captures and stamps only (classify `capture`): anything else a retake
@@ -97,7 +98,8 @@ const retakeCommand = (group: string) => {
   return undefined
 }
 
-const program = Effect.gen(function* () {
+/** One run of the tool; its value is the exit code. */
+export const retakeMain = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
@@ -147,14 +149,6 @@ const program = Effect.gen(function* () {
       Effect.map(Option.getOrElse(() => '')),
       Effect.map(text => trimEnd(text).trim()),
     )
-
-  const classify = Effect.fnUntraced(function* (file: string) {
-    const typed = path.join(wt, 'tooling/land-line/classify.ts')
-    const shell = path.join(wt, 'tooling/land-line/classify.sh')
-    const command = (yield* fs.exists(typed)) ? { command: 'node', args: [typed, file] } : { command: 'bash', args: [shell, file] }
-
-    return (yield* exec(command.command, command.args, { cwd: wt })).stdout.trim()
-  })
 
   const body = Effect.gen(function* () {
     while (yield* fs.exists(pending)) {
@@ -236,13 +230,13 @@ const program = Effect.gen(function* () {
       }
 
       const status = yield* exec('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: wt })
+      const captureStampsSplit = yield* fs.exists(path.join(wt, 'apps/web/artifacts/capture-stamps')).pipe(Effect.orElseSucceed(() => false))
       let keep: Array<string> = []
       let drop = ''
       for (const line of status.stdout.split('\n')) {
         if (line === '') continue
         const file = line.slice(3)
-        const kind = yield* classify(file)
-        if (kind === 'capture') keep = [...keep, file]
+        if (classifyPath({ path: file, captureStampsSplit }) === 'capture') keep = [...keep, file]
         else drop = `${drop} ${file}`
       }
       if (drop !== '') yield* Console.log(`retake-main: not pushing files outside the captures:${drop}`)
@@ -291,7 +285,7 @@ const program = Effect.gen(function* () {
 
 if (import.meta.main) {
   NodeRuntime.runMain(
-    program.pipe(
+    retakeMain.pipe(
       Effect.provide(NodeServices.layer),
       Effect.map(code => {
         process.exitCode = code
