@@ -76,6 +76,18 @@ const pluginTest = (command: string) =>
     '',
   ].join('\n')
 
+/** A unit test file that reads one name of `pair.ts`. */
+const pairTest = (name: string) =>
+  [
+    `import { expect, it } from 'vitest'`,
+    `import { ${name} } from './pair.ts'`,
+    '',
+    `it('${name}', () => {`,
+    `  expect(${name}()).toBeGreaterThan(0)`,
+    `})`,
+    '',
+  ].join('\n')
+
 const moduleFile = (name: string, value: number) => `export const ${name} = (): number => ${value}\n`
 
 /**
@@ -145,6 +157,10 @@ const build = Effect.gen(function* () {
   yield* write('plugins/fleet/src/cli/fleet.ts', moduleFile('fleet', 5))
   yield* write('plugins/fleet/test/fleet.test.ts', pluginTest('fleet'))
   yield* write('apps/cli/test/w1.test.ts', tableReadingTest)
+  // Two names in one module, and one test file for each.
+  yield* write('pair.ts', `${moduleFile('first', 1)}${moduleFile('second', 2)}`)
+  yield* write('first.test.ts', pairTest('first'))
+  yield* write('second.test.ts', pairTest('second'))
   // The workspace's installed links: the fixture resolves vitest and every package the entry imports through this
   // checkout's `node_modules`, so the copy behaves like an installation and not like a mock.
   yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
@@ -331,6 +347,25 @@ describe('node --run test:select', () => {
         Effect.provide(NodeServices.layer),
       ),
     180_000,
+  )
+
+  it.live(
+    'spends the budget on what the change reaches, never on a cheaper file --related takes out',
+    () =>
+      Effect.gen(function* () {
+        const seconds = { 'first.test.ts': { duration: 2000 }, 'second.test.ts': { duration: 1000 } }
+        yield* fixture.write('node_modules/durations.json', JSON.stringify({ projects: { unit: { files: seconds } } }))
+        yield* fixture.write('pair.ts', `${moduleFile('first', 3)}${moduleFile('second', 2)}`)
+        const durations = fixture.path('node_modules/durations.json')
+        const answer = yield* fixture.entry(['--json', '--related', '--budget', '2', '--file-overhead', '0', '--durations', durations])
+        const selection = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Selection))(answer.stdout.trim())
+        expect(selection, answer.stderr).toMatchObject({ files: ['first.test.ts'], unrelated: { files: ['second.test.ts'] } })
+        expect(selection).not.toHaveProperty('deferred')
+      }).pipe(
+        Effect.ensuring(Effect.orDie(fixture.write('pair.ts', `${moduleFile('first', 1)}${moduleFile('second', 2)}`))),
+        Effect.provide(NodeServices.layer),
+      ),
+    120_000,
   )
 
   it.live(

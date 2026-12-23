@@ -15,7 +15,8 @@ import { treeGuardsIn } from './tree-guards.ts'
  * 3. test files an earlier gate refused a line for (`redBefore`);
  * 4. test files of a workspace package the change touched (`plugins/x`, `apps/y`);
  * 5. test files whose own source imports a changed module by name;
- * 6. the rest.
+ * 6. the rest;
+ * 7. test files no written import connects to the change (`far`, `related.ts`): they boot every plugin.
  *
  * Tiers 1 and 2 always run. A file whose recorded time is over `maxFileSeconds` never runs in a gate whatever its tier:
  * it is deferred and named in `slow`, so the slowest file in a gate is the cap, not a 296 s site build.
@@ -39,19 +40,19 @@ interface BudgetInput {
   readonly durations: Durations
   /** Test files that were a new red in an earlier gate: they come before the rest of the selection. */
   readonly redBefore?: ReadonlySet<string> | undefined
-  /** The seconds tiers 3–6 may spend: recorded time plus `fileOverheadSeconds` per file. */
+  /** The seconds tiers 3–7 may spend: recorded time plus `fileOverheadSeconds` per file. */
   readonly budgetSeconds: number
   /**
    * A wall-time bound over these hosts instead (owner, 2026-12-13: a gate's tests take at most 10 minutes): the whole
    * run, every tier, is split over the hosts by duration, and what the wall cannot hold is deferred. `budgetSeconds` then
-   * caps tiers 3–6 on top of it.
+   * caps tiers 3–7 on top of it.
    */
   readonly wall?: { readonly seconds: number; readonly hosts: ReadonlyArray<TestHost> } | undefined
   readonly maxFileSeconds: number
   /** What one more file costs beyond its recorded time (import, transform, setup). */
   readonly fileOverheadSeconds: number
   /**
-   * Leaves tier 6 out however much budget is left (default: it fills the budget). For a run an agent waits for: when the
+   * Leaves tiers 6 and 7 out however much budget is left (default: it fills the budget). For a run an agent waits for: when the
    * record cannot answer, that tier is the whole project, and nothing connects it to the change.
    */
   readonly deferOthers?: boolean | undefined
@@ -166,7 +167,10 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
     importsChanged === undefined
       ? []
       : (yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => (importsChanged.test(text) ? [file] : [])), { concurrency: 32 })).flat()
-  const others = pending.filter(file => !importers.includes(file))
+  const farthest = new Set(selection.far)
+  const last = pending.filter(file => !importers.includes(file))
+  const others = last.filter(file => !farthest.has(file))
+  const far = last.filter(file => farthest.has(file))
 
   // The wall bound in recorded seconds: what the hosts run together after startup, every tier included. The touched
   // files, the unrecorded ones and the guards come first; a wall too short even for them defers the slowest of them too.
@@ -184,8 +188,8 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
     } else deferred.push(file)
   }
   let spent = 0
-  if (input.deferOthers === true) deferred.push(...others)
-  const fill = [redBefore, near, importers, input.deferOthers === true ? [] : others]
+  if (input.deferOthers === true) deferred.push(...last)
+  const fill = [redBefore, near, importers, ...(input.deferOthers === true ? [] : [others, far])]
   for (const file of fill.flatMap(shortestFirst)) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)

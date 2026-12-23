@@ -254,7 +254,7 @@ notre checks select --base origin/main     # the same answer on every channel, f
 
 `--budget <s>` cuts a selection to what a landing runs (`plugins/project-checks/src/test-budget.ts`): the touched test
 files, unrecorded files and tree guards always, then the files of a package the change touched, then files whose own
-source imports a changed module, then the rest, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
+source imports a changed module, then the rest, then the files `--related` calls far, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
 Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
 transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
 whole unit project main-check runs after the push covers.
@@ -265,13 +265,15 @@ passes it unless `LAND_RED_BEFORE=off`, from the `tests.new` of the gate folders
 main's own reds and files that passed on a second try. The history is per host: a fresh host has none and uses
 the order without it until its first refusals.
 
-`--related` then takes out the files no name of the change reaches (`plugins/project-checks/src/related.ts`). Most of a
+`--related` takes out the files no name of the change reaches (`plugins/project-checks/src/related.ts`). Most of a
 landing's files loaded the changed module only because they boot the runtime: this follows the statements that moved
 through the statements, imports and re-exports that read them. It judges only a file whose every reason is `imports …`,
 and keeps the file whenever the names cannot answer: a statement that runs at load, a computed `import()`, a module that
 does not parse, a changed `.css` or `.json`, a refused selection. They are listed in `Selected.unrelated`, apart from
-`deferred`, and main-check runs them after the push. The filter runs after the budget cut: the seconds it frees are not
-refilled with deferred files, so the gate gets shorter instead of wider. It also judges the `--red-before` files, so a file
+`deferred`, and main-check runs them after the push. The filter runs before the budget cut: after it, the budget spent itself
+on files the filter then dropped, and deferred files the change does reach. A file that stays only because it loaded the
+change through a computed `import()` (every test that boots the built-in plugins does) is named in `Selected.far`, and the
+budget runs it last. It also judges the `--red-before` files, so a file
 that was red in an earlier gate can be left out as not related. The lander passes it
 unless `LAND_RELATED=off`, under `node --expose-gc`: without a collection the parser's memory stays until the end
 (1.3 to 1.5 GB on a kernel edit, 0.5 to 0.8 GB with it).
@@ -303,7 +305,7 @@ The answer is a Schema (`plugins/project-checks/src/test-select.ts`):
 Selection =
   | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: Addition[]; fallbacks?: string[]
       why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths }
-      unrelated?: { files; seconds } }
+      unrelated?: { files; seconds }; far?: string[] }
   | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[] }
 ```
 

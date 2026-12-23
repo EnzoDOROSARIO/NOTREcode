@@ -299,6 +299,8 @@ const ChecksError = Schema.Union([
  * seconds, the files over the per-file cap (`slow`) and the budget it was cut to; `files` is then what the gate runs.
  * `unrelated`: the files only an import selected that no moved name reaches (`related.ts`), and their recorded seconds.
  * They are neither in `files` nor in `deferred`; main's full run after the push runs them.
+ * `far`: the files that stay although no written import, however long the chain, connects them to the change: they loaded it
+ * through a computed `import()`, as every test that boots the built-in plugins does. A budget runs them last.
  * `estimate`: a wall-bounded answer's split over the test hosts by duration, and the wall time it predicts.
  * `bounded`: the answer the record could not carry (what `Full` names), cut to the budget instead of the whole project:
  * the touched files and the tree guards first, the rest deferred with their reasons.
@@ -339,6 +341,7 @@ export const Selection = Schema.Union([
       }),
     ),
     unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
+    far: Schema.optionalKey(Schema.Array(Schema.String)),
     estimate: Schema.optionalKey(
       Schema.Struct({
         wallSeconds: Schema.Number,

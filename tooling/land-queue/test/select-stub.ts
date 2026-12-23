@@ -26,8 +26,18 @@ const program = Effect.gen(function* () {
   const after = (flag: string) => flags[flags.indexOf(flag) + 1] ?? ''
   const files = Object.keys(given.why).sort()
   const seconds = new Map(Object.entries(given.seconds))
-  const cut = yield* budgeted({
-    selection: { _tag: 'Selected', files, recorded: files.length, unrecorded: [], why: given.why },
+  const all = { _tag: 'Selected' as const, files, recorded: files.length, unrecorded: [], why: given.why }
+  const reached = flags.includes('--related')
+    ? yield* Related.withoutUnrelated({
+        root,
+        selection: all,
+        loaded: new Map(Object.entries(given.loaded)),
+        before: TestSelectCore.textAt({ root, base: 'HEAD', jj: false }),
+        secondsOf: test => seconds.get(test) ?? 3,
+      })
+    : all
+  const selection = yield* budgeted({
+    selection: reached,
     redBefore: new Set(flags.includes('--red-before') ? (yield* fs.readFileString(after('--red-before'))).split('\n') : []),
     changed: given.changed,
     durations: { seconds, unknownSeconds: 3 },
@@ -36,15 +46,6 @@ const program = Effect.gen(function* () {
     fileOverheadSeconds: 0,
     text: test => Effect.orElseSucceed(fs.readFileString(`${root}/${test}`), () => ''),
   })
-  const selection = flags.includes('--related')
-    ? yield* Related.withoutUnrelated({
-        root,
-        selection: cut,
-        loaded: new Map(Object.entries(given.loaded)),
-        before: TestSelectCore.textAt({ root, base: 'HEAD', jj: false }),
-        secondsOf: test => seconds.get(test) ?? 3,
-      })
-    : cut
   yield* Console.log(JSON.stringify(selection))
 })
 

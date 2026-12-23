@@ -669,18 +669,18 @@ the answer names it when it is not the base itself.
 
 ## Why a landing stays near three minutes
 
-The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour
-of work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall) in tier
-order — changed test files, tree guards, same-package tests, files whose source imports a changed module, then the
-rest shortest first — and defers the rest to main-check, which names a deferred red within about 15 minutes; a
-whole-project refusal spends the same budget; the gate leaves out what no moved name reaches
-([`--related`](../test-select/README.md), `LAND_RELATED=off` runs it) and names it in its log, and spends the budget first
-on the files earlier gates refused a line for (`LAND_RED_BEFORE=off` keeps the usual order); long poles move to the system project; known reds come from
-main-check's results for the tip instead of a reinstall and rerun; typecheck, lint and regen run below the test steps
-(`LAND_STATIC_NICE`), since their p90 was contention for the same cores. Taken from Ataraxy Labs' land: `repro` and
-the failing tail in every refusal, `untested` and the test lock, `advise` (`test-select --advise`). Not taken: signed
-per-landing attestations and `land verify` (no third party to convince inside one owner's fleet), kept build
-outputs, SDKs and GitHub integrations.
+The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour of
+work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall) in tier
+order — changed test files, tree guards, same-package tests, files whose source imports a changed module, the rest
+shortest first, then what only the boot of every plugin connects — and defers the rest to main-check, which names a
+deferred red within about 15 minutes; a whole-project refusal spends the same budget; the gate leaves out what no moved
+name reaches ([`--related`](../test-select/README.md), `LAND_RELATED=off` runs it) and names it in its log, and spends
+the budget first on the files earlier gates refused a line for (`LAND_RED_BEFORE=off` keeps the usual order); long poles
+move to the system project; known reds come from main-check's results for the tip instead of a reinstall and rerun;
+typecheck, lint and regen run below the test steps (`LAND_STATIC_NICE`), since their p90 was contention for the same
+cores. Taken from Ataraxy Labs' land: `repro` and the failing tail in every refusal, `untested` and the test lock,
+`advise` (`test-select --advise`). Not taken: signed per-landing attestations and `land verify` (no third party to
+convince inside one owner's fleet), kept build outputs, SDKs and GitHub integrations.
 
 ## What a verdict says about test coverage
 

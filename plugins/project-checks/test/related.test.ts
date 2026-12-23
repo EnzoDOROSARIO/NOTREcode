@@ -43,8 +43,8 @@ const recorded = new Map<string, ReadonlyArray<string>>(
 )
 const short = (file: string) => file.replace('packages/lib/test/', '').replace('.test.ts', '')
 
-/** The short names of the test files left out when `edits` turn the checkout above into the one on disk. */
-const leftOut = Effect.fn('leftOut')(function* (
+/** What the filter answers when `edits` turn the checkout above into the one on disk: short names. */
+const answered = Effect.fn('answered')(function* (
   edits: Readonly<Record<string, string>>,
   options: {
     readonly why?: Readonly<Record<string, ReadonlyArray<string>>>
@@ -88,8 +88,11 @@ const leftOut = Effect.fn('leftOut')(function* (
   assert.deepStrictEqual([...answer.files, ...out].toSorted(), selected, 'a file is either run or named as not related')
   assert.strictEqual(answer.recorded, answer.files.length)
 
-  return out.map(short)
+  return { out: out.map(short), far: (answer.far ?? []).map(short) }
 })
+
+/** The test files left out. */
+const leftOut = (...input: Parameters<typeof answered>) => Effect.map(answered(...input), answer => answer.out)
 
 const edit = (file: keyof typeof files, from: string, to: string) => {
   assert.include(files[file], from)
@@ -199,6 +202,22 @@ describe('the files a change reaches by name', () => {
       assert.deepStrictEqual(yield* leftOut(edit(`${lib}/lazy.ts`, `'late'`, `'later'`)), [])
       const loaded = { add: [`${lib}/lazy.ts`] }
       assert.deepStrictEqual(yield* leftOut(edit(`${lib}/lazy.ts`, `'late'`, `'later'`), { loaded }), [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('names the files only a computed import connects to the change, and no file it left out', () =>
+    Effect.gen(function* () {
+      const loaded = { add: [`${lib}/lazy.ts`], remove: [`${lib}/lazy.ts`] }
+      const written = { 'packages/lib/test/remove.test.ts': `import { late } from '../src/lazy.ts'\nlate()\n` }
+      const moved = edit(`${lib}/lazy.ts`, `'late'`, `'later'`)
+      assert.deepStrictEqual(yield* answered({ ...moved, ...written }, { loaded, why: { remove: [`imports ${lib}/lazy.ts`] } }), {
+        out: [],
+        far: ['add', 'computed'],
+      })
+      assert.deepStrictEqual((yield* answered(edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)'))).far, [])
+      // An import nothing here explains may be the link, so `computed` is unknown, not far.
+      const unexplained = edit('packages/lib/test/computed.test.ts', `const name`, `import '@notrecode/gone'\nconst name`)
+      assert.deepStrictEqual((yield* answered({ ...unexplained, ...edit(`${lib}/lazy.ts`, "'late'", "'later'") })).far, [])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

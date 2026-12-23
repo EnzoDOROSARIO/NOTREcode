@@ -225,8 +225,10 @@ const program = Effect.gen(function* () {
   const base = flags.base ?? ((yield* Config.String('NOTRECODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined)
   const answer = yield* select({ base, directory: root })
   const bound = flags.budget !== undefined || flags.hosts !== undefined
-  const cut = bound ? yield* budget({ answer, flags }) : answer.selection
-  const selection = flags.related && cut._tag === 'Selected' ? yield* related({ answer, selection: cut, flags }) : cut
+  // The files nothing that moved reaches leave first: cut before that, the budget spent itself on them and deferred files
+  // the change does reach (2026-12-23).
+  const reached = flags.related && answer.selection._tag === 'Selected' ? yield* related({ answer, selection: answer.selection, flags }) : answer.selection
+  const selection = bound ? yield* budget({ answer: { ...answer, selection: reached }, flags }) : reached
   yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
   if (flags.why && !flags.json)
     yield* Console.log(

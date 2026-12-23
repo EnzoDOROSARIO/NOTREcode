@@ -19,7 +19,8 @@ import { ModuleCut, type ModuleUnits, type Outline, type Taken } from './module-
  * - it loaded a moved module through a path its imports do not show (a computed `import()`), or a module this could not
  *   read or resolve.
  *
- * What it takes away is `unrelated` in the selection, never silent: main-check runs it after the push.
+ * What it takes away is `unrelated` in the selection, never silent: main-check runs it after the push. What stays only
+ * because of a computed `import()` is `far`: the budget runs it last.
  */
 
 const Manifest = Schema.fromJsonString(Schema.Struct({ name: Schema.optionalKey(Schema.String), exports: Schema.optionalKey(Schema.Json) }))
@@ -176,8 +177,12 @@ const follow = (input: { readonly after: RelatedInput['after']; readonly takers:
   }
 }
 
-/** The candidates no moved name reaches, sorted. */
-const unrelated = (input: RelatedInput): ReadonlyArray<string> => {
+/**
+ * `unrelated`: the candidates no moved name reaches. `far`: those that stay and yet import no changed module by a written
+ * path, however long: they loaded one through a computed `import()`, as every test that boots the built-in plugins does. A
+ * file with an import nothing here resolves is not `far`: that import may be the path.
+ */
+const split = (input: RelatedInput) => {
   const { takers, loads, lost } = takersOf(input)
   const names = follow({ after: input.after, takers })
   // Whoever loaded one of these stays: what moved in them has no name to follow.
@@ -225,7 +230,12 @@ const unrelated = (input: RelatedInput): ReadonlyArray<string> => {
     if (cheapest !== undefined) out.delete(cheapest)
   }
 
-  return [...out].toSorted()
+  const far = [...input.candidates].flatMap(([file, { imports }]) => {
+    if (out.has(file) || !input.outlines.has(file)) return []
+    const reach = reachOf(file)
+    return imports.some(path => reach.has(path)) || [...lost].some(path => reach.has(path)) ? [] : [file]
+  })
+  return { unrelated: [...out].toSorted(), far: far.toSorted() }
 }
 
 type Selected = Extract<Selection, { _tag: 'Selected' }>
@@ -250,8 +260,9 @@ const releaseParsed = Effect.suspend(() => {
 })
 
 /**
- * `selection` without the files no moved name reaches, which it lists as `unrelated`. A bounded selection, a host without
- * the parser and a checkout without a record come back as they were.
+ * `selection` without the files no moved name reaches, which it lists as `unrelated`; `far` names those that stay and that no
+ * written import connects to the change. A bounded selection, a host without the parser and a checkout without a record come
+ * back as they were.
  */
 const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input: {
   readonly root: string
@@ -330,14 +341,13 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
       return done.get(file)
     }
   }
-  const out = unrelated({ candidates, outlines, before: cutOf(before), after: cutOf(texts), resolve, secondsOf: input.secondsOf })
-  if (Array.isReadonlyArrayEmpty(out)) return selection
+  const { unrelated: out, far } = split({ candidates, outlines, before: cutOf(before), after: cutOf(texts), resolve, secondsOf: input.secondsOf })
+  const ranked = Array.isReadonlyArrayEmpty(far) ? selection : { ...selection, far }
+  if (Array.isReadonlyArrayEmpty(out)) return ranked
   const left = new Set(out)
-  // The estimate split the files over the hosts before these left it.
-  const { estimate: _, ...rest } = selection
 
   return {
-    ...rest,
+    ...ranked,
     files: selection.files.filter(file => !left.has(file)),
     recorded: selection.recorded - out.length,
     unrelated: { files: out, seconds: Math.round(out.reduce((sum, file) => sum + input.secondsOf(file), 0)) },
@@ -347,6 +357,5 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
 /** The name-level filter of a selection (`test:select --related`): its pure core, and the one that reads a checkout. */
 export class Related {
   static readonly resolver = resolver
-  static readonly unrelated = unrelated
   static readonly withoutUnrelated = withoutUnrelated
 }

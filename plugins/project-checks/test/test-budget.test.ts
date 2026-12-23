@@ -39,10 +39,11 @@ const cut = (input: {
   readonly fileOverheadSeconds?: number
   readonly redBefore?: ReadonlySet<string>
   readonly deferOthers?: boolean
+  readonly far?: ReadonlyArray<string>
   readonly wall?: Parameters<typeof budgeted>[0]['wall']
 }) =>
   budgeted({
-    selection,
+    selection: { ...selection, ...(input.far === undefined ? {} : { far: input.far }) },
     wall: input.wall,
     redBefore: input.redBefore,
     changed: input.changed ?? ['plugins/a/src/thing.ts', 'plugins/a/test/a.test.ts'],
@@ -85,6 +86,19 @@ describe('a budgeted landing run', () => {
         'plugins/a/test/a.test.ts',
       ])
       expect(answer.deferred?.files).toEqual(['docs/test/catalog-projection.test.ts', 'plugins/a/test/b.test.ts'])
+    }),
+  )
+
+  it.effect('runs a file written imports connect to the change before a shorter one only the boot of every plugin does', () =>
+    Effect.gen(function* () {
+      const boots = 'apps/web/test/imports-thing.test.ts'
+      const connected = 'apps/web/test/far.test.ts'
+      const input = { changed: ['plugins/z/src/other.ts'], budgetSeconds: 13 }
+      // a (2 s), the shorter boot (4 s) and b (5 s) leave no room for the connected file (6 s) until the boot goes last.
+      expect((yield* cut(input)).files).not.toContain(connected)
+      const answer = yield* cut({ ...input, far: [boots] })
+      expect(answer.files).toContain(connected)
+      expect(answer.deferred?.files).toContain(boots)
     }),
   )
 
