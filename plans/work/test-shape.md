@@ -124,8 +124,8 @@ do not add their savings up. S7 needs one measured full run at 4 workers on one 
 ## 5. Where one file's time goes, measured
 
 Measured on the fleet (emi, 12 cores, one shard, `--maxWorkers=2`), by three probes in this change:
-`packages/web-testing/test/session-phases.system.test.ts` (one dev boot, one page, one seeded turn, one claim, five runs),
-`packages/web-testing/test/session-sharing.system.test.ts` (one boot, three pages) and
+`verification/bench/web-session/phases.test.ts` (one dev boot, one page, one seeded turn, one claim, five runs),
+`verification/bench/web-session/sharing.test.ts` (one boot, three pages) and
 `apps/cli/test/cli-phases.test.ts` (five in-process CLI boots).
 
 | Phase, one browser file                    | Samples (ms)                     | Median |
@@ -226,8 +226,8 @@ the drawn page asserts titles and not icons. Where the claim is data, conversion
 geometry, conversion is impossible — `layout.offset`, `scrollTop`, `activeElement` are zero in happy-dom, so a converted
 test would assert nothing and pass.
 
-**The measurement probes**, added in this same change and named in §5: `packages/web-testing/test/session-phases.system.test.ts`,
-`packages/web-testing/test/session-sharing.system.test.ts` and `apps/cli/test/cli-phases.test.ts`. They are probes, not
+**The measurement probes**, added in this same change and named in §5: `verification/bench/web-session/phases.test.ts`,
+`verification/bench/web-session/sharing.test.ts` and `apps/cli/test/cli-phases.test.ts`. They are probes, not
 guards — they assert only that every phase was timed — and S4 replaces them with the shared harness.
 
 **Refused, with what refused them:**

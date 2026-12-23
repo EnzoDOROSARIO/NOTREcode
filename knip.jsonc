@@ -152,8 +152,8 @@
       // no module imports it.
       "entry": ["bench/*/*.ts", "bench/*/*/*.ts", "bench/*/entries/*.{ts,mjs}", "bench/unit-speed/queue/imbalance.mjs", "src/scratch/watch.ts"],
       // The hard-task fixtures are data a verifier reads, not modules anything imports.
-      // The unit-speed boot config is loaded by `--config` and its default export is what vitest reads, not a module API.
-      "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts"],
+      // The unit-speed boot and web-session configs are loaded by `--config`, and their default export is what vitest reads, not a module API.
+      "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts", "bench/web-session/vitest.config.ts"],
       "ignoreUnresolved": ["bench/schema-compilers/.generated/decoders.js"],
     },
     "packages/*": {
@@ -327,5 +327,10 @@
   // dist/isolation/plugin-api.mjs, which an isolated plugin child loads by path, so no module in the tree imports it.
   // `verification/bench/unit-speed/boot/vitest.config.ts` is a Vitest config loaded by `--config`, and `includeEntryExports` would
   // otherwise report its required `default` export as dead code.
-  "ignore": ["tooling/antislop/*/fixtures/**", "packages/runtime/src/plugin-api-child.ts", "verification/bench/unit-speed/boot/vitest.config.ts"],
+  "ignore": [
+    "tooling/antislop/*/fixtures/**",
+    "packages/runtime/src/plugin-api-child.ts",
+    "verification/bench/unit-speed/boot/vitest.config.ts",
+    "verification/bench/web-session/vitest.config.ts",
+  ],
 }
