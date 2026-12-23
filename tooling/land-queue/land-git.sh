@@ -561,11 +561,28 @@ away_files() { # → $G/away.files
   rm -f "$G/shards/away.note"; : >"$G/away.files"
   [ -z "$own" ] || grep -lE '\.(skipIf|runIf)\(' $own >"$G/away.files" 2>/dev/null
 }
+# prepare (2026-12-23): the other hosts got the tree and its packages only once the selection was known, 12 to 20 s in which
+# they ran nothing. They now get both as the step begins, beside the floor and the selection. shard-unit.ts uses a prepared
+# host only while it holds the gated tree's own id, and ships as before otherwise.
+PREPARE_PID="" PREPARED=""
+prepare_start() {
+  local shard; shard=$(helper shard-unit.ts tooling/land-shard)
+  [ "$NO_SHARD" != 1 ] && [ -f "${LANDER_SHARD_HOSTS:-}" ] && grep -q SHARD_PREPARED "$shard" 2>/dev/null || return 0
+  PREPARED=$G/prepare; rm -rf "$PREPARED"; mkdir -p "$PREPARED"
+  ( exec node "$shard" "$W" "$PREPARED" --tag lander --prepare ) >"$G/prepare.out" 2>&1 &
+  PREPARE_PID=$!
+  # `done` also when it died: a shard run waits for a host's answer or for this.
+  ( while kill -0 "$PREPARE_PID" 2>/dev/null; do sleep 0.2; done; : >"$PREPARED/done" ) &
+}
+prepare_end() { # a step that needed no other host leaves no copy running
+  [ -z "$PREPARE_PID" ] || { kill "$PREPARE_PID" 2>/dev/null; wait "$PREPARE_PID" 2>/dev/null; PREPARE_PID=""; }
+}
+tests_step() { local rc; prepare_start; unit_tests; rc=$?; prepare_end; return "$rc"; }
 away_start() { # a gate without shards: $G/shards.none (a rerun of the early triage may ship to the fleet folders) waits for it
   AWAY_PID=""
   if [ -s "$G/away.files" ] && [ "$NO_SHARD" != 1 ]; then
     : >"$G/away.rest"
-    SHARD_FILES="$G/away.rest" SHARD_AWAY_FILES="$G/away.files" node "$(helper shard-unit.ts tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+    SHARD_PREPARED=$PREPARED SHARD_FILES="$G/away.rest" SHARD_AWAY_FILES="$G/away.files" node "$(helper shard-unit.ts tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
     AWAY_PID=$!
   else : >"$G/shards.none"; fi
 }
@@ -677,7 +694,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
       phase shards
-      SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
       local shards=$!
       [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
       wait "$shards"; rc=$?; phase shards-end
@@ -1560,7 +1577,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   if ! regate_runs regen; then regate_reuse regen; elif ! step_on regen; then step_skip regen; else gs regen cached regen-check node --run regen -- --check; fi
   if ! regate_runs map; then regate_reuse map; elif ! step_on map; then step_skip map; else gs map node verification/src/scratch/main.ts map --check; fi
   if ! regate_runs features; then regate_reuse features; elif ! step_on features; then step_skip features; else gs features node --run features:check; fi
-  if regate_runs tests; then gm tests unit_tests; else regate_reuse tests; fi
+  if regate_runs tests; then gm tests tests_step; else regate_reuse tests; fi
   # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and the
   # line's own changed files, then the rest packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,
   # each priced at its slowest kept run times LAND_SYSTEM_CONTENTION (2026-12-18, PR #36: 300 s planned ran 432 s beside

@@ -37,7 +37,8 @@ while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; e
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
 case "$*" in *loadavg*) echo "$(cat "$home/load") 8000"; exit 0 ;; esac
-cmd=$(printf '%s' "$*" | sed -E 's/(^|[; ])timeout [0-9]+ /\1/g')
+lacks=""; [ -f "$home/lacks" ] && lacks="command() { [ \"\$2\" = $(cat "$home/lacks") ] && return 1; builtin command \"\$@\"; };"
+cmd=$lacks$(printf '%s' "$*" | sed -E 's/(^|[; ])timeout [0-9]+ /\1/g')
 cd "$home" && FAKE_HOST=$(cat "$home/name" 2>/dev/null || basename "$home") PATH=$FAKE_ROOT/bin:$PATH bash -c "pnpm() { \"\$FAKE_ROOT/bin/pnpm\" \"\$@\"; }; $cmd"
 EOF
 cat >"$S/bin/rsync" <<'EOF'
@@ -51,6 +52,7 @@ if [ -e "$FAKE_ROOT/emi-first" ] && [ "$(cat "$FAKE_ROOT/hosts/$t/name" 2>/dev/n
   for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-emi" ] && break; sleep 0.05; done
 fi
 mkdir -p "$dest"
+case $src in */tree/) echo "$t" >>"$FAKE_ROOT/ships"; [ -e "$FAKE_ROOT/ship-waits" ] && for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ship-goes" ] && break; sleep 0.05; done ;; esac
 if [ -d "$src" ]; then cp -Rf "$src"/. "$dest"/; else cp -f "$src" "$dest"/; fi
 EOF
 cat >"$S/bin/timeout" <<'EOF'
@@ -162,6 +164,31 @@ out=$S/run6; export FAKE_FLOOR=$S/floor.rc SHARD_LOCAL_AFTER=$S/floor.rc; run "$
 check "floor running: another host ran a batch, this one claimed nothing before the floor's answer" 'grep -qv "^local " "$S/calls" && [ ! -e "$S/local-early" ]'
 check "floor running: every file ran, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | grep -c .)" = 7 ]'
 check "floor running: the end counts from the start of the shards, the wait for the floor included" 'grep -Eq "ends.* me 0m0[2-9]s" "$out/shards.note"'
+
+# 7. --prepare ships, installs and lists ahead; the run uses it only for the tree the host still holds, and says what a host lacks.
+( cd "$S/tree" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm t )
+ready() { : >"$S/ships"; rm -rf "$S/prep"; mkdir "$S/prep"; node "$SU" "$S/tree" "$S/prep" --prepare 2>"$S/prep.err"; prc=$?; : >"$S/prep/done"; }
+prun() { : >"$S/ships"; SHARD_PREPARED=$S/prep run "$1"; }
+all() { [ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 7 ]; }
+: >"$S/calls"; ready
+check "prepare: exit 0, both hosts sent the tree once, no test ran" '[ "$prc" = 0 ] && [ "$(sort "$S/ships" | tr "\n" " ")" = "emi@emi me@cachyos " ] && [ ! -s "$S/calls" ]'
+out=$S/run7a; prun "$out"
+check "prepared: nothing is sent again, every file ran once" 'all && [ ! -s "$S/ships" ] && ! grep -q "shipped again" "$out/shards.note"'
+ready; echo changed >"$S/tree/new.txt"; out=$S/run7b; prun "$out"
+check "the tree changed since: both hosts get the new one" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && [ -e "$S/hosts/emi@emi/fleet/ci/shard-lander/new.txt" ] && [ "$(grep -o "shipped again (prepared for another tree)" "$out/shards.note" | grep -c .)" = 2 ]'
+ready; echo other >"$S/hosts/emi@emi/fleet/ci/shard-lander.tree"; out=$S/run7c; prun "$out"
+check "another run shipped to one host since: that host alone is sent the tree" 'all && [ "$(cat "$S/ships")" = emi@emi ] && [ "$(grep -o "[a-z0-9]* shipped again ([^)]*)" "$out/shards.note")" = "emi shipped again (it holds another tree)" ]'
+rm -rf "$S/prep"; mkdir "$S/prep"; : >"$S/prep/done"; out=$S/run7d; prun "$out"
+check "the preparation died: the run ships itself" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && grep -q "shipped again (not prepared)" "$out/shards.note"'
+touch "$S/ship-waits"; rm -f "$S/ship-goes"; rm -rf "$S/prep"; : >"$S/ships"; mkdir "$S/prep"
+( node "$SU" "$S/tree" "$S/prep" --prepare 2>/dev/null; : >"$S/prep/done" ) & slow=$!
+for _ in $(seq 1 400); do [ "$(grep -c . "$S/ships")" = 2 ] && break; sleep 0.05; done
+out=$S/run7e; : >"$S/calls"; SHARD_LOCAL_AFTER=$S/never SHARD_PREPARED=$S/prep node "$SU" "$S/tree" "$out" 2>/dev/null & main=$!
+for _ in $(seq 1 400); do [ -s "$out/hosts.active" ] && break; sleep 0.05; done
+early=$(grep -c . "$S/calls"); touch "$S/ship-goes"; wait "$slow"; : >"$S/never"; wait "$main"; echo $? >"$out.rc"; rm -f "$S/ship-waits"
+check "still preparing: the run waits for it and sends nothing itself" 'all && [ "$early" = 0 ] && [ "$(grep -c . "$S/ships")" = 2 ]'
+echo git >"$S/hosts/emi@emi/lacks"; out=$S/run7f; : >"$S/ships"; run "$out"; rm "$S/hosts/emi@emi/lacks"
+check "a host without a needed program: named in the note, nothing sent there, the others run every file" 'all && grep -q "emi 2w failed-install (has no git on its PATH)" "$out/shards.note" && ! grep -q emi "$S/ships"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

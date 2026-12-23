@@ -23,7 +23,8 @@ target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
 case "$*" in *loadavg*) echo "$(cat "$home/load") 20 $(cat "$home/gate" 2>/dev/null || echo 0)"; exit 0 ;; esac
 # Its own process group (set -m), as on a real host: killing the client's group reaches nothing over there.
-cd "$home" && set -m && { FAKE_HOST=$(cat "$home/name") HOME=$home bash -c "$*" & } && wait $!
+lacks=""; [ -f "$home/lacks" ] && lacks="command() { [ \"\$2\" = $(cat "$home/lacks") ] && return 1; builtin command \"\$@\"; }; "
+cd "$home" && set -m && { FAKE_HOST=$(cat "$home/name") HOME=$home bash -c "$lacks$*" & } && wait $!
 EOF
 cat >"$S/bin/rsync" <<'EOF'
 #!/usr/bin/env bash
@@ -73,6 +74,9 @@ check "a lander-only failure passes alone: exit 0" '[ "$rc" = 0 ]'
 check "it reran here, then on the least-loaded other host, build-box" '[ "$out" = "RERAN m1,build-box" ]'
 check "wsl-box ran nothing" '! grep -q "^wsl-box" "$S/calls"'
 check "the answer log names no failing test" '! grep -q FAIL "$S/r1.log"'
+echo pnpm >"$S/hosts/me@build-box/lacks"; : >"$S/calls"
+out=$(node "$RA" "$S/tree" "$S/r1b.log" a.test.ts); rm "$S/hosts/me@build-box/lacks"
+check "a host without a needed program is named with it, and the next one answers" 'grep -q "^RERAN m1,wsl-box (build-box has no pnpm on its PATH)" <<<"$out" && ! grep -q "^build-box" "$S/calls"'
 
 # 1b. A file that passes here alone waits for no other host: build-box's install never ends in this case.
 : >"$S/rules"; : >"$S/calls"; touch "$S/hangs-build-box"

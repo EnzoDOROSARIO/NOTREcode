@@ -277,7 +277,7 @@ const program = Effect.gen(function* () {
         args: rsshArgs(
           host.target,
           host.port,
-          `${rpath}; cd ${dir} && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >.rerun-alone.install.log 2>&1`,
+          `${rpath}; for c in node pnpm git; do command -v $c >/dev/null || { echo "rerun-alone: ${host.name} has no $c on its PATH"; exit 69; }; done; cd ${dir} && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >.rerun-alone.install.log 2>&1`,
         ),
         file: log,
         append: true,
@@ -385,7 +385,8 @@ const program = Effect.gen(function* () {
     const [output = '', remote] = (yield* readText(log)).split(`\n${reportMark}\n`)
     if (remote !== undefined) yield* writeText(log, output)
     if (!ShardPlan.complete({ log: output, expected: run.length })) {
-      note = joinNote(note, `${host.name} gave no summary (rc ${String(rc)})`)
+      const lacks = /has no \S+ on its PATH/u.exec(yield* readText(`${out}.prepare-${host.name}`))?.[0]
+      note = joinNote(note, `${host.name} ${prepared !== 0 && lacks !== undefined ? lacks : `gave no summary (rc ${String(rc)})`}`)
 
       return
     }

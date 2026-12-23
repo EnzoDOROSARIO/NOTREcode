@@ -46,6 +46,11 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `<SHARD_REMOTE_ROOT>/shard-<tag>.queue`, and installs from the lockfile against its own pnpm store
    (`--frozen-lockfile --prefer-offline`, 4–30 s warm). Each round ships its claimed file list with the run, so a
    missing list can never fall back to `vitest run` with no filter.
+   A gate does this ahead: `shard-unit.ts --prepare` ships, installs and lists as the tests step begins, beside the floor
+   and the selection, and the run takes that over through `SHARD_PREPARED`. It uses a prepared host only while the id in
+   `<SHARD_REMOTE_ROOT>/shard-<tag>.tree` is the id of the tree it runs (the commit's tree plus every uncommitted change),
+   and ships as before otherwise, with the reason in `shards.note` (`shipped again (…)`). The step ends the preparation with it.
+   A host that lacks `node`, `pnpm` or `git` is named with it in `shards.note` (and in the rerun's note).
 4. **CPU class (2026-12-08).** On cachyos, `ananicy-cpp` puts every ssh-started process, and every `node`, in
    `SCHED_IDLE`: the shard there shared the CPU evenly with every helper run and delivered 0.27 reference seconds per
    worker-second against 1.0 for the same host alone (queue rates 16:30: cachyos 0.51 for 2 workers, m1 2.50). A remote

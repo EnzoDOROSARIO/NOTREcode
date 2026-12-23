@@ -29,6 +29,10 @@ import { mergeRecordCaches } from './shard-record.ts'
  * the record says of them: it predates the change. `away.note` says where, or why no host did, which is never a red. With
  * an empty `SHARD_FILES` nothing else runs.
  *
+ * `--prepare` runs no test: it ships the tree to every host that answers, installs there and lists the unit files, so a
+ * gate does it while it still selects. `SHARD_PREPARED=<its out-dir>` hands that work to the run: it waits for a host still
+ * being prepared, takes the list, and ships again unless the tree it runs (`treeId`) is the one that host holds.
+ *
  * One shared queue: a host that is free plans every file left over every host, from the time each file takes there and
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
  * (`ShardPlan.claim`). A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
@@ -59,7 +63,7 @@ const configKeys = [
   'LANDER_TEST_MAP',
 ]
 
-const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--record [--record-age <seconds>]]'
+const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --record [--record-age <seconds>]]'
 
 const promotion =
   '; command -v chrt >/dev/null && (s=$$; while kill -0 $s; do for p in $(ps -o pid= -s $s); do for t in /proc/$p/task/*; do chrt -o -p 0 ${t##*/}; renice -n 0 -p ${t##*/}; done; done; sleep 5; done) >/dev/null 2>&1 </dev/null & true'
@@ -141,6 +145,7 @@ const program = Effect.gen(function* () {
   }
   let tag = 'lander'
   let record = false
+  let prepare = false
   let recordAge: number | undefined
   let index = 2
   while (index < args.length) {
@@ -156,6 +161,9 @@ const program = Effect.gen(function* () {
       index += 2
     } else if (arg === '--record') {
       record = true
+      index += 1
+    } else if (arg === '--prepare') {
+      prepare = true
       index += 1
     } else if (arg === '--record-age') {
       const value = Number(args[index + 1])
@@ -233,6 +241,19 @@ const program = Effect.gen(function* () {
   // reading Vitest's module cache, whose key misses some inputs (https://github.com/vitest-dev/vitest/issues/11575).
   const withoutShortcuts = record ? { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false' } : {}
   const coverageFlags = coverage === '1' ? ['--isolate'] : []
+  // What a host would be sent: the commit's tree, and every change and untracked file on top. '' when git cannot say.
+  const treeId = Runner.capture({
+    command: 'sh',
+    args: [
+      '-c',
+      `tree=$(git rev-parse 'HEAD^{tree}') && { echo "$tree"; git --no-optional-locks diff HEAD; git ls-files -o --exclude-standard; git ls-files -o --exclude-standard -z | xargs -0 cat; } | git hash-object --stdin`,
+    ],
+    cwd: tree,
+  }).pipe(Effect.map(result => (result.code === 0 ? result.stdout.trim() : '')))
+  const prepared = prepare || record ? '' : yield* envString('SHARD_PREPARED')
+  const id = prepare || prepared !== '' ? yield* treeId : ''
+  if (prepare) yield* writeText(path.join(out, 'tree.id'), id)
+  const samePrepared = id !== '' && prepared !== '' && (yield* readText(path.join(prepared, 'tree.id'))) === id
   const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
   const rounds = Number(yield* envString('SHARD_ROUNDS', '2'))
@@ -247,6 +268,8 @@ const program = Effect.gen(function* () {
   const hasTimeout = yield* Runner.detectTimeout
   const recordFlag = record ? '--experimental.recordDependencies' : ''
   const remoteDir = `${remoteRoot}/shard-${tag}`
+  // The tree a prepared host holds. A run that ships there removes it first, so it never names a tree half replaced.
+  const remoteId = `${remoteDir}.tree`
   // Marks this remote shell as a live gate shard so an ad-hoc test:remote run on the host yields (test-remote/host.sh).
   const gateMarker = "mkdir -p /tmp/land-shard-gates && : >/tmp/land-shard-gates/$$ && trap 'rm -f /tmp/land-shard-gates/$$' EXIT; "
   const rpath =
@@ -339,8 +362,26 @@ const program = Effect.gen(function* () {
   // The list and every probe start together: a host that is off holds its probe for the whole ConnectTimeout, and one
   // after the other the gate waited for each of them before it listed a file.
   const listFile = path.join(out, 'list.json')
+  const waitForAny = (files: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      while (true) {
+        for (const file of files) if (yield* exists(file)) return
+        yield* Effect.sleep('100 millis')
+      }
+    })
+  // `done` is written by the caller of --prepare when that process ends, however it ends.
+  const preparedDone = path.join(prepared, 'done')
   const listing = yield* Effect.forkChild(
-    Runner.capture({ command: pnpm, args: ['exec', 'vitest', 'list', '--filesOnly', '--project', 'unit', `--json=${listFile}`], cwd: tree }),
+    Effect.gen(function* () {
+      if (samePrepared) {
+        yield* waitForAny([path.join(prepared, 'listed'), preparedDone])
+        if (yield* exists(path.join(prepared, 'listed'))) {
+          yield* writeText(listFile, yield* readText(path.join(prepared, 'list.json')))
+          return { code: 0, stdout: '', stderr: '' }
+        }
+      }
+      return yield* Runner.capture({ command: pnpm, args: ['exec', 'vitest', 'list', '--filesOnly', '--project', 'unit', `--json=${listFile}`], cwd: tree })
+    }),
   )
   const entries = hostsText.split('\n').flatMap(line => {
     const [name = '', target = '', port = '', cores = '', maxw = '', speed = ''] = line.trim().split(/\s+/u)
@@ -379,6 +420,110 @@ const program = Effect.gen(function* () {
     }
     workers[name] = probed.workers
     active.push(name)
+  }
+
+  // Why a host that was to be ready got the tree again after all, for the note.
+  const shippedAgain: Record<string, string> = {}
+  const shipAndInstall = (h: string, log: string) =>
+    Effect.gen(function* () {
+      if (targets[h] === 'local') {
+        yield* touch(`${log}.shipped`)
+        return true
+      }
+      const remote = (script: string, append: boolean) =>
+        Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log, append })
+      if (prepared !== '') {
+        // Also for another tree: two runs never ship to one folder at the same time.
+        yield* waitForAny([path.join(prepared, `${h}.ready`), path.join(prepared, `${h}.failed`), preparedDone])
+        const ready = yield* exists(path.join(prepared, `${h}.ready`))
+        if (samePrepared && ready) {
+          const held = yield* remote(`[ "$(cat ${remoteId})" = ${id} ] && mkdir -p ${remoteRoot}/shard-${tag}.queue`, false)
+          if (held === 0) {
+            yield* touch(`${log}.shipped`)
+            return true
+          }
+          shippedAgain[h] = held === 255 ? 'no answer' : 'it holds another tree'
+        } else shippedAgain[h] = ready ? 'prepared for another tree' : 'not prepared'
+      }
+      const missing = `for c in node pnpm git; do command -v $c >/dev/null || { echo "shard-unit: ${h} has no $c on its PATH"; exit 69; }; done`
+      if ((yield* remote(`${rpath}; rm -f ${remoteId}; ${missing}`, false)) !== 0) {
+        yield* touch(`${log}.shipped`)
+        return false
+      }
+      const sshE = sshCommand(ports[h] ?? '22')
+      const shipCode = yield* Runner.toFile({
+        command: 'rsync',
+        args: [
+          '-a',
+          '--delete',
+          '-e',
+          sshE,
+          '--exclude',
+          'node_modules',
+          '--exclude',
+          '.git',
+          '--exclude',
+          'dist',
+          '--exclude',
+          'dist.next',
+          '--exclude',
+          'dist.prev',
+          '--exclude',
+          '.tmp',
+          '--exclude',
+          '.runtime',
+          '--exclude',
+          '.turbo',
+          '--exclude',
+          '.alchemy',
+          '--exclude',
+          '*.tsbuildinfo',
+          `${tree}/`,
+          `${targets[h] ?? ''}:${remoteDir}/`,
+        ],
+        file: log,
+        append: true,
+      })
+      const shipped = shipCode === 24 ? 0 : shipCode
+      yield* touch(`${log}.shipped`)
+      if (shipped !== 0) return false
+      const queueCode = yield* Runner.toFile({
+        command: 'rsync',
+        args: ['-a', '--delete', '-e', sshE, `${queue}/`, `${targets[h] ?? ''}:${remoteRoot}/shard-${tag}.queue/`],
+        file: log,
+        append: true,
+      })
+      if (queueCode !== 0) return false
+      const script = `${rpath}; cd ${remoteDir} && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >../shard-${tag}.install.log 2>&1`
+      const installCode = yield* Runner.toFile({
+        command: 'ssh',
+        args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script),
+        file: log,
+        append: true,
+      })
+
+      return installCode === 0
+    })
+
+  if (prepare) {
+    const ship = (h: string) =>
+      Effect.gen(function* () {
+        const log = path.join(out, `${h}.log`)
+        const shipped = (yield* shipAndInstall(h, log)) && id !== '' && (yield* treeId) === id
+        const kept =
+          shipped &&
+          (yield* Runner.toFile({
+            command: 'ssh',
+            args: rsshArgs(targets[h] ?? '', ports[h] ?? '', `echo ${id} >${remoteId}`),
+            file: log,
+            append: true,
+          })) === 0
+        yield* touch(path.join(out, `${h}.${kept ? 'ready' : 'failed'}`))
+      })
+    const list = Effect.flatMap(Fiber.join(listing), result => (result.code === 0 ? touch(path.join(out, 'listed')) : Effect.void))
+    yield* Effect.all([list, ...active.filter(h => targets[h] !== 'local').map(ship)], { concurrency: 'unbounded', discard: true })
+
+    return
   }
 
   // A record run picks its reserve by the plan, after the list (below); a host that lands joins there too.
@@ -511,74 +656,6 @@ const program = Effect.gen(function* () {
         }
       }
       yield* writeText(`${log}.rc`, `${String(rc)}\n`)
-    })
-
-  const shipAndInstall = (h: string, log: string) =>
-    Effect.gen(function* () {
-      if (targets[h] === 'local') {
-        yield* touch(`${log}.shipped`)
-        return true
-      }
-      const sshE = sshCommand(ports[h] ?? '22')
-      const shipCode = yield* Runner.toFile({
-        command: 'rsync',
-        args: [
-          '-a',
-          '--delete',
-          '-e',
-          sshE,
-          '--exclude',
-          'node_modules',
-          '--exclude',
-          '.git',
-          '--exclude',
-          'dist',
-          '--exclude',
-          'dist.next',
-          '--exclude',
-          'dist.prev',
-          '--exclude',
-          '.tmp',
-          '--exclude',
-          '.runtime',
-          '--exclude',
-          '.turbo',
-          '--exclude',
-          '.alchemy',
-          '--exclude',
-          '*.tsbuildinfo',
-          `${tree}/`,
-          `${targets[h] ?? ''}:${remoteDir}/`,
-        ],
-        file: log,
-      })
-      const shipped = shipCode === 24 ? 0 : shipCode
-      yield* touch(`${log}.shipped`)
-      if (shipped !== 0) return false
-      const queueCode = yield* Runner.toFile({
-        command: 'rsync',
-        args: ['-a', '--delete', '-e', sshE, `${queue}/`, `${targets[h] ?? ''}:${remoteRoot}/shard-${tag}.queue/`],
-        file: log,
-        append: true,
-      })
-      if (queueCode !== 0) return false
-      const script = `${rpath}; cd ${remoteDir} && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >../shard-${tag}.install.log 2>&1`
-      const installCode = yield* Runner.toFile({
-        command: 'ssh',
-        args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script),
-        file: log,
-        append: true,
-      })
-
-      return installCode === 0
-    })
-
-  const waitForAny = (files: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      while (true) {
-        for (const file of files) if (yield* exists(file)) return
-        yield* Effect.sleep('100 millis')
-      }
     })
 
   // The queue. One process holds it and a claim never yields between reading and taking, so no lock is needed.
@@ -1006,7 +1083,13 @@ const program = Effect.gen(function* () {
     const log = path.join(out, `${h}.log`)
     if (!(yield* exists(log))) yield* touch(log)
     const { times, files, rounds: ran } = queueHost(h)
-    if (times === undefined) note += ` ${h} ${String(workers[h] ?? 0)}w failed-install;`
+    // Why a host took no part, in its own words: a program it lacks reads like any lost host otherwise.
+    const lacks = /has no \S+ on its PATH|command not found: \S+|\S+: command not found/u.exec(yield* readText(log))?.[0]
+    const reason = lacks === undefined ? '' : ` (${lacks})`
+    const again = shippedAgain[h]
+    if (again !== undefined) note += ` ${h} shipped again (${again});`
+    if (queueHost(h).gone && times !== undefined) note += ` ${h} dropped${reason};`
+    if (times === undefined) note += ` ${h} ${String(workers[h] ?? 0)}w failed-install${reason};`
     else {
       note += ` ${h} ${String(workers[h] ?? 0)}w ${String(files)}f i${String(times.install)}s ${secs(times.run)};`
       roundsNote += ` ${h} ${String(ran)}`

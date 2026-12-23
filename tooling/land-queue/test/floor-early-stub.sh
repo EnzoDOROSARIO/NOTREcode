@@ -32,6 +32,13 @@ cat >tooling/land-shard/shard-unit.ts <<EOF
 import fs from 'node:fs'
 const out = process.argv[3]
 fs.mkdirSync(out, { recursive: true })
+if (process.argv.includes('--prepare')) {
+  // It copies for as long as the step lets it: only the step's end stops it.
+  fs.writeFileSync("$T/prepare-pid", String(process.pid))
+  setInterval(() => {}, 1000)
+  await new Promise(() => {})
+}
+fs.writeFileSync("$T/shard-prepared", process.env.SHARD_PREPARED ?? '')
 fs.writeFileSync("$T/shard-started", process.env.SHARD_LOCAL_AFTER ?? '')
 const files = fs.readFileSync(process.env.SHARD_FILES, 'utf8').trim().split('\n')
 fs.writeFileSync("$T/shard-files", files.join(' ') + '\n')
@@ -68,7 +75,8 @@ if [ "\$1" = --expose-gc ] && [ -e "$T/case.json" ]; then
   shift 2; "$T/until" "$T/floor-started"; exec "$REAL_NODE" --expose-gc "$SETUPDIR/test/select-stub.ts" "$W" "$T/case.json" "\$@"
 fi
 case "\$1" in
-  tooling/test-select/main.ts) "$T/until" "$T/floor-started" && : >"$T/floor-was-first"
+  tooling/test-select/main.ts) [ ! -e "$T/hold-selection" ] || { "$T/until" "$T/prepare-pid" && : >"$T/prepare-was-first"; }
+    "$T/until" "$T/floor-started" && : >"$T/floor-was-first"
     [ -e "$T/floor-writes" ] && "$T/until" "$T/floor-wrote"
     cat "\${LAND_TEST_RECORD:-node_modules/.vitest}"/vitest/*/dependencies.json "\${LAND_TEST_RECORD:-node_modules/.vitest}/reads.json" >"$T/selection-read" 2>/dev/null
     cat "$T/selection"; exit 0 ;;
@@ -94,11 +102,11 @@ for a in "\$@"; do case "\$a" in *.test.ts)
 exit \$rc
 EOF
 run() { # run <selected file>... → RC, from the real unit_tests
-  rm -rf "$G"/* "$T/runs" "$T/rc" "$T"/floor-started "$T"/floor-was-first "$T"/floor-wrote "$T"/*-read "$T"/shard-*
+  rm -rf "$G"/* "$T/runs" "$T/rc" "$T"/floor-started "$T"/floor-was-first "$T"/floor-wrote "$T"/*-read "$T"/shard-* "$T"/prepare-*
   "$REAL_NODE" -e 'console.log(JSON.stringify({_tag:"Selected",files:process.argv.slice(1),added:[]}))' -- "$@" >"$T/selection"
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; MEMBERS=(one); TESTS=" changed.test.ts own.system.test.ts $2"; NO_SHARD=${3:-0}; MAX_WORKERS=2
-    unit_tests; echo $? >"$4"' _ "$LG" "${OWN:-}" "${SINGLE:-0}" "$T/rc" >"$T/out" 2>&1 9>&-
+    ${STEP:-unit_tests}; echo $? >"$4"' _ "$LG" "${OWN:-}" "${SINGLE:-0}" "$T/rc" >"$T/out" 2>&1 9>&-
   RC=$(cat "$T/rc" 2>/dev/null)
   [ "${STUB_DEBUG:-0}" = 1 ] && { cat "$T/out" "$T/runs" "$G/phases.tsv" "$G/tests.log"; echo "rc $RC"; }
   return 0
@@ -196,6 +204,24 @@ touch "$T/old-shard"; run guard.test.ts changed.test.ts; rm "$T/old-shard"
 check "a shard-unit.ts that knows no such file says the same" '[ "$RC" = 0 ] && grep -q "changed.test.ts not run on another host.*main-check" "$G/select.note"'
 echo '// plain' >changed.test.ts; run guard.test.ts changed.test.ts
 check "a file with no such test asks no other host" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && ! grep -q "another host" "$G/select.note"'
+fi
+
+if want prepare; then
+# The other hosts get the tree while this one selects: the selector answers only once the copy started.
+export STEP=tests_step; echo '# hosts' >"$T/x/hosts.tsv"; ended() { [ -s "$T/prepare-pid" ] && ! kill -0 "$(cat "$T/prepare-pid")" 2>/dev/null && "$T/until" "$G/prepare/done"; }
+touch "$T/hold-selection"; echo '// SHARD_PREPARED' >>tooling/land-shard/shard-unit.ts
+run guard.test.ts changed.test.ts extra1.test.ts
+check "the copy to the other hosts starts before the selection answers, and the shards are told where its answer is" '[ "$RC" = 0 ] && [ -e "$T/prepare-was-first" ] && [ "$(cat "$T/shard-prepared")" = "$G/prepare" ]'
+check "the step's end leaves no copy running, and a shard that waits for it is released" ended
+run guard.test.ts changed.test.ts
+check "so does a step that needed no other host" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && ended'
+rm "$T/hold-selection"; echo guard.test.ts >"$T/red"; run guard.test.ts changed.test.ts; : >"$T/red"
+check "a red step stays red" 'red && ! kill -0 "$(cat "$T/prepare-pid" 2>/dev/null || echo 999999)" 2>/dev/null'
+SINGLE=1 run guard.test.ts changed.test.ts extra1.test.ts
+check "a gate without shards copies nothing" '[ "$RC" = 0 ] && [ ! -e "$T/prepare-pid" ]'
+rm "$T/x/hosts.tsv"; run guard.test.ts changed.test.ts extra1.test.ts
+check "nor one that knows no other host" '[ "$RC" = 0 ] && [ ! -e "$T/prepare-pid" ] && [ -z "$(cat "$T/shard-prepared")" ]'
+unset STEP
 fi
 
 if want settings; then
