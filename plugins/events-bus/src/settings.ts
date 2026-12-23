@@ -20,6 +20,8 @@ export const EventBusSettings = Schema.Struct({
   pruneEveryMs: Schema.optionalKey(Positive),
   /** `sqlite`: records one read returns; a longer backlog arrives in further batches, in offset order. Default 256. */
   batchSize: Schema.optionalKey(Positive),
+  /** `sqlite`: how long streamed text may wait so that many chunks share one write; every other event is written at once, after what waits. 0 writes each chunk on its own. Default 50 ms. */
+  batchMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   /** `sqlite`: the `bus_events` table keeps at most `maxRows` rows (default 10 000), none older than `maxAgeMs` (default one hour). */
   retention: Schema.optionalKey(Schema.Struct({ maxRows: Schema.optionalKey(Positive), maxAgeMs: Schema.optionalKey(Positive) })),
 })

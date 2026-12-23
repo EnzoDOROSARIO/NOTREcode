@@ -66,7 +66,7 @@ const run = Effect.gen(function* () {
         'INSERT … RETURNING, decoded, Clock',
         Effect.flatMap(Clock.currentTimeMillis, () => insert().pipe(Effect.flatMap(decodeOne), Effect.asVoid)),
       ),
-      layer('transport.append', Effect.asVoid(transport.append({ topic: topic.name, payload }))),
+      layer('transport.append', Effect.asVoid(transport.append([{ topic: topic.name, payload }]))),
       layer('bus.publish (encode + append + ingest)', Effect.asVoid(bus.publish(topic, value))),
     ],
     { concurrency: 1 },

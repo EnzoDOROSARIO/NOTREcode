@@ -1,5 +1,5 @@
 import { type Migration, migrate } from '@notrecode/storage'
-import { Clock, Effect, Layer, Schema } from 'effect'
+import { Array as Arr, Clock, Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusRecord, type BusTransport, BusTransportFailure, EventBus, EventBuses, type InProcessOptions } from './bus.ts'
 
@@ -94,14 +94,26 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
       Effect.map(rows => rows[0]?.head ?? 0),
       Effect.mapError(failure('reading the head')),
     ),
-    append: record =>
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap(at => sql`INSERT INTO bus_events (topic, payload, at) VALUES (${record.topic}, ${record.payload}, ${at}) RETURNING offset`),
-        Effect.flatMap(decodeAppended),
-        Effect.flatMap(rows => (rows[0] === undefined ? Effect.fail({ message: 'the insert returned no offset' }) : Effect.succeed(rows[0].offset))),
-        Effect.tap(offset => servedThrough(offset)),
-        Effect.mapError(failure('appending')),
-      ),
+    // One statement for all of them, so one commit: SQLite writes whole pages, and a commit per streamed chunk wrote
+    // about 17 kB for 100 bytes of text (plugins/events-bus/README.md#design).
+    append: records =>
+      Arr.isReadonlyArrayNonEmpty(records)
+        ? Clock.currentTimeMillis.pipe(
+            Effect.flatMap(
+              at =>
+                sql`INSERT INTO bus_events ${sql.insert(Arr.map(records, record => ({ topic: record.topic, payload: record.payload, at })))} RETURNING offset`,
+            ),
+            Effect.flatMap(decodeAppended),
+            Effect.flatMap(rows =>
+              rows.length === records.length
+                ? // SQLite does not promise the order of RETURNING rows; offsets grow in insertion order.
+                  Effect.succeed(rows.map(row => row.offset).toSorted((left, right) => left - right))
+                : Effect.fail({ message: `the insert returned ${rows.length} offsets for ${records.length} records` }),
+            ),
+            Effect.tap(offsets => servedThrough(offsets.at(-1) ?? 0)),
+            Effect.mapError(failure('appending')),
+          )
+        : Effect.succeed([]),
     readAfter: (offset, limit) =>
       sql`SELECT offset, topic, payload FROM bus_events WHERE offset > ${offset} ORDER BY offset LIMIT ${limit}`.pipe(
         Effect.flatMap(decodeRows),
@@ -141,6 +153,8 @@ interface SqliteBusOptions extends InProcessOptions, SqliteTransportOptions {
   readonly pruneEveryMs?: number | undefined
   /** Records one read returns from the follower. Default 256. */
   readonly batchSize?: number | undefined
+  /** How long a value published as `batched` may wait for others to share its write. Default 50 ms. */
+  readonly batchMs?: number | undefined
 }
 
 /** `EventBus` over the `SqlClient` the entry point provides: the cross-process backend for several processes on one home. */
@@ -148,6 +162,12 @@ export const layerSqlite = (options: SqliteBusOptions = {}) =>
   Layer.effect(
     EventBus,
     Effect.flatMap(sqliteTransport(options), transport =>
-      EventBuses.overTransport({ transport, capacity: options.capacity, pruneEveryMs: options.pruneEveryMs, batchSize: options.batchSize }),
+      EventBuses.overTransport({
+        transport,
+        capacity: options.capacity,
+        pruneEveryMs: options.pruneEveryMs,
+        batchSize: options.batchSize,
+        batchMs: options.batchMs,
+      }),
     ),
   )

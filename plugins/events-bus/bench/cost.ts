@@ -147,9 +147,9 @@ const bytes = Effect.fn('bytes')(function* () {
       const bus = yield* open(yield* temporaryBusFile)
       const before = yield* bus.sql<{ readonly n: number; readonly b: number }>`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(payload)), 0) AS b FROM bus_events`
       // One message send as plugins/threads publishes it (the message, then the thread it belongs to), then one delta.
-      yield* bus.transport.append({ topic: 'threads.messages', payload: message })
-      yield* bus.transport.append({ topic: 'threads.threads', payload: thread })
-      yield* bus.transport.append({ topic: 'bench.deltas', payload: deltaPayload })
+      yield* bus.transport.append([{ topic: 'threads.messages', payload: message }])
+      yield* bus.transport.append([{ topic: 'threads.threads', payload: thread }])
+      yield* bus.transport.append([{ topic: 'bench.deltas', payload: deltaPayload }])
       const after = yield* bus.sql<{ readonly n: number; readonly b: number }>`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(payload)), 0) AS b FROM bus_events`
 
       const rows = (after[0]?.n ?? 0) - (before[0]?.n ?? 0)

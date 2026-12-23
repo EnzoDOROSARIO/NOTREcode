@@ -1,4 +1,4 @@
-import { agentEventsTopic, type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun } from '@notrecode/agent-loop'
+import { type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun, publishAgentEvent } from '@notrecode/agent-loop'
 import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { EventBus } from '@notrecode/events-bus'
@@ -392,7 +392,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             }),
           )
           const event = (state: 'queued' | 'delivered' | 'applied') =>
-            bus.publish(agentEventsTopic, {
+            publishAgentEvent(bus, {
               _tag: 'SteerDelivery',
               runId: input.runId,
               threadId: input.warm.threadId,
@@ -814,7 +814,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         quotaSpent: spent => Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)),
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
-        publish: event => bus.publish(agentEventsTopic, event),
+        publish: event => publishAgentEvent(bus, event),
         spawner,
         fileSystem,
         path,

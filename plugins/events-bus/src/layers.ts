@@ -13,6 +13,7 @@ export const layerFromSettings = (settings: EventBusSettings = {}) =>
         pollIntervalMs: settings.pollIntervalMs,
         pruneEveryMs: settings.pruneEveryMs,
         batchSize: settings.batchSize,
+        batchMs: settings.batchMs,
         retention: settings.retention,
       })
     : EventBuses.layerInProcess({ capacity: settings.capacity })

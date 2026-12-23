@@ -228,7 +228,7 @@ describe('events-bus', () => {
       const transport = yield* sqliteTransport({ retention: { maxRows: 5, maxAgeMs: 1_000 } })
       yield* Effect.forEach(
         Array.from({ length: 20 }, (_, n) => n),
-        n => transport.append({ topic: 'test.ticks', payload: JSON.stringify({ n }) }),
+        n => transport.append([{ topic: 'test.ticks', payload: JSON.stringify({ n }) }]),
         {
           discard: true,
         },
@@ -240,7 +240,7 @@ describe('events-bus', () => {
         [16, 17, 18, 19, 20],
       )
       yield* TestClock.adjust(1_001)
-      yield* transport.append({ topic: 'test.ticks', payload: JSON.stringify({ n: 21 }) })
+      yield* transport.append([{ topic: 'test.ticks', payload: JSON.stringify({ n: 21 }) }])
       assert.strictEqual(yield* transport.prune, 5)
       assert.deepStrictEqual(yield* transport.readAfter(0, 100), [{ offset: 21, topic: 'test.ticks', payload: '{"n":21}' }])
     }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => SqlitePlatform.node({ filename }))))),
@@ -402,4 +402,77 @@ describe('events-bus', () => {
       assert.deepStrictEqual(values(deliveries), ['lagged 1..3', 4, 5])
     }).pipe(Effect.scoped),
   )
+
+  describe('batched publishes', () => {
+    /** A sqlite bus whose follower is parked, and the size of every write it made. */
+    const countedBus = (options: { readonly filename: string; readonly batchMs?: number }) =>
+      Effect.gen(function* () {
+        const writes: Array<number> = []
+        const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))))
+        const counted: BusTransport = {
+          ...transport,
+          append: records =>
+            Effect.andThen(
+              Effect.sync(() => writes.push(records.length)),
+              transport.append(records),
+            ),
+          wait: Effect.never,
+        }
+        return { bus: yield* EventBuses.overTransport({ transport: counted, batchMs: options.batchMs }), writes }
+      })
+    const upTo = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
+
+    it.effect('sqlite: values published as batched within one interval share one write and keep their order', () =>
+      Effect.gen(function* () {
+        const { bus, writes } = yield* countedBus({ filename: yield* temporaryFile })
+        const stream = yield* bus.subscribe(ticks)
+        yield* Effect.forEach(upTo(40), n => bus.publish(ticks, { n }, { batched: true }), { discard: true })
+        yield* Effect.yieldNow
+        yield* TestClock.adjust(50)
+        assert.deepStrictEqual(
+          offsets(yield* Stream.runCollect(Stream.take(stream, 40))),
+          upTo(40).map(n => [n, n]),
+        )
+        assert.deepStrictEqual(writes, [40])
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('sqlite: the next value published at once, on any topic, writes and delivers what waited before it', () =>
+      Effect.gen(function* () {
+        const { bus, writes } = yield* countedBus({ filename: yield* temporaryFile })
+        const onTicks = yield* Stream.toPull(yield* bus.subscribe(ticks))
+        const onOther = yield* Stream.toPull(yield* bus.subscribe(other))
+        yield* bus.publish(ticks, { n: 1 }, { batched: true })
+        yield* bus.publish(ticks, { n: 2 }, { batched: true })
+        assert.deepStrictEqual(writes, [])
+        yield* bus.publish(other, { n: 3 })
+        // No clock moved: a subscriber of either topic already holds its events.
+        assert.deepStrictEqual(offsets(yield* onTicks), [
+          [1, 1],
+          [2, 2],
+        ])
+        assert.deepStrictEqual(offsets(yield* onOther), [[3, 3]])
+        assert.deepStrictEqual(writes, [3])
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('sqlite: what still waits when the bus closes is written, so another process reads it', () =>
+      Effect.gen(function* () {
+        const filename = yield* temporaryFile
+        yield* Effect.scoped(Effect.flatMap(countedBus({ filename }), ({ bus }) => bus.publish(ticks, { n: 1 }, { batched: true })))
+        const reader = yield* sqliteBus({ filename, follow: false })
+        assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.take(yield* reader.subscribe(ticks, { after: 0 }), 1))), [[1, 1]])
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('sqlite: batchMs 0 writes each value on its own, delivered before publish returns', () =>
+      Effect.gen(function* () {
+        const { bus, writes } = yield* countedBus({ filename: yield* temporaryFile, batchMs: 0 })
+        const pull = yield* Stream.toPull(yield* bus.subscribe(ticks))
+        yield* Effect.forEach([1, 2], n => bus.publish(ticks, { n }, { batched: true }), { discard: true })
+        assert.deepStrictEqual(values(yield* pull), [1, 2])
+        assert.deepStrictEqual(writes, [1, 1])
+      }).pipe(Effect.scoped),
+    )
+  })
 })

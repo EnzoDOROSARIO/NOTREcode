@@ -34,14 +34,28 @@ export interface BusTransport {
   readonly name: string
   /** The newest offset; a bus starts reading after it, so a new process never replays history. */
   readonly head: Effect.Effect<number, BusTransportFailure>
-  /** Returns the offset the transport assigned: greater than every offset before it. */
-  readonly append: (record: { readonly topic: string; readonly payload: string }) => Effect.Effect<number, BusTransportFailure>
+  /**
+   * Appends `records` as one write and returns the offset of each, in their order: greater than every offset before
+   * them, with no other process's record between them. One write is the point: a commit per record is what a transport
+   * on disk pays for most (plans/09).
+   */
+  readonly append: (records: ReadonlyArray<Omit<BusRecord, 'offset'>>) => Effect.Effect<ReadonlyArray<number>, BusTransportFailure>
   /** Records after `offset`, oldest first, at most `limit`. */
   readonly readAfter: (offset: number, limit: number) => Effect.Effect<ReadonlyArray<BusRecord>, BusTransportFailure>
   /** Returns when another process may have appended records: a server push or the poll interval. */
   readonly wait: Effect.Effect<void>
   /** Applies the transport's retention; returns how many records it dropped. */
   readonly prune: Effect.Effect<number, BusTransportFailure>
+}
+
+interface PublishOptions {
+  /**
+   * The value may wait up to the bus's `batchMs` and share one transport write with the others waiting: for a feed of
+   * many small values nobody reads one by one (streamed text). It keeps its place: the next value published without
+   * `batched`, on any topic, writes and delivers everything waiting before it. Default false: delivered before `publish`
+   * returns. A bus with no transport writes nothing, so it always delivers at once.
+   */
+  readonly batched?: boolean | undefined
 }
 
 interface SubscribeOptions {
@@ -63,7 +77,7 @@ export interface EventBusShape {
    */
   readonly head: Effect.Effect<number>
   /** Never fails: a value that cannot reach the transport is logged and dropped; watchers reconcile from their store. */
-  readonly publish: <A>(topic: EventTopic<A>, value: A) => Effect.Effect<void>
+  readonly publish: <A>(topic: EventTopic<A>, value: A, options?: PublishOptions) => Effect.Effect<void>
   /**
    * Starts delivery at the current head, or after `options.after` (a resume cursor). Open it before reading a snapshot,
    * so nothing committed after the read is missed. Memory is bounded by the topic capacity; a subscriber that falls
@@ -76,6 +90,7 @@ export class EventBus extends Context.Service<EventBus, EventBusShape>()('notrec
 
 const defaultCapacity = 1_024
 const defaultBatchSize = 256
+const defaultBatchMs = 50
 
 interface Entry {
   readonly offset: number
@@ -199,21 +214,34 @@ interface TransportOptions extends InProcessOptions {
   readonly pruneEveryMs?: number | undefined
   /** Records one read returns. A longer backlog is read in further batches, in offset order. Default 256. */
   readonly batchSize?: number | undefined
+  /** How long a value published as `batched` may wait for others to share its write. 0 writes each on its own. Default 50 ms. */
+  readonly batchMs?: number | undefined
+}
+
+/** A published value waiting for the transport write that gives it an offset. */
+interface Waiting {
+  readonly log: TopicLog
+  readonly value: unknown
+  readonly payload: string
 }
 
 /** The history read when the transport fails: the subscriber continues live instead of replaying. */
 const noRecords: ReadonlyArray<BusRecord> = []
 
-const warnDropped = (topic: string) =>
+const warnDropped = (topics: ReadonlyArray<string>) =>
   Effect.catchCause(cause =>
-    Effect.logWarning(`events-bus: an event on ${topic} did not reach the transport; open watchers re-read their store on the next change or reconnect`, {
-      cause: String(cause),
-    }),
+    Effect.logWarning(
+      `events-bus: ${topics.length === 1 ? 'an event' : `${topics.length} events`} on ${[...new Set(topics)].join(', ')} did not reach the transport; open watchers re-read their store on the next change or reconnect`,
+      {
+        cause: String(cause),
+      },
+    ),
   )
 
 /**
- * A bus over a transport. A publish appends its record, ingests the records other processes appended before it, then
- * its own value, so local subscribers see it at once and in transport order. One follower fiber per process reads the
+ * A bus over a transport. A publish appends its record, after the `batched` ones waiting and in the same write, ingests
+ * the records other processes appended before them, then its own values, so local subscribers see it at once and in
+ * transport order. One follower fiber per process reads the
  * rest back into the topic logs (records of topics nobody here subscribed to are skipped); `after` is the newest offset
  * this process ingested, so the follower never re-reads a local publish. Needs a scope: the follower lives as long as it.
  */
@@ -328,28 +356,51 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
     })
   const subscribe = <A>(topic: EventTopic<A>, options?: SubscribeOptions) =>
     options?.after === undefined ? logs.subscribe(topic) : resumed(topic, options.after)
+  const batchMs = options.batchMs ?? defaultBatchMs
+  let waiting: Array<Waiting> = []
+  /** Holds one token while `batched` values wait for the timer below. */
+  const due = yield* Queue.sliding<void>(1)
+  /** Writes and delivers everything waiting, oldest first. Uninterruptible: a value taken from `waiting` is delivered or reported. */
+  const flush = Effect.suspend(() => {
+    const batch = waiting
+    waiting = []
+    if (batch.length === 0) return Effect.void
+    return Effect.gen(function* () {
+      const offsets = yield* transport.append(batch.map(entry => ({ topic: entry.log.name, payload: entry.payload })))
+      const caughtUp = yield* catchUpTo(offsets[0] ?? after).pipe(
+        Effect.as(true),
+        Effect.catch(error =>
+          Effect.as(Effect.logWarning('events-bus: catching up before a local publish failed; the follower delivers it', { error: error.message }), false),
+        ),
+      )
+      if (!caughtUp) return
+      for (const [index, entry] of batch.entries()) {
+        const offset = offsets[index]
+        if (offset === undefined) continue
+        logs.append(entry.log, { offset, value: entry.value })
+        after = offset
+      }
+    }).pipe(warnDropped(batch.map(entry => entry.log.name)))
+  }).pipe(Semaphore.withPermit(lock), Effect.uninterruptible)
+  yield* Queue.take(due).pipe(Effect.andThen(Effect.sleep(batchMs)), Effect.andThen(flush), Effect.forever, Effect.forkScoped)
+  // What still waits when the bus closes is written, so another process reads the end of a stream this one published.
+  yield* Effect.addFinalizer(() => flush)
+
   const shape: EventBusShape = {
     backend: transport.name,
     // The transport's own newest offset: what a subscriber starting now misses nothing after. The topic logs' heads would
     // also do, but a topic nobody published yet has none, and reading from 0 would replay the transport's whole history.
     head: transport.head.pipe(Effect.orElseSucceed(() => 0)),
-    publish: (topic, value) =>
+    publish: (topic, value, how) =>
       Effect.gen(function* () {
         const log = yield* logs.logFor(topic)
         const payload = yield* log.encode(value)
-        yield* Effect.gen(function* () {
-          const offset = yield* transport.append({ topic: topic.name, payload })
-          const caughtUp = yield* catchUpTo(offset).pipe(
-            Effect.as(true),
-            Effect.catch(error =>
-              Effect.as(Effect.logWarning('events-bus: catching up before a local publish failed; the follower delivers it', { error: error.message }), false),
-            ),
-          )
-          if (!caughtUp) return
-          logs.append(log, { offset, value })
-          after = offset
-        }).pipe(Semaphore.withPermit(lock))
-      }).pipe(warnDropped(topic.name)),
+        yield* Effect.suspend(() => {
+          waiting.push({ log, value, payload })
+          if (how?.batched !== true || batchMs === 0 || waiting.length >= readBatch) return flush
+          return Effect.asVoid(Queue.offer(due, undefined))
+        }).pipe(Effect.uninterruptible)
+      }).pipe(warnDropped([topic.name])),
     subscribe,
   }
   return shape

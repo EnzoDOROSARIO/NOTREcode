@@ -32,6 +32,7 @@ Installation config (`<home>/config.json`, installation-only), section `events`:
 | `probeIntervalMs`                         | 25          | `sqlite`: `probe`: how long to wait between two looks at the newest offset while nothing arrives                                                                                                |
 | `probeMaxIntervalMs`                      | 500         | `sqlite`: `probe`: the ceiling the wait backs off to over a quiet spell, so an idle home wakes twice a second instead of forty                                                                  |
 | `pollIntervalMs`                          | 100         | `sqlite`: `poll`: how often another process's rows are looked for (local publishes reach local subscribers at once either way)                                                                  |
+| `batchMs`                                 | 50          | `sqlite`: how long a streamed chunk may wait for others to share its commit; 0 commits each on its own. A plain publish never waits and takes the waiting chunks along                          |
 | `pruneEveryMs`                            | 60 000      | `sqlite`: how often retention runs                                                                                                                                                              |
 | `batchSize`                               | 256         | `sqlite`: records one read returns; a longer backlog arrives in further batches, in offset order                                                                                                |
 | `retention.maxRows`, `retention.maxAgeMs` | 10 000, 1 h | `sqlite`: `bus_events` keeps at most that many rows, none older                                                                                                                                 |
@@ -61,9 +62,15 @@ kernel generations.
    re-reads a local publish; one permit serializes a publish's append-and-ingest with the follower's read-and-ingest,
    so no record is ingested twice. The common case (nobody else appended) costs one statement and no read. If the
    catch-up read fails, the publish leaves the cursor alone and the follower delivers the record.
-6. **`BusTransport` is six members** (`name`, `head`, `append` returning the assigned offset, `readAfter`, `wait`, `prune`). `sqlite` implements them
+6. **Streamed chunks share a commit.** `publish(topic, value, { batched: true })` puts the value in line and returns; the
+   line is written as one append after `batchMs`, when it holds `batchSize` values, or at once by the next plain
+   publish on any topic, which writes the line first and itself last, so the order never changes. `agent.events`
+   batches text and reasoning deltas only: SQLite's log keeps whole pages, so a commit per chunk of text writes about
+   17 kB for 100 bytes. A process that dies loses at most `batchMs` of deltas, which are not stored anyway (the
+   finished step is a thread message); closing the bus writes what waits. The in-process bus ignores the option.
+7. **`BusTransport` is six members** (`name`, `head`, `append` of a list returning the assigned offsets, `readAfter`, `wait`, `prune`). `sqlite` implements them
    with a table and a wait on the newest offset; `memory` with an array.
-7. **Waiting costs one index lookup, not a read.** `wait` returns once `MAX(offset)` is past the newest offset this
+8. **Waiting costs one index lookup, not a read.** `wait` returns once `MAX(offset)` is past the newest offset this
    transport handed out: on an `INTEGER PRIMARY KEY` that is one index lookup and no row, no payload and no decode, and
    the interval doubles from `probeIntervalMs` to `probeMaxIntervalMs` while nothing arrives. Reading the table on a
    timer (`notification: 'poll'`, the earlier behaviour) costs about seven times the CPU and delivers up to
@@ -71,7 +78,7 @@ kernel generations.
    returns records in offset order in batches of `batchSize`, and a publish's own record still reaches local
    subscribers before it returns. A socket transport to a remote installation (over
    `@notrecode/transport`) implements the same contract; it is not built yet (see below).
-8. **Subscribe before the snapshot.** `subscribe` captures the head when it runs, so a watch that subscribes, then reads
+9. **Subscribe before the snapshot.** `subscribe` captures the head when it runs, so a watch that subscribes, then reads
    its snapshot, misses nothing committed after the read. Duplicates across the boundary are dropped by the operation
    (seq, cursor or idempotent upsert).
 
@@ -98,7 +105,9 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
     101 reads);
 11. `notification: 'poll'` still reads ten times a second, so the earlier behaviour stays switchable;
 12. a probe woken after a quiet spell delivers the next append, in order;
-13. a backlog arrives in order at `batchSize` records a read, and no read asks for more.
+13. a backlog arrives in order at `batchSize` records a read, and no read asks for more;
+14. 40 batched publishes are one append (`TestClock`; one each before), a plain publish on any topic writes the waiting
+    ones first, closing the bus writes the rest, and `batchMs: 0` appends each on its own.
 
 `plugins/cli-chat/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
 them fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).

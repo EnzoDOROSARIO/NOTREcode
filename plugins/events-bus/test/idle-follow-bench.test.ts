@@ -29,7 +29,7 @@ const temporaryFile = Effect.gen(function* () {
 const append = (watch: Watch, rows: number) =>
   Effect.forEach(
     Array.from({ length: rows }, (_, index) => index + 1),
-    n => watch.transport.append({ topic: markers.name, payload: JSON.stringify({ n }) }),
+    n => watch.transport.append([{ topic: markers.name, payload: JSON.stringify({ n }) }]),
     { discard: true },
   )
 
@@ -191,7 +191,7 @@ describe('events-bus idle follow bench', () => {
         Effect.gen(function* () {
           const filename = yield* temporaryFile
           const writer = yield* BusWatch.open(filename)
-          yield* writer.watch.transport.append(marker(1))
+          yield* writer.watch.transport.append([marker(1)])
           const reader = yield* BusWatch.open(filename, {}, counters)
           // The duplication a second `readAfter` from the same offset makes: that record would be ingested twice.
           yield* reader.watch.transport.readAfter(0, 256)

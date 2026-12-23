@@ -16,13 +16,15 @@ export const memoryTransport = Effect.fn('memory transport')(function* (options:
   const forBus = Effect.map(PubSub.subscribe(appended), (wakeups): BusTransport => ({
     name: 'memory',
     head: Effect.sync(() => offset),
-    append: record =>
+    append: added =>
       Effect.andThen(
-        Effect.sync(() => {
-          offset += 1
-          records.push({ offset, topic: record.topic, payload: record.payload })
-          return offset
-        }),
+        Effect.sync(() =>
+          added.map(record => {
+            offset += 1
+            records.push({ offset, topic: record.topic, payload: record.payload })
+            return offset
+          }),
+        ),
         assigned => Effect.as(PubSub.publish(appended, undefined), assigned),
       ),
     readAfter: (after, limit) => Effect.sync(() => records.filter(record => record.offset > after).slice(0, limit)),

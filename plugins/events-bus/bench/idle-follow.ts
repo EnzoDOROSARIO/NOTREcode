@@ -109,7 +109,7 @@ export class BusWatch {
     const watched: BusTransport = {
       name: transport.name,
       head: Effect.tap(transport.head, () => Effect.sync(() => (calls.head += 1))),
-      append: record => Effect.tap(transport.append(record), () => Effect.sync(() => (calls.append += 1))),
+      append: records => Effect.tap(transport.append(records), () => Effect.sync(() => (calls.append += 1))),
       readAfter: (after, limit) =>
         Effect.tap(transport.readAfter(after, limit), records =>
           Effect.sync(() => {
@@ -223,7 +223,7 @@ const between = (before: ReturnType<typeof counts>, after: ReturnType<typeof cou
 const seed = (opened: Opened, rows: number) =>
   Effect.forEach(
     Array.from({ length: rows }, (_, index) => index + 1),
-    n => opened.watch.transport.append({ topic: markers.name, payload: JSON.stringify({ n }) }),
+    n => opened.watch.transport.append([{ topic: markers.name, payload: JSON.stringify({ n }) }]),
     { discard: true },
   )
 

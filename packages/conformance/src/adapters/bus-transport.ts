@@ -34,7 +34,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
       Effect.gen(function* () {
         const transport = yield* shared.forBus
         const start = yield* transport.head
-        const offsets = yield* Effect.forEach(records, record => transport.append(record))
+        const offsets = yield* transport.append(records)
         yield* expect(
           offsets.every((offset, index) => offset > (index === 0 ? start : (offsets[index - 1] ?? start))),
           `offsets are not increasing: ${offsets.join(', ')}`,
@@ -54,7 +54,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
     run: shared =>
       Effect.gen(function* () {
         const transport = yield* shared.forBus
-        const offsets = yield* Effect.forEach(records, record => transport.append(record))
+        const offsets = yield* transport.append(records)
 
         const first = offsets[0] ?? 0
         return {
@@ -70,7 +70,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
       Effect.gen(function* () {
         const writer = yield* shared.forBus
         const reader = yield* shared.forBus
-        yield* Effect.forEach(records, record => writer.append(record))
+        yield* writer.append(records)
 
         return { head: (yield* reader.head) === (yield* writer.head), records: (yield* reader.readAfter(0, 10)).map(record => record.payload) }
       }),
@@ -95,7 +95,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
     run: shared =>
       Effect.gen(function* () {
         const transport = yield* shared.forBus
-        yield* transport.append({ topic: 'a', payload: '1' })
+        yield* transport.append([{ topic: 'a', payload: '1' }])
 
         return { pruned: yield* transport.prune, left: (yield* transport.readAfter(0, 10)).length }
       }),
