@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle } from '@notrecode/web-testing'
+import { openMenu, openThreads, platform, servedBundle } from '@notrecode/web-testing'
 
 /**
  * The owner's browser on the real thing: a built CLI bundle, a zero-config `notre serve` (a fresh home, no
@@ -45,7 +45,8 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.cwd,
-      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' },
+      // No compile cache in the scratch home: node writes it while the process exits, and the home's removal fails.
+      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
@@ -70,7 +71,7 @@ const runNotre = (options: {
     const child = yield* spawn({
       args: [options.bundle, ...options.args],
       cwd: repoRoot,
-      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' },
+      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
     const [stdout, stderr, exit] = yield* Effect.all(
       [child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString), child.exitCode],
@@ -144,20 +145,10 @@ const masks = (page: Page, selector: string) =>
 
 const allPainted = (painted: ReadonlyArray<string>) => painted.length > 0 && painted.every(mask => mask.startsWith('url("data:image/svg+xml'))
 
-/** The palette action that opens Settings on a section, or a registered island's panel. */
-const palette = (page: Page, query: string) =>
-  Effect.promise(async () => {
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-    await page.fill('#palette-input', query)
-    // The active row, not the palette: the unfiltered list also holds the row, and Enter runs whichever row is active.
-    await page.locator('#palette [role="option"][aria-selected="true"]', { hasText: new RegExp(`^${query}$`, 'iu') }).waitFor({ timeout: 30_000 })
-    await page.press('#palette-input', 'Enter')
-  })
-
 describe('web: the owner’s browser on `notre serve`', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'reads its profile, presets, plan and decisions with no refusal at 1280 and 390 px',
+      'reads its profile, presets and plan with no refusal at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -195,7 +186,9 @@ describe('web: the owner’s browser on `notre serve`', () => {
             const page = yield* open(browser, viewport)
             page.on('pageerror', error => pageErrors.push(error.message))
             page.on('console', message => {
-              if (message.type() === 'error') pageErrors.push(message.text())
+              // A browser with no session first asks whether its cookie names one: the 401 is the answer "no", and the page
+              // then opens with this machine's own credential.
+              if (message.type() === 'error' && !message.location().url.endsWith('/web/resume')) pageErrors.push(message.text())
             })
 
             // At this machine the bare address opens straight in; the desktop page signs in from a link all the same.
@@ -230,12 +223,17 @@ describe('web: the owner’s browser on `notre serve`', () => {
             // The tools control read the presets: its trigger is enabled and carries no red "!".
             yield* seen(page, '[data-thread-agent] [data-thread-tools]:not([disabled])')
             assert.strictEqual(yield* count(page, '[data-thread-agent] [role="alert"]'), 0, 'no red "!" for agents.list')
-            yield* seen(page, '[data-agent-plan="empty"]')
+            // The chip over the composer is the phone's: a wide window has the Plan card, which hides while a plan is empty.
+            if (viewport.touch) yield* seen(page, '[data-agent-plan="empty"]')
             assert.strictEqual(yield* count(page, 'text=Plan unavailable'), 0, 'the Plan chip is not a dead pill')
             yield* shoot(page, `served-owner-${viewport.name}-01-thread.png`)
 
             // Settings › Profiles: the active profile, named, with no refusal.
-            yield* palette(page, 'Settings: Profiles')
+            yield* openMenu(page, viewport)
+            yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).click())
+            yield* Effect.promise(() =>
+              page.locator('[role="tablist"][aria-label="Settings sections"]').getByRole('tab', { name: 'Profiles', exact: true }).click(),
+            )
             yield* seen(page, '#profiles')
             yield* Effect.promise(() => page.locator('#profile-active[data-active-profile="mine"]').waitFor({ timeout: 30_000 }))
             assert.isTrue(
@@ -246,8 +244,6 @@ describe('web: the owner’s browser on `notre serve`', () => {
             )
             assert.strictEqual(yield* count(page, '#profiles [role="alert"]'), 0, 'profiles.list is served to the owner')
             yield* shoot(page, `served-owner-${viewport.name}-02-profile.png`)
-            yield* Effect.promise(() => page.keyboard.press('Escape'))
-            yield* Effect.promise(() => page.getByRole('dialog').waitFor({ state: 'detached', timeout: 30_000 }))
             yield* Effect.promise(() => page.close())
           }
 
