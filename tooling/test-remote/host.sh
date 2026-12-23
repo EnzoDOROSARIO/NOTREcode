@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The host half of a detached test run: `ssh <host> bash -s -- <verb> …` with this file on stdin (detached.ts sends it).
-#   status ID BASE                    what this host has: room, queue, whether ID exists, the newest commit it can diff from
-#   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT  a run; the file list and the git pack follow on fd 0
+#   status ID BASE OWNER REQUEST PROJECT LINE LANDING  what this host has: room, queue, whether ID exists, the newest commit
+#                                     it can diff from, which runs of OWNER wait, and which of them ID is a newer version of
+#   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT …  a run; the file list and the git pack follow on fd 0
+#   replace ID BY                     ends a run that still waits, because BY is a newer version of it
 #   started ID SECONDS                its state as soon as it no longer waits, or after SECONDS
 #   release ID ATTEMPT                gives a run that still waits back to its client, which sends it to a freer host
 #   wait ID SECONDS [live SHOWN]      the run's state, and its results once it ended; `live` prints its output as it comes,
@@ -24,6 +26,8 @@ starve_seconds=${NOTRECODE_TEST_DETACHED_STARVE_SECONDS:-20}
 # A run of at most this many recorded seconds is short: it goes before longer ones, until one of those waited for the second.
 short_seconds=${NOTRECODE_TEST_DETACHED_SHORT_SECONDS:-240}
 overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-300}
+# So many commands of one owner may wait here; the next one is refused. A long queue of one workspace is runs it could have sent as one.
+waiting_limit=2
 # A lane is one checkout with its packages. Below the first, no further lane is made; below the second, nothing starts.
 lane_disk_mb=${NOTRECODE_TEST_DETACHED_LANE_DISK_MB:-12000}
 # Below this, a lane nobody used for this many minutes goes; the first one stays, the next run takes it.
@@ -164,16 +168,44 @@ seat_free() {
   for r in $(ids running); do is_short "$r" && return 1; done
   [[ $(free_mb) -gt $((reserve_mb + worker_mb + $(young) * worker_mb)) ]]
 }
+is_landing() { [[ -e $runs/$1/landing ]]; }
+# The runs of an owner that wait here, each with the command it belongs to: a long batch is several runs of one command. A
+# landing run is not counted, and neither is one of the command that asks.
+waiting_of() { # OWNER REQUEST
+  local id request
+  for id in $(ids waiting); do
+    [[ $(cat "$runs/$id/owner") = "$1" ]] && ! is_landing "$id" || continue
+    request=$(cat "$runs/$id/request" 2>/dev/null || echo "$id")
+    [[ $request = "$2" ]] || echo "$id $request"
+  done
+}
+# The runs that hold an earlier version of the same change for the same owner and project, and whether the files on fd 0 cover
+# this part of them. One that has started is named too: its other parts must stay.
+older_of() { # ID OWNER PROJECT LINE REQUEST
+  local id wanted covered
+  wanted=$(cat)
+  [[ $4 = - ]] && return 0
+  for id in $(ids waiting) $(ids running); do
+    [[ $id != "$1" && $(cat "$runs/$id/line" 2>/dev/null) = "$4" && $(cat "$runs/$id/owner") = "$2" && $(cat "$runs/$id/project") = "$3" ]] || continue
+    [[ $(cat "$runs/$id/request" 2>/dev/null) != "$5" ]] || continue
+    covered=yes; [[ -z $(printf '%s\n' "$wanted" | awk 'NR==FNR{have[$0]=1;next} !($0 in have)' - "$runs/$id/files") ]] || covered=no
+    echo "older $id $(state_of "$id") $covered $(wc -l <"$runs/$id/files" | tr -d ' ') $(cat "$runs/$id/whole")"
+  done
+}
 # Seconds before a run sent now would start here: the work that waits before it, each at the workers it asked for, and with
-# no room the running one that ends first. A short run waits for short ones only. A run that is here already (ID) counts
-# what came before it.
-ahead() { # short|any ROOM ID
+# no room the running one that ends first. A short run waits for short ones only, everyone waits for landing runs, and those
+# for each other alone. A run that is here already (ID) counts what came before it.
+ahead() { # short|any ROOM ID LANDING
   local id now order total=0 first= left
   now=$(date +%s); order=$(cat "$runs/${3:-none}/order" 2>/dev/null || echo 0)
   for id in $(ids waiting); do
     [[ $id = "${3:-}" ]] && continue
-    [[ $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
-    [[ $1 = any ]] || is_short "$id" || continue
+    if is_landing "$id"; then [[ ${4:--} = landing && $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
+    else
+      [[ ${4:--} = landing ]] && continue
+      [[ $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
+      [[ $1 = any ]] || is_short "$id" || continue
+    fi
     total=$((total + $(seconds_of "$id") / $(cat "$runs/$id/want") + 4))
   done
   # Every checkout taken holds a run back like no room does, and there no short one gets a seat either.
@@ -187,7 +219,7 @@ ahead() { # short|any ROOM ID
   fi
   echo "$total"
 }
-# The next run: a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
+# The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
 next_run() {
   local id owner busy r last class now
@@ -196,8 +228,8 @@ next_run() {
     owner=$(cat "$runs/$id/owner"); busy=0
     for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
     last=$(cat "$root/served/$owner" 2>/dev/null || echo 0)
-    class=2
-    if is_short "$id"; then class=1; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=0; fi
+    class=3
+    if is_landing "$id"; then class=0 busy=0 last=0; elif is_short "$id"; then class=2; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=1; fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$(cat "$runs/$id/order")" "$id"
   done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
 }
@@ -384,6 +416,7 @@ report() { # ID
   [[ -f $dir/workers ]] && echo "workers $(cat "$dir/workers")"
   [[ -f $dir/load ]] && echo "load $(sed 's/.*average[s]*: *//' "$dir/load")"
   echo "whole $(cat "$dir/whole")"; echo "attempt $(cat "$dir/attempt")"; echo "project $(cat "$dir/project")"; echo "note $(cat "$dir/note" 2>/dev/null || echo -)"
+  [[ -f $dir/replaced ]] && echo "replaced $(cat "$dir/replaced")"
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids waiting | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
@@ -407,14 +440,14 @@ summary() {
   case $state in running) since=picked;; 'done') since=ended;; *) since=submitted;; esac
   since=$(awk -v name="$since" '$1 == name {at=$2} END{print at}' "$dir/events")
   finished=$(grep -a -c -E '^@@notre-file .*"state":"(passed|failed)"' "$dir/log"); red=$(grep -a -c '^@@notre-file .*"state":"failed"' "$dir/log")
-  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}"
+  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(is_landing "$id" && echo ' landing')"
 }
 
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
 case $verb in
   status)
-    space=$(room)
-    echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}")"; echo "ahead-any $(ahead any "$space" "${1:-}")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
+    space=$(room); landing=${7:--}
+    echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}" "$landing")"; echo "ahead-any $(ahead any "$space" "${1:-}" "$landing")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
     command -v flock >/dev/null || echo "lacks flock"
     if [[ -f $runs/${1:-none}/state ]]; then
@@ -423,16 +456,23 @@ case $verb in
     fi
     [[ -d $root/repo.git ]] && echo "tip $(git -C "$root/repo.git" rev-parse -q --verify refs/heads/main 2>/dev/null)"
     [[ -n ${2:-} ]] && git -C "$root/repo.git" cat-file -e "$2^{commit}" 2>/dev/null && echo "has-base yes"
+    echo "waiting-limit $waiting_limit"
+    waiting_of "${3:-}" "${4:-}" | sed 's/^/mine /'
     # The requested files arrive on fd 0; the times this host recorded for them go back.
-    touch "$root/durations.tsv"; awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
+    wanted=$(cat); touch "$root/durations.tsv"
+    printf '%s\n' "$wanted" | older_of "${1:-}" "${3:-}" "${5:-}" "${6:--}" "${4:-}"
+    printf '%s\n' "$wanted" | awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
     exit 0;;
   submit)
-    # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -); stdin: the file list, then the pack.
+    # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -)
+    # REQUEST (the command it belongs to) LINE (the change it is a version of, or -) LANDING (landing or -) FREES (the runs it will replace, with commas, or `any`: admit it whatever waits)
+    # stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
     command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
     id=$1; valid_id "$id"; dir=$runs/$id
     [[ $4 =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad owner" >&2; exit 2; }
     [[ ${11:--} =~ ^(-|[A-Z_]+=[A-Za-z0-9_.-]+(,[A-Z_]+=[A-Za-z0-9_.-]+)*)$ ]] || { echo "bad recording switch" >&2; exit 2; }
+    [[ ${12:-$id}${13:--} =~ ^[A-Za-z0-9-]+$ ]] || { echo "bad request" >&2; exit 2; }
     [[ -d $root/repo.git ]] || git init -q --bare "$root/repo.git"
     mkdir -p -- "$root/incoming"; part=$(mktemp -d "$root/incoming/XXXXXXXX"); trap 'rm -rf -- "$part"' EXIT
     perl -e 'binmode STDIN; my $n = shift; while ($n > 0) { my $r = sysread(STDIN, my $b, $n); exit 1 unless $r; syswrite(STDOUT, $b); $n -= $r }' "$7" >"$part/files" || exit 74
@@ -442,10 +482,20 @@ case $verb in
     printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
     printf '%s\n' "${11:--}" | tr ',' '\n' | grep -v '^-$' >"$part/recording"
     now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo waiting >"$part/state"; basename "$self" >"$part/script"
+    printf '%s\n' "${12:-$id}" >"$part/request"; printf '%s\n' "${13:--}" >"$part/line"; [[ ${14:--} = landing ]] && : >"$part/landing"
+    # Counted again here, one submit at a time: two commands sent together each saw a free place.
+    exec 6>"$root/admit.lock"; flock 6
+    if [[ ! -e $dir && ${14:--} != landing && ${15:--} != any ]]; then
+      others=$(waiting_of "$4" "${12:-$id}" | awk -v frees=",${15:--}," 'index(frees, "," $1 ",") == 0' )
+      if [[ $(printf '%s' "$others" | awk '{print $2}' | sort -u | grep -c .) -ge $waiting_limit ]]; then
+        echo "$waiting_limit runs of $4 already wait here ($(printf '%s\n' "$others" | awk '{print $1}' | paste -sd' ' -)): put the files into one run instead of sending another" >&2; exit 75
+      fi
+    fi
     # The rename is the admission: a second identical request finds the folder and joins it. `mv -T` is GNU only.
     if perl -e 'exit(rename($ARGV[0], $ARGV[1]) ? 0 : 1)' "$part" "$dir"; then echo submitted
     elif joinable "$id"; then echo joined
     else echo "an earlier run of $id is still ending here: submit again in a few seconds" >&2; exit 75; fi
+    exec 6>&-
     start_drain;;
   started)
     valid_id "$1"; end=$(( $(date +%s) + ${2:-0} ))
@@ -495,6 +545,12 @@ case $verb in
     # Colours go first, so a pattern matches what a reader sees.
     grep -a -v '@@notre-file' "$dir/log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' | grep -a -E -e "$pattern" | tail -n "$2" | cut -c1-400
     exit 0;;
+  replace)
+    # Its state goes first, by the rename that only one can win: what the queue has started stays.
+    valid_id "$1"; valid_id "$2"; dir=$runs/$1
+    [[ $(state_of "$1") = waiting ]] && take "$1" replacing || { echo kept; exit 0; }
+    echo "$2" >"$dir/replaced"; echo 143 >"$dir/rc"; set_state "$1" 'done'; rm -f -- "$dir/replacing"
+    echo replaced;;
   recorded) valid_id "$1"; cat -- "$runs/$1/recorded";;
   drop)
     # A request that reached only some hosts must leave nothing to join. One already started is stopped by its own id.

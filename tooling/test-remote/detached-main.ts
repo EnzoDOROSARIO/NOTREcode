@@ -5,7 +5,22 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { HostRoster } from '../../plugins/fleet/src/host-roster.ts'
 import { configuredWorkers } from './configured.ts'
 import { sshArgs } from './connection.ts'
-import { freerHost, type HostStatus, joins, ownRuns, type PartReport, parseReport, parseStatus, type Part, planParts, verdictOf } from './detached.ts'
+import {
+  freerHost,
+  hasPlace,
+  type HostStatus,
+  joins,
+  newestParts,
+  ownRuns,
+  type PartReport,
+  parseReport,
+  parseStatus,
+  type Part,
+  placesTaken,
+  planParts,
+  replacedBy,
+  verdictOf,
+} from './detached.ts'
 import { Nightly } from './nightly.ts'
 import { isDenied } from './snapshot.ts'
 import { type RemoteWorker, withoutPaused } from './worker.ts'
@@ -34,6 +49,9 @@ export const detachedUsage = [
   '       node --run test:remote -- stop <id>',
   '       node --run test:remote -- ls [--all]                   per host: load, memory, disk, room, what runs, and your runs; --all names every run',
   'The same files on the same tree run once: a second request gets the first answer. --fresh runs them again.',
+  'Two commands of one workspace may wait on a host; a third is refused: put its files into one run with theirs.',
+  'A newer version of the same change (jj change id) replaces the run of the older one that has not started, when it asks for all its files.',
+  '--keep-older (submit, run) keeps both, for a proof on two versions.',
 ].join('\n')
 
 const exitStillRunning = 75
@@ -44,6 +62,10 @@ const maxLogLines = 2000
 const nightlyAtOnce = 4
 /** The queue is fair per owner, so the nightly run takes turns with every workspace. */
 const nightlyOwner = 'nightly-main'
+/** Its presence makes this workspace the one that lands: its runs go first and are not counted. Untracked, and nobody else's to write. */
+const landingMark = '.notrecode/landing-runs'
+/** The one word of `submit` and `run` that is not a file. */
+const flags: ReadonlySet<string> = new Set(['--fresh', '--keep-older'])
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
 const silentRounds = 3
 /** One job over the whole tree: the name stands where a test run lists its files. */
@@ -180,9 +202,15 @@ export interface HeldRuns {
 interface Moves {
   readonly id: string
   readonly attempt: number
-  readonly base: string
   readonly parts: ReadonlyArray<Part>
-  readonly put: (host: HostStatus, part: Part) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner>
+  /** `status` for this request: what the host has, seen by its owner. */
+  readonly status: ReadonlyArray<string>
+  readonly landing: boolean
+  readonly put: (
+    host: HostStatus,
+    part: Part,
+    moved?: boolean,
+  ) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner>
 }
 
 /** Every system file of the commit checked out here, in short runs that fill in the report (`nightly.ts`). */
@@ -336,6 +364,13 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         )
     const reports = answers.flatMap((outcome): ReadonlyArray<PartReport> => (outcome._tag === 'Success' ? [outcome.success] : []))
     const verdict = verdictOf(reports)
+    const newer = newestParts(reports).find(part => part.replacedBy !== '')?.replacedBy
+    if (newer !== undefined) {
+      yield* Console.error(
+        `${id} never ran: it was replaced by ${newer}, a newer version of the same change. Collect that one: node --run test:remote -- wait ${newer}`,
+      )
+      return { code: 2, state: 'ended', reports } as const
+    }
     for (const part of reports) {
       if (part.state === 'unknown') continue
       const at = (name: string) => part.events.get(name) ?? 0
@@ -449,9 +484,32 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return 0
   }
   const pathsOf = (sha: string) => execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', sha] }).pipe(Effect.map(listed => listed.split('\0')))
+  const landing = yield* fs.exists(path.resolve(landingMark))
+  // One command, however many runs it is split into.
+  const request = (yield* digest.digestHex(Digest.sha256, utf8.encode(`${path.resolve('.')} ${String(yield* Clock.currentTimeNanos)}`))).slice(0, 12)
+  /** The change this workspace is on, or the one under an empty `@`. Without jj, or without an answer, nothing is ever replaced. */
+  const line = yield* execText({
+    binary: 'jj',
+    args: [
+      '--ignore-working-copy',
+      '--no-pager',
+      '--color=never',
+      'log',
+      '--no-graph',
+      '-r',
+      '@',
+      '-T',
+      'if(empty, parents.map(|c| c.change_id()).join("-"), change_id)',
+    ],
+  }).pipe(
+    Effect.timeout('5 seconds'),
+    Effect.map(answer => (/^[a-z-]{4,}$/u.test(answer) ? answer : '-')),
+    Effect.orElseSucceed(() => '-'),
+  )
   const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '', owner = env.owner) {
     const fresh = words.includes('--fresh')
-    const [project = '', ...filters] = words.filter(word => word !== '--fresh')
+    const [project = '', ...filters] = words.filter(word => !flags.has(word))
+    const from = ownerName(owner)
     const tests = testsOf(project, yield* pathsOf(snapshot.sha))
     const files = wholeTree.has(project)
       ? [project]
@@ -467,11 +525,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       utf8.encode([snapshot.sha, project, ...(recording === '' ? [] : [recording]), ...files].join('\n')),
     )).slice(0, 16)
     const fileList = utf8.encode(`${files.join('\n')}\n`)
+    const status = ['status', id, snapshot.base, from, request, project, words.includes('--keep-older') ? '-' : line, landing ? 'landing' : '-']
     const synced = yield* Clock.currentTimeMillis
     for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
     const hosts: Array<HostStatus> = []
     for (const [at, outcome] of (yield* everyWorker(pauses.kept, worker =>
-      call(worker, ['status', id, snapshot.base], fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
+      call(worker, status, fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
     )).entries()) {
       if (outcome._tag === 'Success' && outcome.success.lacks === undefined) hosts.push(outcome.success)
       else if (outcome._tag === 'Success')
@@ -491,6 +550,13 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     if (joins({ hosts, files: files.length, fresh }))
       yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
     else {
+      const replaced = replacedBy(hosts)
+      const free = landing ? hosts : hosts.filter(host => hasPlace(host, replaced))
+      if (free.length === 0)
+        return yield* new DetachedFailure({
+          message: `nothing was sent: ${from} already has as many runs waiting as one workspace may have on a host (${placesTaken(hosts, replaced)})`,
+          hint: 'Put these files and theirs into one run: `node --run test:remote -- stop <id>` for each that still waits, then submit all the files together. Or collect one first: `node --run test:remote -- wait <id>`.',
+        })
       const held = hosts.flatMap(host => (host.known === undefined ? [] : [{ workerId: host.workerId, attempt: host.known.attempt }]))
       // Newer than any part a host nobody asked still holds (paused, or not answering): the verdict reads the newest only.
       // In milliseconds: a run sent again within the second of the one it replaces is another attempt.
@@ -503,12 +569,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           return old === undefined ? Effect.void : call(worker, ['drop', id, String(old)])
         })
       yield* drop(workerId => held.find(part => part.workerId === workerId)?.attempt)
-      const usable = hosts.filter(host => !host.diskFull)
+      const usable = free.filter(host => !host.diskFull)
       if (usable.length === 0)
         return yield* new NoHostTakesIt({
-          message: 'every host is under its free-disk floor',
+          message: 'every host with a place left is under its free-disk floor',
           hint: 'Make room there (`df -h ~/.cache`), then run it again.',
-          tried: hosts.map(host => host.workerId),
+          tried: free.map(host => host.workerId),
         })
       // Two hosts that record would each send their own version of a file both rewrite (the command budgets).
       const roomiest = [...usable].sort((left, right) => right.room - left.room || left.queued - right.queued).slice(0, 1)
@@ -516,7 +582,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (wholeTree.has(project)) return { ...part, workers: wholeTreeWorkers }
         return project === 'unit' ? part : { ...part, workers: Math.min(heavyWorkers, part.workers) }
       })
-      const put = Effect.fn('detached put')(function* (host: HostStatus, part: Part) {
+      const put = Effect.fn('detached put')(function* (host: HostStatus, part: Part, moved = false) {
         const worker = parsed.workers.find(candidate => candidate.workerId === host.workerId)
         if (worker === undefined) return
         // Only what the host lacks travels: everything since the base, or since the newest main it has.
@@ -528,7 +594,6 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           stdin: utf8.encode(`${revs}\n`),
         })
         const mine = utf8.encode(`${part.files.join('\n')}\n`)
-        const from = ownerName(owner)
         yield* call(
           worker,
           [
@@ -544,6 +609,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             String(attempt),
             note === '' ? '-' : Base64Url.encode(note),
             recording === '' ? '-' : recording,
+            request,
+            line,
+            landing ? 'landing' : '-',
+            // It had a place when it was sent, so a move never loses it one.
+            moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
           ],
           concat(mine, pack),
         )
@@ -559,7 +629,13 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         },
         { concurrency: 'unbounded' },
       ).pipe(Effect.tapError(() => drop(() => attempt)))
-      moves = { id, attempt, base: snapshot.base, parts, put }
+      // After the new one is in: a send that failed must not have cost the older one its place.
+      for (const old of replaced) {
+        const answers = yield* everyWorker(pauses.kept, worker => call(worker, ['replace', old, id]))
+        if (answers.some(answer => answer._tag === 'Success' && answer.success.trim() === 'replaced'))
+          yield* Console.error(`[remote] ${old} was an older version of this change and had not started: this run replaces it (--keep-older keeps both)`)
+      }
+      moves = { id, attempt, status, landing, parts, put }
     }
     yield* Console.error(
       `[remote] ${String(snapshot.changed)} changed paths; snapshot ${String(synced - startedAt)} ms, hosts ${String(asked - synced)} ms, submit ${String((yield* Clock.currentTimeMillis) - asked)} ms`,
@@ -585,20 +661,20 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (state.trim() !== 'waiting' || pauses.kept.length < 2) return
         const list = utf8.encode(`${part.files.join('\n')}\n`)
         const hosts = (yield* everyWorker(pauses.kept, candidate =>
-          call(candidate, ['status', moves.id, moves.base], list).pipe(Effect.map(answer => parseStatus(candidate.workerId, answer))),
+          call(candidate, moves.status, list).pipe(Effect.map(answer => parseStatus(candidate.workerId, answer))),
         )).flatMap(outcome => (outcome._tag === 'Success' ? [outcome.success] : []))
-        const freer = freerHost({ from: part.workerId, files: part.files, hosts })
+        const freer = freerHost({ from: part.workerId, files: part.files, hosts, landing: moves.landing })
         const here = hosts.find(host => host.workerId === part.workerId)
         if (freer === undefined || here === undefined) continue
         const moved = yield* Effect.gen(function* () {
           if ((yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim() !== 'released') return undefined
           yield* Console.error(`[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`)
 
-          return yield* moves.put(freer, part).pipe(
+          return yield* moves.put(freer, part, true).pipe(
             Effect.as(freer.workerId),
             // Back where it was: a place at the end of a queue is still a place.
             Effect.catchTag(['DetachedFailure', 'PlatformError'], failure =>
-              Console.error(failure.message).pipe(Effect.andThen(moves.put(here, part)), Effect.as(here.workerId)),
+              Console.error(failure.message).pipe(Effect.andThen(moves.put(here, part, true)), Effect.as(here.workerId)),
             ),
           )
         }).pipe(Effect.uninterruptible)
@@ -690,7 +766,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
     return Nightly.filesIn(done, 'passed').length === done.files.length ? 0 : 1
   }
-  const [project = '', ...filters] = rest.filter(word => word !== '--fresh')
+  const [project = '', ...filters] = rest.filter(word => !flags.has(word))
   const wellFormed = project === 'typecheck' ? filters.length === 0 : ['unit', 'system', 'acceptance'].includes(project) && filters.length > 0
   if ((verb !== 'submit' && verb !== 'run') || !wellFormed || filters.some(filter => filter.startsWith('--'))) {
     yield* Console.error(detachedUsage)

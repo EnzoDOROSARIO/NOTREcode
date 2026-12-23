@@ -62,7 +62,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   next comes the owner (the workspace) with the fewest running workers, then the one served longest ago. A run that waited
   20 s on a host that never gets idle starts with one worker at low priority.
 - **A short run does not wait behind long ones.** A run of at most 240 seconds, by the times the host recorded
-  (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones, until one of those has waited 5 minutes
+  (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones that are not landing runs, until one of those has waited 5 minutes
   (`NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS`): that one is next. On a host with no room, one short unit run at a time still starts,
   with one worker, beside the long ones or a gate, and only while its memory is free. The nightly run never uses the 5 minutes.
 - **A run goes where it starts first.** Each host says how many seconds a short run and any run would wait there, by the times it
@@ -81,6 +81,17 @@ Two reads answer what an agent otherwise opens an ssh session for:
   (`NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES`). A host nobody sends a run to removes nothing. One
   process serves the runs of every checkout; each run is run by the `host.sh` it came with, so an older checkout's process
   does not break a newer verb. A host that refuses the connection is asked with a 2 s limit for the next 10 minutes.
+- **Two commands of one workspace may wait on a host.** A third goes to a host with a place left, or is refused with the ids of
+  those that wait: put its files into one run with theirs. A long batch or a preflight that is sent as several runs is one
+  command, a run asked for again joins as ever, and a run that moves keeps its place.
+- **A newer version replaces the older one that has not started.** Same workspace, same project, same jj change (the one of `@`,
+  or its parent when `@` is empty), and every file of the older run asked for again. `wait` on the replaced id names the new one and
+  exits 2. A run that has started, that asked for other files or that may be running on a host that did not answer stays;
+  `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
+- **Landing runs go first**, in the order they were sent, and are not counted. A workspace is the landing one when it holds the
+  untracked file `.notrecode/landing-runs`; `ls` ends their lines with `landing`. How many runs a host does at once does not change.
+- These rules are applied by the process that serves a host's queue and by the client that sends: a process started from an
+  older checkout orders by its own rules until its queue is empty.
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.

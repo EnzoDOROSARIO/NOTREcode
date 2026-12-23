@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
 import { sshArgs } from '../connection.ts'
-import { freerHost, joins, ownRuns, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
+import { freerHost, hasPlace, joins, ownRuns, parseReport, parseStatus, planParts, replacedBy, verdictOf } from '../detached.ts'
 import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
@@ -16,6 +16,31 @@ const times = ['ms 30000 a.test.ts', 'ms 20000 b.test.ts', 'ms 15000 c.test.ts',
 const done = (file: string, state = 'passed') =>
   `@@notre-file ${JSON.stringify({ file, state, at: 5, ms: 1, passed: state === 'passed' ? 2 : 1, failed: state === 'failed' ? 1 : 0, reds: state === 'failed' ? ['breaks'] : [] })}`
 const report = (host: string, lines: ReadonlyArray<string>) => parseReport(host, lines.join('\n'))
+
+describe('the runs of one owner that wait', () => {
+  it('counts a long batch once, however many runs it is, and not the runs about to be replaced', () => {
+    const host = status('one', 0, ['waiting-limit 2', 'mine r1 batch', 'mine r2 batch', 'mine r3 other'])
+    assert.deepStrictEqual(
+      [hasPlace(status('one', 0, ['waiting-limit 2', 'mine r1 batch', 'mine r2 batch']), []), hasPlace(host, []), hasPlace(host, ['r3'])],
+      [true, false, true],
+    )
+  })
+
+  it('moves a run only to a host where its owner has a place left, except a landing run', () => {
+    const hosts = [status('here', 0, waits(400, 400)), status('there', 2, ['waiting-limit 2', 'mine r1 a', 'mine r2 b'])]
+    assert.strictEqual(freerHost({ from: 'here', files, hosts }), undefined)
+    assert.strictEqual(freerHost({ from: 'here', files, hosts, landing: true })?.workerId, 'there')
+  })
+
+  it('replaces an older version only when every part of it is seen, waits and is asked for again', () => {
+    const older = (line: string, other: ReadonlyArray<string> = []) => replacedBy([status('one', 0, [line]), status('two', 0, other)])
+    assert.deepStrictEqual(older('older r1 waiting yes 2 2'), ['r1'])
+    assert.deepStrictEqual(older('older r1 waiting yes 2 4', ['older r1 waiting yes 2 4']), ['r1'])
+    assert.deepStrictEqual(older('older r1 waiting yes 2 4', ['older r1 running yes 2 4']), [])
+    assert.deepStrictEqual(older('older r1 waiting yes 2 4'), [], 'the host with the other part did not answer')
+    assert.deepStrictEqual(older('older r1 waiting no 2 2'), [])
+  })
+})
 
 describe('the plan of a detached run', () => {
   it('gives every file to exactly one host, and the longest file does not wait behind another', () => {
@@ -182,6 +207,9 @@ const parts = {
   gate: 4,
   seat: 2,
   order: 4,
+  limit: 5,
+  newer: 7,
+  landing: 3,
   hosts: 8,
   moves: 5,
   live: 4,
@@ -198,7 +226,7 @@ const parts = {
 
 // These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
 // 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
-const slow = new Set(['verdict', 'gate', 'seat', 'order', 'hosts', 'moves', 'verbs', 'preflight'])
+const slow = new Set(['verdict', 'gate', 'seat', 'order', 'limit', 'newer', 'landing', 'hosts', 'moves', 'verbs', 'preflight'])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
 const names = Object.entries(parts)

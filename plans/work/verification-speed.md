@@ -237,6 +237,10 @@ was busier read 292 / 399, 415 / 299 and 645 / 526 ms, so the gain shrinks under
 | One shared ssh connection per host | built, 2026-12-23 | 0.2 to 0.3 s a call in the bench, less or none under heavier load |
 | Output while the run runs; Ctrl-C at a terminal stops the hosts | built, 2026-12-23 | the first test line no longer waits for the end |
 | `node --run t` uses the fleet where workers are configured | built, 2026-12-23 | not measured yet |
+| Two waiting commands per workspace and host; a third is refused and told to become one run | built, 2026-12-24 (orchestrator's decision; the owner may veto) | not measured yet. Before: 348 waiting parts at 00:46, 32 of 39 workspaces over two on a host, 174 parts beyond it |
+| A newer version of the same jj change replaces the older run that has not started; `--keep-older` keeps both | built, 2026-12-24 (same decision) | not measured yet |
+| The landing workspace's runs go first and are not counted, marked by the untracked `.notrecode/landing-runs` | built, 2026-12-24 (same decision) | not measured yet |
+| A short run beside a long one that is next in line | `OPEN` | the free seat for short runs is offered to the next run only, so a long one waiting past its bound, or a long landing run, keeps short ones from it |
 | The client as one bundled file | `OPEN` | loading fell from about 0.8 s to 0.2 to 0.4 s, but that bundle ran the wrong entry (`import.meta.main`), so this is a hint, _estimate_ |
 | One open ssh session per command instead of one `ssh` per call | `OPEN` | about 0.2 s per call after the first, three calls a run, _estimate_ |
 | A warm Vitest per lane | `OPEN` | at most the 1.9 to 5.3 s start; state can leak between runs, so it needs a fresh module graph per file first |

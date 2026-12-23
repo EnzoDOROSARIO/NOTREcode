@@ -10,6 +10,17 @@ interface KnownPart {
   readonly joinable: boolean
 }
 
+/** A run on a host that holds an earlier version of the change a request is about. */
+interface OlderPart {
+  readonly id: string
+  readonly waiting: boolean
+  /** Every file of this part is asked for again. */
+  readonly covered: boolean
+  readonly files: number
+  /** The files of all its parts, on every host. */
+  readonly whole: number
+}
+
 /** What one host answered to `status`: its room now, what it already has, and the times it recorded. */
 export interface HostStatus {
   readonly workerId: string
@@ -29,14 +40,24 @@ export interface HostStatus {
   readonly hasBase: boolean
   readonly tip: string
   readonly durations: ReadonlyMap<string, number>
+  /** The owner's runs that wait there for other commands. A long batch is several runs of one `request`. */
+  readonly waiting: ReadonlyArray<{ readonly id: string; readonly request: string }>
+  /** So many commands of one owner may wait there. */
+  readonly waitingLimit: number
+  readonly older: ReadonlyArray<OlderPart>
 }
 
 export const parseStatus = (workerId: string, text: string): HostStatus => {
   const fields = new Map<string, string>()
   const durations = new Map<string, number>()
+  const waiting: Array<{ readonly id: string; readonly request: string }> = []
+  const older: Array<OlderPart> = []
   for (const line of text.split('\n')) {
     const [key = '', ...rest] = line.split(' ')
-    if (key === 'ms') durations.set(rest.slice(1).join(' '), Number(rest[0]))
+    const [id = '', second = '', covered, files, whole] = rest
+    if (key === 'mine') waiting.push({ id, request: second })
+    else if (key === 'older') older.push({ id, waiting: second === 'waiting', covered: covered === 'yes', files: Number(files), whole: Number(whole) })
+    else if (key === 'ms') durations.set(rest.slice(1).join(' '), Number(rest[0]))
     else fields.set(key, rest.join(' '))
   }
   const count = (key: string) => Number(fields.get(key) ?? 0)
@@ -61,8 +82,43 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
     hasBase: fields.get('has-base') === 'yes',
     tip: fields.get('tip') ?? '',
     durations,
+    waiting,
+    waitingLimit: fields.has('waiting-limit') ? count('waiting-limit') : Number.POSITIVE_INFINITY,
+    older,
   }
 }
+
+/**
+ * The runs a request takes the place of: an earlier version of the same change whose every file is asked for again, with
+ * every part seen and none started. A part on a host that did not answer may be running, so that run stays.
+ */
+export const replacedBy = (hosts: ReadonlyArray<HostStatus>): ReadonlyArray<string> => {
+  const parts = hosts.flatMap(host => host.older)
+
+  return [...new Set(parts.map(part => part.id))].filter(id => {
+    const all = parts.filter(part => part.id === id)
+
+    return all.every(part => part.waiting && part.covered) && all.reduce((sum, part) => sum + part.files, 0) >= (all[0]?.whole ?? 0)
+  })
+}
+
+/** The owner's runs that keep a place on this host, once the replaced ones have gone. */
+const keptWaiting = (host: HostStatus, replaced: ReadonlyArray<string>) => host.waiting.filter(run => !replaced.includes(run.id))
+
+/** Whether one more command of this owner may wait there. */
+export const hasPlace = (host: HostStatus, replaced: ReadonlyArray<string>): boolean =>
+  new Set(keptWaiting(host, replaced).map(run => run.request)).size < host.waitingLimit
+
+/** Which runs hold the places, per host, for the message that refuses another. */
+export const placesTaken = (hosts: ReadonlyArray<HostStatus>, replaced: ReadonlyArray<string>): string =>
+  hosts
+    .map(
+      host =>
+        `${host.workerId}: ${keptWaiting(host, replaced)
+          .map(run => run.id)
+          .join(' ')}`,
+    )
+    .join('; ')
 
 /**
  * Whether a request may take the run the hosts already hold: every part of it has to be there and worth joining. A part on
@@ -106,12 +162,21 @@ export const freerHost = (input: {
   readonly from: string
   readonly files: ReadonlyArray<string>
   readonly hosts: ReadonlyArray<HostStatus>
+  /** A landing run waits wherever it starts first. */
+  readonly landing?: boolean | undefined
 }): HostStatus | undefined => {
   const here = input.hosts.find(host => host.workerId === input.from)
   if (here === undefined) return undefined
   const seconds = Math.max(...input.hosts.map(host => secondsOf(host, input.files)))
   const [best] = input.hosts
-    .filter(host => host.workerId !== input.from && host.known === undefined && !host.diskFull && host.lacks === undefined)
+    .filter(
+      host =>
+        host.workerId !== input.from &&
+        host.known === undefined &&
+        !host.diskFull &&
+        host.lacks === undefined &&
+        (input.landing === true || hasPlace(host, [])),
+    )
     .sort((left, right) => waitOn(left, seconds) - waitOn(right, seconds) || right.room - left.room)
 
   return best !== undefined && waitOn(best, seconds) + worthMoving <= waitOn(here, seconds) ? best : undefined
@@ -217,6 +282,8 @@ export interface PartReport {
   readonly note: string
   /** Files a recording run rewrote on the host; they wait there as a patch. */
   readonly recorded: number
+  /** The run of a newer version that took this one's place before it started; empty for every other run. */
+  readonly replacedBy: string
   readonly results: ReadonlyArray<FileReport>
   readonly log: ReadonlyArray<string>
 }
@@ -261,6 +328,7 @@ export const parseReport = (workerId: string, text: string): PartReport => {
     attempt: Number(fields.get('attempt') ?? 0),
     note: Result.getOrElse(Base64Url.decodeString((fields.get('note') ?? '-').replace(/^-$/u, '')), () => ''),
     recorded: Number(fields.get('recorded') ?? 0),
+    replacedBy: fields.get('replaced') ?? '',
     results,
     log: logAt === -1 ? [] : lines.slice(logAt + 1),
   }

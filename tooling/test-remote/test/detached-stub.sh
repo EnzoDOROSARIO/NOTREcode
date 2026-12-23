@@ -92,6 +92,10 @@ remote() {
   cat "$T/answers/$id.out"; return "$code"
 }
 ran() { grep -c "$1" "$T/ran" 2>/dev/null || true; }
+# On host a: submit with no process to serve the queue, then serve it one run at a time.
+queue() { NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit "$@"; }
+serve() { local v; for v in "$T"/a/d/host-*.sh; do :; done; env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" NOTRECODE_TEST_DETACHED_LANES=1 "$@" bash "$v" drain; }
+at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
 
 if want verdict; then
 hosts a=a
@@ -167,7 +171,6 @@ if want gate; then
 hosts a=a; gate_starts; echo '// HOLD gate' >t/hold.test.ts
 id=$(remote submit unit t/hold.test.ts); other=$(remote submit unit t/three.test.ts); until_file "$T/a/d/runs/$id/pid"
 touch "$T/go"; remote wait "$id" 20 >/dev/null; remote wait "$other" 20 >/dev/null; rc=$?; rm "$T/go"
-at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
 check "beside a landing gate one worker runs and the next waits for it" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ "$(at "$other" picked)" -ge "$(at "$id" ended)" ]'
 check "and the run says that a gate was there" 'grep -q "free-mb [0-9]* gate$" "$T/a/d/runs/$id/measured"'
 drained a; echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
@@ -197,10 +200,7 @@ if want order; then
 hosts a=a; mkdir -p "$T/a/d"
 # Said again before each case: a run writes the few milliseconds it really took.
 times() { printf 't/one.test.ts\t500000\nt/two.test.ts\t2000\nt/three.test.ts\t700000\n' >>"$T/a/d/durations.tsv"; }
-queue() { NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit "$@"; }
-serve() { local v; for v in "$T"/a/d/host-*.sh; do :; done; env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" NOTRECODE_TEST_DETACHED_LANES=1 "$@" bash "$v" drain; }
 times; long=$(queue unit t/one.test.ts); short=$(queue unit t/two.test.ts); serve
-at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
 check "a run of few recorded seconds overtakes a longer one that came first" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
 times; echo '// again' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
 check "but not one that waited past the bound" '[ "$(at "$long" picked)" -lt "$(at "$short" picked)" ]'
@@ -208,6 +208,62 @@ times; echo '// third' >t/two.test.ts; first=$(queue unit t/three.test.ts); seco
 check "two long ones keep their order" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
 times; echo '// fourth' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); echo nightly-main >"$T/a/d/runs/$long/owner"; short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
 check "and the nightly run gives way however long it waited" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
+fi
+
+if want limit; then
+# Nothing serves the queue, so every run waits.
+hosts a=a; first=$(queue unit t/one.test.ts); second=$(queue unit t/two.test.ts); queue unit t/three.test.ts >/dev/null; rc=$?
+waiting() { cat "$T/$1"/d/runs/*/state 2>/dev/null | grep -c waiting; }
+check "a third waiting run of one workspace is refused: it names the two and says to make them one run" '[ $rc != 0 ] && [ "$(waiting a)" = 2 ] && grep -q "$first" "$T/err" && grep -q "$second" "$T/err" && grep -q "into one run" "$T/err"'
+again=$(queue unit t/one.test.ts); rc=$?
+check "asking again for one of the two still joins it" '[ $rc = 0 ] && [ "$again" = "$first" ]'
+NOTRECODE_TEST_DETACHED_OWNER=other queue unit t/three.test.ts >/dev/null; rc=$?
+check "another workspace is not held up by it" '[ $rc = 0 ] && [ "$(waiting a)" = 3 ]'
+hosts a=a,b=b; queue unit t/silent.test.ts >/dev/null; rc=$?
+check "a host with a free place takes the third one" '[ $rc = 0 ] && [ "$(waiting a)" = 3 ] && [ "$(waiting b)" = 1 ]'
+# 25 system files are three runs of one command. The queue is served once all three wait, so the command ends by itself.
+hosts a=a; names=$(for n in $(seq 10 34); do echo "t/s$n.system.test.ts"; done); for f in $names; do echo '// batch' >"$f"; done
+(NOTRECODE_TEST_DETACHED_OWNER=batch NOTRECODE_TEST_DETACHED_LAUNCHER=: client system $names >"$T/batch") & batch=$!
+of_batch() { cat "$T"/a/d/runs/*/owner 2>/dev/null | grep -c '^batch$'; }
+for _ in $(seq 1 200); do [ "$(of_batch)" = 3 ] && break; kill -0 $batch 2>/dev/null || break; sleep 0.05; done
+sent=$(of_batch); serve; wait $batch; rc=$?
+check "one command that is sent as three runs counts once" '[ "$sent" = 3 ] && [ $rc = 0 ] && [ "$(grep -c "^Green" "$T/batch")" = 3 ]'
+fi
+
+if want newer; then
+hosts a=a; printf '#!/usr/bin/env bash
+cat "$STUB/change"
+' >"$T/bin/jj"; chmod +x "$T/bin/jj"; echo aaaa >"$T/change"
+state() { cat "$T/a/d/runs/$1/state"; }
+old=$(queue unit t/one.test.ts t/two.test.ts); echo '// v2' >t/one.test.ts; new=$(queue unit t/one.test.ts t/two.test.ts t/three.test.ts); rc=$?
+check "a newer version of the same change takes the place of the run that still waits, and says so" '[ $rc = 0 ] && [ "$(state "$old")" = done ] && [ "$(state "$new")" = waiting ] && grep -q "$old.*older version" "$T/err"'
+out=$(remote wait "$old" 0); rc=$?
+check "waiting for the replaced run names the one to wait for, and is not a red" '[ $rc = 2 ] && grep -q "replaced by $new" "$T/err" && ! echo "$out" | grep -q "Run it again"'
+echo '// v3' >t/one.test.ts; part=$(queue unit t/one.test.ts)
+check "a newer version of fewer files leaves it" '[ "$(state "$new")" = waiting ] && [ "$(state "$part")" = waiting ]'
+remote stop "$part" >/dev/null; echo bbbb >"$T/change"; other=$(queue unit t/one.test.ts t/two.test.ts t/three.test.ts)
+check "and so does another change of the same workspace" '[ "$(state "$new")" = waiting ] && [ "$(state "$other")" = waiting ]'
+echo '// v4' >t/one.test.ts; last=$(queue unit t/one.test.ts t/two.test.ts t/three.test.ts); rc=$?
+check "a replaced run gives its place back: two wait, and the newer version is not refused" '[ $rc = 0 ] && [ "$(state "$other")" = done ] && [ "$(state "$last")" = waiting ]'
+remote stop "$new" >/dev/null; echo '// v5' >t/one.test.ts; both=$(queue unit --keep-older t/one.test.ts t/two.test.ts t/three.test.ts)
+check "--keep-older keeps both" '[ "$(state "$last")" = waiting ] && [ "$(state "$both")" = waiting ]'
+serve; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; echo '// HOLD v2' >t/hold.test.ts; next=$(remote submit unit t/hold.test.ts)
+running=$(state "$id"); touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$next" 20 >/dev/null
+check "a run that has started is never replaced" '[ "$running" = running ] && [ $rc = 0 ]'
+rm "$T/go" "$T/bin/jj"
+fi
+
+if want landing; then
+hosts a=a; mkdir -p "$T/a/d" .notrecode; long='t/one.test.ts t/two.test.ts t/three.test.ts'
+for f in $long t/silent.test.ts; do echo "// landing" >"$f"; printf '%s	500000
+' "$f" >>"$T/a/d/durations.tsv"; done; echo '// short' >t/hold.test.ts; printf 't/hold.test.ts	1000
+' >>"$T/a/d/durations.tsv"
+others=$(NOTRECODE_TEST_DETACHED_OWNER=other queue unit t/silent.test.ts); short=$(NOTRECODE_TEST_DETACHED_OWNER=other queue unit t/hold.test.ts)
+: >.notrecode/landing-runs; ids=; rcs=; for f in $long; do ids="$ids $(queue unit "$f")"; rcs="$rcs$?"; done; rm .notrecode/landing-runs; listed=$(remote ls); read -r first second third <<<"$ids"
+check "the landing workspace may have more than two waiting, and ls names them" '[ "$rcs" = 000 ] && [ "$(echo "$listed" | grep -c "waiting.* landing$")" = 3 ]'
+serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
+check "landing runs go first, before a short run and one that waited past the bound" '[ "$(at "$third" picked)" -lt "$(at "$others" picked)" ] && [ "$(at "$third" picked)" -lt "$(at "$short" picked)" ]'
+check "among themselves they keep the order they were sent in" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ] && [ "$(at "$second" picked)" -lt "$(at "$third" picked)" ]'
 fi
 
 if want hosts; then
