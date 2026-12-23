@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
+import type { Page, WebSocketRoute } from '@playwright/test'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
@@ -23,7 +23,7 @@ import {
  * The sizes and places of menus, sheets, a strip's `+` and the goal row, whose content is checked in the test process
  * (`slash-skills`, `inbox-popover`, `route-chip`, `new-thread-start`, `goals`, `tab-strip`, `picker-efforts`, `vcs-follow`,
  * `r51-agents`, `force-stop`, `vcs-thread-folder`, `phone-landing`, `new-thread-start-folder`, `sidebar-top`, `discover`,
- * `discover-index`, `composer`, `composer-keep`, `thread-top-bar`, `phone-nav` and the agent toolkit's `panel`): only a
+ * `discover-index`, `shell-feedback`, `composer`, `composer-keep`, `thread-top-bar`, `phone-nav` and the agent toolkit's `panel`): only a
  * real browser lays them out, cuts a line, scrolls, drags or opens a file picker. One session holds them all.
  *
  * On a desk: the slash menu sits on the composer card, the inbox opens beside the rail, a cut objective reads whole under
@@ -33,7 +33,8 @@ import {
  *
  * On a phone: the bottom bar replaces the desktop's strip and status bar and steps aside for the keyboard, its corner
  * button fans out when held, the routes and the Where menu are sheets of 44 px rows, the goal's actions and the toolkit's
- * tabs are 44 px targets, a tap unfolds the objective and the graph fills the screen.
+ * tabs are 44 px targets, a tap unfolds the objective, the graph fills the screen and a
+ * dropped connection's Retry now is a 44 px target.
  *
  * On both: every effort of the model picker is whole, the agent menu keeps its height while the pointer moves, a running
  * tool leaves the composer's row inside its card with Stop on Send's seat, the agent chip is whole or its mark alone, and
@@ -457,6 +458,36 @@ const phoneBarReplacesTheDesktopChrome = (page: Page, thread: string) =>
     yield* seeAttached(page, '#phone-nav-new[data-quick-last="search"]')
   })
 
+/** The page's own socket, proxied so the test can cut it. */
+interface Link {
+  down: boolean
+  client: WebSocketRoute | undefined
+}
+
+/** A dropped connection's Retry now, on a phone. `shell-feedback` reads what the card says. */
+const retryIsUnderOneThumb = (page: Page) =>
+  Effect.gen(function* () {
+    const link: Link = { down: false, client: undefined }
+    yield* Effect.promise(() =>
+      page.routeWebSocket(
+        () => true,
+        ws => {
+          // Vite's own live-reload socket shares the page's origin: cut, it would reload the page.
+          if (ws.protocols().includes('vite-hmr')) return void ws.connectToServer()
+          if (link.down) return void ws.close({ code: 1011, reason: 'the network is down' })
+          link.client = ws
+          ws.connectToServer()
+        },
+      ),
+    )
+    // The page's next socket is the routed one.
+    yield* Effect.promise(() => page.reload())
+    yield* seeAttached(page, '#connection[data-status="connected"]')
+    link.down = true
+    yield* Effect.promise(async () => link.client?.close({ code: 1011, reason: 'the network is down' }))
+    yield* isTall(page, '#connection-notice[data-status="reconnecting"] [data-connection-retry]', 44)
+  })
+
 const catalogHost = Effect.gen(function* () {
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   const release = {
@@ -630,6 +661,7 @@ describe('web: the boxes of menus checked in process', () => {
           const { id: heldOnPhone } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held on a phone', project }))
           yield* openThread(small, heldOnPhone)
           yield* runningRowStaysInTheCard(small, phone)
+          yield* retryIsUnderOneThumb(small)
           yield* Effect.promise(() => small.close())
 
           // Last, because a Codex account changes the routes above: a model whose own CLI reports nine efforts.

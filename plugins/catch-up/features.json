@@ -31,7 +31,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/catch-up/test/catch-up-cases.system.test.ts",
+          "file": "plugins/catch-up/test/catch-up.system.test.ts",
           "test": "nothing new, a reply read live, replies missed while hidden, 50 turns away and a phone with a long answer"
         },
         {

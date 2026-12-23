@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Fiber } from 'effect'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner item 6: one dropped connection drew a wall of red, one row per island whose read was in flight ("the thread's
@@ -29,11 +31,13 @@ interface Link {
   client: WebSocketRoute | undefined
   /** Operations the page asked for, per socket it opened. */
   readonly sent: Array<Set<string>>
+  /** The page's requests the server has not answered yet, by request id. */
+  readonly unanswered: Map<string, string>
   /** Who waits for the page's next request. */
   readonly watchers: Set<(operation: string) => void>
 }
 
-const link: Link = { down: false, stalled: false, client: undefined, sent: [], watchers: new Set() }
+const link: Link = { down: false, stalled: false, client: undefined, sent: [], unanswered: new Map(), watchers: new Set() }
 
 /** The next operation the page asks for that `wanted` accepts. */
 const nextSent = (wanted: (operation: string) => boolean) =>
@@ -47,11 +51,19 @@ const nextSent = (wanted: (operation: string) => boolean) =>
     return Effect.sync(() => link.watchers.delete(watcher))
   })
 
+/** A read the page waits for: one already on its way when the server stalls (the page asks no second time), else the next. */
+const readInFlight = Effect.suspend(() => {
+  const waiting = [...link.unanswered.values()].find(operation => islandReads.has(operation))
+  return waiting === undefined ? nextSent(operation => islandReads.has(operation)) : Effect.succeed(waiting)
+})
+
 const operationOf = (message: string | Buffer) => {
   if (typeof message !== 'string') return undefined
   const match = /"_tag":"Invoke".*?"operation":"([^"]+)"/u.exec(message)
   return match?.[1]
 }
+
+const requestOf = (message: string | Buffer) => (typeof message === 'string' ? /"id":"([^"]+)"/u.exec(message)?.[1] : undefined)
 
 const routesSockets = (page: Page) =>
   Effect.promise(() =>
@@ -68,6 +80,7 @@ const routesSockets = (page: Page) =>
         }
         const sent = new Set<string>()
         link.sent.push(sent)
+        link.unanswered.clear()
         link.client = ws
         const server = ws.connectToServer()
         ws.onMessage(message => {
@@ -75,10 +88,15 @@ const routesSockets = (page: Page) =>
           server.send(message)
           if (operation === undefined) return
           sent.add(operation)
+          const request = requestOf(message)
+          if (request !== undefined) link.unanswered.set(request, operation)
           for (const watcher of Array.from(link.watchers)) watcher(operation)
         })
         server.onMessage(message => {
-          if (!link.stalled) ws.send(message)
+          if (link.stalled) return
+          const request = requestOf(message)
+          if (request !== undefined) link.unanswered.delete(request)
+          ws.send(message)
         })
       },
     ),
@@ -98,7 +116,7 @@ describe('reads across a dropped connection', () => {
       'a drop draws the one Reconnecting bar over the last good screen, no island error rows, and the reads run again once back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open(desktop)
           yield* routesSockets(page)
           yield* Effect.promise(() => page.reload())
@@ -115,7 +133,10 @@ describe('reads across a dropped connection', () => {
             // The server stops answering, then the socket drops with the islands' reads in flight. A quiet thread reads
             // nothing on a timer: crossing the phone width draws the islands again, and each one reads.
             link.stalled = true
-            const asked = yield* Effect.forkChild(nextSent(operation => islandReads.has(operation)).pipe(Effect.timeout('20 seconds')))
+            // Listening before the resize: here the page's reads go out within the same call.
+            const asked = yield* Effect.forkChild(readInFlight.pipe(Effect.timeout('20 seconds')), {
+              startImmediately: true,
+            })
             yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
             const inFlight = yield* Fiber.join(asked)
             link.down = true
@@ -131,7 +152,9 @@ describe('reads across a dropped connection', () => {
 
             link.down = false
             // The transport's own backoff dials again (capped at 5 s): nothing is pressed.
-            const askedAgain = yield* Effect.forkChild(nextSent(operation => operation === inFlight).pipe(Effect.timeout('20 seconds')))
+            const askedAgain = yield* Effect.forkChild(nextSent(operation => operation === inFlight).pipe(Effect.timeout('20 seconds')), {
+              startImmediately: true,
+            })
             yield* seeAttached(page, '#connection[data-status="connected"]')
             // The read the drop cut runs again on the new socket.
             yield* Fiber.join(askedAgain)
@@ -142,8 +165,7 @@ describe('reads across a dropped connection', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // One dev process and one Chromium page: a boot, a reload, and two drops the transport recovers from.
-      90_000,
+      liveTimeout,
     )
   })
 })

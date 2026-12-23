@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect } from 'effect'
-import { composerValue, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { composerValue, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The shell says what the connection is doing, once, and gives the focus back where the person left it (plan: WW6).
@@ -67,7 +69,7 @@ describe('the shell across a dropped connection and around the palette', () => {
       'a drop draws one strip saying what stays, keeps the draft and the thread, and a palette opened elsewhere gives the focus back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open(desktop)
           // Routing is in place before the page the test works on boots, so its own socket is the routed one.
           yield* routesSockets(page)
@@ -122,12 +124,10 @@ describe('the shell across a dropped connection and around the palette', () => {
           yield* Effect.promise(() => page.getByText('could not load').first().waitFor({ state: 'detached', timeout: 15_000 }))
           yield* paths.shoot(page, 'shell-feedback-02-back.png')
 
-          // The same bar at phone width: one row, its Retry now a 44 px target.
+          // The same bar at phone width; `menu-boxes` measures its Retry now.
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
           yield* disconnect(page, true)
           yield* seeVisible(page, '#connection-notice[data-status="reconnecting"]')
-          const retryBox = yield* Effect.promise(() => page.locator('#connection-notice [data-connection-retry]').boundingBox())
-          assert.isAtLeast(retryBox?.height ?? 0, 44, 'Retry now is a touch target on a phone')
           yield* paths.shoot(page, 'messages-chrome/reconnect-phone-01-reconnecting.png')
           yield* disconnect(page, false)
           yield* seeAttached(page, '#connection[data-status="connected"]')
@@ -135,8 +135,7 @@ describe('the shell across a dropped connection and around the palette', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // One dev process and one Chromium page: a boot, a reload, and a drop the transport recovers from.
-      60_000,
+      liveTimeout,
     )
   })
 })

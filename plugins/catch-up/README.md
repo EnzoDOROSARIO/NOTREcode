@@ -36,9 +36,9 @@ restart, a handoff), and only an absence of two minutes or more that no other ta
 pane; the dock keeps one tab per thread (`instanceKey: 'threadId'`), so two panels never show the same thread.
 
 Proof: `test/fold.test.ts` (the recap fold), `test/installation.test.ts` (the regular check: unchanged, changed, a source down), `test/installation-cli.test.ts` (its command, recorded in `artifacts/installation.txt`), `test/recap.test.ts` (520 new messages, archived, purged, forked),
-`test/bar.effect.test.ts` (reconnect, ×, floors), `plugins/catch-up/test/catch-up.system.test.ts` (three unseen turns, landing,
-Jump to latest, J) and `plugins/catch-up/test/catch-up-cases.system.test.ts` (nothing new, a reply read live, replies missed
-while hidden, 50 turns away, a phone with a long answer); screenshots in `apps/web/artifacts/poc-2026-12-05/catch-up/`.
+`test/bar.effect.test.ts` (reconnect, ×, floors), `test/catch-up.system.test.ts` (three unseen turns, landing,
+Jump to latest, J; nothing new, a reply read live, replies missed while hidden, 50 turns away, a phone with a long answer; the
+turn rail's card over the row; the line with this plugin off); screenshots in `apps/web/artifacts/poc-2026-12-05/catch-up/`.
 Landing on the "Since you left" line is the thread view's own behaviour for every reader; this plugin adds the recap
 row, New (J) and Jump to latest. Open: the duplicate to-the-end control beside the timeline's back-to-bottom button, and
 J as a typed panel command.
