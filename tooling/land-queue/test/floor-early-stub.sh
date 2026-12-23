@@ -158,12 +158,12 @@ cat >"$T/case.json" <<'EOF'
  "loaded":{"changed.test.ts":["lib.ts"],"extra1.test.ts":["lib.ts"],"extra2.test.ts":["lib.ts"],"two.test.ts":["lib.ts"],"slow.test.ts":["lib.ts"]},
  "seconds":{"extra1.test.ts":80,"extra2.test.ts":80,"slow.test.ts":200}}
 EOF
-LAND_RELATED=on LAND_RED_BEFORE=on run
+run
 everywhere() { { grep -o '[a-z0-9]*\.test\.ts' "$T/runs"; tr ' ' '\n' <"$T/shard-files"; } | sort; }
-check "the selection got both settings and the reds of the kept gate" '[ "$(cat "$G/red-before.files")" = "$(printf "extra2.test.ts\nguard.test.ts\ntwo.test.ts")" ] && grep -q "\"unrelated\":{\"files\":\[\"two.test.ts\"\]" "$G/select.json" && grep -q "\"slow\":\[\"slow.test.ts\"\]" "$G/select.json"'
+check "by default the selection gets both settings and the reds of the kept gate" '[ "$(cat "$G/red-before.files")" = "$(printf "extra2.test.ts\nguard.test.ts\ntwo.test.ts")" ] && grep -q "\"unrelated\":{\"files\":\[\"two.test.ts\"\]" "$G/select.json" && grep -q "\"slow\":\[\"slow.test.ts\"\]" "$G/select.json"'
 check "early floor, floor and shards together run every selected file once, and nothing else" '[ "$RC" = 0 ] && [ "$(everywhere)" = "$(printf "%s.test.ts\n" changed extra1 extra2 guard)" ] && [ "$(cat "$G/tests.ran")" = 4 ]'
 check "a file that was red before runs here, not on a shard as well" '[ "$(ran extra2.test.ts)" = 1 ] && [ "$(cat "$T/shard-files")" = extra1.test.ts ]'
-SINGLE=1 LAND_RELATED=on LAND_RED_BEFORE=on run
+SINGLE=1 run
 check "so does an unsharded gate" '[ "$RC" = 0 ] && [ "$(grep -o "[a-z0-9]*\.test\.ts" "$T/runs" | sort)" = "$(printf "%s.test.ts\n" changed extra1 extra2 guard)" ]'
 rm "$T/case.json"
 fi

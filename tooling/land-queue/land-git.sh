@@ -254,12 +254,13 @@ TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
 # l-main-reds). Fitted on today's 2+2-worker gates, tests wall ≈ 0.06 s per recorded s + 0.18 s per file: at 1 s per file
 # the same budget keeps about 700 files and about 140 s.
 FILE_OVERHEAD=${LAND_FILE_OVERHEAD:-1}
-# LAND_RELATED=on leaves out the files that load a changed module and read nothing that moved in it (test-select
-# --related); the verdict counts them as "not related", apart from what the budget deferred. Nothing takes their place.
-RELATED=${LAND_RELATED:-off}
-# LAND_RED_BEFORE=on spends the budget first on the files an earlier gate on this host refused a line for (`tests.new` under
-# LANDER_GATE_LOGS), then in today's order (test-select --red-before).
-RED_BEFORE=${LAND_RED_BEFORE:-off}
+# The gate leaves out the files that load a changed module and read nothing that moved in it (test-select --related);
+# the verdict counts them as "not related", apart from what the budget deferred. Nothing takes their place.
+# LAND_RELATED=off runs them.
+RELATED=${LAND_RELATED:-on}
+# The budget goes first to the files an earlier gate on this host refused a line for (`tests.new` under LANDER_GATE_LOGS),
+# then in the usual order (test-select --red-before). LAND_RED_BEFORE=off keeps the usual order alone.
+RED_BEFORE=${LAND_RED_BEFORE:-on}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.ts measures

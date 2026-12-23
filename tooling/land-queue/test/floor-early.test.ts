@@ -30,5 +30,5 @@ const part = (name: 'order' | 'settings') =>
 describe('floor-early', () => {
   it.effect('starts the floor and the shards at once, and refuses a red in any of them', () => part('order'), timeout)
 
-  it.effect('runs every selected file once with LAND_RELATED and LAND_RED_BEFORE on', () => part('settings'), timeout)
+  it.effect('runs every selected file once with the default LAND_RELATED and LAND_RED_BEFORE', () => part('settings'), timeout)
 })

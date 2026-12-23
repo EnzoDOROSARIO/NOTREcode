@@ -257,7 +257,7 @@ whole unit project main-check runs after the push covers.
 
 `--red-before <file>` names the test files an earlier gate refused a line for, one a line: they spend the budget right after
 the tree guards, before the package's own tests. It is an order: a file the change did not select is not added. The lander
-passes it with `LAND_RED_BEFORE=on` (off by default), from the `tests.new` of the gate folders it keeps, which leaves out
+passes it unless `LAND_RED_BEFORE=off`, from the `tests.new` of the gate folders it keeps, which leaves out
 main's own reds and files that passed on a second try. The history is per host: a fresh host has none and uses
 the order without it until its first refusals.
 
@@ -268,8 +268,8 @@ and keeps the file whenever the names cannot answer: a statement that runs at lo
 does not parse, a changed `.css` or `.json`, a refused selection. They are listed in `Selected.unrelated`, apart from
 `deferred`, and main-check runs them after the push. The filter runs after the budget cut: the seconds it frees are not
 refilled with deferred files, so the gate gets shorter instead of wider. It also judges the `--red-before` files, so a file
-that was red in an earlier gate can be left out as not related. The lander passes it with
-`LAND_RELATED=on` (off by default), under `node --expose-gc`: without a collection the parser's memory stays until the end
+that was red in an earlier gate can be left out as not related. The lander passes it
+unless `LAND_RELATED=off`, under `node --expose-gc`: without a collection the parser's memory stays until the end
 (1.3 to 1.5 GB on a kernel edit, 0.5 to 0.8 GB with it).
 
 `--hosts <shard-hosts.tsv> --wall <s>` (600 by default, owner 2026-12-13: a gate takes 5–10 minutes) bounds the whole run

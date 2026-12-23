@@ -595,9 +595,9 @@ The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What c
 of work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall) in tier
 order — changed test files, tree guards, same-package tests, files whose source imports a changed module, then the
 rest shortest first — and defers the rest to main-check, which names a deferred red within about 15 minutes; a
-whole-project refusal spends the same budget; `LAND_RELATED=on` leaves out what no moved name reaches
-([`--related`](../test-select/README.md)) and names it in the gate log;
-`LAND_RED_BEFORE=on` spends the budget first on the files earlier gates refused a line for; long poles move to the system project; known reds come from
+whole-project refusal spends the same budget; the gate leaves out what no moved name reaches
+([`--related`](../test-select/README.md), `LAND_RELATED=off` runs it) and names it in its log, and spends the budget first
+on the files earlier gates refused a line for (`LAND_RED_BEFORE=off` keeps the usual order); long poles move to the system project; known reds come from
 main-check's results for the tip instead of a reinstall and rerun; typecheck, lint and regen run below the test steps
 (`LAND_STATIC_NICE`), since their p90 was contention for the same cores. Taken from Ataraxy Labs' land: `repro` and
 the failing tail in every refusal, `untested` and the test lock, `advise` (`test-select --advise`). Not taken: signed
