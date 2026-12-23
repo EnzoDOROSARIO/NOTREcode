@@ -1557,6 +1557,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'composer.answering.open',
+    affects: [WebPaths.items(WebItems.answering)],
+    paletteless: 'the closed Answering chip has its own button above the message box',
+    title: 'Answer the question instead',
+    description:
+      "Opens the focused thread's closed Answering chip: Send gives what the message box holds as the waiting question's answer. Run only when the user asked.",
+    input: Schema.Struct({}),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const channel = composerAnswers.of(call.model.currentPanel)
+      if (channel.current().closed === '') return 'No closed Answering chip: no question waits, or the message box answers it already.'
+      channel.publish({ ...channel.current(), dismissed: '' })
+      return []
+    },
+  }),
+  action({
     name: 'composer.sendnow',
     // "Send now" interrupts the running turn and sends the draft: it needs a run to interrupt and text to send.
     affects: [WebPaths.composer, WebPaths.attachments, WebPaths.items(WebItems.runs)],

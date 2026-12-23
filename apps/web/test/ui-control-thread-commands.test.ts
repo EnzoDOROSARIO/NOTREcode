@@ -111,6 +111,8 @@ describe('the thread’s click-only rows as commands', () => {
     assert.deepEqual(close?.affects, [`items.${WebItems.answering}`])
     assert.isFalse(close?.allows(frame()))
     assert.isTrue(close?.allows(answering))
+    // Opening it again is the way back: the command itself says when no closed chip waits.
+    assert.deepEqual(byId.get(WebCommands.id('composer.answering.open'))?.affects, [`items.${WebItems.answering}`])
     assert.deepEqual(
       answering.items.filter(item => item.list === WebItems.answering),
       [{ list: WebItems.answering, id: 'answering' }],

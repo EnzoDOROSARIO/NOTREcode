@@ -8,6 +8,8 @@ import { makePanelChannels } from './panel-channel.ts'
  */
 interface ComposerAnswer {
   readonly as: string
+  /** Who it would answer if its closed Answering chip were opened again; `''` while the chip is open or nothing waits. */
+  readonly closed: string
   /** The field holds text while it answers: the card's choices step back, since a send answers with those words. */
   readonly typing: boolean
   readonly dismissed: string
@@ -16,8 +18,9 @@ interface ComposerAnswer {
 }
 
 export const composerAnswers = makePanelChannels<ComposerAnswer>({
-  empty: { as: '', typing: false, dismissed: '', custom: '', sent: 0 },
-  same: (left, right) => left.as === right.as && left.typing === right.typing && left.dismissed === right.dismissed && left.sent === right.sent,
+  empty: { as: '', closed: '', typing: false, dismissed: '', custom: '', sent: 0 },
+  same: (left, right) =>
+    left.as === right.as && left.closed === right.closed && left.typing === right.typing && left.dismissed === right.dismissed && left.sent === right.sent,
 })
 
 /** Sends `custom` as the answer of the question `panel`'s composer answers; false when it answers none or `custom` is blank. */

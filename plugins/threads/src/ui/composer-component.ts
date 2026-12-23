@@ -55,6 +55,8 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   /** A plugin registered or left: the field binder's slot draws again. */
   RegistryChanged: { version: Schema.Number },
   ClosedAnswering: {},
+  /** The closed chip's button: what the field holds answers the question after all. */
+  OpenedAnswering: {},
 })
 export type ComposerMessage = typeof ComposerMessage.Type
 
@@ -153,6 +155,18 @@ const styles = {
     fontSize: 'xs',
     phone: { marginInline: 1.5 },
   }),
+  // The closed chip, on the same line at the same height: closing and opening it moves nothing below.
+  answerInstead: css.class({
+    position: 'relative',
+    zIndex: 1,
+    borderWidth: 0,
+    paddingInlineEnd: '8px',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { minHeight: '44px', paddingInline: 1.5 },
+    touch: { '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
+  }),
   answeringName: css.class({ color: 'fg', fontWeight: 'medium' }),
   typedNote: css.class({ marginTop: 0.5, marginBottom: 0, marginInline: 2, color: 'fg-muted', fontSize: 'xs', phone: { marginInline: 1.5 } }),
   // A small × that keeps the chip one quiet line with a mouse. A phone draws the finger's 44 px square with a quiet border
@@ -207,6 +221,8 @@ const ComposerModel = Schema.Struct({
   run: RunControlFacts,
   /** The question whose Answering chip was closed (`composerAnswers`). */
   dismissed: Schema.String,
+  /** The last question this field met: whether it answers that one was settled on arrival (`meets`). */
+  met: Schema.String,
   /** The plugin registry's version: a binder that registers after the first frame draws on its change. */
   registry: Schema.Number,
   /** Cmd/Ctrl is held over the field: the seat previews steering instead of queueing. */
@@ -297,6 +313,23 @@ const answerAsOf = (options: { readonly facts: ComposerFacts; readonly run: RunC
 
 const answerAs = (model: ComposerModel) => answerAsOf({ facts: model.facts, run: model.run, dismissed: model.dismissed })
 
+/** Tells the tab whose Answering chip is closed, for the page's commands and the composer's next mount. */
+const publishDismissed = (panel: string, dismissed: string): void => {
+  const channel = composerAnswers.of(panel)
+  channel.publish({ ...channel.current(), dismissed })
+}
+
+/**
+ * The field meets the question its run asks. Words already in it were written to be a message, so the chip starts closed
+ * and a send cannot turn them into the answer; the chip's own button does (RM-9). Settled once per question: one that is
+ * read again leaves the person's choice, and an answer half typed, alone.
+ */
+const meets = (options: { readonly run: RunControlFacts; readonly draft: string; readonly met: string; readonly dismissed: string }) => {
+  const id = options.run.question?.id ?? ''
+  if (id === '' || id === options.met) return { met: options.met, dismissed: options.dismissed }
+  return { met: id, dismissed: options.draft.trim() === '' ? options.dismissed : id }
+}
+
 type Send = Extract<typeof ComposerEvents.Type, { readonly _tag: 'Submitted' | 'SubmittedNow' | 'SubmittedQueue' }>
 
 /** A send under the Answering chip answers the question (the card adds its picks) and empties the field; any other goes up. */
@@ -312,13 +345,17 @@ export const Composer = ComposerDef.make({
   init: $ => {
     const facts = composerChannels.of($.props.panel).current()
     const panel = $.props.panel
+    const run = runControlChannels.of(panel).current()
+    const closed = composerAnswers.of(panel).current().dismissed
+    const question = meets({ run, draft: facts.draft, met: '', dismissed: closed })
+    if (question.dismissed !== closed) publishDismissed(panel, question.dismissed)
     return $.set({
       facts,
       draft: facts.draft,
       echoes: [],
       gone: { count: 0, texts: [] },
-      run: runControlChannels.of(panel).current(),
-      dismissed: composerAnswers.of(panel).current().dismissed,
+      run,
+      ...question,
       registry: 0,
       modifierHeld: false,
       panel,
@@ -339,11 +376,20 @@ export const Composer = ComposerDef.make({
   ],
   update: {
     Received: ($, { facts }) => {
-      const { typed, ...next } = receive($.model, facts)
-      const drawn = $.evolve(next)
+      const { typed, ...field } = receive($.model, facts)
+      // Another thread's draft meets the question afresh, whichever of the two arrived first.
+      const question = opensAnother($.model.facts, facts)
+        ? meets({ run: $.model.run, draft: field.draft, met: '', dismissed: $.model.dismissed })
+        : { met: $.model.met, dismissed: $.model.dismissed }
+      if (question.dismissed !== $.model.dismissed) publishDismissed($.model.panel, question.dismissed)
+      const drawn = $.evolve({ ...field, ...question })
       return typed === undefined ? drawn : drawn.emit(ComposerEvents.Typed({ value: typed }))
     },
-    ReceivedRun: ($, { run }) => $.evolve({ run }),
+    ReceivedRun: ($, { run }) => {
+      const question = meets({ run, draft: $.model.draft, met: $.model.met, dismissed: $.model.dismissed })
+      if (question.dismissed !== $.model.dismissed) publishDismissed($.model.panel, question.dismissed)
+      return $.evolve({ run, ...question })
+    },
     ReceivedAnswer: ($, { dismissed }) => $.evolve({ dismissed }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     ModifierHeld: ($, { held }) =>
@@ -362,10 +408,13 @@ export const Composer = ComposerDef.make({
     SharedRevision: ($, { draftId, seq }) => $.emit(ComposerEvents.SharedRevision({ draftId, seq })),
     EditedByOther: ($, { participant, at }) => $.emit(ComposerEvents.EditedByOther({ participant, at })),
     ClosedAnswering: $ => {
-      const channel = composerAnswers.of($.model.panel)
       const dismissed = $.model.run.question?.id ?? ''
-      channel.publish({ ...channel.current(), dismissed })
+      publishDismissed($.model.panel, dismissed)
       return $.evolve({ dismissed })
+    },
+    OpenedAnswering: $ => {
+      publishDismissed($.model.panel, '')
+      return $.evolve({ dismissed: '' })
     },
   },
   view: (h, model) => {
@@ -374,7 +423,9 @@ export const Composer = ComposerDef.make({
     // The page's commands (`page.composer.send`, `page.composer.answering.close`) read who the field answers here.
     const channel = composerAnswers.of(model.panel)
     const typing = as !== '' && model.draft.trim() !== ''
-    channel.publish({ ...channel.current(), as, typing })
+    // Who it would answer with the chip open again: the closed chip offers that in its place.
+    const closed = as === '' ? answerAsOf({ facts, run: model.run, dismissed: '' }) : ''
+    channel.publish({ ...channel.current(), as, closed, typing })
     // The card's choices step back while the field holds words; the field, where the eyes are, says why.
     const typedNote = typing && (model.run.question?.options.length ?? 0) > 0
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
@@ -398,6 +449,18 @@ export const Composer = ComposerDef.make({
                   .on('click', ComposerMessage.ClosedAnswering())
                   .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.close} ${styles.answeringIcon}`)),
               ),
+          ]),
+      ...(closed === ''
+        ? []
+        : [
+            h.button
+              .key('answer-instead')
+              .attr('type', 'button')
+              .attr('id', id('composer-answer-instead'))
+              .attr('data-part', 'composer-answer-instead')
+              .class(classes(styles.answering, styles.answerInstead))
+              .on('click', ComposerMessage.OpenedAnswering())
+              .children(`Answer ${closed} instead`),
           ]),
       ...(typedNote
         ? [

@@ -105,7 +105,7 @@ describe('the composer reports what the person does', () => {
   // sends to the question card through the tab's answer channel, which answers with its picks.
   it.effect('while a question takes its own words, the field says "Answering codex", sends the draft as the answer, and its × writes a message instead', () =>
     Effect.gen(function* () {
-      const s = yield* opened('p-answering', { busy: true, answerWait: true, runId: 'r1', draft: 'Shorter' })
+      const s = yield* opened('p-answering', { busy: true, answerWait: true, runId: 'r1' })
       const answers = composerAnswers.of('p-answering')
       const question = { id: 'q-1', text: 'Which style?', asker: 'codex', options: [], multiSelect: false, allowCustom: true }
       const pendingApproval = {
@@ -126,6 +126,7 @@ describe('the composer reports what the person does', () => {
       s.expect(field).toHaveAttribute('placeholder', 'Type your own answer…')
       assert.strictEqual(answers.current().as, 'codex')
       // Enter answers: the words go to the card, and the field empties instead of queueing a message.
+      s.fireElement(Editor, field, 'draft-input', { value: 'Shorter' }).emitted(ComposerEvents.Typed({ value: 'Shorter' }))
       s.keydown(field, 'Enter').emitted(ComposerEvents.Typed({ value: '' }))
       assert.deepStrictEqual([answers.current().custom, answers.current().sent], ['Shorter', 1])
       s.click(Locator.attr('id', 'composer-answering-close'))
@@ -138,6 +139,42 @@ describe('the composer reports what the person does', () => {
       // A reader who may not answer never draws the chip.
       s.subscription('run', ComposerMessage.ReceivedRun({ run: { ...run, question: { ...question, id: 'q-2' }, mayDecide: false } }))
       s.expect(Locator.attr('data-part', 'composer-answering')).toBeAbsent()
+    }),
+  )
+
+  // RM-9 (`plans/work/web-thread-ux.md`): the draft was written to be a message; a send posted it as the answer.
+  it.effect('a draft already in the field when a question arrives stays a message until its writer says it answers', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-held', { busy: true, answerWait: true, runId: 'r1', draft: 'Also fix the footer' })
+      const answers = composerAnswers.of('p-held')
+      const question = { id: 'q-1', text: 'Which style?', asker: 'codex', options: [], multiSelect: false, allowCustom: true }
+      const run = {
+        ...runControlChannels.of('p-held').current(),
+        state: 'waitingApproval',
+        asksQuestion: true,
+        mayDecide: true,
+        pendingApproval: {
+          key: 'approval:q-1',
+          reason: 'codex asks: Which style?',
+          request: { tool: 'question', agent: 'codex', cwd: null, digest: 'd-1' },
+        },
+        question,
+      }
+      s.subscription('run', ComposerMessage.ReceivedRun({ run }))
+      s.expect(Locator.attr('data-part', 'composer-answering')).toBeAbsent()
+      s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
+      assert.strictEqual(answers.current().sent, 0, 'nothing went to the question')
+
+      s.click(HtmlLocator.role('button', { name: 'Answer codex instead' }))
+      s.expect(Locator.attr('data-part', 'composer-answering')).toHaveText('Answering codex')
+      // The same question read again keeps the choice, whatever the field holds by then.
+      s.subscription('run', ComposerMessage.ReceivedRun({ run: { ...run, reason: 'read again' } }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Typed({ value: '' }))
+      assert.deepStrictEqual([answers.current().custom, answers.current().sent], ['Also fix the footer', 1])
+
+      // An empty field answers the next question at once.
+      s.subscription('run', ComposerMessage.ReceivedRun({ run: { ...run, question: { ...question, id: 'q-2' } } }))
+      s.expect(Locator.attr('data-part', 'composer-answering')).toHaveText('Answering codex')
     }),
   )
 
