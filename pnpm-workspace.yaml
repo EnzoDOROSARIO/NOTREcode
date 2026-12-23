@@ -32,7 +32,7 @@ catalog:
   'xstate': 6.0.0-beta.13
   '@effect/platform-browser': 4.2.1
   'vite': 8.4.4
-  yumcss: 0.2.3
+  yumcss: 0.2.5
   oxc-parser: 0.148.0
   '@playwright/test': 1.65.2
   playwright-core: 1.65.2
@@ -63,9 +63,8 @@ allowBuilds:
   tsrs: true
 
 minimumReleaseAgeExclude:
-  - yumcss@0.2.3
+  - yumcss@0.2.5
 
 patchedDependencies:
   '@effect/sql-sqlite-node@4.2.1': patches/@effect__sql-sqlite-node@4.2.1.patch
   '@effect/ui': patches/@effect__ui@0.0.0.patch
-  yumcss@0.2.3: patches/yumcss@0.2.3.patch
