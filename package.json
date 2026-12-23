@@ -72,6 +72,7 @@
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/host": "workspace:*",
+    "@notrecode/integration-queue": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/project-checks": "workspace:*",
     "@notrecode/runtime": "workspace:*",

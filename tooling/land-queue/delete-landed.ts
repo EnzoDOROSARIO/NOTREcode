@@ -1,9 +1,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { landedAmong } from '@notrecode/integration-queue/landed-elsewhere'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Clock, Config, Console, Duration, Effect, Option, Path, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { landedAmong } from '../../plugins/integration-queue/src/landed-elsewhere.ts'
 
 /**
  * `node tooling/land-queue/delete-landed.ts <remote> <line>...` — after the lander pushed these lines straight to main,

@@ -306,6 +306,9 @@ importers:
       '@notrecode/host':
         specifier: workspace:*
         version: link:packages/host
+      '@notrecode/integration-queue':
+        specifier: workspace:*
+        version: link:plugins/integration-queue
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:packages/kernel
