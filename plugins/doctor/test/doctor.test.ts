@@ -291,8 +291,9 @@ describe('installation.doctor', () => {
           }),
         })
       }).pipe(Effect.provide(platform)),
-    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
-    15_000,
+    // The first boot of the whole set, which is what doctor checks: 15.1 s on the Linux host (load 18, module cache off,
+    // 2026-12-23) when this file is the first of its worker. The later cases find the modules loaded.
+    30_000,
   )
 
   it.live(

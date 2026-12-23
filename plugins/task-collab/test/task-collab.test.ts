@@ -9,6 +9,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
@@ -48,11 +49,12 @@ const session = <A, E>(
     const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
     const entry = (id: string, plugins: () => ReadonlyArray<Plugin<RuntimeServices>>) =>
       builtin({ id, description: id, enabledByDefault: true, config: NoConfig, plugins: () => plugins() })
+    const booted = onlyBuiltins(['threads', 'runs', 'usage', 'ui-host'])
     const runtime = local({
       project: null,
       pluginLoad: 'off',
       builtins: distribution => [
-        ...distribution.filter(each => !['backlog', 'task-collab'].includes(each.id)),
+        ...booted.entries(distribution),
         entry('models', () => [modelsPlugin(), scriptedModels({ turns: [reviewer], repeat: true })]),
         entry('tools', () => [tools]),
         entry('agent-loop', () => [
@@ -66,7 +68,7 @@ const session = <A, E>(
       plugins: [taskCollabPlugin(), ...extraPlugins],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: path.join(root, 'home') } })))
-    return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+    return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
 const alice = human('alice', { correlationId: 'test' })
