@@ -10,7 +10,7 @@ import { readLogFrom } from '@notrecode/processes/log'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { type Cause, Clock, Config, Duration, Effect, FileSystem, Option, Queue, Stream } from 'effect'
+import { type Cause, Clock, Config, Effect, FileSystem, Option, Queue, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type Terminal,
@@ -26,12 +26,18 @@ import {
   terminalResize,
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
+import { FollowPace, FollowWakes } from './follow-pace.ts'
 import { foregroundCommands } from './foreground.ts'
 import { runCodeBlock, runInTerminalCommand, terminalPanel } from './ui-metadata.ts'
 
 export interface TerminalOptions {
   /** How often a follow reads the terminal's log for new output. Default 16 ms: a key's echo should feel immediate. */
   readonly followPollMs?: number | undefined
+  /**
+   * How often it reads the log once the terminal has been quiet for a few seconds (`follow-pace.ts`). Default 250 ms:
+   * typing into the terminal goes back to `followPollMs` at once, so only output nobody asked for can come this late.
+   */
+  readonly followIdlePollMs?: number | undefined
   /** Lines of the terminal's past output a new follow replays. Default 2 000. */
   readonly replayLines?: number | undefined
 }
@@ -89,7 +95,8 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
     operations: terminalOperations,
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const pollMs = options.followPollMs ?? 16
+      const pace = new FollowPace({ activePollMs: options.followPollMs ?? 16, idlePollMs: options.followIdlePollMs ?? 250 })
+      const wakes = new FollowWakes()
       const replayLines = options.replayLines ?? 2_000
       const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '/')
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -116,13 +123,14 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             yield* requireOwner(terminalFollow.id)
             const queue = yield* Queue.bounded<TerminalEvent, TerminalError | InvokeError | Cause.Done>(256)
             const first = yield* invoke(processesLogs, { name: input.name, tail: replayLines })
-            const state = { cursor: input.from ?? first.cursor, checkedAt: 0, runningAt: 0, running: '' }
+            const wake = yield* wakes.register(input.name)
+            const state = { cursor: input.from ?? first.cursor, checkedAt: 0, runningAt: 0, running: '', activeAt: yield* Clock.currentTimeMillis }
             if (input.from === undefined && first.text !== '') yield* Queue.offer(queue, { _tag: 'Output', text: first.text, cursor: first.cursor })
-            // The log is read every tick; the record (one supervisor round trip) only about once a second.
+            // The log is read every tick; the record (one supervisor round trip) only about once a second, less when quiet.
             const loop: Effect.Effect<void, TerminalError | InvokeError, Kernel> = Effect.gen(function* () {
-              // About once a second, output or not: what the shell runs in the foreground, sent when it changes.
+              // On the same slower beat, output or not: what the shell runs in the foreground, sent when it changes.
               const at = yield* Clock.currentTimeMillis
-              if (at - state.runningAt > 1_000) {
+              if (at - state.runningAt > pace.checkMs(at - state.activeAt)) {
                 state.runningAt = at
                 const commands = yield* running(first.process.pid)
                 if (commands.join('\n') !== state.running) {
@@ -133,11 +141,12 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
               const chunk = yield* readLogFrom(fs, first.process.log, state.cursor)
               if (chunk !== undefined) {
                 state.cursor = chunk.cursor
+                state.activeAt = at
                 yield* Queue.offer(queue, { _tag: 'Output', text: chunk.text, cursor: chunk.cursor })
                 return yield* loop
               }
               const now = yield* Clock.currentTimeMillis
-              if (now - state.checkedAt > 1_000) {
+              if (now - state.checkedAt > pace.checkMs(now - state.activeAt)) {
                 state.checkedAt = now
                 const record = (yield* invoke(processesLogs, { name: input.name, tail: 1 })).process
                 if (ended(record.status)) {
@@ -147,7 +156,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
                   return
                 }
               }
-              yield* Effect.sleep(Duration.millis(pollMs))
+              if (yield* wake.within(pace.pollMs(now - state.activeAt))) state.activeAt = yield* Clock.currentTimeMillis
               return yield* loop
             })
             yield* loop.pipe(Effect.matchEffect({ onFailure: error => Queue.fail(queue, error), onSuccess: () => Queue.end(queue) }), Effect.forkScoped)
@@ -195,7 +204,10 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
         contribute(terminalInput).impl({
           name: 'processes',
           strength: 'default',
-          run: input => Effect.andThen(requireOwner(terminalInput.id), invoke(processesInput, { name: input.name, data: input.data })),
+          run: input =>
+            Effect.andThen(requireOwner(terminalInput.id), invoke(processesInput, { name: input.name, data: input.data })).pipe(
+              Effect.tap(() => wakes.wake(input.name)),
+            ),
         }),
         contribute(terminalResize).impl({
           name: 'processes',
@@ -206,7 +218,10 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
         contribute(terminalClose).impl({
           name: 'processes',
           strength: 'default',
-          run: input => Effect.andThen(requireOwner(terminalClose.id), Effect.map(invoke(processesStop, { name: input.name, timeoutMs: 2_000 }), terminalOf)),
+          run: input => Effect.andThen(requireOwner(terminalClose.id), Effect.map(invoke(processesStop, { name: input.name, timeoutMs: 2_000 }), terminalOf)).pipe(
+              // The panels following it learn that it ended at once, however quiet it was.
+              Effect.tap(() => wakes.wake(input.name)),
+            ),
         }),
         contributeUi({ plugin: 'terminal', entries: [terminalPanel, runInTerminalCommand, runCodeBlock] }),
       ]

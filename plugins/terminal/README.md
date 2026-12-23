@@ -15,7 +15,7 @@ quiet single-action overlay.
 | `terminal.list`   | query        | The terminal processes, newest first; `thread` keeps one thread's.                                                                                                                                          |
 | `terminal.input`  | mutation     | Types into it (`processes.input`).                                                                                                                                                                          |
 | `terminal.resize` | mutation     | Sizes it (`processes.resize`).                                                                                                                                                                              |
-| `terminal.follow` | subscription | Its output byte for byte: the recent screen (2 000 lines), then each chunk (16 ms reads of the log), `Running` when what the shell runs in the foreground changes (read about once a second), then `Ended`. |
+| `terminal.follow` | subscription | Its output byte for byte: the recent screen (2 000 lines), then each chunk (16 ms reads of the log, 250 ms once it is quiet), `Running` when what the shell runs in the foreground changes (read about once a second, every 5 s once quiet), then `Ended`. |
 | `terminal.close`  | mutation     | Hangs it up and ends its group (`processes.stop`); its log stays readable.                                                                                                                                  |
 
 Every call first checks the caller is the installation owner (its session says so, or an in-process caller rooted at
@@ -32,14 +32,20 @@ annotation draft of the thread (`annotations.add`), the chip the composer sends 
 
 Closing a terminal panel whose shell runs something asks first, as VS Code's and iTerm's terminals do; a shell at its
 prompt closes silently. "Runs something" is the terminal's foreground process group when it is not the shell's own
-(`src/foreground.ts`, one `ps -A -o pid=,pgid=,tpgid=,comm=` read per second while the panel follows): background jobs
+(`src/foreground.ts`, one `ps -A -o pid=,pgid=,tpgid=,comm=` read per second while the panel follows,
+one every 5 s once the terminal has been quiet for 3 s): background jobs
 and prompt helpers (a git-status daemon) never count. The panel sends the question as `IslandEvents.ClosePrompt`; the
 layout asks it on every close of that panel. A shell exiting non-zero sends `IslandEvents.Alerted`: in the hidden bottom
 panel, its status item flashes a dot. The per-second read leaves no span (one a second per terminal would flood the
 trace store); a failed read counts as nothing running.
 
+A follow slows down once nothing was printed or typed for 3 s (`src/follow-pace.ts`): 4 log reads a second instead of 62,
+and a `ps` and a record read every 5 s instead of every second. `terminal.input` and `terminal.close` wake it at once, so
+an echo is as fast as before; output nobody typed for can show up to 250 ms late (`followIdlePollMs`).
+
 ## Tests
 
+- `test/follow-pace.test.ts`: how often a terminal in use and a quiet one are read, and that a key ends a quiet one's wait.
 - `test/terminal.test.ts`: a caller from another installation is refused on every call before a supervisor starts;
   the excerpt's line labels, last-row rule and bound.
 - `test/foreground.test.ts`: the foreground commands from macOS and Linux `ps` rows (prompt, running, helpers ignored).
