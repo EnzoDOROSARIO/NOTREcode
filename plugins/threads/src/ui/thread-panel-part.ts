@@ -813,6 +813,8 @@ const styles = {
     backgroundColor: 'bg',
     '@container (inline-size >= 56rem)': { display: 'none' },
     '&:not(:has(button))': { display: 'none' },
+    // The sheet is drawn inside this strip, so the strip's level is the sheet's: over the turn rail (6) while it is open.
+    '&:has([data-part="context-sheet"])': { zIndex: 41 },
   }),
   /** Under the composer while a question waits: one gap token between the two, so the strip does not read as its footer. */
   stripBelow: css.class({ marginTop: 1 }),
