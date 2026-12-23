@@ -741,7 +741,13 @@ const styles = {
     '& dt': { color: 'fg-muted' },
     '& dd': { margin: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' },
   }),
-  commit: css.class({ fontFamily: 'mono', fontSize: 'sm', color: 'accent', _hover: { textDecoration: 'underline' } }),
+  commit: css.class({
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    color: 'accent',
+    _hover: { textDecoration: 'underline' },
+    phone: { display: 'inline-flex', alignItems: 'center', minHeight: '44px' },
+  }),
 }
 
 /**
