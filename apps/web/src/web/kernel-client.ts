@@ -133,12 +133,12 @@ export const kernelClientLayer = (options: {
         // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
         // 2026-12-04 #11).
         heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
-        // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
+        // A page load read `ui.contributions` eight times from its islands (apps/web/README.md "How the page syncs").
         catalogs: pageCatalogs,
         // Opening a long thread asked 109–144 things in its first second, and the page of messages waited behind them for up
         // to 6.7 s before the server began to read it (2026-12-24).
         joinReads: { line: makeReadLine, exceptReads: parts.flatMap(part => part.readsAtOnce ?? []) },
-        // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
+        // The sync inspector and `notre sync status` read it (apps/web/README.md "How the page syncs").
         probe,
         loadCode: chunkTries,
       }).pipe(
