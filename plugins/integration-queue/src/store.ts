@@ -163,6 +163,11 @@ export const migrations: ReadonlyArray<Migration> = [
       sql`CREATE TABLE integration_fleet_files (name TEXT PRIMARY KEY, text TEXT NOT NULL, written INTEGER NOT NULL)`.pipe(Effect.asVoid),
     ),
   },
+  {
+    id: '013-integration-fleet-queue',
+    /** Which named queue (`integration-queue.queues`) lands the entry; null for the fleet's own, as every earlier row is. */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE integration_fleet_lines ADD COLUMN queue TEXT`.pipe(Effect.asVoid)),
+  },
 ]
 
 /** A fleet entry's line in the ledger: the entry, plus where its tip went and which seq gates it. */
@@ -171,9 +176,17 @@ export interface FleetLine {
   readonly bookmark: string
   readonly sourceCommit: string
   readonly seq: number | null
+  /** The named queue whose ledger holds the line; null for the fleet's own. */
+  readonly queue: string | null
 }
 
-const FleetLineRow = Schema.Struct({ entry_id: Schema.String, bookmark: Schema.String, source_commit: Schema.String, seq: Schema.NullOr(Schema.Number) })
+const FleetLineRow = Schema.Struct({
+  entry_id: Schema.String,
+  bookmark: Schema.String,
+  source_commit: Schema.String,
+  seq: Schema.NullOr(Schema.Number),
+  queue: Schema.NullOr(Schema.String),
+})
 
 const storageFailure = (cause: { readonly message: string }) =>
   new IntegrationStorageFailure({
@@ -287,12 +300,13 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         ${JSON.stringify(entry.phases ?? {})}, ${entry.expectedSourceCommit ?? null})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /** Records an entry the fleet lands with its line, in one transaction, so no pump ever claims it in between. */
-  const insertFleet = (entry: IntegrationEntry, line: { readonly bookmark: string; readonly sourceCommit: string }) =>
+  const insertFleet = (entry: IntegrationEntry, line: { readonly bookmark: string; readonly sourceCommit: string; readonly queue?: string | undefined }) =>
     sql
       .withTransaction(
         Effect.andThen(
           insert(entry),
-          sql`INSERT INTO integration_fleet_lines (entry_id, bookmark, source_commit, seq) VALUES (${entry.id}, ${line.bookmark}, ${line.sourceCommit}, NULL)`,
+          sql`INSERT INTO integration_fleet_lines (entry_id, bookmark, source_commit, seq, queue)
+            VALUES (${entry.id}, ${line.bookmark}, ${line.sourceCommit}, NULL, ${line.queue ?? null})`,
         ),
       )
       .pipe(
@@ -332,7 +346,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
   const linesOf = (entries: ReadonlyArray<IntegrationEntry>) =>
     Effect.forEach(entries, entry =>
       Effect.map(fleetLine(entry.id), (row): ReadonlyArray<FleetLine> =>
-        row === undefined ? [] : [{ entry, bookmark: row.bookmark, sourceCommit: row.source_commit, seq: row.seq }],
+        row === undefined ? [] : [{ entry, bookmark: row.bookmark, sourceCommit: row.source_commit, seq: row.seq, queue: row.queue }],
       ),
     ).pipe(Effect.map(lines => lines.flat()))
 

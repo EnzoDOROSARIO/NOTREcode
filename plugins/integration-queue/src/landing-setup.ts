@@ -28,6 +28,12 @@ const ancestors = (path: Path.Path, cwd: string): ReadonlyArray<string> => {
   }
 }
 
+/** The two places a queue's own `landq.conf` can be: beside its ledger, or one folder up. */
+const confsBeside = (path: Path.Path, directory: string): ReadonlyArray<string> => [
+  path.join(directory, 'landq.conf'),
+  path.join(directory, '..', 'landq.conf'),
+]
+
 const absolute = (path: Path.Path, cwd: string, file: string) => (path.isAbsolute(file) ? file : path.join(cwd, file))
 
 /** The conf files this host could hold, nearest first: env, the fleet folder, the folders beside a queue or ledger, then cwd and its ancestors. */
@@ -36,7 +42,7 @@ const confCandidates = (input: DetectionInput): ReadonlyArray<string> => {
   const configured = input.env('LANDQ_CONFIG')?.trim() ?? ''
   const fleet = input.env('NOTRECODE_FLEET_DIR')?.trim() ?? ''
   const folders = ancestors(path, input.cwd)
-  const beside = (input.beside ?? []).flatMap(dir => [path.join(dir, 'landq.conf'), path.join(dir, '..', 'landq.conf')])
+  const beside = (input.beside ?? []).flatMap(dir => confsBeside(path, dir))
   const candidates = [
     configured,
     fleet === '' ? '' : path.join(fleet, 'landq.conf'),
@@ -56,6 +62,21 @@ const present = (input: DetectionInput, files: ReadonlyArray<string>) => Effect.
 export const findConf = Effect.fn('fleet setup conf find')(function* (input: DetectionInput) {
   const candidates = confCandidates(input)
   const found = yield* present(input, candidates)
+
+  return candidates.find((_, index) => found[index] === true)
+})
+
+/**
+ * The `landq.conf` of another repository's queue: only the one kept with its ledger. The environment and the folders above
+ * this process name the fleet's own queue, and reading that one here would gate one repository with another's lander.
+ */
+export const findConfBeside = Effect.fn('fleet setup conf beside')(function* (input: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly directory: string
+}) {
+  const candidates = confsBeside(input.path, input.directory)
+  const found = yield* Effect.forEach(candidates, file => input.fs.exists(file).pipe(Effect.orElseSucceed(() => false)), { concurrency: 'unbounded' })
 
   return candidates.find((_, index) => found[index] === true)
 })

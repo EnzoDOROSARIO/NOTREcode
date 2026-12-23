@@ -1,12 +1,13 @@
-import { Duration, Effect, Stream } from 'effect'
+import { Duration, Effect, Option, Stream } from 'effect'
 import { type IntegrationStatus, LandingQueueUnavailable, type LandingWait, LandingWriteFailed } from './contracts.ts'
 import { fleetOf, type LandingDeps, ledgerOf, waitNow } from './landing.ts'
 import { gitDirOf, run } from './mergeability.ts'
 
 /**
  * R5a: a thread of the fleet's own repository lands through the fleet. Its tip is pushed to `t-<thread8>` and queued in
- * the ledger `landq.sh` drains; the entry settles from the verdict the ledger records for that seq. Any other repository
- * keeps the local pump: the fleet gates one repository and would rebase a foreign stack onto the wrong main.
+ * the ledger `landq.sh` drains; the entry settles from the verdict the ledger records for that seq. A thread of a
+ * repository with a queue of its own (`integration-queue.queues`) lands through that one the same way. Any other
+ * repository keeps the local pump: a queue gates one repository and would rebase a foreign stack onto the wrong main.
  */
 
 const openStates: ReadonlySet<string> = new Set(['queued', 'held', 'running'])
@@ -34,23 +35,32 @@ const originOf = (input: { readonly deps: LandingDeps; readonly repo: string }) 
   )
 
 /**
- * Whether a thread's jj workspace has the fleet repo's origin. A workspace with no readable origin cannot be the fleet's
- * repository and keeps the pump; a fleet repo whose origin cannot be read refuses, since the fleet's own threads never
- * fall back to the pump.
+ * The queue a thread's jj workspace lands through: the fleet's own when it has the fleet repo's origin, else the named one
+ * whose repo has it, none for any other. A workspace with no readable origin cannot be a queue's repository and keeps the
+ * pump; a queue's repo whose origin cannot be read refuses the threads no other queue claims, since a queue's own threads
+ * never fall back to the pump.
  */
-const routesToFleet = Effect.fn('thread landing route')(function* (input: { readonly deps: LandingDeps; readonly vcs: string; readonly path: string }) {
-  const repo = input.deps.fleet?.repo
-  if (input.vcs !== 'jj' || repo === undefined) return false
-  const threadOrigin = yield* originOf({ deps: input.deps, repo: input.path })
-  if (threadOrigin === null) return false
-  const fleetOrigin = yield* originOf({ deps: input.deps, repo })
-  if (fleetOrigin === null)
+const queueFor = Effect.fn('thread landing route')(function* (input: { readonly deps: LandingDeps; readonly vcs: string; readonly path: string }) {
+  const { deps } = input
+  const candidates = [deps, ...(deps.queues?.values() ?? [])].flatMap(queue => (queue.fleet?.repo === undefined ? [] : [{ queue, repo: queue.fleet.repo }]))
+  if (input.vcs !== 'jj' || candidates.length === 0) return Option.none<LandingDeps>()
+  const threadOrigin = yield* originOf({ deps, repo: input.path })
+  if (threadOrigin === null) return Option.none<LandingDeps>()
+  const origins = yield* Effect.forEach(candidates, candidate => Effect.map(originOf({ deps, repo: candidate.repo }), origin => ({ ...candidate, origin })), {
+    concurrency: 'unbounded',
+  })
+  const match = origins.find(candidate => candidate.origin === threadOrigin)
+  if (match !== undefined) return Option.some(match.queue)
+  const unread = origins.find(candidate => candidate.origin === null)
+  if (unread !== undefined) {
+    const { name } = unread.queue
     return yield* new LandingQueueUnavailable({
-      message: `the fleet repo ${repo} has no origin to compare this thread's with, so nothing was queued`,
-      hint: `Check \`git remote get-url origin\` in ${repo} (\`integration-queue.fleet.repo\`), then enqueue again.`,
+      message: `the ${name === undefined ? 'fleet' : name} repo ${unread.repo} has no origin to compare this thread's with, so nothing was queued`,
+      hint: `Check \`git remote get-url origin\` in ${unread.repo} (\`integration-queue.${name === undefined ? 'fleet' : `queues.${name}`}.repo\`), then enqueue again.`,
     })
+  }
 
-  return fleetOrigin === threadOrigin
+  return Option.none<LandingDeps>()
 })
 
 const bookmarkOf = (thread: string) => `t-${thread.slice(0, 8)}`
@@ -231,4 +241,4 @@ const settleTriggers = <E, R>(input: {
     Stream.runForEach(() => input.settle),
   )
 
-export const ThreadLanding = { repoIdentity, routesToFleet, bookmarkOf, tipOf, seqOf, handOver, verdictOf, settleTriggers }
+export const ThreadLanding = { repoIdentity, queueFor, bookmarkOf, tipOf, seqOf, handOver, verdictOf, settleTriggers }

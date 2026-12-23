@@ -15,7 +15,7 @@ import { workspacesGet } from '@notrecode/workspace/contracts'
 import { Clock, Context, Duration, Effect, Fiber, FileSystem, Layer, Path, Ref, Schedule, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
-import { type IntegrationEntry, integrationsCancel, integrationsEnqueue, integrationsList } from '../src/contracts.ts'
+import { type IntegrationEntry, type IntegrationQueueOptions, integrationsCancel, integrationsEnqueue, integrationsList } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { ThreadLanding } from '../src/landing-thread.ts'
 import { makeEntryStore } from '../src/store.ts'
@@ -71,7 +71,7 @@ const makeProject = Effect.fn('fleet test project')(function* (input: {
   }
 })
 
-const projects = { fleet: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd'], other: ['o1eeeeeeee'] }
+const projects = { fleet: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd'], other: ['o1eeeeeeee', 'o2ffffffff'] }
 
 const ready = {
   fleet: readyFolder(directory => makeProject({ directory, name: 'fleet', threads: projects.fleet })),
@@ -170,14 +170,14 @@ const fleetIn = Effect.fn('fleet test ledger')(function* (input: {
   const settings = { queue, ledger, repo: input.repo, settleSeconds: input.settleSeconds ?? 5 }
   // The database lives as long as the caller's scope, like the kernel booted on it. `store` writes through that kernel's
   // own connection: a second one would find the database locked while the kernel is in a transaction.
-  const boot = (options: { readonly paused?: boolean } = {}) =>
+  const boot = (options: { readonly paused?: boolean; readonly queues?: IntegrationQueueOptions['queues'] } = {}) =>
     Effect.gen(function* () {
       const database = yield* Layer.build(SqlitePlatform.node({ filename }))
       const kernel = yield* makeKernel([
         runsPlugin(),
         workspacesFixture(input.paths),
         messagesFixture(posted),
-        integrationQueuePlugin({ paused: options.paused ?? false, fleet: settings }),
+        integrationQueuePlugin({ paused: options.paused ?? false, fleet: settings, ...(options.queues === undefined ? {} : { queues: options.queues }) }),
       ]).pipe(Effect.provideContext(database))
 
       return { kernel, store: makeEntryStore(Context.get(database, SqlClient.SqlClient)) }
@@ -239,7 +239,7 @@ const scratch = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectory
 const fleet = (input: { readonly settleSeconds?: number } = {}) =>
   Effect.flatMap(scratch, directory => fleetIn({ directory, repo: `${directory}/no-repository`, paths: new Map(), settleSeconds: input.settleSeconds }))
 
-/** The fleet with its real repo and four threads. `other` adds a second project with one thread. */
+/** The fleet with its real repo and four threads. `other` adds a second project with two threads. */
 const world = Effect.fn('fleet test world')(function* (input: { readonly other?: boolean } = {}) {
   const directory = yield* scratch
   const fleetRepo = yield* projectIn(directory, 'fleet')
@@ -675,6 +675,43 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
         yield* Fiber.interrupt(writing)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  it.live(
+    '(j) a thread of a project with a landing queue of its own lands through that ledger, and its entry can be cancelled once the queue is gone',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const w = yield* world({ other: true })
+        // The folder does not exist yet: the first line queued writes the ledger.
+        const ledger = `${w.directory}/other-landq/ledger.tsv`
+        const queues = { other: { ledger, repo: w.other?.repo ?? '', settleSeconds: 5 } }
+        const left = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { kernel } = yield* w.boot({ queues })
+            assert.strictEqual((yield* enqueue(kernel, 'o1eeeeeeee')).status, 'running')
+            const second = yield* enqueue(kernel, 'o2ffffffff')
+            const queued = (yield* fs.readFileString(ledger)).split('\n').flatMap(line => (line === '' ? [] : [line.split('\t').slice(2, 4)]))
+            assert.deepStrictEqual(queued, [
+              ['t-o1eeeeee', 'queued'],
+              ['t-o2ffffff', 'queued'],
+            ])
+            // Planted fault: the queue's name lost on the way writes the line in the fleet's ledger, which has no such branch.
+            assert.deepStrictEqual(yield* w.rows, [])
+
+            yield* fs.writeFileString(ledger, '1\t2026-12-22 10:00:00\tt-o1eeeeee\tpushed\t(git batch of 1) 8f3a2c1d gate 3m12s\n', { flag: 'a' })
+            assert.strictEqual((yield* until(kernel, 'o1eeeeeeee', entry => entry?.status === 'landed'))?.status, 'landed')
+
+            return second
+          }),
+        )
+
+        const { kernel } = yield* w.boot()
+        const cancelled = yield* cancel(kernel, left.id)
+        assert.strictEqual(cancelled.status, 'cancelled')
+        assert.match(cancelled.note ?? '', /the landing queue other is no longer in .* seq 2 may still land/u)
+      }).pipe(Effect.scoped, Effect.provide(waiting)),
+    60_000,
   )
 
   it('names one repository by its origin, whatever URL form it is cloned with', () => {

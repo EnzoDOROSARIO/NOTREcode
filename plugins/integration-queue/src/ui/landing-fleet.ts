@@ -15,6 +15,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -54,6 +55,18 @@ import {
 const LandingSource = Schema.Literals(['all', 'fleet'])
 type LandingSource = typeof LandingSource.Type
 
+/** The other repositories' queues this installation names; a read answers them, so the panel offers them without a reload. */
+const QueueNames = Schema.Array(Schema.String)
+
+/** Whether a read that answers late is about the queue still shown; one that names no queue always is. */
+const stale = (of: string | undefined, shown: string) => of !== undefined && of !== shown
+
+/** The queue a command is about, as its args carry it: nothing for the fleet's own. */
+const queueArg = { queue: Schema.optionalKey(Schema.String) }
+
+/** The `queue` field of a command or a `landing.*` input: absent for the fleet's own queue. */
+const named = (queue: string | undefined) => (queue === undefined || queue === '' ? {} : { queue })
+
 const LinkIntentSchema = Schema.Literals(['current', 'newTab', 'split'])
 
 /** An owner a `by=` names, resolved to the thread it is: its full id and its title. */
@@ -66,11 +79,14 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
     history: Schema.Array(LandingHistoryRow),
     threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
     now: Schema.Number,
-    /** Refused fleet lines main@origin already holds under other commits. */
+    names: Schema.optionalKey(QueueNames),
+    of: Schema.optionalKey(Schema.String),
   },
   OwnersSeen: { owners: Owners },
-  Setup: { queue: Schema.String, ledger: Schema.String },
-  Failed: { message: Schema.String },
+  Setup: { queue: Schema.String, ledger: Schema.String, names: Schema.optionalKey(QueueNames), of: Schema.optionalKey(Schema.String) },
+  Failed: { message: Schema.String, names: Schema.optionalKey(QueueNames), of: Schema.optionalKey(Schema.String) },
+  /** Another queue picked: the fleet's own (`''`) or one of `names`. */
+  PickedQueue: { name: Schema.String },
   Toggled: { key: Schema.String },
   ToggledCheck: { key: Schema.String },
   ToggledSection: { section: Schema.String },
@@ -1279,6 +1295,9 @@ const groupRow = (h: Html.H<Msg>, input: { readonly id: Section; readonly count:
 
 const Model = Schema.Struct({
   source: LandingSource,
+  /** The queue shown: `''` is the fleet's own, else a name of `integration-queue.queues`. */
+  repository: Schema.String,
+  names: QueueNames,
   entries: Schema.NullOr(Schema.Array(LandingQueueEntry)),
   history: Schema.NullOr(Schema.Array(LandingHistoryRow)),
   threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
@@ -1319,28 +1338,39 @@ const isUnconfigured = (error: unknown) => {
 /** How many settled verdicts one read asks for: enough for a day of attempts to group into their lines. */
 const historyLimit = 120
 
+/** How a sentence names the queue: `fleet`, or the repository's own name. */
+const queueWord = (queue: string | undefined) => (queue === undefined || queue === '' ? 'fleet' : queue)
+
 /** `landing.queue` plus `landing.history` (and `integrations.list` for All): what runs, waits and settled. */
-const read = Effect.fn('landing lines read')(function* (client: Context.Service.Shape<typeof KernelClient>, withThreads: boolean) {
-  const queue = yield* Effect.result(client.invoke(landingQueue, {}))
-  const threads = withThreads ? yield* client.invoke(integrationsList, { limit: 200 }).pipe(Effect.orElseSucceed(() => null)) : null
+const read = Effect.fn('landing lines read')(function* (
+  client: Context.Service.Shape<typeof KernelClient>,
+  input: { readonly threads: boolean; readonly queue?: string | undefined },
+) {
+  const withThreads = input.threads
+  const [queue, threads, setup] = yield* Effect.all(
+    [
+      Effect.result(client.invoke(landingQueue, named(input.queue))),
+      withThreads ? client.invoke(integrationsList, { limit: 200 }).pipe(Effect.orElseSucceed(() => null)) : Effect.succeed(null),
+      client.invoke(landingFleetSetup, {}).pipe(Effect.orElseSucceed(() => ({ queue: '', ledger: '', queues: [] }))),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  const answered = { names: [...setup.queues], of: input.queue ?? '' }
 
   if (queue._tag === 'Failure') {
     if (!isUnconfigured(queue.failure)) {
-      return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(queue.failure)}).` })
+      return LandingFleetMessage.Failed({ message: `The ${queueWord(input.queue)} queue could not be read (${describeError(queue.failure)}).`, ...answered })
     }
     // With All, an unconfigured fleet still lists the thread workspaces' queue; the Fleet filter draws the setup form.
     if (withThreads && threads !== null)
-      return LandingFleetMessage.Loaded({ entries: [], history: [], threads: [...threads], now: yield* Clock.currentTimeMillis })
-    const setup = yield* Effect.result(client.invoke(landingFleetSetup, {}))
+      return LandingFleetMessage.Loaded({ entries: [], history: [], threads: [...threads], now: yield* Clock.currentTimeMillis, ...answered })
 
-    return setup._tag === 'Success'
-      ? LandingFleetMessage.Setup({ queue: setup.success.queue, ledger: setup.success.ledger })
-      : LandingFleetMessage.Setup({ queue: '', ledger: '' })
+    return LandingFleetMessage.Setup({ queue: setup.queue, ledger: setup.ledger, ...answered })
   }
-  const history = yield* Effect.result(client.invoke(landingHistory, { limit: historyLimit }))
+  const history = yield* Effect.result(client.invoke(landingHistory, { limit: historyLimit, ...named(input.queue) }))
 
   if (history._tag === 'Failure') {
-    return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(history.failure)}).` })
+    return LandingFleetMessage.Failed({ message: `The ${queueWord(input.queue)} queue could not be read (${describeError(history.failure)}).`, ...answered })
   }
 
   return LandingFleetMessage.Loaded({
@@ -1348,21 +1378,17 @@ const read = Effect.fn('landing lines read')(function* (client: Context.Service.
     history: [...history.success.rows],
     threads: threads === null ? null : [...threads],
     now: yield* Clock.currentTimeMillis,
+    ...answered,
   })
 })
 
 export class LoadLandingFleet extends Command.Service<LoadLandingFleet>()('landing-fleet/Load', {
-  args: { threads: Schema.Boolean },
+  args: { threads: Schema.Boolean, ...queueArg },
   success: LandingFleetMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      KernelClient,
-      client =>
-        ({ threads }: { readonly threads: boolean }) =>
-          read(client, threads),
-    ),
+    Effect.map(KernelClient, client => (input: { readonly threads: boolean; readonly queue?: string | undefined }) => read(client, input)),
   )
 }
 
@@ -1439,15 +1465,15 @@ export class CopyFleetCommand extends Command.Service<CopyFleetCommand>()('landi
 }
 
 export class LoadFleetLog extends Command.Service<LoadFleetLog>()('landing-fleet/Log', {
-  args: { bookmark: Schema.String, gate: Schema.String },
+  args: { bookmark: Schema.String, gate: Schema.String, ...queueArg },
   success: LandingFleetMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ bookmark, gate }: { readonly bookmark: string; readonly gate: string }) =>
-        client.invoke(landingLog, gate === '' ? { bookmark } : { bookmark, gate }).pipe(
+      return ({ bookmark, gate, queue }: { readonly bookmark: string; readonly gate: string; readonly queue?: string | undefined }) =>
+        client.invoke(landingLog, { bookmark, ...(gate === '' ? {} : { gate }), ...named(queue) }).pipe(
           Effect.match({
             onSuccess: result => LandingFleetMessage.LogLoaded({ bookmark, result }),
             onFailure: error => LandingFleetMessage.LogFailed({ bookmark, message: describeError(error) }),
@@ -1459,15 +1485,15 @@ export class LoadFleetLog extends Command.Service<LoadFleetLog>()('landing-fleet
 
 /** `landing.requeue`: the line goes to the back of the queue under the owner that queued it last. */
 export class RequeueFleetLine extends Command.Service<RequeueFleetLine>()('landing-fleet/Requeue', {
-  args: { bookmark: Schema.String },
+  args: { bookmark: Schema.String, ...queueArg },
   success: LandingFleetMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
       client =>
-        ({ bookmark }: { readonly bookmark: string }) =>
-          client.invoke(landingRequeue, { bookmark }).pipe(
+        ({ bookmark, queue }: { readonly bookmark: string; readonly queue?: string | undefined }) =>
+          client.invoke(landingRequeue, { bookmark, ...named(queue) }).pipe(
             Effect.match({
               onSuccess: () => LandingFleetMessage.Acted({ notice: `Queued again: ${bookmark} waits at the back of the line.` }),
               onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
@@ -1482,15 +1508,15 @@ export class RequeueFleetLine extends Command.Service<RequeueFleetLine>()('landi
  * its verdicts kept. Nothing is lost — Requeue (here, the toast's Undo, or the row's own button) queues it again.
  */
 export class DiscardFleetLine extends Command.Service<DiscardFleetLine>()('landing-fleet/Discard', {
-  args: { bookmark: Schema.String },
+  args: { bookmark: Schema.String, ...queueArg },
   success: LandingFleetMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
       client =>
-        ({ bookmark }: { readonly bookmark: string }) =>
-          client.invoke(landingDrop, { bookmark }).pipe(
+        ({ bookmark, queue }: { readonly bookmark: string; readonly queue?: string | undefined }) =>
+          client.invoke(landingDrop, { bookmark, ...named(queue) }).pipe(
             Effect.tap(() => Effect.sync(() => toasts.show({ message: `Discarded ${bookmark}: it is out of Needs attention.` }))),
             Effect.match({
               onSuccess: () => LandingFleetMessage.Acted({ notice: `Discarded ${bookmark}: it is out of Needs attention.`, undo: bookmark }),
@@ -1526,15 +1552,15 @@ export class AskDropFleetLine extends Command.Service<AskDropFleetLine>()('landi
 }
 
 export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fleet/Drop', {
-  args: { bookmark: Schema.String },
+  args: { bookmark: Schema.String, ...queueArg },
   success: LandingFleetMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
       client =>
-        ({ bookmark }: { readonly bookmark: string }) =>
-          client.invoke(landingDrop, { bookmark }).pipe(
+        ({ bookmark, queue }: { readonly bookmark: string; readonly queue?: string | undefined }) =>
+          client.invoke(landingDrop, { bookmark, ...named(queue) }).pipe(
             Effect.match({
               onSuccess: () => LandingFleetMessage.Acted({ notice: `Dropped: ${bookmark} left the queue.` }),
               onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
@@ -1592,6 +1618,8 @@ export const LandingFleetNoDeps = Def.make({
   init: $ =>
     $.set({
       source: $.props.source,
+      repository: '',
+      names: [],
       entries: null,
       history: null,
       threads: null,
@@ -1621,13 +1649,15 @@ export const LandingFleetNoDeps = Def.make({
     return running ? [Subscription.make('tick', wallSeconds.pipe(Stream.map(now => LandingFleetMessage.Ticked({ now }))))] : []
   },
   update: {
-    Loaded: ($, { entries, history, threads, now }) => {
+    Loaded: ($, { entries, history, threads, now, names, of }) => {
+      if (stale(of, $.model.repository)) return $
       const refs = unresolved($.model, entries, history, threads)
       const next = $.evolve({
         entries,
         history,
         threads,
         now,
+        names: names ?? $.model.names,
         error: '',
         busy: '',
         setup: null,
@@ -1643,25 +1673,49 @@ export const LandingFleetNoDeps = Def.make({
       return refs.length === 0 ? next : next.run(LoadOwners.make({ refs }))
     },
     OwnersSeen: ($, { owners }) => $.evolve({ owners: { ...$.model.owners, ...owners } }),
-    Setup: ($, { queue, ledger }) =>
-      $.evolve({
-        entries: null,
-        history: null,
-        error: '',
-        notice: '',
-        undo: '',
-        setup: { queue, ledger },
-        setupError: '',
-        saving: false,
-        copied: '',
-        copiedCommand: '',
-        queue,
-        ledger,
-        openLogs: [],
-        logs: {},
-        logErrors: {},
-      }),
-    Failed: ($, { message }) => $.evolve({ error: message, setup: null, saving: false, busy: '', copied: '', copiedCommand: '' }),
+    PickedQueue: ($, { name }) =>
+      name === $.model.repository || $.model.busy !== ''
+        ? $
+        : $.evolve({
+            repository: name,
+            entries: null,
+            history: null,
+            error: '',
+            notice: '',
+            undo: '',
+            busy: '',
+            setup: null,
+            expanded: [],
+            openChecks: [],
+            openLogs: [],
+            logs: {},
+            logErrors: {},
+          }).run(LoadLandingFleet.make({ threads: $.model.source === 'all', ...named(name) })),
+    Setup: ($, { queue, ledger, names, of }) =>
+      stale(of, $.model.repository)
+        ? $
+        : $.evolve({
+            names: names ?? $.model.names,
+            entries: null,
+            history: null,
+            error: '',
+            notice: '',
+            undo: '',
+            setup: { queue, ledger },
+            setupError: '',
+            saving: false,
+            copied: '',
+            copiedCommand: '',
+            queue,
+            ledger,
+            openLogs: [],
+            logs: {},
+            logErrors: {},
+          }),
+    Failed: ($, { message, names, of }) =>
+      stale(of, $.model.repository)
+        ? $
+        : $.evolve({ error: message, names: names ?? $.model.names, setup: null, saving: false, busy: '', copied: '', copiedCommand: '' }),
     Drafted: ($, { field, value }) =>
       $.model.setup === null
         ? $
@@ -1675,7 +1729,8 @@ export const LandingFleetNoDeps = Def.make({
       $.model.setup === null
         ? $
         : $.evolve({ saving: true, setupError: '' }).run(SaveFleetSetup.make({ queue: $.model.setup.queue, ledger: $.model.setup.ledger })),
-    Saved: $ => $.evolve({ saving: false, setup: null, setupError: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
+    Saved: $ =>
+      $.evolve({ saving: false, setup: null, setupError: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all', ...named($.model.repository) })),
     SaveFailed: ($, { message }) => $.evolve({ saving: false, setupError: message }),
     CopySha: ($, { sha }) => $.evolve({ copied: '' }).run(CopyFleetSha.make({ sha })),
     Copied: ($, { sha, ok }) => $.evolve({ copied: ok ? sha : '' }),
@@ -1691,7 +1746,7 @@ export const LandingFleetNoDeps = Def.make({
       if (open || bookmark in $.model.logs || ($.model.logErrors[bookmark] ?? '') !== '') return next
       const line = fleetLines({ entries: $.model.entries ?? [], history: $.model.history ?? [] }).find(candidate => candidate.bookmark === bookmark)
 
-      return next.run(LoadFleetLog.make({ bookmark, gate: line?.current.gate ?? '' }))
+      return next.run(LoadFleetLog.make({ bookmark, gate: line?.current.gate ?? '', ...named($.model.repository) }))
     },
     LogLoaded: ($, { bookmark, result }) => $.evolve({ logs: { ...$.model.logs, [bookmark]: result }, logErrors: { ...$.model.logErrors, [bookmark]: '' } }),
     LogFailed: ($, { bookmark, message }) => $.evolve({ logErrors: { ...$.model.logErrors, [bookmark]: message } }),
@@ -1703,17 +1758,26 @@ export const LandingFleetNoDeps = Def.make({
     },
     PickedEntry: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     Requeue: ($, { bookmark }) =>
-      $.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(RequeueFleetLine.make({ bookmark })),
+      $.model.busy !== ''
+        ? $
+        : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(RequeueFleetLine.make({ bookmark, ...named($.model.repository) })),
     Discard: ($, { bookmark }) =>
-      $.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(DiscardFleetLine.make({ bookmark })),
+      $.model.busy !== ''
+        ? $
+        : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(DiscardFleetLine.make({ bookmark, ...named($.model.repository) })),
     AskedDrop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskDropFleetLine.make({ bookmark }))),
-    ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark })),
+    ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark, ...named($.model.repository) })),
     KeptLine: $ => $,
     RetryThread: ($, { id }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `thread:${id}`, notice: '' }).run(RetryThreadLine.make({ id }))),
     Acted: ($, { notice, undo }) =>
-      $.evolve({ notice, undo: undo ?? '', error: '', busy: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
+      $.evolve({ notice, undo: undo ?? '', error: '', busy: '' }).run(
+        LoadLandingFleet.make({ threads: $.model.source === 'all', ...named($.model.repository) }),
+      ),
     ActFailed: ($, { message }) => $.evolve({ busy: '', notice: message, undo: '' }),
-    Refresh: $ => $.evolve({ error: '', setupError: '', copied: '', notice: '', undo: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
+    Refresh: $ =>
+      $.evolve({ error: '', setupError: '', copied: '', notice: '', undo: '' }).run(
+        LoadLandingFleet.make({ threads: $.model.source === 'all', ...named($.model.repository) }),
+      ),
   },
   view: (h, model) => {
     const entries = model.entries
@@ -1798,7 +1862,7 @@ export const LandingFleetNoDeps = Def.make({
                 h.h1
                   .attr('data-panel-title', '')
                   .class(panelClasses.title)
-                  .children(model.source === 'all' ? 'Landing queue' : 'Fleet queue'),
+                  .children(model.source === 'all' ? 'Landing queue' : model.repository === '' ? 'Fleet queue' : `${model.repository} queue`),
                 entries !== null &&
                   h.span
                     .attr('data-panel-count', String(live))
@@ -1806,6 +1870,23 @@ export const LandingFleetNoDeps = Def.make({
                     .attr('aria-label', `${String(live)} in the queue`)
                     .class(panelClasses.count)
                     .children(String(live)),
+                (model.names.length > 0 || model.repository !== '') &&
+                  SelectField(h, {
+                    key: 'repository',
+                    props: {
+                      id: 'landing-queue-shown',
+                      label: 'Landing queue shown',
+                      value: model.repository,
+                      // A write in flight answers with an Undo for the queue it was made on.
+                      disabled: model.busy !== '',
+                      // A queue taken out of the settings while it is shown stays named, so the select never reads as another one.
+                      options: ['', ...new Set([...model.names, ...(model.repository === '' ? [] : [model.repository])])].map(name => ({
+                        value: name,
+                        label: name === '' ? 'Fleet' : name,
+                      })),
+                    },
+                    onEmit: ({ value }) => LandingFleetMessage.PickedQueue({ name: value }),
+                  }),
                 h.button
                   .attr('type', 'button')
                   .attr('data-fleet-refresh', '')
@@ -1860,10 +1941,13 @@ export const LandingFleetNoDeps = Def.make({
             : h.div.attr('data-fleet-error', '').children(
                 PanelParts.error(h, {
                   message: model.error,
-                  recovery: 'Point this installation at the fleet’s queue files in Settings, then refresh.',
+                  recovery:
+                    model.repository === ''
+                      ? 'Point this installation at the fleet’s queue files in Settings, then refresh.'
+                      : `Check \`${model.repository}\` under \`integration-queue.queues\` in Settings, then refresh.`,
                   action: { label: 'Refresh', onPress: LandingFleetMessage.Refresh() },
                 }),
-                h.div.class(styles.hint).attr('data-fleet-hint', '').children(commandBlock('data-fleet-hint-command')),
+                model.repository === '' && h.div.class(styles.hint).attr('data-fleet-hint', '').children(commandBlock('data-fleet-hint-command')),
               ),
       )
   },

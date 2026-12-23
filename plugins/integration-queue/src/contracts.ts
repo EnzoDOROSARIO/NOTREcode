@@ -466,6 +466,28 @@ export const LandingFleet = Schema.Struct({
 })
 export type LandingFleet = typeof LandingFleet.Type
 
+/** A name a person types after `--queue`: the key of one entry of `integration-queue.queues`. */
+const LandingQueueName = Schema.String.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/u, { message: 'a queue name is lower-case letters, digits, dots and dashes, e.g. my-app' }),
+)
+
+/**
+ * The landing queue of another repository: its own `landq.conf`, ledger and consumer (`landq.sh run`), on any of the
+ * fleet's hosts. It keeps its ledger in files and holds no `land-queue.txt` of its own.
+ */
+export const LandingRepository = Schema.Struct({
+  ledger: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+    description: 'Absolute path of that queue’s `ledger.tsv`; its `landq.conf` is beside it or one folder up.',
+  }),
+  repo: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+    description: 'A jj checkout of the repository. A thread whose workspace has the same origin lands through this queue.',
+  }),
+  settleSeconds: LandingFleet.fields.settleSeconds,
+  refusedStaysFor: LandingFleet.fields.refusedStaysFor,
+})
+export type LandingRepository = typeof LandingRepository.Type
+
 /** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
 export const IntegrationQueueOptions = Schema.Struct({
   /** Default false: with no declared checks the queue lands with a note instead of refusing every entry. */
@@ -562,6 +584,14 @@ export const IntegrationQueueOptions = Schema.Struct({
   fleet: Schema.optionalKey(LandingFleet).annotate({
     description:
       'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, optionally `repo`, and the typed `hosts`, `lanes` and `budgets` settings that win over landq.conf and LANDQ_*. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
+  }),
+  /**
+   * The landing queues of other repositories, by name. None by default. The names are a check on the record: a checked key
+   * schema would leave out an entry with another name without a word.
+   */
+  queues: Schema.optionalKey(Schema.Record(Schema.String, LandingRepository).check(Schema.isPropertyNames(LandingQueueName))).annotate({
+    description:
+      'The landing queues of other repositories, by name (e.g. `my-app`): each names the absolute path of its `ledger` and of a jj checkout of its `repo`. A thread of that repository lands through it, and `landing.*` reads and changes it with `queue: "my-app"`. None by default.',
   }),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
@@ -728,12 +758,19 @@ export const integrationsDismiss = defineOperation({
 
 const ReadDefaults = { limit: 20, statsLimit: 120 } as const
 
+/** Which queue a `landing.*` operation is about; every one of them takes it. */
+const onQueue = {
+  queue: Schema.optionalKey(LandingQueueName).annotate({
+    description: 'The landing queue of another repository, by its name in `integration-queue.queues`. Default: the fleet’s own.',
+  }),
+}
+
 export const landingQueue = defineOperation({
   id: 'landing.queue',
   kind: 'query',
   description:
     'The fleet landing queue in pop order: one row per line of the configured `land-queue.txt`, then every line the ledger alone holds open (what `landq.sh enqueue` queued), with its 12-hex id (empty for a ledger-only line), its fleet bookmark, its place 1 first, who queued it, and the last thing the queue’s ledger said about it (state, time, detail, red gates, and the lane and lander when it is running). Read-only; the shell consumer still owns the queue.',
-  input: Schema.Struct({}),
+  input: Schema.Struct(onQueue),
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,
 })
@@ -744,6 +781,7 @@ export const landingHistory = defineOperation({
   description:
     'The fleet landing queue’s verdicts, newest first: what the ledger settled (pushed, refused, host-failed, cancelled), each with the gate time it spent, the first failing test a refusal names, the lane it ran in and the lander it ran on. Read-only.',
   input: Schema.Struct({
+    ...onQueue,
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({ description: `How many verdicts to answer. Default ${ReadDefaults.limit}.` }),
     ),
@@ -758,7 +796,7 @@ export const landingEntry = defineOperation({
   kind: 'query',
   description:
     'One landing by its ledger number (the number `landq.sh enqueue` prints, written `land:1702` in messages): its fleet bookmark, who queued it, its state now and, once settled, its verdict with gate time, commit and first failing test. Null when the ledger holds no such number. Read-only.',
-  input: Schema.Struct({ n: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The ledger number.' }) }),
+  input: Schema.Struct({ ...onQueue, n: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The ledger number.' }) }),
   output: Schema.NullOr(LandingEntry),
   error: LandingError,
 })
@@ -784,6 +822,10 @@ const LandingEnqueueInput = Schema.Struct({
   bookmark: Schema.optionalKey(FleetBookmark).annotate({
     description: 'The fleet branch to queue a revision as, e.g. `l-r115-landq`. Required for a revision source, refused for a thread source.',
   }),
+  queue: onQueue.queue.annotate({
+    description:
+      'The landing queue of another repository a revision lands through, by its name in `integration-queue.queues`. Default: the fleet’s own. Refused for a thread source, whose repository names its queue.',
+  }),
 }).check(
   Schema.makeFilter(input => {
     const threadFields = input.thread !== undefined || input.description !== undefined || input.expectedSourceCommit !== undefined
@@ -803,6 +845,7 @@ const LandingEnqueueInput = Schema.Struct({
     if (kind === 'thread') {
       if (input.thread === undefined) return 'a thread source needs thread'
       if (revisionFields) return 'a thread source takes no id or bookmark'
+      if (input.queue !== undefined) return 'a thread source takes no queue: the origin of its workspace names it'
       return true
     }
     if (input.id === undefined) return 'a revision source needs id'
@@ -822,6 +865,7 @@ const LandingThreadRequest = Schema.Struct({
 })
 
 const LandingRevisionRequest = Schema.Struct({
+  ...onQueue,
   source: Schema.Literal('revision'),
   id: RevisionId12,
   bookmark: FleetBookmark,
@@ -868,6 +912,7 @@ export const landingReorder = defineOperation({
   description:
     'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. A line the ledger alone holds (what `landing.enqueue` queues) moves by a `moved order=` ledger event the consumer takes it by; a running line cannot move. Runs only when the user asked.',
   input: Schema.Struct({
+    ...onQueue,
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to move, by its bookmark.' }),
     before: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -892,6 +937,7 @@ export const landingDrop = defineOperation({
   description:
     'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: its gate finishes, no later gate takes it, and a green gate lands it only when `withdraw` is `replaced`. Runs only when the user asked.',
   input: Schema.Struct({
+    ...onQueue,
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to drop, by its bookmark.' }),
     withdraw: Schema.optionalKey(
       Schema.Literals(withdrawWords).annotate({
@@ -910,6 +956,7 @@ export const landingRequeue = defineOperation({
   description:
     'Queues a fleet line again by its bookmark, as `landq.sh enqueue` does: a new queued event in the ledger, owned by whoever queued the line last, so the consumer gates the branch’s current tip at the back of the line. A line already queued or running keeps its entry. Answers the queue as it now reads. Runs only when the user asked.',
   input: Schema.Struct({
+    ...onQueue,
     bookmark: FleetBookmark.annotate({ description: 'The fleet branch to queue again, e.g. `l-r115-landq`.' }),
   }),
   output: Schema.Array(LandingQueueEntry),
@@ -921,9 +968,9 @@ export const landingFleetSetup = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The fleet landing queue paths the setup form starts from: the `land-queue.txt` and `ledger.tsv` a detected landq.conf names (or the known defaults that exist beside the detected fleet folder), empty for either path nothing named. Read-only.',
+    'The fleet landing queue paths the setup form starts from: the `land-queue.txt` and `ledger.tsv` a detected landq.conf names (or the known defaults that exist beside the detected fleet folder), empty for either path nothing named; and the names of the other repositories’ queues (`integration-queue.queues`). Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ queue: Schema.String, ledger: Schema.String }),
+  output: Schema.Struct({ queue: Schema.String, ledger: Schema.String, queues: Schema.Array(Schema.String) }),
 })
 
 const LandingLogFile = Schema.Struct({
@@ -949,6 +996,7 @@ export const landingLog = defineOperation({
   description:
     'The refusal note and gate log a refused fleet line left on this host: the `refused/<bookmark>.txt` note beside the configured ledger, the `gate-logs/<ts>-<bookmark>` directory the note names, and the last 4 000 characters of the `.log` files it holds, the failed gate’s own log first. Read-only.',
   input: Schema.Struct({
+    ...onQueue,
     bookmark: FleetBookmark.annotate({ description: 'The fleet bookmark the refusal note and gate log are named for, e.g. `intake/pr-36`.' }),
     gate: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]*$/u)).annotate({
@@ -965,7 +1013,7 @@ export const landingRefused = defineOperation({
   kind: 'query',
   description:
     'The fleet lines that are stuck refused: each bookmark with a refusal note in `refused/<bookmark>.txt` beside the configured queue, sorted, with the note’s path. Enqueuing the bookmark again, or its push, clears the note; `landing.log` reads one note and its gate log. Read-only.',
-  input: Schema.Struct({}),
+  input: Schema.Struct(onQueue),
   output: Schema.Array(Schema.Struct({ bookmark: Schema.String, note: Schema.String })),
   error: LandingError,
 })
@@ -975,7 +1023,7 @@ export const landingUnlock = defineOperation({
   kind: 'mutation',
   description:
     'Removes the fleet consumer lock (`consumer.lock`) when its owner is gone, unreachable or silent past the stale limit, so the next consumer can take the lease; a live owner’s lock is left alone and named. Runs only when the user asked.',
-  input: Schema.Struct({}),
+  input: Schema.Struct(onQueue),
   output: Schema.Union([Schema.TaggedStruct('Unlocked', {}), Schema.TaggedStruct('Alive', { owner: Schema.String })]),
   error: LandingError,
 })
@@ -985,7 +1033,7 @@ export const landingLanders = defineOperation({
   kind: 'query',
   description:
     'The configured fleet landers from `landq.conf`, in candidate order, each with its host transport and what the ledger says it is doing now: `idle`, or `running` with the seq, bookmark and lane it holds. Read-only.',
-  input: Schema.Struct({}),
+  input: Schema.Struct(onQueue),
   output: Schema.Array(LandingLander),
   error: LandingError,
 })
@@ -996,6 +1044,7 @@ export const landingStats = defineOperation({
   description:
     'Verdict counts over the newest settled verdicts of the fleet ledger (default 120): pushed, refused, host-failed and cancelled, plus the median gate time when the detail names one. Read-only.',
   input: Schema.Struct({
+    ...onQueue,
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({
         description: `How many newest verdicts to count. Default ${ReadDefaults.statsLimit}.`,
@@ -1011,7 +1060,7 @@ export const landingMain = defineOperation({
   kind: 'query',
   description:
     'Whether main is red: the newest landed commit, `red` with its failing tests and static findings, `green` when every check ran on it, or `unknown` while no whole check has. Reads the queue host’s own records; runs nothing. Read-only.',
-  input: Schema.Struct({}),
+  input: Schema.Struct(onQueue),
   output: LandingMain,
   error: LandingError,
 })
@@ -1022,6 +1071,7 @@ export const landingWait = defineOperation({
   description:
     'One fleet line’s settled verdict, by ledger number or bookmark, without blocking: the verdict row when it settled, else `pending` (with `known: false` when the ledger holds no such line), and the `landq.sh wait` exit code as `exitCode`: 0 pushed, 1 refused, 2 anything else. Read-only.',
   input: Schema.Struct({
+    ...onQueue,
     seq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The ledger number `landq.sh enqueue` printed.' })),
     bookmark: Schema.optionalKey(FleetBookmark.annotate({ description: 'The fleet bookmark of the line.' })),
   }).check(Schema.makeFilter(input => (input.seq === undefined) !== (input.bookmark === undefined) || 'name either seq or bookmark')),

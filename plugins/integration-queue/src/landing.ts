@@ -13,6 +13,7 @@ import {
   type LandingLander,
   type LandingMain,
   LandingNotFound,
+  type LandingRepository,
   type LandingStats,
   type LandingWait,
   landingDrop,
@@ -47,7 +48,7 @@ import { ConsumerLockStatus, output, unpushedBranches } from './landing-host-ste
 import { type SharedLedger, SharedMarkers } from './landing-ledger-shared.ts'
 import { type HostLedger, LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
-import { detectFleetSetup, findConf } from './landing-setup.ts'
+import { detectFleetSetup, findConf, findConfBeside } from './landing-setup.ts'
 import { openSharedLedger, openSharedStore } from './landing-shared-queue.ts'
 import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
 import { makeHttpLandingStore } from './landing-store-http.ts'
@@ -79,6 +80,10 @@ export interface LandingDeps {
   readonly mirror?: LedgerMirror | undefined
   /** R3b-3: the lanes and the local lease book in plugin storage, built only with `fleet.state: storage`. */
   readonly queueState?: QueueState | undefined
+  /** This queue's name in `integration-queue.queues`; absent for the fleet's own. */
+  readonly name?: string | undefined
+  /** The queues of other repositories by name, one object per queue for the plugin's life (`refusalReadings` keys on it). */
+  readonly queues?: ReadonlyMap<string, LandingDeps> | undefined
 }
 
 type Line = { readonly id: string; readonly bookmark: string }
@@ -89,6 +94,42 @@ const retries = 10
 
 const setFleetCommand = `notre config set integration-queue.fleet '{"queue":"/path/to/land-queue.txt","ledger":"/path/to/ledger.tsv"}'`
 const unsetHint = `Set both paths in the Fleet landing queue panel, or run \`${setFleetCommand}\`.`
+
+const setQueuesCommand = (name: string) =>
+  `notre config set integration-queue.queues '{"${name}":{"ledger":"/path/to/landq/ledger.tsv","repo":"/path/to/checkout"}}'`
+
+/**
+ * The queues of other repositories (`integration-queue.queues`), each on its own files: its ledger stays a file, its lines
+ * live in that ledger alone, and its `landq.conf` is the one kept beside it.
+ */
+export const namedQueues = (
+  services: Pick<LandingDeps, 'fs' | 'path' | 'spawner'>,
+  repositories: Readonly<Record<string, LandingRepository>> | undefined,
+): ReadonlyMap<string, LandingDeps> =>
+  new Map(
+    Object.entries(repositories ?? {}).map(([name, repository]): readonly [string, LandingDeps] => [
+      name,
+      { ...services, name, fleet: { ...repository, queue: services.path.join(services.path.dirname(repository.ledger), 'land-queue.txt') } },
+    ]),
+  )
+
+/** The queue an input names, or the fleet's own when it names none. */
+export const queueNamed = (deps: LandingDeps, name: string | undefined): Effect.Effect<LandingDeps, LandingQueueUnavailable> => {
+  if (name === undefined) return Effect.succeed(deps)
+  const found = deps.queues?.get(name)
+  if (found !== undefined) return Effect.succeed(found)
+  const known = [...(deps.queues?.keys() ?? [])]
+
+  return Effect.fail(
+    new LandingQueueUnavailable({
+      message: `no landing queue is named ${name}`,
+      hint:
+        known.length === 0
+          ? `Leave the queue out for the fleet’s own, or add this one: \`${setQueuesCommand(name)}\`.`
+          : `Known: ${known.join(', ')}. Leave the queue out for the fleet’s own, or add ${name} beside them in \`integration-queue.queues\`.`,
+    }),
+  )
+}
 
 const unset = () => new LandingQueueUnavailable({ message: 'the fleet landing queue is not configured', hint: unsetHint })
 
@@ -102,15 +143,21 @@ const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
       () =>
         new LandingQueueUnavailable({
           message: `the queue’s ${what} could not be read at ${file}`,
-          hint: `Check that this host can read ${file}, or set both fleet paths together: \`${setFleetCommand}\`.`,
+          hint:
+            deps.name === undefined
+              ? `Check that this host can read ${file}, or set both fleet paths together: \`${setFleetCommand}\`.`
+              : `The file appears with the first line queued (\`landq.sh enqueue <branch>\`, or land a thread of that repository). If it lives elsewhere, correct \`ledger\` under \`integration-queue.queues.${deps.name}\`.`,
         }),
     ),
   )
 
+/** `land-queue.txt` as text. Only the fleet's own queue has one: another repository's lines are all in its ledger. */
+const queueText = (deps: LandingDeps, fleet: LandingFleet) => (deps.name === undefined ? readFile(deps, fleet.queue, 'queue') : Effect.succeed(''))
+
 /** The queue as it now stands: what every read and every write answers, so a caller sees the file it just changed. */
 const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
-  const [queue, ledger] = yield* Effect.all([readFile(deps, fleet.queue, 'queue'), readFile(deps, fleet.ledger, 'ledger')], { concurrency: 2 })
+  const [queue, ledger] = yield* Effect.all([queueText(deps, fleet), readFile(deps, fleet.ledger, 'ledger')], { concurrency: 2 })
   const events = LandingQueueFiles.parseLedger(ledger)
   const version = yield* deps.fs.stat(fleet.ledger).pipe(
     Effect.map(versionOf),
@@ -175,11 +222,14 @@ const ioFailure = (file: string) => (error: { readonly message: string }) =>
     hint: 'Check that this host can write the queue’s folder, then retry; nothing was changed.',
   })
 
-const missing = (want: string) =>
+const missing = (want: string, queue?: string) =>
   new LandingNotFound({
     bookmark: want,
-    message: `${want} is not in the fleet landing queue`,
-    hint: 'Run `notre landing queue` to see the lines it holds; enqueue a thread with `notre landing enqueue --thread <thread>`, or a revision with `notre landing enqueue <id12> <bookmark>`.',
+    message: queue === undefined ? `${want} is not in the fleet landing queue` : `${want} is not in the landing queue ${queue}`,
+    hint:
+      queue === undefined
+        ? 'Run `notre landing queue` to see the lines it holds; enqueue a thread with `notre landing enqueue --thread <thread>`, or a revision with `notre landing enqueue <id12> <bookmark>`.'
+        : `Run \`notre landing queue --queue ${queue}\` to see the lines it holds.`,
   })
 
 const requireBookmark =
@@ -283,7 +333,17 @@ export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function*
         hint: `Push first, then enqueue again: \`jj git push -b ${input.bookmark}\`.`,
       }),
     )
-  yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
+  // The preflight stamp is this repository's own check; another one is gated by the checks its lander names.
+  if (deps.name === undefined)
+    yield* preflightIntake({
+      fs: deps.fs,
+      path: deps.path,
+      spawner: deps.spawner,
+      repo: fleet.repo,
+      queue: fleet.queue,
+      id: input.id,
+      bookmark: input.bookmark,
+    })
   const ledger = yield* ledgerOf(deps)
   const thread = (yield* CurrentInvocation).scope.thread
   const work = yield* workOf(deps, { repo: fleet.repo, directory: deps.path.dirname(fleet.ledger), id: input.id, bookmark: input.bookmark, thread })
@@ -408,7 +468,7 @@ const heldLine = (row: LedgerRow) => {
  */
 const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDeps, input: { readonly bookmark: string; readonly before?: string | undefined }) {
   const fleet = yield* fleetOf(deps)
-  const filed = LandingQueueFiles.parseQueue(yield* readFile(deps, fleet.queue, 'queue'))
+  const filed = LandingQueueFiles.parseQueue(yield* queueText(deps, fleet))
   if (filed.some(line => line.bookmark === input.bookmark))
     return yield* editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) })
   const ledger = yield* ledgerOf(deps)
@@ -420,7 +480,7 @@ const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDep
   if (moving === undefined || moving.detail.startsWith('excused:')) {
     const now = LedgerFormat.latest(rows).findLast(row => row.branch === input.bookmark)
     if (now !== undefined && (now.state === 'held' || now.detail.startsWith('excused:'))) return yield* Effect.fail(heldLine(now))
-    if (now === undefined || now.state !== 'running') return yield* Effect.fail(missing(input.bookmark))
+    if (now === undefined || now.state !== 'running') return yield* Effect.fail(missing(input.bookmark, deps.name))
     return yield* Effect.fail(
       new LandingNotFound({
         bookmark: input.bookmark,
@@ -431,7 +491,7 @@ const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDep
   }
   const rest = waiting.filter(row => row.seq !== moving.seq)
   const at = input.before === undefined ? 0 : rest.findIndex(row => row.branch === input.before)
-  if (at < 0) return yield* Effect.fail(missing(input.before ?? ''))
+  if (at < 0) return yield* Effect.fail(missing(input.before ?? '', deps.name))
   const after = rest[at]
   const prior = rest[at - 1]
   const next = after === undefined ? placeOf(moving) : prior === undefined ? placeOf(after) - 1 : (placeOf(prior) + placeOf(after)) / 2
@@ -468,7 +528,7 @@ const cancelledAlready = (bookmark: string, detail: string) =>
  */
 const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { bookmark, withdraw }: typeof landingDrop.input.Type) {
   const fleet = yield* fleetOf(deps)
-  const filed = LandingQueueFiles.parseQueue(yield* readFile(deps, fleet.queue, 'queue')).some(line => line.bookmark === bookmark)
+  const filed = LandingQueueFiles.parseQueue(yield* queueText(deps, fleet)).some(line => line.bookmark === bookmark)
   const ledger = yield* ledgerOf(deps)
   const cancel = ledger.cancel(bookmark, yield* byNow, withdraw).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
   const standing = (yield* ledger.latest.pipe(Effect.mapError(ledgerFailure(fleet.ledger)))).toReversed().find(row => row.branch === bookmark)
@@ -489,7 +549,7 @@ const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { b
   }
   if (standing?.state === 'cancelled') return yield* Effect.fail(cancelledAlready(bookmark, standing.detail))
   const cancelled = yield* cancel
-  if (cancelled._tag === 'NotQueued') return yield* Effect.fail(missing(bookmark))
+  if (cancelled._tag === 'NotQueued') return yield* Effect.fail(missing(bookmark, deps.name))
 
   return yield* entriesNow(deps)
 })
@@ -710,14 +770,49 @@ const historyAnswer = Effect.fn(function* (options: {
 
 const statsLimitDefault = 120
 
-/** The branch this queue lands on, as its landq.conf names it; `main` where this host has no landq.conf to read. */
-const baseOf = (deps: LandingDeps) =>
-  queueConfigOf(deps).pipe(
-    Effect.map(found => found.config.base),
-    Effect.orElseSucceed(() => 'main'),
-  )
+/**
+ * The branch this queue lands on, as its landq.conf names it. The fleet's own is `main` where this host has no landq.conf
+ * to read; another repository's is never guessed, since its base decides what counts as landed there.
+ */
+const baseOf = (deps: LandingDeps) => {
+  const named = queueConfigOf(deps).pipe(Effect.map(found => found.config.base))
+
+  return deps.name === undefined ? named.pipe(Effect.orElseSucceed(() => 'main')) : named
+}
+
+/** The landq.conf of another repository's queue, decoded without this host's `LANDQ_*`, which describe the fleet's own. */
+const namedConfigOf = Effect.fn('named queue config')(function* (input: { readonly deps: LandingDeps; readonly name: string }) {
+  const { deps, name } = input
+  const fleet = yield* fleetOf(deps)
+  const directory = deps.path.dirname(fleet.ledger)
+  const conf = yield* findConfBeside({ fs: deps.fs, path: deps.path, directory })
+  const setup = 'write it with `node tooling/land-queue/setup-lander.ts --queue` (tooling/land-queue/README.md, "Land another repository")'
+  if (conf === undefined)
+    return yield* new LandingQueueUnavailable({
+      message: `the landing queue ${name} has no landq.conf in ${directory} or the folder above it`,
+      hint: `Give the queue its own: ${setup}, or correct \`ledger\` under \`integration-queue.queues.${name}\`.`,
+    })
+  const text = yield* deps.fs
+    .readFileString(conf)
+    .pipe(
+      Effect.mapError(
+        () => new LandingQueueUnavailable({ message: `the landing queue ${name}’s ${conf} could not be read`, hint: 'Check that this host can read it.' }),
+      ),
+    )
+  const decoded = QueueConfigRules.decode(conf, text, () => Option.none())
+  if (QueueConfigRules.problem(decoded)) return yield* new LandingQueueUnavailable({ message: decoded.message, hint: `Correct ${conf}, or ${setup}.` })
+  // Its consumer drains the ledger the conf names: a line queued in another file would wait forever.
+  if (deps.path.resolve(decoded.directory) !== deps.path.resolve(directory))
+    return yield* new LandingQueueUnavailable({
+      message: `${conf} keeps its ledger in ${decoded.directory}, and the landing queue ${name} names ${fleet.ledger}`,
+      hint: `Set \`ledger\` under \`integration-queue.queues.${name}\` to ${deps.path.join(decoded.directory, 'ledger.tsv')}.`,
+    })
+
+  return { fleet, config: decoded }
+})
 
 export const queueConfigOf = Effect.fn('fleet queue config')(function* (deps: LandingDeps) {
+  if (deps.name !== undefined) return yield* namedConfigOf({ deps, name: deps.name })
   const fleet = yield* fleetOf(deps)
   const env = yield* setupEnv
   const conf = yield* findConf({
@@ -931,25 +1026,36 @@ const unlockNow = Effect.fn('fleet consumer unlock')(function* (deps: LandingDep
   return yield* provide(status.unlock())
 })
 
+/**
+ * The `landing.*` operations. Each answers for the queue its input names, the fleet's own when it names none; the leases
+ * are the shared store's, which the fleet's own queue configures.
+ */
 export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => {
-  const readHistory = makeHistoryReader(deps)
+  const readers = new Map([deps, ...(deps.queues?.values() ?? [])].map(queue => [queue, makeHistoryReader(queue)]))
+  const on = <A, E, R>(input: { readonly queue?: string | undefined }, use: (queue: LandingDeps) => Effect.Effect<A, E, R>) =>
+    Effect.flatMap(queueNamed(deps, input.queue), use)
 
   return [
-    contribute(landingQueue).impl({ name: 'fleet-files', run: () => entriesNow(deps) }),
-    contribute(landingHistory).impl({ name: 'fleet-ledger', run: input => readHistory(input) }),
+    contribute(landingQueue).impl({ name: 'fleet-files', run: input => on(input, entriesNow) }),
+    contribute(landingHistory).impl({
+      name: 'fleet-ledger',
+      run: input => on(input, queue => (readers.get(queue) ?? makeHistoryReader(queue))(input)),
+    }),
     contribute(landingEntry).impl({
       name: 'fleet-ledger',
       run: input =>
-        Effect.gen(function* () {
-          const fleet = yield* fleetOf(deps)
-          const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+        on(input, queue =>
+          Effect.gen(function* () {
+            const fleet = yield* fleetOf(queue)
+            const ledger = yield* readFile(queue, fleet.ledger, 'ledger')
 
-          return LandingQueueFiles.entryOf({ ledger, n: input.n })
-        }),
+            return LandingQueueFiles.entryOf({ ledger, n: input.n })
+          }),
+        ),
     }),
-    contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
-    contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input) }),
-    contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
+    contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => on(input, queue => reorderLine(queue, input)) }),
+    contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => on(input, queue => dropLine(queue, input)) }),
+    contribute(landingRequeue).impl({ name: 'ledger', run: input => on(input, queue => requeueLine(queue, input.bookmark)) }),
     contribute(landingClaim).impl({ name: 'leases', run: input => onStore(deps, store => store.claim(input)) }),
     contribute(landingRenew).impl({ name: 'leases', run: input => onStore(deps, store => store.renew(input)) }),
     contribute(landingPushTurn).impl({ name: 'leases', run: input => onStore(deps, store => store.pushTurn(input)) }),
@@ -957,22 +1063,27 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     contribute(landingFleetSetup).impl({
       name: 'detect',
       run: () =>
-        setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env.get(name) }))),
+        setupEnv.pipe(
+          Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env.get(name) })),
+          Effect.map(found => ({ ...found, queues: [...(deps.queues?.keys() ?? [])] })),
+        ),
     }),
     contribute(landingLog).impl({
       name: 'fleet-log',
       run: input =>
-        Effect.gen(function* () {
-          const fleet = yield* fleetOf(deps)
+        on(input, queue =>
+          Effect.gen(function* () {
+            const fleet = yield* fleetOf(queue)
 
-          return yield* readFleetLog({ fs: deps.fs, path: deps.path, fleet, bookmark: input.bookmark, gate: input.gate })
-        }),
+            return yield* readFleetLog({ fs: queue.fs, path: queue.path, fleet, bookmark: input.bookmark, gate: input.gate })
+          }),
+        ),
     }),
-    contribute(landingLanders).impl({ name: 'fleet-config', run: () => landersNow(deps) }),
-    contribute(landingStats).impl({ name: 'fleet-ledger', run: input => statsNow(deps, input) }),
-    contribute(landingMain).impl({ name: 'base-status', run: () => mainNow(deps) }),
-    contribute(landingWait).impl({ name: 'fleet-ledger', run: input => waitNow(deps, input) }),
-    contribute(landingRefused).impl({ name: 'fleet-notes', run: () => refusedNow(deps) }),
-    contribute(landingUnlock).impl({ name: 'fleet-lock', run: () => unlockNow(deps) }),
+    contribute(landingLanders).impl({ name: 'fleet-config', run: input => on(input, landersNow) }),
+    contribute(landingStats).impl({ name: 'fleet-ledger', run: input => on(input, queue => statsNow(queue, input)) }),
+    contribute(landingMain).impl({ name: 'base-status', run: input => on(input, mainNow) }),
+    contribute(landingWait).impl({ name: 'fleet-ledger', run: input => on(input, queue => waitNow(queue, input)) }),
+    contribute(landingRefused).impl({ name: 'fleet-notes', run: input => on(input, refusedNow) }),
+    contribute(landingUnlock).impl({ name: 'fleet-lock', run: input => on(input, unlockNow) }),
   ]
 }

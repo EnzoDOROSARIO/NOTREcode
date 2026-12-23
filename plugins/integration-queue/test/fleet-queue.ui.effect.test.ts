@@ -4,7 +4,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { panelIcons } from '@notrecode/web-plugin/panel'
-import { Effect } from 'effect'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { Effect, Schema } from 'effect'
 import type { IntegrationEntry, LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
 import {
   AskDropFleetLine,
@@ -121,6 +122,25 @@ const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArra
   })
 
 const row = (bookmark: string) => Locator.attr('data-fleet-row', bookmark)
+
+const panel = Locator.attr('data-panel-page')
+
+const PickerNode = Schema.Struct({
+  _tag: Schema.Literal('Child'),
+  key: Schema.Literal('repository'),
+  props: Schema.Struct({ value: Schema.String, options: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String })) }),
+})
+
+/** What the select of the queue shown was handed: a scene keeps a child as a stub, so no element of it can be looked for. */
+const pickerProps = (node: Locator.Node): (typeof PickerNode.Type)['props'] | undefined => {
+  const select = Schema.decodeUnknownOption(PickerNode)(node)
+  if (select._tag === 'Some') return select.value.props
+  for (const child of node.children ?? []) {
+    const found = pickerProps(child)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
 
 /** Every row in the order the panel draws it. */
 const order = (s: {
@@ -346,6 +366,50 @@ describe('Fleet landing queue panel', () => {
         .expect(Locator.attr('data-fleet-check', 'l-r124-delta'))
         .toHaveAttribute('aria-expanded', 'true')
       first.expect(Locator.attr('data-fleet-check', 'l-r124-delta')).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  it.effect('scene: another repository’s queue is picked beside the title, its writes stay on it, and a second panel keeps the fleet', () =>
+    Effect.gen(function* () {
+      const loaded = (of: string, history: ReadonlyArray<LandingHistoryRow>) =>
+        LandingFleetMessage.Loaded({ entries: [], history: [...history], threads: null, now, names: ['my-app'], of })
+      const alone = yield* opened([], [historyRefused])
+      assert.isUndefined(pickerProps(alone.get(panel)))
+
+      const first = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
+      const second = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
+      first.resolve(LoadLandingFleet, loaded('', [pushed]))
+      second.resolve(LoadLandingFleet, loaded('', [pushed]))
+      assert.deepStrictEqual(pickerProps(first.get(panel)), {
+        value: '',
+        options: [
+          { value: '', label: 'Fleet' },
+          { value: 'my-app', label: 'my-app' },
+        ],
+      })
+      first
+        .childEmit(SelectField, 'repository', SelectFieldEvents.Changed({ value: 'my-app' }))
+        .expectExact(LoadLandingFleet.make({ threads: false, queue: 'my-app' }))
+        .expect(row('l-r124-zeta'))
+        .toBeAbsent()
+      first
+        .resolve(LoadLandingFleet, loaded('my-app', [historyRefused]))
+        .expect(row('l-r124-delta'))
+        .toExist()
+      first.expect(Locator.attr('data-panel-title')).toHaveText('my-app queue')
+      // Planted fault: a write that forgets the queue requeues a line of the same name in the fleet's.
+      first.click(Locator.attr('data-fleet-action', 'requeue')).expectExact(RequeueFleetLine.make({ bookmark: 'l-r124-delta', queue: 'my-app' }))
+      first
+        .resolve(RequeueFleetLine, LandingFleetMessage.Acted({ notice: 'Queued again.' }))
+        .expectExact(LoadLandingFleet.make({ threads: false, queue: 'my-app' }))
+      // An answer about the queue shown before is not drawn under this one's name.
+      first
+        .resolve(LoadLandingFleet, loaded('', [pushed]))
+        .expect(row('l-r124-zeta'))
+        .toBeAbsent()
+
+      second.expect(row('l-r124-zeta')).toExist()
+      second.expect(Locator.attr('data-panel-title')).toHaveText('Fleet queue')
     }),
   )
 
