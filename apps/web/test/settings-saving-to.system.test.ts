@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -20,7 +22,7 @@ describe('Settings > General > Saving to', () => {
       'names the active profile as the target and the layer each value comes from',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]')
+          const { paths, open, pageErrors, home } = yield* openLiveSession('[]')
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -57,14 +59,15 @@ describe('Settings > General > Saving to', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.provide(NodeServices.layer)),
-      120_000,
+      liveTimeout,
     )
 
     it.effect(
       'with no profile of your own, New profile makes one from the built-in and Saving to names it',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          // Making a profile is the owner's alone (`profiles.create`, `ownerOnly`): the page speaks as the owner, as under `notre serve`.
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_OWNER: '1' } })
           for (const [index, viewport] of viewports.entries()) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `saving-to-${viewport.name}-${name}.png`)
@@ -85,7 +88,7 @@ describe('Settings > General > Saving to', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }),
-      120_000,
+      liveTimeout,
     )
   })
 })

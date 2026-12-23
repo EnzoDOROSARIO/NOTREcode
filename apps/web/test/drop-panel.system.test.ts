@@ -1,18 +1,21 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, paletteRow, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { paletteRow, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
- * The Drops panel on the real dev app, at 1280 and 390 px: two people, one installation. The owner sends a text drop
- * through the app's own door (`drop.send`, authorized by a thread the guest may read); the guest's browser then opens
+ * The Drops panel on the real app, at 1280 and 390 px: two people, one installation. The owner sends a text drop
+ * through the app's own door (`drop.send`, authorized by a thread the guest may read); the guest's page then opens
  * the panel from the palette, sees the row in its inbox, opens it and reads the text — and declines it, which clears the
  * payload and leaves the row as the record. The owner's own panel lists the same drop in Sent, where the only action is
  * Revoke.
  *
  * ⌘K opens the panel: a plugin-contributed kind is opened through the generic panel opener, and its island code is
  * fetched only then (nothing of it is in the page's entry chunk).
+ *
+ * The 44 px targets of a phone's row are in `card-boxes.system.test.ts`.
  *
  * Screenshots under `apps/web/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -25,47 +28,30 @@ const viewports: ReadonlyArray<Viewport> = [
 /** The second browser participant this session serves a token for: the guest who receives the drop. */
 const guest = 'guest'
 
-/** The app's own door, as the page's connection calls it: the fixtures are written through operations, never input. */
-const door = (page: Page) =>
-  Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
-
-    assert.isNotNull(server, 'the page carries its transport URL')
-    assert.isNotNull(token, 'the page carries its token')
-    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
-  })
-
-type DoorCall = (operation: string, input: Schema.Json) => ReturnType<typeof invokeOperation>
+type Invoke = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 
 const Created = Schema.Struct({ id: Schema.String })
 const Sent = Schema.Struct({ drop: Schema.Struct({ id: Schema.String }) })
 
-const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
-
 /** A thread the guest may read: the thread is what authorizes the send, so a drop to them is a real participant drop. */
-const threadForGuest = (call: DoorCall) =>
+const threadForGuest = (invoke: Invoke) =>
   Effect.gen(function* () {
-    const thread = (yield* decode(Created, yield* call('threads.create', { title: 'Drop proof' }))).id
-    yield* call('threads.share', { thread, with: guest, rights: ['read', 'queue'] })
+    const { id: thread } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Drop proof' }))
+    yield* invoke('threads.share', { thread, with: guest, rights: ['read', 'queue'] })
 
     return thread
   })
 
 /** One text drop from the owner to the guest, through `drop.send`: the payload never travels in a URL or a page. */
-const sendText = (call: DoorCall, options: { readonly thread: string; readonly text: string }) =>
-  Effect.gen(function* () {
-    const sent = yield* decode(
-      Sent,
-      yield* call('drop.send', {
-        target: { kind: 'participant', thread: options.thread, participant: guest },
-        payload: { kind: 'text', text: options.text },
-        note: 'for the panel proof',
-      }),
-    )
-
-    return sent.drop.id
-  })
+const sendText = (invoke: Invoke, options: { readonly thread: string; readonly text: string }) =>
+  Effect.map(
+    invoke('drop.send', {
+      target: { kind: 'participant', thread: options.thread, participant: guest },
+      payload: { kind: 'text', text: options.text },
+      note: 'for the panel proof',
+    }),
+    sent => Schema.decodeUnknownSync(Sent)(sent).drop.id,
+  )
 
 /** The panel, from the palette: a plugin-contributed kind is opened through the generic panel opener. */
 const openDrops = (page: Page) =>
@@ -76,15 +62,6 @@ const openDrops = (page: Page) =>
 
 const inDrop = (id: string) => `#drop-list [data-drop="${id}"]`
 
-/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
-const seeTouchTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
-    assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
-  })
-
 const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
 describe('Drops panel', () => {
@@ -93,7 +70,7 @@ describe('Drops panel', () => {
       'a drop the owner sends arrives in the guest inbox, opens as its text, and declines from the phone panel',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', {
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession('[]', {
             devArgs: ['--token', 'web-test-owner'],
             // `drop` is off by default and requires `members`; the guest's own server token makes the second browser them.
             env: {
@@ -103,22 +80,14 @@ describe('Drops panel', () => {
             },
           })
 
-          const thread = yield* Effect.gen(function* () {
-            const first = yield* open(viewports[0]!)
-            const call = yield* door(first)
-            const created = yield* threadForGuest(call)
-            yield* Effect.promise(() => first.close())
-
-            return created
-          })
+          const thread = yield* threadForGuest(invoke)
 
           for (const viewport of viewports) {
             const text = `the ${viewport.name} staging token is hunter2`
 
             // The owner sends it and then reads its own Sent box: one drop, two panels, two people.
             const owner = yield* open(viewport)
-            const call = yield* door(owner)
-            const id = yield* sendText(call, { thread, text })
+            const id = yield* sendText(invoke, { thread, text })
             yield* openDrops(owner)
             yield* clickOn(owner, '#drop-panel [data-drop-box="outbox"]')
             yield* seeVisible(owner, inDrop(id))
@@ -135,12 +104,6 @@ describe('Drops panel', () => {
             yield* seeVisible(guestPage, `${inDrop(id)} [data-drop-action="open"]`)
             yield* paths.shoot(guestPage, `${viewport.name}-drop-01-inbox.png`)
 
-            // A phone taps instead of clicking, so both row controls have to be 44 px targets there.
-            if (viewport.touch === true) {
-              yield* seeTouchTarget(guestPage, `${inDrop(id)} [data-drop-action="open"]`)
-              yield* seeTouchTarget(guestPage, `${inDrop(id)} [data-drop-action="decline"]`)
-            }
-
             yield* clickOn(guestPage, `${inDrop(id)} [data-drop-action="open"]`)
             // The opened drop is its own detail below the list, and a text draws as it arrived.
             yield* seeVisible(guestPage, `[data-drop-detail="${id}"] [data-drop-text]`)
@@ -150,19 +113,13 @@ describe('Drops panel', () => {
 
             // Decline clears the payload and says the row stays: the record outlives the item.
             yield* clickOn(guestPage, `${inDrop(id)} [data-drop-action="decline"]`)
-            yield* seeVisible(guestPage, '#drop-notice')
-            const notice = yield* Effect.promise(() => guestPage.locator('#drop-notice').innerText())
-            assert.include(notice, 'Declined: the payload is gone, the row stays as a record.')
+            yield* seeText(guestPage, '#drop-notice', 'Declined: the payload is gone, the row stays as a record.')
             yield* seeVisible(guestPage, `${inDrop(id)} [data-drop-status="declined"]`)
-
-            yield* Effect.promise(() => Promise.all([owner.close(), guestPage.close()]))
           }
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of a send and its two panels: the first
-      // palette open waits for Vite to transform the island chunk, which a cold cache makes slow.
-      240_000,
+      liveTimeout,
     )
   })
 })

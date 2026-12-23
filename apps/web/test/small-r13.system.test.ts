@@ -1,30 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import {
-  fill,
-  openSession,
-  openSettings,
-  pairedTools,
-  platform,
-  press,
-  seeText,
-  seeVisible,
-  settingsTab,
-  type Viewport,
-  webmcpBrowser,
-} from '@notrecode/web-testing'
+import { DevSession, fill, openSettings, press, seeText, seeVisible, SessionLayer, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 /**
- * Owner round 13, the lead's four small answers (R13-K): `web.fontSize` sizes the conversation only, with a live preview
- * in Settings › General (DSH's Font size row, a number with its px unit); a thread pane under 22rem folds the composer's
- * folder chip into ⋯ and draws the model chip's short name; the WebMCP bar's copy control is an icon whose tip says
- * Copied. Screenshots: `apps/web/artifacts/small-r13/` (`NOTRECODE_SCREENSHOTS=1`).
+ * Owner round 13, the small answers a browser has to draw (R13-K): `web.fontSize` sizes the conversation only, with a live preview
+ * in Settings › General (DSH's Font size row, a number with its px unit); a new thread keeps its folder chip in the start
+ * bar and its model chip always reads a name (cut on a phone, the short one in a pane under 22rem). The WebMCP bar's
+ * copy icon is `webmcp-copy.system.test.ts`'s. Screenshots: `apps/web/artifacts/small-r13/` (`NOTRECODE_SCREENSHOTS=1`).
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-/** A pane under 22rem (352 px): the smallest phones, and a thread docked in a sidebar on a desk. */
+/** The smallest phones. */
 const tight: Viewport = { name: 'tight', width: 340, height: 740, touch: true }
 
 const fontSizeOf = (page: Page, selector: string) =>
@@ -42,13 +30,70 @@ const prepare = (paths: { readonly artifacts: string }) =>
     ? Effect.flatMap(FileSystem.FileSystem, fs => fs.makeDirectory(`${paths.artifacts}/small-r13`, { recursive: true }))
     : Effect.void
 
-describe('web: owner round 13, the four small answers', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+describe('web: owner round 13, the small answers', () => {
+  // One server and one browser for the two: the font size is saved for every page, so its case runs last.
+  it.layer(SessionLayer({ script: JSON.stringify([{ text: ['Hi, here is the answer.'] }]) }), {
+    excludeTestServices: true,
+    timeout: '90 seconds',
+  })(it => {
+    it.effect(
+      'a new thread keeps its folder chip in the start bar at every width, a phone cuts the model’s name and a pane under 22rem draws its short name',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* DevSession
+          yield* prepare(paths)
+          const wide = yield* open(desktop)
+          yield* seeVisible(wide, '[data-project-chip]', 20_000)
+          // A new thread's ⋯ with nothing in it is not drawn (owner, 2026-12-16).
+          yield* Effect.promise(() => wide.locator('[data-project-chip]').first().waitFor({ state: 'visible', timeout: 20_000 }))
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('[id$="composer-more"]').count()), 0, 'no empty ⋯')
+
+          // A pane under 22rem on a desk, as a thread docked in a side column: the short name takes over, drawn whole.
+          yield* Effect.promise(() => wide.addStyleTag({ content: '[data-part="composer-card"] { width: 340px }' }))
+          const short = wide.locator('[data-part="chip-short"]').first()
+          yield* Effect.promise(() => short.waitFor({ state: 'visible', timeout: 20_000 }))
+          assert.isFalse(yield* shown(wide, '[data-part="chip-label"]'), 'the short name replaces the long one')
+          assert.isAtLeast((yield* Effect.promise(() => short.innerText())).replace('…', '').length, 2, 'the model chip keeps a name, not one letter')
+          assert.isTrue(
+            yield* Effect.promise(() => short.evaluate(element => element.scrollWidth <= element.clientWidth)),
+            'the short name is drawn whole beside the plugins’ chips',
+          )
+
+          for (const [viewport, name] of [
+            [tight, 'tight'],
+            [phone, 'phone'],
+          ] as const) {
+            const page = yield* open(viewport)
+            yield* seeVisible(page, '[data-part="composer-bar"]', 20_000)
+            yield* Effect.promise(() => page.locator('[data-project-chip]').first().waitFor({ state: 'attached', timeout: 20_000 }))
+            const folded = !(yield* shown(page, '[data-project-chip]'))
+            assert.isFalse(folded, `${name}: the start bar keeps the folder chip in sight`)
+            // The model chip draws once the models load, after the folder chip: read it only once it is there. A phone cuts the
+            // model's own name, at any width, and never down to one letter (f9060bdbd6a).
+            const named = page.locator('[data-part="chip-label"]').first()
+            yield* Effect.promise(() => named.waitFor({ state: 'visible', timeout: 20_000 }))
+            assert.isFalse(yield* shown(page, '[data-part="chip-short"]'), `${name}: a phone draws no second, short name`)
+            const label = yield* Effect.promise(() => named.boundingBox())
+            assert.isAtLeast(label?.width ?? 0, 40, `${name}: the model chip keeps a name, not one letter`)
+            const bar = yield* Effect.promise(() => page.locator('[data-part="composer-bar"]').first().boundingBox())
+            assert.isAtMost(bar?.height ?? 0, 56, `${name}: one row, Send stays beside the model`)
+            yield* paths.shoot(page, `small-r13/composer-${name}-01-bar.png`)
+            if (viewport !== tight) continue
+            yield* Effect.promise(() => page.locator('[data-part="start-bar-row"] [data-project-chip]').click())
+            yield* seeVisible(page, '[data-project-picker="choose"]')
+            yield* paths.shoot(page, `small-r13/composer-${name}-03-folder.png`)
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: three viewports.
+      120_000,
+    )
+
     it.effect(
       'web.fontSize sizes the timeline and the composer from a live Settings preview, and nothing else',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi, here is the answer.'] }]))
+          const { paths, open, pageErrors } = yield* DevSession
           yield* prepare(paths)
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'First')
@@ -87,87 +132,7 @@ describe('web: owner round 13, the four small answers', () => {
           yield* paths.shoot(small, 'small-r13/font-size-phone-01-settings.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and one Chromium, a turn, a Settings save and a second page.
-      120_000,
-    )
-
-    it.effect(
-      'a new thread keeps its folder chip in the start bar at every width, and a pane under 22rem keeps the model chip’s icon with a short name',
-      () =>
-        Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
-          yield* prepare(paths)
-          const wide = yield* open(desktop)
-          yield* seeVisible(wide, '[data-project-chip]', 20_000)
-          // A new thread's ⋯ with nothing in it is not drawn (owner, 2026-12-16).
-          yield* Effect.promise(() => wide.locator('[data-project-chip]').first().waitFor({ state: 'visible', timeout: 20_000 }))
-          assert.strictEqual(yield* Effect.promise(() => wide.locator('[id$="composer-more"]').count()), 0, 'no empty ⋯')
-
-          for (const [viewport, name] of [
-            [tight, 'tight'],
-            [phone, 'phone'],
-          ] as const) {
-            const page = yield* open(viewport)
-            yield* seeVisible(page, '[data-part="composer-bar"]', 20_000)
-            yield* Effect.promise(() => page.locator('[data-project-chip]').first().waitFor({ state: 'attached', timeout: 20_000 }))
-            const folded = !(yield* shown(page, '[data-project-chip]'))
-            assert.isFalse(folded, `${name}: the start bar keeps the folder chip in sight`)
-            // The model chip draws once the models load, after the folder chip: read it only once it is there.
-            yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().waitFor({ state: 'attached', timeout: 20_000 }))
-            const label = yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().isVisible())
-            assert.strictEqual(label, viewport === tight, `${name}: the short name swaps in only under 22rem`)
-            if (viewport === tight) {
-              const short = yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().innerText())
-              assert.isAtLeast(short.replace('…', '').length, 2, `the model chip keeps a name, not one letter (${short})`)
-              const bar = yield* Effect.promise(() => page.locator('[data-part="composer-bar"]').first().boundingBox())
-              assert.isAtMost(bar?.height ?? 0, 56, 'one row: Send stays beside the model')
-            }
-            yield* paths.shoot(page, `small-r13/composer-${name}-01-bar.png`)
-            if (viewport !== tight) continue
-            const short = yield* Effect.promise(() =>
-              page
-                .locator('[data-part="chip-short"]')
-                .first()
-                .evaluate(element => element.scrollWidth <= element.clientWidth),
-            )
-            assert.isTrue(short, 'the short name is drawn whole beside the plugins’ chips')
-            yield* Effect.promise(() => page.locator('[data-part="start-bar-row"] [data-project-chip]').click())
-            yield* seeVisible(page, '[data-project-picker="choose"]')
-            yield* paths.shoot(page, `small-r13/composer-${name}-03-folder.png`)
-          }
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
-        }),
-      // Justified: one dev process and one Chromium, three viewports.
-      120_000,
-    )
-
-    it.effect(
-      'the WebMCP bar copies the pairing id from an icon whose tip says Copied',
-      () =>
-        Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { browserArgs: webmcpBrowser })
-          yield* prepare(paths)
-          const page = yield* open(desktop)
-          yield* pairedTools(page, desktop)
-          const copy = page.locator('[data-webmcp-pairing] button[data-tip]').first()
-          assert.strictEqual(yield* Effect.promise(() => copy.innerText()), '', 'icon-only: no words on the bar')
-          assert.strictEqual(yield* Effect.promise(() => copy.getAttribute('aria-label')), 'Copy pairing id')
-          yield* Effect.promise(() => copy.hover())
-          yield* seeText(page, '[data-shell-tip]', 'Copy pairing id')
-          yield* Effect.promise(() => copy.click())
-          yield* seeText(page, '[data-shell-tip]', 'Copied')
-          assert.strictEqual(yield* Effect.promise(() => copy.getAttribute('aria-label')), 'Copied')
-          yield* paths.shoot(page, 'small-r13/webmcp-desktop-01-copied.png')
-
-          const small = yield* open(phone)
-          yield* pairedTools(small, phone)
-          const tap = small.locator('[data-webmcp-pairing] button[data-tip]').first()
-          yield* Effect.promise(() => tap.tap())
-          yield* seeText(small, '[data-shell-tip]', 'Copied')
-          yield* paths.shoot(small, 'small-r13/webmcp-phone-01-copied.png')
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
-        }),
-      // Justified: one dev process and one Chromium, two pairings.
+      // Justified: a turn, a Settings save and a second page.
       120_000,
     )
   })

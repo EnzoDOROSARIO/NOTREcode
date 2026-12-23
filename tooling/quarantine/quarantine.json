@@ -59,14 +59,6 @@
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
-      "file": "apps/web/test/settings-saving-to.system.test.ts",
-      "name": "Settings > General > Saving to > with no profile of your own, New profile makes one from the built-in and Saving to names it",
-      "owner": "lead",
-      "since": "2026-12-13",
-      "reason": "red on main 386b4ebb711f on the M4: after New profile, Saving to never shows the `work0 profile` button pressed within 45 s; also red on d48fa766 (before b5f383529623), so not the paths change. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q19"
-    },
-    {
       "file": "packages/language-host/test/call-as.test.ts",
       "name": "whose call a foreign-language plugin’s callback is (M73) > runs one the host marks as the plugin’s as its service on behalf of the caller, refuses one it refuses, and leaves the rest as they were",
       "owner": "landing lead",

@@ -1,11 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
-import { openSession, openSettings, platform, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * PP3 (owner round 14 image 5): Settings › MCP servers drew its choices as empty selects, its group fields as raw keys
  * and its lists of words as "None / Add". On the real app, a fresh home: Caller writes is a segmented control reading
- * Default, Surface's fields read as words, a pick saves and reads back, and a word typed in Flat clients becomes a token.
+ * Default, Surface's fields read as words, a pick saves and reads back, and a word typed in the servers whose read tools are exposed becomes a token.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -21,7 +23,7 @@ describe('Settings controls drawn from the schema (PP3)', () => {
       'MCP servers: segmented choices, named fields and a token list save on the real app, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/${dir}`, { recursive: true })
           for (const viewport of viewports) {
@@ -50,11 +52,13 @@ describe('Settings controls drawn from the schema (PP3)', () => {
             yield* Effect.promise(() => page.locator('[data-select-option="setting-mcp-surface--mode"][data-value="flat"]').click())
             yield* Effect.promise(() => mode.filter({ hasText: 'Flat' }).waitFor({ timeout: 10_000 }))
 
-            const word = `client-${viewport.name}`
-            const entry = surface.locator('#setting-mcp-surface--flatClients---new')
+            // A list with no known values takes typed words: Enter makes one a token and empties the field.
+            const word = `server-${viewport.name}`
+            const list = dialog.locator('[data-key="mcp.exposeReadToolsFrom"]')
+            const entry = list.locator('input')
             yield* Effect.promise(() => entry.fill(word))
             yield* Effect.promise(() => entry.press('Enter'))
-            yield* Effect.promise(() => surface.locator(`[data-setting-token="${word}"]`).waitFor({ timeout: 10_000 }))
+            yield* Effect.promise(() => list.locator(`[data-setting-token="${word}"]`).waitFor({ timeout: 10_000 }))
             assert.strictEqual(yield* Effect.promise(() => entry.inputValue()), '')
             yield* Effect.promise(() => surface.scrollIntoViewIfNeeded())
             yield* paths.shoot(page, `${dir}/settings-mcp-controls-${viewport.name}-02-edited.png`)
@@ -62,8 +66,7 @@ describe('Settings controls drawn from the schema (PP3)', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports that each save two edits.
-      120_000,
+      liveTimeout,
     )
   })
 })

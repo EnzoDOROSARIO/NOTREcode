@@ -19,13 +19,16 @@ import { areTouchTargets, boxOf, clickOn, door, isSquareTarget, makeProject, see
 
 /**
  * The sizes and places of panels whose content is checked in the test process (`deliverables-panel`, `prompts-panel`,
- * `add-machine-suggestions`, `spaces-panel`, `best-of-panel` and `agents-panel`): only a real browser lays them out, runs a
+ * `add-machine-suggestions`, `spaces-panel`, `best-of-panel`, `agents-panel` and `drop-panel`): only a real browser lays them out, runs a
  * frame's script or presses beside a popover. On a desk the Add a machine… popover sits on its chip and a press outside
  * keeps the draft, and a stored page runs its script in its frame. On a phone every control named below is a 44 px target,
  * attempts stack, and an agent's editor replaces the list.
  *
  * Phone screenshots of the Agents page under `plugins/agents/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
+
+/** The participant the session's second token stands for. */
+const guest = 'guest'
 
 const pageSource = '<h1>Release plan</h1><p id="drawn">not drawn</p><script>document.getElementById("drawn").textContent="drawn by the page"</script>'
 
@@ -63,8 +66,13 @@ describe('web: the boxes of panels checked in process', () => {
         Effect.gen(function* () {
           const project = yield* makeProject
           const { open, pageErrors } = yield* openSession(JSON.stringify(Array.from({ length: 4 }, () => ({ text: ['done'] }))), {
-            devArgs: ['--project', project],
-            env: { NOTRECODE_WEB_ENABLE: 'prompt-stash,spaces,drafts,best-of' },
+            devArgs: ['--project', project, '--token', 'web-test-owner'],
+            // The second participant is the guest a drop is sent to.
+            env: {
+              NOTRECODE_WEB_ENABLE: 'prompt-stash,spaces,drafts,best-of,drop,members',
+              NOTRECODE_WEB_SECOND_PARTICIPANT: guest,
+              NOTRECODE_WEB_SECOND_TOKEN: 'web-test-guest',
+            },
             browserArgs: webmcpBrowser,
           })
           const page = yield* open(desktop)
@@ -130,9 +138,22 @@ describe('web: the boxes of panels checked in process', () => {
           yield* clickOn(small, '#agents-panel [data-agent-back]')
           yield* seeVisible(small, agents)
 
+          // A drop is acted on by the person it was sent to, on their own page.
+          const { id: shared } = yield* Schema.decodeUnknownEffect(Created)(yield* call('threads.create', { title: 'Shared with a guest' }))
+          yield* call('threads.share', { thread: shared, with: guest, rights: ['read', 'queue'] })
+          yield* call('drop.send', {
+            target: { kind: 'participant', thread: shared, participant: guest },
+            payload: { kind: 'text', text: 'staging' },
+            note: 'a drop',
+          })
+          const received = yield* open(phone, { as: guest })
+          yield* paletteRow({ page: received, query: 'Open Drops', value: 'action:panel.open:drop' })
+          yield* isSquareTarget(received, '#drop-list [data-drop-action="open"]')
+          yield* isSquareTarget(received, '#drop-list [data-drop-action="decline"]')
+
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Six views at two sizes in one real browser session, with a two-attempt batch.
+      // Seven views at two sizes in one real browser session, with a two-attempt batch.
       180_000,
     )
   })
