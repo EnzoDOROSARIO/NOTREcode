@@ -108,6 +108,8 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly tunnelWindow?: number | undefined
   /** Content bytes per `Blobs` frame; the coordinator's default when unset. */
   readonly blobBatchBytes?: number | undefined
+  /** How long a host may be away before the notice; the plugin's five minutes when unset. */
+  readonly awayNoticeMs?: number | undefined
 }) {
   const coordinator = yield* makeTestCoordinator({
     leaseTtlMs: input.leaseTtlMs ?? 10_000,
@@ -118,9 +120,11 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   })
   const workspaceRoot = input.workspaceRoot ?? installationRoot
   const setupServices = yield* Layer.build(Layer.merge(Workspace.layer(workspaceRoot), ShellJobs.layer))
-  const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, costModel: input.costModel }), ...(input.plugins ?? [])]).pipe(
-    Effect.provide(setupServices),
-  )
+  const kernel = yield* makeKernel([
+    toolsCorePlugin(),
+    fleetPlugin({ coordinator, costModel: input.costModel, awayNoticeMs: input.awayNoticeMs }),
+    ...(input.plugins ?? []),
+  ]).pipe(Effect.provide(setupServices))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

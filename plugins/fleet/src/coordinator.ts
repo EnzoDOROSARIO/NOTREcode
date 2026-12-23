@@ -1608,6 +1608,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         // Revoked before the close frame: a worker that cannot read the code still finds its rejoin refused.
         if (session.rejoinToken !== undefined) yield* revokeToken(session.rejoinToken)
         yield* markLost(session, 'drained', workerDrainedCloseCode)
+        // A person sent it away: its absence is no news.
+        yield* roster.away(workerId, 'expected')
 
         return left
       }),

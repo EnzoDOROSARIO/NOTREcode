@@ -39,6 +39,11 @@ const HostRecord = Schema.Struct({
   note: Schema.String,
   /** Why its worker was last refused, until it joins: kept in the file, so a server restart does not turn it into a plain "offline". */
   refused: Schema.NullOr(Schema.Struct({ cause: RefusalCause })).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * What the owner knows about its absence (`host-away.ts`): `told` after the notice, `expected` when a person drained it,
+   * null while nobody was told. Kept in the file, so a server restart does not repeat a notice.
+   */
+  away: Schema.NullOr(Schema.Literals(['told', 'expected'])).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type HostRecord = typeof HostRecord.Type
 
@@ -84,6 +89,7 @@ const unseen = (id: string, now: number): HostRecord => ({
   pause: null,
   note: '',
   refused: null,
+  away: null,
 })
 
 const policyAt = (record: { readonly weight: HostWeight; readonly pause: HostPause | null }, now: number): HostPolicy => ({
@@ -141,6 +147,14 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
         const current = records.get(id)
         if (current === undefined || current.refused?.cause === cause) return Effect.void
         records.set(id, { ...current, refused: { cause } })
+        return keep
+      }),
+    /** Records what the owner knows about a host's absence; a host the roster does not know is left alone. */
+    away: (id: string, away: HostRecord['away']) =>
+      Effect.suspend(() => {
+        const current = records.get(id)
+        if (current === undefined || current.away === away) return Effect.void
+        records.set(id, { ...current, away })
         return keep
       }),
     set: (id: string, change: HostChange, now: number) =>

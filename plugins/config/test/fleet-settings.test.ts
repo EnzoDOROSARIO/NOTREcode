@@ -38,6 +38,9 @@ describe('fleet settings', () => {
 
     const disk = registry.byKey.get('fleet.minFreeDiskMb')?.info
     assert.deepInclude(disk, { key: 'fleet.minFreeDiskMb', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 8192 })
+
+    const away = registry.byKey.get('fleet.awayNoticeMs')?.info
+    assert.deepInclude(away, { key: 'fleet.awayNoticeMs', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 300_000 })
   })
 
   it.effect("config set writes the test command under the fleet built-in's config and refuses one with no {file}", () =>

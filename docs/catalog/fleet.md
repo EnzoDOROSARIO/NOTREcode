@@ -16,3 +16,4 @@ Remote work: workers dial out and enroll with a short-lived token, receive a con
 2. `fleet.leaseTtlMs` and `heartbeatMs`: how long a lease lasts and how often a worker reports.
 3. `fleet.testCommand`: the command a test file runs with (`{file}` is the file).
 4. `fleet.minFreeDiskMb`: a worker below this much free disk takes no work.
+5. `fleet.awayNoticeMs`: how long a host may be away before you get a notice with the command that brings it back (five minutes; 0 sends none).

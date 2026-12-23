@@ -8,6 +8,7 @@ import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
 import { runsGet, runsStart } from '@notrecode/runs/contracts'
@@ -70,6 +71,7 @@ import {
 } from './coordinator.ts'
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
 import { hostAbsence } from './host-absence.ts'
+import { HostAway } from './host-away.ts'
 import type { HostRecord } from './host-roster.ts'
 import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
@@ -111,6 +113,8 @@ export interface FleetOptions {
   readonly maxFileMb?: number | undefined
   /** How often a `fleet.exec` run with secrets checks that its grant still stands, and stops if it was revoked. Default 30 seconds. */
   readonly secretLeaseCheckMs?: number | undefined
+  /** How long a host may be away before the owner gets a notice (`fleet.awayNoticeMs`). Default five minutes; 0 sends none. */
+  readonly awayNoticeMs?: number | undefined
 }
 
 export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
@@ -536,6 +540,9 @@ export const fleetOperationIds: ReadonlyArray<string> = [
 /** How soon a timed pause that ended on its own reaches `fleet.watch`. */
 const pauseExpiryCheck = Duration.seconds(30)
 
+/** How often the roster is read for hosts that went away or came back, at most: a shorter notice delay looks as often as it is long. */
+const awayCheckMs = 30_000
+
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
  * workspace snapshots and run test files or commands under a lease. `tests.plan`, `tests.run` and `fleet.run` get their
@@ -557,6 +564,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const tokenTtlMs = options.tokenTtlMs ?? 10 * 60_000
       const commandTimeoutMs = options.commandTimeoutMs ?? 120_000
       const secretLeaseCheckMs = options.secretLeaseCheckMs ?? 30_000
+      const awayNoticeMs = options.awayNoticeMs ?? 5 * 60_000
       const megabytes = 1024 * 1024
       // Transfer caps: unset means no cap, so a workspace that ships today keeps shipping.
       const snapshotCapBytes = options.maxSnapshotMb === undefined ? undefined : Math.round(options.maxSnapshotMb * megabytes)
@@ -1099,6 +1107,27 @@ export const fleetPlugin = (options: FleetOptions) =>
         Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
       )
 
+      // The away notice looks on its own clock: a host leaves whether or not anyone has the Fleet page open.
+      if (awayNoticeMs > 0) {
+        const handle = yield* KernelHandle
+        const watchedSince = WallClock.currentTimeMillis()
+        const lookForAway = Effect.gen(function* () {
+          const hosts = yield* hostList
+          const away = new Map((yield* coordinator.hosts.list).map(record => [record.id, record.away]))
+          const news = HostAway.news({ hosts, awayOf: id => away.get(id) ?? null, watchedSince, afterMs: awayNoticeMs, now: WallClock.currentTimeMillis() })
+          for (const { id, told } of news.settled) {
+            if (told) yield* HostAway.settle(id)
+            yield* coordinator.hosts.away(id, null)
+          }
+          for (const host of news.gone) if (yield* HostAway.tell(host)) yield* coordinator.hosts.away(host.id, 'told')
+        })
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel =>
+            lookForAway.pipe(Effect.provideService(Kernel, kernel), repeatWhileCurrent(handle, Math.min(awayCheckMs, awayNoticeMs))),
+          ),
+        )
+      }
+
       // A process placed on a worker (processes.start { placement }) and the tunnel a portal reaches its port through.
       const placedProcesses = yield* remoteProcesses(coordinator)
 
@@ -1231,7 +1260,9 @@ export const fleetPlugin = (options: FleetOptions) =>
                   tokens,
                   summary: `would forget ${what}; it could rejoin only with a fresh \`notre fleet enroll\` token`,
                 }
+              const told = (yield* coordinator.hosts.list).some(record => record.id === host.id && record.away === 'told')
               yield* announced(coordinator.forget(host.id))
+              if (told) yield* HostAway.settle(host.id)
 
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }
             }),

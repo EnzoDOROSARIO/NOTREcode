@@ -25,13 +25,14 @@ export const fleetBuiltin = {
   config: FleetSettings,
   // The coordinator's address and limits describe this machine, not the person: a write that names no scope keeps them
   // in the installation.
-  machineSettings: ['listen', 'leaseTtlMs', 'heartbeatMs', 'commandTimeoutMs', 'testCommand', 'minFreeDiskMb'],
+  machineSettings: ['listen', 'leaseTtlMs', 'heartbeatMs', 'commandTimeoutMs', 'testCommand', 'minFreeDiskMb', 'awayNoticeMs'],
   manifest: {
     tags: ['remote'] as const,
     area: 'advanced' as const,
     name: 'Fleet',
     capabilities: { operations: ['fleet.*', 'tests.*'], permissions: ['net', 'process'] as const },
   },
+  notificationKinds: async () => (await import('./notification.ts')).fleetNotificationKinds,
   // Imported lazily: a boot never evaluates the coordinator until the entry is enabled.
   load: async (config: FleetSettings) => {
     const { fleetBuiltinPlugin } = await import('@notrecode/fleet/builtin-plugin')

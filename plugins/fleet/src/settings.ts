@@ -37,5 +37,13 @@ export const FleetSettings = Schema.Struct({
    * dash where its reading would be.
    */
   minFreeDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /**
+   * How long a host that was connected may be away before the owner gets one notice with the reason and the command that
+   * brings it back. Default five minutes; 0 sends none. A paused or drained host is away on purpose and sends none.
+   */
+  awayNoticeMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 604_800_000 }))).annotate({
+    description: 'How long a connected host may be away before its owner gets a notice, in milliseconds; 0 sends none.',
+    default: 300_000,
+  }),
 })
 export type FleetSettings = typeof FleetSettings.Type
