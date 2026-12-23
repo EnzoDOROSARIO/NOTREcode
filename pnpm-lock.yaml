@@ -4967,9 +4967,6 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
-      '@notrecode/web-testing':
-        specifier: workspace:*
-        version: link:../../packages/web-testing
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -7765,9 +7762,6 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
-      '@notrecode/web-testing':
-        specifier: workspace:*
-        version: link:../../../packages/web-testing
       effect:
         specifier: 'catalog:'
         version: 4.2.1

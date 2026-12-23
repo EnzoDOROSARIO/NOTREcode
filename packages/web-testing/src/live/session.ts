@@ -21,7 +21,7 @@ export { NeedsBrowser } from './needs-browser.ts'
  * Whether the live cases run in Chromium this time, on the dev server a browser test boots: to take the pictures people
  * review (`NOTRECODE_SCREENSHOTS=1`), or to compare both (`NOTRECODE_LIVE_IN_BROWSER=1`).
  */
-const inBrowser = globalThis.process.env.NOTRECODE_SCREENSHOTS === '1' || globalThis.process.env.NOTRECODE_LIVE_IN_BROWSER === '1'
+export const inBrowser = globalThis.process.env.NOTRECODE_SCREENSHOTS === '1' || globalThis.process.env.NOTRECODE_LIVE_IN_BROWSER === '1'
 
 /** The time one live case may take: a server's boot on a busy machine, or a dev server's and a browser's. */
 export const liveTimeout = inBrowser ? 180_000 : 120_000

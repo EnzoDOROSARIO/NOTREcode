@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { platform, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A thread's live streams across tabs (plans/17 WB5), read on the wire. `agent.events` has no replay: a stream that
@@ -58,7 +60,7 @@ describe('live streams across tabs', () => {
       "opening a thread tab keeps the other tab's agent.events and messages.watch subscriptions",
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(twoTurns)
+          const { paths, open, pageErrors } = yield* openLiveSession(twoTurns)
           const page = yield* open(desktop)
           const sent = yield* recordFrames(page)
           yield* send(page, 'Warm the page')
@@ -93,15 +95,14 @@ describe('live streams across tabs', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and two scripted turns.
-      60_000,
+      liveTimeout,
     )
 
     it.effect(
       'switching back to a thread within the kept-stream grace draws its messages again',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(twoTurns)
+          const { open, pageErrors } = yield* openLiveSession(twoTurns)
           const page = yield* open(desktop)
 
           yield* send(page, 'Alpha')
@@ -127,8 +128,7 @@ describe('live streams across tabs', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and two scripted turns: 62 s measured on a loaded fleet host.
-      120_000,
+      liveTimeout,
     )
   })
 })
