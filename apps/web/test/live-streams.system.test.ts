@@ -4,15 +4,15 @@ import { Effect } from 'effect'
 import { openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
- * Opening a tab does not restart the other tabs' streams (plans/17 WB5). The tab collection's Subscriptions restart when
- * a tab joins, and every thread tab subscribed to `agent.events` again: a live preview lost the chunks sent in between,
- * since `agent.events` has no replay. The page now keeps each thread's streams across that restart
- * (`StreamOptions.linger` in `packages/transport/src/client.ts`), which this test sees on the wire: no second `agent.events` or `messages.watch` request
- * for the first thread after another tab opens.
+ * A thread's live streams across tabs (plans/17 WB5), read on the wire. `agent.events` has no replay: a stream that
+ * restarts loses the chunks sent in between, so the page keeps each thread's streams when another tab joins
+ * (`StreamOptions.linger` in `packages/transport/src/client.ts`).
+ *
+ * Opening another tab neither cancels nor repeats the thread's own `agent.events` and `messages.watch` requests, and a
+ * thread opened on a warm page has exactly one `agent.events` request, whoever reads it. Only the page's first thread
+ * may have two: the context column's code loads after its first event, and a late reader opens its own.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
-
-const script = JSON.stringify([{ text: ['First ', 'answer.'] }])
 
 const twoTurns = JSON.stringify([{ text: ['First ', 'answer.'] }, { text: ['Second ', 'answer.'] }])
 /** Long enough for a loaded host's first cold answer (7 s measured); the bugs these tests catch never recover. */
@@ -33,12 +33,24 @@ const recordFrames = (page: Page) =>
     const sent: Array<string> = []
     page.on('websocket', socket => socket.on('framesent', frame => sent.push(typeof frame.payload === 'string' ? frame.payload : frame.payload.toString())))
     await page.reload()
-    await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
+    await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: bound })
     return sent
   })
 
-const requestsFor = (sent: ReadonlyArray<string>, operation: string, threadId: string) =>
-  sent.filter(frame => frame.includes(`"operation":"${operation}"`) && frame.includes(threadId)).length
+/**
+ * The timeline's own `messages.watch` input. The header chips follow the newest message through another request, which
+ * stops while they are hidden.
+ */
+const timeline = '"tail":80'
+
+/** The ids of a thread's requests for `operation`, oldest first; `input` keeps the frames that hold that text. */
+const requestsOf = (sent: ReadonlyArray<string>, operation: string, threadId: string, input = '') =>
+  sent
+    .filter(frame => frame.includes(`"operation":"${operation}"`) && frame.includes(threadId) && frame.includes(input))
+    .map(frame => /"id":"([^"]+)"/u.exec(frame)?.[1] ?? '')
+
+const cancelled = (sent: ReadonlyArray<string>, ids: ReadonlyArray<string>) =>
+  ids.filter(id => sent.some(frame => frame.includes('"_tag":"Cancel"') && frame.includes(`"id":"${id}"`)))
 
 describe('live streams across tabs', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -46,18 +58,22 @@ describe('live streams across tabs', () => {
       "opening a thread tab keeps the other tab's agent.events and messages.watch subscriptions",
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openSession(twoTurns)
           const page = yield* open(desktop)
           const sent = yield* recordFrames(page)
-          yield* Effect.promise(async () => {
-            await page.locator('#message-draft').fill('Hello')
-            await page.locator('#message-draft').press('Enter')
-            await page.getByText('First answer.').filter({ visible: true }).first().waitFor({ timeout: 0 })
-          })
-          const threadId = yield* Effect.promise(async () => (await page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel')) ?? '')
+          yield* send(page, 'Warm the page')
+          yield* shows(page, 'First answer.')
+          const cold = yield* shownThread(page)
+          yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
+          yield* send(page, 'Hello')
+          yield* shows(page, 'Second answer.')
+          const threadId = yield* shownThread(page)
           assert.notStrictEqual(threadId, '')
-          const before = { events: requestsFor(sent, 'agent.events', threadId), messages: requestsFor(sent, 'messages.watch', threadId) }
-          assert.isAtLeast(before.events, 1, 'the thread tab subscribed to agent.events')
+          assert.notStrictEqual(threadId, cold, 'the second message opened its own thread')
+          const events = requestsOf(sent, 'agent.events', threadId)
+          const messages = requestsOf(sent, 'messages.watch', threadId, timeline)
+          assert.strictEqual(events.length, 1, 'every reader of a thread on a warm page shares one agent.events request')
+          assert.isAtLeast(messages.length, 1, 'the thread tab subscribed to messages.watch')
 
           // Another thread tab joins the collection; then the palette's tools.list is a later frame on the same socket.
           yield* Effect.promise(async () => {
@@ -65,17 +81,19 @@ describe('live streams across tabs', () => {
             await page.locator('[data-wb-open-kind="thread"]').first().click()
             await page.locator('[data-wb-tab]').nth(1).waitFor()
             await page.keyboard.press('ControlOrMeta+K')
-            await page.locator('#palette-input').fill('runs list')
-            // An operation row exists only once tools.list answered: a request sent after the tab opened.
-            await page.locator('#palette [data-value^="tool:"]').first().waitFor({ timeout: 0 })
+            await page.locator('#palette-input').fill('> runs list')
+            // `>` lists the operations. An operation row exists only once tools.list answered: a request sent after the tab opened.
+            await page.locator('#palette [data-value^="tool:"]').first().waitFor({ timeout: bound })
           })
           yield* paths.shoot(page, 'desktop-live-streams-01-two-tabs.png')
-          assert.strictEqual(requestsFor(sent, 'agent.events', threadId), before.events, 'agent.events was not requested again')
-          assert.strictEqual(requestsFor(sent, 'messages.watch', threadId), before.messages, 'messages.watch was not requested again')
+          assert.deepStrictEqual(cancelled(sent, events), [], 'the tab kept its agent.events stream')
+          assert.deepStrictEqual(cancelled(sent, messages), [], 'the tab kept its messages.watch stream')
+          assert.deepStrictEqual(requestsOf(sent, 'agent.events', threadId), events, 'agent.events was not requested again')
+          assert.deepStrictEqual(requestsOf(sent, 'messages.watch', threadId, timeline), messages, 'messages.watch was not requested again')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and one scripted turn.
+      // Justified: one dev process, Chromium and two scripted turns.
       60_000,
     )
 
