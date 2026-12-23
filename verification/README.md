@@ -128,6 +128,9 @@ a fixture cost. The owner's rule is no mocks; the fixes, in order, are:
 4. A template home per worker (migrated SQLite and config built once, copied per test, keyed by a migration hash).
 5. Narrow boots (one plugin and its real dependencies) with one full-app smoke test per plugin for wiring.
 
+Run the cases of a file together (`describe.concurrent`) only when they wait on processes or timers. Cases that compute
+share one thread, finish no sooner, and are each charged for all of them, so they time out on a busy host.
+
 A change here must not lower reliability: shadow the old and new gate on the same revisions and require zero
 regressions only the old gate caught.
 
