@@ -9,7 +9,7 @@ import { Host } from '@notrecode/host'
 import { processState } from '@notrecode/kernel/process-state'
 import { EventBus, EventTopic } from '@notrecode/events-bus/bus'
 import { migrate } from '@notrecode/storage'
-import { Cause, Clock, Deferred, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalDigest } from './approval-digest.ts'
@@ -784,10 +784,22 @@ const makeEngine = (options: {
                 }
               }),
             )
+      const takenOver = Effect.gen(function* () {
+        const now = yield* load(runId)
+        if (now.epoch === epoch || RunLifecycle.read(now.snapshot).state === 'cancelled') return false
+        // A force stop claims the run before it applies the cancel it recorded: that claim ends the work, nobody continues it.
+
+        return !(yield* journal.pendingSignals(runId)).some(signal => signal.kind === 'cancel')
+      }).pipe(
+        Effect.catch(error =>
+          Effect.as(Effect.logWarning(`run ${runId} could not read who drives it; its drive leaves as if nobody took it over`, error), false),
+        ),
+      )
       return {
         runId,
         epoch,
         mode,
+        takenOver,
         recording: options.records,
         progress: event => {
           if (mode !== 'forward' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(event.key)) return Effect.void
@@ -1257,7 +1269,8 @@ const makeEngine = (options: {
     })
 
   /**
-   * Keeps the claim's lease live while this process drives; stops once a newer claim superseded it. A beat that fails
+   * Keeps the claim's lease live while this process drives; returns once a newer claim superseded it, which ends the
+   * drive (`superseded`). A beat that fails
    * (another process held SQLite's write lock past the busy timeout) is retried at the next one: ending here let the
    * lease lapse under a live drive, and the next recovery took the run from it.
    */
@@ -1271,6 +1284,18 @@ const makeEngine = (options: {
         if (!beat) return
       }
     })
+
+  /**
+   * Ends once the heartbeat found a newer claim on the run. A drive that went on after losing its lease kept what it held:
+   * its connection to a warm CLI session, which then never counted as idle (2026-12-23, 30 of 47 sessions).
+   */
+  const superseded = (beating: Fiber.Fiber<void>, claim: { readonly runId: string; readonly epoch: number }) =>
+    Effect.andThen(
+      Fiber.join(beating),
+      Effect.logInfo(`run ${claim.runId} is driven by a newer claim; this drive ends`).pipe(
+        Effect.annotateLogs({ event: 'runs.drive.superseded', runId: claim.runId, epoch: claim.epoch }),
+      ),
+    )
 
   /**
    * Claims the run, applies `event` and pending signals, then drives it if it is running. `steal: false` leaves a
@@ -1345,7 +1370,7 @@ const makeEngine = (options: {
       const epoch = claimed.value
       // Interrupted or done, the drive gives the run up at once; only a crash leaves the lease to lapse.
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
-      yield* Effect.forkScoped(heartbeat(runId, epoch))
+      const beating = yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch, kernel)
       // A parked pass woken while a newer pass of its key is driven yields to it: driving both would break the
       // one-pass-per-key rule (and the unique index), so the older one ends cancelled, with the newer one named.
@@ -1418,7 +1443,11 @@ const makeEngine = (options: {
       const pinRef = { identity: pin.identity, plugins: pin.plugins }
       // A parked run takes the new pin too: its approval is refused on drifted plugins, so rePin is how it moves.
       if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
-      if (cursor.view().state === 'running') yield* Effect.raceFirst(kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef }), forceStopped(runId))
+      if (cursor.view().state === 'running')
+        yield* Effect.raceFirst(
+          kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef }),
+          Effect.raceFirst(forceStopped(runId), superseded(beating, { runId, epoch })),
+        )
       const settled = yield* load(runId)
       // A newer claim took the run (a force stop, or a resume elsewhere): settling it is that claim's work.
       if (settled.epoch !== epoch) return advanced(summary(settled))
@@ -1685,11 +1714,14 @@ const makeEngine = (options: {
         if (Option.isNone(claimed)) return summary(row)
         const epoch = claimed.value
         yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
-        yield* Effect.forkScoped(heartbeat(runId, epoch))
+        const beating = yield* Effect.forkScoped(heartbeat(runId, epoch))
         const pin = request.rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
         if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
         if (row.compensation === null) yield* journal.setCompensation({ runId, epoch, state: 'pending', steps: 0, error: null })
-        yield* kernel.invoke(runsDrive, { runId, epoch, mode: 'compensate' }, { pin: { identity: pin.identity, plugins: pin.plugins } })
+        yield* Effect.raceFirst(
+          kernel.invoke(runsDrive, { runId, epoch, mode: 'compensate' }, { pin: { identity: pin.identity, plugins: pin.plugins } }),
+          superseded(beating, { runId, epoch }),
+        )
 
         return summary(yield* load(runId))
       }).pipe(Effect.scoped),

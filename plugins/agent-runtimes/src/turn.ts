@@ -1631,6 +1631,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         attachTimeoutMs: deps.keeperAttachTimeoutMs,
         lostMs: deps.keeperLostMs,
         authorize: authorizeLaunch,
+        takenOver: scope.takenOver,
         session,
       }
     }
@@ -1724,6 +1725,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             existing: Option.getOrUndefined(record),
             spooled: Option.getOrUndefined(spool),
             authorize: authorizeLaunch,
+            takenOver: scope.takenOver,
           },
         }).pipe(withPlatform),
       )
@@ -1796,6 +1798,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               attachTimeoutMs: deps.keeperAttachTimeoutMs,
               lostMs: deps.keeperLostMs,
               authorize: authorizeLaunch,
+              takenOver: scope.takenOver,
               session: {
                 threadId: input.threadId,
                 // A resumed turn's messages were written by the drive that started it: none goes out again. A wake turn

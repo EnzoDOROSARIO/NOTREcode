@@ -272,6 +272,10 @@ has no CLI to kill); `claudeStdin` as a per-spawn prompt (`protocols.ts:411-421`
    change (t3code `:969-974`).
 6. **Keeper per thread outliving its owner** (rule 13): idle reap + `backgroundPinMs` cap + owner pid in the record +
    the existing `leftovers` sweep; a test asserts no keeper survives `notre serve` stop after the handover window.
+   DECIDED 2026-12-23: a session is idle only once nobody is connected to it, so a drive that lost its run to another
+   process ends and disconnects within one lease heartbeat, without stopping the CLI the new drive reads. Before, it
+   stayed connected and the session was never reaped (30 of 47 live sessions had a connection from the other server
+   beyond their runs and wakes; some of those may be duplicate watchers). The idle time stays `claudeIdleMs`.
 7. **F6 is unverified**: S12 shipped without its capture (lead, 2026-12-11), so the line names the two likely causes, not the measured one.
 
 ## 5. Measured: warm session vs a CLI per turn (S8, 2026-12-11)

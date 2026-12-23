@@ -60,6 +60,11 @@ export interface RunScopeShape {
   readonly boundary: Effect.Effect<void, RunControl>
   /** Completes once a cancel is recorded for this run; a body cuts in-flight work with it. Never in replay or compensate. */
   readonly stopRequested: Effect.Effect<void>
+  /**
+   * Whether a newer claim drives this run now (another process took it once this one's lease lapsed). A body that is cut
+   * asks before it stops outside work the new drive continues. False for a cancelled run: nobody continues that.
+   */
+  readonly takenOver: Effect.Effect<boolean>
   /** Journals the attempt and answers whether an earlier drive left this activity cut off (`ActivityContext.cutOff`). */
   readonly started: (name: string, idempotencyKey: string, attempt: number, repeatable: boolean) => Effect.Effect<boolean, JournalError>
   readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>

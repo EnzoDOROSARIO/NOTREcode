@@ -128,7 +128,8 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     clears it when the drive ends, parks or is interrupted. `runs.recover` skips a run whose live lease belongs to
     another owner (reported under `leased`, checked before drift and again atomically in the claim) and takes it once
     the lease lapsed, so after a crash a stranded run waits at most `lease`. Explicit `runs.resume` / `runs.retry`
-    still take a run over (the epoch fences the old driver). Tests drive it with milliseconds: `TestClock` for the
+    still take a run over (the epoch fences the old driver). A drive whose heartbeat finds a newer claim ends within one
+    `heartbeat`, and its body can ask `RunScope.takenOver` before it stops outside work the new drive continues. Tests drive it with milliseconds: `TestClock` for the
     journal, a clock moved ahead for recovery in a second process and after the SIGKILL in `crash.system.test.ts`.
 
 11. **Sagas by replay (D7).** A committed activity that declared `compensate` is flagged in `run_activities.compensable`.

@@ -284,6 +284,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 31. ◐ A message sent just as an idle Claude Code session closes is never lost: the session refuses to close for room once a turn is attached or while its background task works, and a turn that comes later starts a fresh session where the old one was. missing: a session killed by a one-shot process that leaves while its turn runs; helpers started before this version keep the old behaviour until they close.
 
+31. ◐ An idle Claude Code session closes after the configured time even when two servers share an installation and one took a turn over from the other: the server that lost the turn lets go of the session without stopping it, and the next message starts a closed session again where it was. missing: memory measured before and after on a live installation.
+
 ## 8. Work management
 
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.

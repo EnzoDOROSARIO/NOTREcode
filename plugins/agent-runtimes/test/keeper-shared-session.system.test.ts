@@ -471,6 +471,79 @@ describe('a keeper with no hand-over', () => {
   )
 })
 
+describe('a turn whose run another process took', () => {
+  // Incident 2026-12-23: the server that lost a run's lease must let go of the session (attached, it never counts as idle)
+  // without stopping the CLI the other server reads now.
+  live('leaves its CLI running, and the next drive finishes on it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const threadId = threadIdOf('taken-over')
+      const driveOf = (options: { readonly runId: string; readonly uuid: string; readonly takenOver: boolean }) =>
+        Effect.forkChild(
+          runExternalProcess(spawner, {
+            binary: claude,
+            extraArgs: [],
+            cwd: dirs.workspace,
+            environment: {},
+            protocol: claudeCodeProtocol,
+            prompt: '',
+            sessionId: null,
+            model: null,
+            exportDir: null,
+            approvalMode: 'ask',
+            register: () => undefined,
+            unregister: () => undefined,
+            onEvents: () => Effect.void,
+            keeper: {
+              home: dirs.workspace,
+              runId: options.runId,
+              account: null,
+              cleanup: [],
+              attachTimeoutMs: 10_000,
+              authorize: Effect.void,
+              takenOver: Effect.succeed(options.takenOver),
+              session: {
+                threadId,
+                messages: [{ uuid: options.uuid, text: `message ${options.uuid}`, images: [] }],
+                idleMs: 600_000,
+                backgroundPinMs: 1_800_000,
+                unansweredMs: 900_000,
+                maxWarmIdle: 8,
+              },
+            },
+          }),
+        )
+      const lost = yield* driveOf({ runId: 'taken-over-old', uuid: 'uuid-a', takenOver: true })
+      const record = yield* sessionKeeper(dirs.workspace, threadId)
+      yield* Effect.addFinalizer(() =>
+        Effect.all([
+          host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+        ]),
+      )
+      yield* Effect.repeat(linesOf(files.inputs), { schedule: Schedule.spaced('50 millis'), until: inputs => inputs.length >= 1 }).pipe(
+        Effect.timeout('20 seconds'),
+      )
+      yield* Fiber.interrupt(lost)
+      const died = yield* host
+        .isAlive(record.childPid ?? 0)
+        .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: alive => alive }), Effect.timeoutOption('4 seconds'))
+      assert.isTrue(Option.isNone(died), 'the drive that lost its run stopped the CLI the new drive reads')
+
+      const next = yield* driveOf({ runId: 'taken-over-new', uuid: 'uuid-b', takenOver: false })
+      yield* fs.writeFileString(files.gate, '')
+      const result = yield* Fiber.join(next).pipe(Effect.timeout('20 seconds'))
+      assert.strictEqual(result.exitCode, 0, result.signal ?? '')
+      assert.lengthOf(yield* linesOf(files.spawns), 1, 'the next drive read the same session CLI, not a second claude')
+    }),
+  )
+})
+
 describe('a wake reader sharing a session keeper', () => {
   // A wake reader (control: false) never writes the session's stdin; in one process the session's live turn folds a
   // wake run instead of attaching beside it, so the reader's hold here stands for the reader another server follows.

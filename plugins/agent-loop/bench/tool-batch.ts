@@ -27,6 +27,7 @@ const journalFree = (): RunScopeShape => {
     lookup: () => reached('lookup'),
     boundary: reached('boundary'),
     stopRequested: Effect.never,
+    takenOver: reached('takenOver'),
     started: () => reached('started'),
     failed: () => reached('failed'),
     commit: () => reached('commit'),

@@ -83,6 +83,11 @@ export interface KeeperOptions {
    * never ran a CLI. Absent: the CLI starts without a record.
    */
   readonly authorize?: Effect.Effect<void, ExternalAgentFailure> | undefined
+  /**
+   * Whether another process drives this run now: a turn cut for that reason leaves its CLI running for the new drive.
+   * Absent: nobody else can.
+   */
+  readonly takenOver?: Effect.Effect<boolean> | undefined
   /** Run the turn on the thread's warm session (`agent-runtimes.claudeSessions`) instead of a CLI of its own. */
   readonly session?: WarmSession | undefined
 }
@@ -1063,13 +1068,16 @@ export const runExternalProcess = <E>(
           // `onAttached` registers the CLI's kill, which closes over these options and, through `authorize`, over the
           // turn's whole history: kept past the turn, every turn's history stayed alive.
           yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
-          // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
+          // Leaving before the CLI ended stops it unless this server handed the turn over or another process took its run. It runs inside the
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
           /** Set when a wake turn leaves its CLI unanswered on purpose: the warm session keeps running for the next turn. */
           let leftQuietly = false
-          const stopUnlessHandedOver = Effect.suspend(() =>
-            KeeperTurns.keepAlive(keeperId, keeper.runId) || leftQuietly ? Effect.void : Effect.flatten(Ref.get(kill)),
-          ).pipe(
+          const stopUnlessHandedOver = Effect.gen(function* () {
+            if (KeeperTurns.keepAlive(keeperId, keeper.runId) || leftQuietly) return
+            // The new drive reads this same CLI: a Kill from here would end its turn.
+            if (keeper.takenOver !== undefined && (yield* keeper.takenOver)) return
+            yield* Effect.flatten(Ref.get(kill))
+          }).pipe(
             // A keeper that died with its socket never answers the write: leaving the turn must not wait on it.
             Effect.timeout('5 seconds'),
             Effect.ignore,
