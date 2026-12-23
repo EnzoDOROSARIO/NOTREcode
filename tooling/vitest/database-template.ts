@@ -2,7 +2,8 @@ import { expect } from '@effect/vitest'
 import { Config, Effect, FileSystem, Layer } from 'effect'
 import { freshDatabase, type FreshDatabaseRequest } from '../../packages/storage/src/fresh-database.ts'
 
-const pluginsDirectory = new URL('../../plugins', import.meta.url).pathname
+/** A directory, not a URL: a DOM test environment (happy-dom) hands out a page URL, which named `/plugins`. */
+const pluginsDirectory = `${import.meta.dirname}/../../plugins`
 /** Tests about migrations, backups, setup and the first start: each of their homes migrates itself, as an installation does. */
 const migratesItself = /\/(?:plugins\/backup|packages\/storage)\/|[/-](?:migrations?|backup|restore|onboarding|setup|upgrade|first-(?:run|start|boot))[-.]/u
 /**
