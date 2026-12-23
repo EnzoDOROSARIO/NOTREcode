@@ -272,6 +272,9 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const notes: Array<string> = []
       const packages = yield* Effect.option(fs.realPath(path.join(cwd, 'node_modules/.pnpm')))
       const tracked = [...tree.keys()]
+      // A pass from another pool is no pass in the project's own (a test may change its folder in a process, never in a thread).
+      const otherPool = input.args?.some(arg => arg.startsWith('--pool=')) === true
+      if (otherPool) notes.push('run in a pool named on the command line: its passes were not stored')
       const known = new Set(verdicts.files.map(entry => entry.file))
       // A file Vitest was given and never reported did not pass, whatever the exit code says.
       const failed = [...verdicts.files.filter(entry => entry.state === 'failed').map(entry => entry.file), ...missFiles.filter(file => !known.has(file))]
@@ -323,6 +326,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         if (key !== afterKey) return yield* refuse('an input changed while it ran')
         const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed }
         if (verdict.state === 'failed') return yield* Passes.keep({ ...base, passed: false }).pipe(Effect.as(0))
+        if (otherPool) return 0
         if (verdict.flaky) return yield* refuse('passed after a retry')
         if (verdict.passed === 0) return yield* refuse('no test in it passed')
         // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.

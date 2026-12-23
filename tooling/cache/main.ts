@@ -32,6 +32,7 @@ const usage = `node tooling/cache/main.ts <command>
   vitest [--root <checkout>] [--maxWorkers=<n>] [filter]...
                                 run the unit test files that have no cached pass for their closure (--root: another
                                 checkout than this tool's own)
+  vitest --pool=<name> ...      run in another Vitest pool than the project's; its passes are not kept
   vitest --unsigned ...         never sign: keep this run's passes for later runs without a gate's trust, beside the store
   vitest --frozen-install ...   this run installed node_modules from the frozen lockfile itself (a gate, a fleet run): its
                                 passes serve other checkouts. Without it they are unsigned and serve this checkout only
@@ -249,8 +250,8 @@ const program = Effect.gen(function* () {
     case 'vitest': {
       const context = yield* contextOf(rest, 'vitest')
       const plan = rest.includes('--plan')
-      const workers = rest.filter(arg => arg.startsWith('--maxWorkers='))
-      const outcome = yield* runVitest({ context, filters: positional(rest), args: workers, plan })
+      const passed = rest.filter(arg => arg.startsWith('--maxWorkers=') || arg.startsWith('--pool='))
+      const outcome = yield* runVitest({ context, filters: positional(rest), args: passed, plan })
       yield* report({ task: 'vitest', ...outcome })
       if (!plan && !vitestOk(outcome)) yield* host.setExitCode(1)
       return

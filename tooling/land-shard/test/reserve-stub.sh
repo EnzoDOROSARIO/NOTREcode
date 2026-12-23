@@ -61,6 +61,7 @@ fi
 files=(); for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
 echo "$host ${VITEST_FS_MODULE_CACHE:-on}" >>"$FAKE_ROOT/calls.cache"
+case " $* " in *" --pool"*) echo "$host" >>"$FAKE_ROOT/calls.pool" ;; esac
 echo "$host ${NOTRECODE_YIELD_TO_GATE:-no}" >>"$FAKE_ROOT/calls.yield"
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 # A landing that starts meanwhile takes its lock the way land-git.sh does.
@@ -131,7 +132,7 @@ check "a gate's own shards never give way to a gate" '[ -s "$S/calls.yield" ] &&
 # A host that lands joins at once, whatever the record's age: its share starts no file while the gate runs. First at 2
 # workers, then at its most, the reserve last. Eight 30 s files: emi alone needs 240 s, emi with the reserve at 2w 90 s,
 # at 4w 60 s. The reserve `me` gates its own landing (a live pid in its land lock).
-printf 'me local 22 10 4 1.0\nemi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+printf 'me local 22 10 4 1.0 forks\nemi wsl-box@wsl-box 2222 16 1 1.0 forks\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
 export FAKE_FILES=$G_FILES
 cp "$H/results.json" "$S/results.json"
 mkdir -p "$S/land-lock" && echo $$ >"$S/land-lock/pid"
@@ -149,6 +150,7 @@ echo 0 >"$S/hosts/wsl-box@wsl-box/landing"
 : >"$S/lasts"; RECORD_AGE="--record-age 7200" record rec8 SHARD_TIMEOUT=100
 rm -f "$S/lasts"
 check "the time a record's shard shared with a gate is in the note" 'grep -q " me 2w [0-9]*f i0s [0-9]*m[0-9]*s (gates 0m[0-9]*s);" "$out/shards.note"'
+check "a record run keeps the project's own pool, whatever the table says" '[ ! -e "$S/calls.pool" ]'
 check "an old record: the same, at 2w" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record 120m old: me taken while landing, 2w" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" -eq 8 ]'
 RECORD_AGE="--record-age 7200" record rec9 SHARD_TIMEOUT=70
 check "2w cannot finish: the reserve runs at 4w" '[ "$rc" = 0 ] && grep -q "me taken while landing, 4w" "$out/shards.note" && grep -q "^me 4 " "$out/hosts.active"'

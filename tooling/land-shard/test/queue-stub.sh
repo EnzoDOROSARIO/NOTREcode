@@ -72,6 +72,7 @@ if [ "$1" = exec ] && [ "$2" = vitest ] && [ "$3" = list ]; then
 fi
 files=(); for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+case " $* " in *" --pool=forks "*) echo "$host" ;; *) echo "$host default" ;; esac >>"$FAKE_ROOT/pools"
 # Case 6: the queue host's floor ends once another host ran a batch, and that batch gives this host time to start too early.
 if [ -n "${FAKE_FLOOR:-}" ]; then
   if [ "$host" = local ]; then [ -e "$FAKE_FLOOR" ] || : >"$FAKE_ROOT/local-early"
@@ -220,6 +221,20 @@ printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S
 check "stored: a red file still ends the run at 1, named in the log" '[ "$rc7" = 1 ] && grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
 : >"$S/stored"; node "$SU" "$S/tree" "$S/run8" --record --stored 2>"$S/run8.err"; rc8=$?
 check "a recording run refuses the store" '[ "$rc8" = 64 ] && grep -q "cannot be --stored" "$S/run8.err" && [ ! -s "$S/stored" ]'
+
+# 9. The table's last column: a host marked `forks` runs its batches in worker processes, the others keep the project's
+# pool, and a word nobody knows keeps it too and is named. Which hosts get a batch is a race, so one run has emi alone.
+cp "$S/hosts.tsv" "$S/hosts.plain"
+printf 'me local 22 10 4 4.8\nemi emi@emi 2222 16 2 1.2 forks\ncachyos me@cachyos 22 12 2 1.0 fork\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9; run "$out"
+check "one host marked forks: no other host gets the flag, every file ran once" 'all && grep -q default "$S/pools" && ! grep -qxE "local|cachyos|emi default" "$S/pools"'
+check "an unknown pool is named, a known one is not" 'grep -q " cachyos pool fork unknown, threads used;" "$out/shards.note" && ! grep -q "emi pool" "$out/shards.note"'
+: >"$S/pools"; out=$S/run9b; export SHARD_EXCLUDE="me|cachyos"; run "$out"; unset SHARD_EXCLUDE
+check "that host alone: every batch gets the flag" 'all && [ "$(sort -u "$S/pools")" = emi ]'
+: >"$S/stored"; export SHARD_EXCLUDE="me|cachyos"; node "$SU" "$S/tree" "$S/run9s" --stored 2>/dev/null; rc9=$?; unset SHARD_EXCLUDE
+check "a gate's stored run tells the store's entry the pool too" '[ "$rc9" = 0 ] && [ -s "$S/stored" ] && ! grep -v -- "--pool=forks" "$S/stored"'
+printf 'me local 22 10 4 4.8 forks\nemi emi@emi 2222 16 2 1.2\ncachyos me@cachyos 22 12 2 1.0\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9c; run "$out"
+check "this host marked forks: its own batches get the flag, no other does" 'all && grep -qx local "$S/pools" && ! grep -qxE "emi|cachyos|local default" "$S/pools"'
+cp "$S/hosts.plain" "$S/hosts.tsv"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

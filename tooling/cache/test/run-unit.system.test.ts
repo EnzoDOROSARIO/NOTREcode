@@ -652,6 +652,36 @@ export default defineConfig({
   )
 
   it.effect(
+    'from another pool than the project names are not kept: a test may pass in a process and fail in a thread',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          // Node refuses `process.chdir` in a worker thread, so this file is green only where the pool really changed.
+          const repo = yield* fixture({
+            'moves.test.ts': `import { expect, test } from 'vitest'\ntest('moves', () => expect(process.chdir('.')).toBe(undefined))\n`,
+          })
+          const cache = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-store-' })
+          const args = [`${checkout}/tooling/cache/main.ts`, 'vitest', '--frozen-install', '--root', repo.root]
+          const env = {
+            NOTRECODE_CACHE_DIR: cache,
+            NOTRECODE_CACHE_URLS: '',
+            NOTRECODE_CACHE_URL: '',
+            NOTRECODE_CACHE_CONFIG: '',
+            NOTRECODE_CACHE_SIGNER_FILE: '',
+          }
+          const run = (...more: ReadonlyArray<string>) =>
+            Effect.map(spawner.exitCode(ChildProcess.make('node', [...args, ...more], { env, extendEnv: true, stdin: 'ignore' })), Number)
+          assert.strictEqual(yield* run('--pool=forks'), 0, 'green in a process')
+          assert.strictEqual(yield* run(), 1, 'so the next run starts it, and it is red in a thread')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Two real Vitest runs in processes of their own.
+    60_000,
+  )
+
+  it.effect(
     'are neither passes nor reds when a gate ends the run',
     () =>
       Effect.scoped(

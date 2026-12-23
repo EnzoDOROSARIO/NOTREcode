@@ -286,10 +286,14 @@ const program = Effect.gen(function* () {
   // Only the lander itself signs: a signing key is never used on a shard's copy of the tree (tooling/cache/README.md,
   // "Provisioning a worker"), so a shard elsewhere reads that host's store and signs nothing.
   const runner = stored ? 'node' : pnpm
-  const unitRun = (w: number, remote: boolean) =>
-    stored
-      ? ['tooling/cache/main.ts', 'vitest', '--trust', 'signed', '--frozen-install', ...(remote ? ['--unsigned'] : []), `--maxWorkers=${String(w)}`]
-      : ['exec', 'vitest', 'run', '--project', 'unit', `--maxWorkers=${String(w)}`, ...(record ? ['--experimental.recordDependencies', ...coverageFlags] : [])]
+  const unitRun = (w: number, remote: boolean, pool: ReadonlyArray<string> = []) => [
+    ...(stored
+      ? ['tooling/cache/main.ts', 'vitest', '--trust', 'signed', '--frozen-install', ...(remote ? ['--unsigned'] : [])]
+      : ['exec', 'vitest', 'run', '--project', 'unit']),
+    `--maxWorkers=${String(w)}`,
+    ...pool,
+    ...(record ? ['--experimental.recordDependencies', ...coverageFlags] : []),
+  ]
   const remoteDir = `${remoteRoot}/shard-${tag}`
   // The tree a prepared host holds. A run that ships there removes it first, so it never names a tree half replaced.
   const remoteId = `${remoteDir}.tree`
@@ -379,6 +383,8 @@ const program = Effect.gen(function* () {
   const targets: Record<string, string> = {}
   const ports: Record<string, string> = {}
   const speeds: Record<string, string> = {}
+  // Hosts whose queued batches run in worker processes instead of threads. A record run has its own command, without it.
+  const forks = new Set<string>()
   const workers: Record<string, number> = {}
   const active: Array<string> = []
   const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number; readonly cores: string }> = []
@@ -411,16 +417,16 @@ const program = Effect.gen(function* () {
     }),
   )
   const entries = hostsText.split('\n').flatMap(line => {
-    const [name = '', target = '', port = '', cores = '', maxw = '', speed = ''] = line.trim().split(/\s+/u)
+    const [name = '', target = '', port = '', cores = '', maxw = '', speed = '', pool = ''] = line.trim().split(/\s+/u)
 
-    return name === '' || name.startsWith('#') ? [] : [{ name, target, port, cores, maxw, speed, excluded: matches(excludePattern, name) }]
+    return name === '' || name.startsWith('#') ? [] : [{ name, target, port, cores, maxw, speed, pool, excluded: matches(excludePattern, name) }]
   })
   const probes = yield* Effect.forEach(
     entries,
     entry => (entry.excluded ? Effect.succeed({ workers: 0, why: 'excluded' }) : probeHost(entry, entry.cores, entry.maxw)),
     { concurrency: 'unbounded' },
   )
-  for (const [at, { name, target, port, cores, maxw, speed, excluded }] of entries.entries()) {
+  for (const [at, { name, target, port, cores, maxw, speed, pool, excluded }] of entries.entries()) {
     const probed = probes[at]
     if (excluded || probed === undefined) {
       skipNote += ` ${name} excluded;`
@@ -429,6 +435,8 @@ const program = Effect.gen(function* () {
     targets[name] = target
     ports[name] = port
     speeds[name] = speed
+    if (pool === 'forks') forks.add(name)
+    if (!['', 'threads', 'forks'].includes(pool)) skipNote += ` ${name} pool ${pool} unknown, threads used;`
     if (probed.workers === 0 && record && probed.why === 'landing') {
       const spare = matches(reservePattern, name)
       skipNote += ` ${name}${spare ? ' reserve' : ''} (landing);`
@@ -653,11 +661,12 @@ const program = Effect.gen(function* () {
         return
       }
       let rc = 0
+      const poolFlags = forks.has(h) ? ['--pool=forks'] : []
       if (targets[h] === 'local') {
         const files = listContent.split(/\s+/u).filter(Boolean)
         rc = yield* Runner.toFile({
           command: runner,
-          args: [...unitRun(w, false), ...files],
+          args: [...unitRun(w, false, poolFlags), ...files],
           cwd: tree,
           env: { NOTRECODE_TRACE_READS: trace },
           timeout: { seconds: batchTimeout, available: hasTimeout },
@@ -677,7 +686,7 @@ const program = Effect.gen(function* () {
         } else {
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = Runner.withClient(
-            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(batchTimeout)} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true).join(' ')} $(cat ${remoteList})`,
+            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(batchTimeout)} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true, poolFlags).join(' ')} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
         }

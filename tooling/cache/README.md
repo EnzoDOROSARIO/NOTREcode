@@ -26,6 +26,7 @@ ended and its passes are stored.
 | `--frozen-install`           | `vitest`: this run installed from the frozen lockfile itself, so its passes may be shared   |
 | `--unsigned`                 | `vitest`: never read the signing key, keep passes beside the store, for runs no gate trusts |
 | `--root <checkout>`          | `vitest`: run another checkout than this tool's own                                         |
+| `--pool=<name>`              | `vitest`: another Vitest pool than the project's; its passes are not kept, its reds are     |
 | `--drop`                     | `audit` also deletes each disagreeing entry from every store (never the default)            |
 
 | Variable                                                                | Meaning                                                                                                                                                                                                                                                       |
