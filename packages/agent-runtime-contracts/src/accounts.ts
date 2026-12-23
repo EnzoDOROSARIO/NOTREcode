@@ -130,7 +130,13 @@ export const agentExternalPlanCheck = defineOperation({
   description:
     'Answers whether an external agent CLI may keep running on its account, or has to stop because the plan is spent and extra usage is not allowed for it. May read the quota again when the last reading is too old. Spends no tokens.',
   seam: true,
-  input: Schema.Struct({ agent: Schema.String, threadId: Schema.String, account: Schema.String }),
+  input: Schema.Struct({
+    agent: Schema.String,
+    threadId: Schema.String,
+    account: Schema.String,
+    /** The model the turn runs on, null while nobody can say: a provider bills past one model's own full week too. */
+    model: Schema.NullOr(Schema.String),
+  }),
   output: Schema.Struct({
     /** Set when the account has to stop now: why, in one line a person reads, and when the plan resets if that is known. */
     stop: Schema.NullOr(Schema.Struct({ message: Schema.String, until: Schema.NullOr(Count) })),

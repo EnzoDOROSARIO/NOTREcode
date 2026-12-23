@@ -430,6 +430,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         readonly threadId: string
         readonly exclude: ReadonlyArray<string>
         readonly requiredAccount?: string | undefined
+        /** The model the turn runs on; null when nobody named one. */
+        readonly model: string | null
         /** The accounts the lease may use, and how they are ranked: one step of an agent's account set. */
         readonly tier?: AccountTier | undefined
         /** The Vibe login the turn runs (`agent-runtimes.auth`): `oidc` is proven only by that sign-in's own reading. */
@@ -506,7 +508,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const look = Effect.gen(function* () {
             const views = (yield* accounts.list({ kind, host })).filter(view => tier === undefined || tier.includes(view.account.id))
             const now = yield* Clock.currentTimeMillis
-            const readings = views.map(view => ({ view, now, ...weighed, vibeAuth: input.vibeAuth }))
+            const readings = views.map(view => ({ view, now, ...weighed, model: input.model, vibeAuth: input.vibeAuth }))
 
             return { views, readings, verdict: strictQuota(readings) }
           })
@@ -523,28 +525,32 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           ]
           /** Rank the one candidate set and keep the reasons a refusal lists: a strict turn never hides its answer. */
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
-            accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false, ...tierSelect(input.tier) }).pipe(
-              Effect.tap(selection => prepareLease(selection.account, host)),
-              Effect.flatMap(selection => leaseFor(selection.account, host)),
-              Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
-              Effect.catch(error =>
-                error._tag === 'NoAccountAvailable'
-                  ? Effect.succeed(noStrictAnswer(error.skipped, null))
-                  : Effect.fail(
-                      new ExternalAccountUnavailable({
-                        agent,
-                        message: `could not rank the ${kind} accounts: ${error.message === '' ? error._tag : error.message}`,
-                        hint: error.hint ?? 'Fix the routing settings (the accounts.select strategy) or the accounts table, then retry.',
-                      }),
-                    ),
-              ),
-            )
+            accounts
+              .select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false, turnModel: input.model, ...tierSelect(input.tier) })
+              .pipe(
+                Effect.tap(selection => prepareLease(selection.account, host)),
+                Effect.flatMap(selection => leaseFor(selection.account, host)),
+                Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
+                Effect.catch(error =>
+                  error._tag === 'NoAccountAvailable'
+                    ? Effect.succeed(noStrictAnswer(error.skipped, null))
+                    : Effect.fail(
+                        new ExternalAccountUnavailable({
+                          agent,
+                          message: `could not rank the ${kind} accounts: ${error.message === '' ? error._tag : error.message}`,
+                          hint: error.hint ?? 'Fix the routing settings (the accounts.select strategy) or the accounts table, then retry.',
+                        }),
+                      ),
+                ),
+              )
           const confirm = (answer: StrictAnswer) =>
             Effect.gen(function* () {
               if (answer._tag === 'None') return answer
               const again = (yield* accounts.list({ kind, host })).find(view => view.account.id === answer.lease.account)
               const checked =
-                again === undefined ? null : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, ...weighed, vibeAuth: input.vibeAuth })
+                again === undefined
+                  ? null
+                  : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, ...weighed, model: input.model, vibeAuth: input.vibeAuth })
 
               if (checked === null) return noStrictAnswer(verdict.skipped, null, verdict.hint ?? undefined)
               if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
@@ -632,6 +638,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               threadId: input.threadId,
               exclude: input.exclude,
               requiredAccount: input.requiredAccount,
+              model: input.model ?? null,
               tier,
               vibeAuth: input.vibeAuth,
             })
@@ -665,7 +672,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
           const leaseAt = (host: string) =>
             accounts.refreshInBackground({ kind, host }).pipe(
-              Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false, ...tierSelect(tier) })),
+              Effect.andThen(
+                accounts.select({
+                  kind,
+                  host,
+                  thread: input.threadId,
+                  exclude: excluded,
+                  awaitReads: false,
+                  turnModel: input.model ?? null,
+                  ...tierSelect(tier),
+                }),
+              ),
               Effect.tap(selection => prepareLease(selection.account, host)),
               Effect.flatMap(selection => leaseFor(selection.account, host)),
               Effect.result,
@@ -1148,7 +1165,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           name: `plan-check-${agent}`,
           match: { keys: [agent] },
           run: input =>
-            accounts.planCheck(input.account).pipe(
+            accounts.planCheck(input.account, input.model).pipe(
               Effect.catch(error =>
                 Effect.as(
                   Effect.logWarning('could not check the plan of a running turn; it goes on and is checked again', {

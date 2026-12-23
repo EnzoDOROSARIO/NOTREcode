@@ -5,6 +5,7 @@ import { Clock, Effect, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { accountsAdd, accountsList, accountsMarkRefused, accountsObserveRateLimits, type Identity, type ObservedWindow, type Quota } from '../src/contracts.ts'
 import { accountsUpdate } from '../src/panel-contracts.ts'
+import { PlanGuard } from '../src/plan-guard.ts'
 import { accountsKernel, recordingTracer, withStore } from './harness.ts'
 
 const minute = 60_000
@@ -19,14 +20,30 @@ const reading = (input: {
   readonly weekly?: number
   /** Whether the provider bills past the plan: null when the reading did not say. */
   readonly bills?: boolean | null
+  /** How much of one model's own week is used. */
+  readonly fable?: number
+  /** What the provider says it billed beyond the plan this month. */
+  readonly billed?: number
 }): Quota => ({
   account: input.account,
   state: 'known',
   windows: [
     { id: 'five_hour', label: 'Session', kind: 'session', usedPercent: input.session, resetsAt: input.now + 4 * hour, windowMinutes: 300 },
     { id: 'seven_day', label: 'Weekly', kind: 'weekly', usedPercent: input.weekly ?? 10, resetsAt: input.now + 5 * day, windowMinutes: 10_080 },
+    ...(input.fable === undefined
+      ? []
+      : [
+          {
+            id: 'model:fable',
+            label: 'Weekly · Fable',
+            kind: 'model' as const,
+            usedPercent: input.fable,
+            resetsAt: input.now + 3 * day,
+            windowMinutes: 10_080,
+          },
+        ]),
   ],
-  extraUsage: input.bills === null ? null : { enabled: input.bills ?? true, usedPercent: 10, used: 20, monthlyLimit: 200, currency: 'EUR' },
+  extraUsage: input.bills === null ? null : { enabled: input.bills ?? true, usedPercent: 10, used: input.billed ?? 20, monthlyLimit: 200, currency: 'EUR' },
   exhausted: false,
   exhaustedUntil: null,
   remainingPercent: 100 - Math.max(input.session, input.weekly ?? 10),
@@ -148,6 +165,65 @@ describe('a login that would bill extra usage nobody allowed', () => {
   )
 })
 
+describe('a full week of one model, on a login that would bill it', () => {
+  const setup = Effect.gen(function* () {
+    const { kernel, database } = yield* accountsKernel()
+    yield* kernel.invoke(accountsAdd, { id: 'cc-billed', kind: 'claude' })
+    const now = yield* Clock.currentTimeMillis
+    yield* record(database, reading({ account: 'cc-billed', now, session: 10, fable: 100 }))
+
+    return { kernel, database, now }
+  })
+
+  it.effect('refuses a turn on that model, or on a model nobody named, and names the week', () =>
+    Effect.gen(function* () {
+      const { kernel, now } = yield* setup
+      for (const asked of [
+        { ...strict, model: 'claude-fable-5-2' },
+        { ...strict, model: 'fable' },
+        { ...strict, model: 'fable', requiredAccount: 'cc-billed' },
+        strict,
+        { ...strict, model: 'default' },
+      ]) {
+        const refused = yield* Effect.flip(kernel.invoke(agentExternalAccount, asked))
+        assert(refused._tag === 'ExternalAccountUnavailable')
+        assert.strictEqual(refused.resetAt, now + 3 * day)
+        assert.match(refused.message, /Weekly · Fable/)
+      }
+      const plain = yield* Effect.flip(kernel.invoke(agentExternalAccount, { ...request, model: 'fable' }))
+      assert(plain._tag === 'ExternalAccountUnavailable')
+      assert.match(plain.message, /Weekly · Fable/)
+    }),
+  )
+
+  it.effect('leaves the account to every other model, and says so nowhere as a spent account', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* setup
+      for (const asked of [strict, request])
+        assert.strictEqual((yield* kernel.invoke(agentExternalAccount, { ...asked, model: 'claude-opus-5-6' })).account, 'cc-billed')
+      assert.isFalse((yield* quotaOf(kernel, 'cc-billed'))?.exhausted)
+    }),
+  )
+
+  it.effect('stops a running turn on that model only', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* setup
+      const on = (model: string | null) =>
+        Effect.map(kernel.invoke(agentExternalPlanCheck, { agent: 'claude-code', threadId: 't1', account: 'cc-billed', model }), ({ stop }) => stop)
+      assert.include((yield* on('claude-fable-5-2'))?.message, 'stopped on account cc-billed')
+      assert.isNull(yield* on('claude-opus-5-6'))
+    }),
+  )
+
+  it.effect('runs on that model when extra usage is allowed', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* setup
+      yield* kernel.invoke(accountsUpdate, { account: 'cc-billed', allowExtraUsage: true })
+      assert.strictEqual((yield* kernel.invoke(agentExternalAccount, { ...strict, model: 'fable' })).account, 'cc-billed')
+    }),
+  )
+})
+
 describe('what a running turn reports about its windows', () => {
   const observe = (kernel: KernelShape, window: ObservedWindow) => kernel.invoke(accountsObserveRateLimits, { account: 'cc-billed', windows: [window] })
 
@@ -250,7 +326,8 @@ describe('two entries for one login', () => {
 })
 
 describe('while a turn runs', () => {
-  const check = (kernel: KernelShape, account = 'cc-billed') => kernel.invoke(agentExternalPlanCheck, { agent: 'claude-code', threadId: 't1', account })
+  const check = (kernel: KernelShape, account = 'cc-billed') =>
+    kernel.invoke(agentExternalPlanCheck, { agent: 'claude-code', threadId: 't1', account, model: 'opus' })
 
   it.effect('it is stopped once a report fills the window, with the reset, and by the other entry of the same login too', () =>
     Effect.gen(function* () {
@@ -316,6 +393,70 @@ describe('while a turn runs', () => {
       yield* kernel.invoke(accountsUpdate, { account: 'cc-allowed', allowExtraUsage: true })
       assert.isNull((yield* check(kernel, 'cc-allowed')).stop)
       assert.isNull((yield* check(kernel, 'cc-plain')).stop)
+    }),
+  )
+
+  it.effect('a guarded account is read again while a turn runs, since only a reading shows that the provider bills it', () =>
+    Effect.gen(function* () {
+      const { kernel, database } = yield* accountsKernel()
+      const now = yield* Clock.currentTimeMillis
+      for (const id of ['cc-billed', 'cc-plain']) {
+        yield* kernel.invoke(accountsAdd, { id, kind: 'claude' })
+        yield* record(database, reading({ account: id, now, session: 5, bills: id === 'cc-billed' }))
+      }
+      yield* TestClock.adjust(6 * minute)
+      const { spans, tracer } = recordingTracer()
+      for (const id of ['cc-billed', 'cc-plain']) yield* check(kernel, id).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepStrictEqual(reread(spans), ['cc-billed'])
+    }),
+  )
+})
+
+describe('a login the provider is billing', () => {
+  const now = 1_000 * day
+  const cooldown = 15 * minute
+  const before = reading({ account: 'cc-billed', now: now - 5 * minute, session: 40, billed: 20 })
+  const hold = (input: { readonly billed: number; readonly allowed?: boolean; readonly before?: Quota | null; readonly at?: number }) =>
+    PlanGuard.billedUntil({
+      account: { allowExtraUsage: input.allowed ?? false },
+      before: input.before === undefined ? before : input.before,
+      reading: reading({ account: 'cc-billed', now, session: 41, billed: input.billed }),
+      now: input.at ?? now,
+      cooldown,
+    })
+
+  it('stays out until its session starts over once the billed amount grew, and only then', () => {
+    assert.strictEqual(hold({ billed: 20.01 }), now + 4 * hour)
+    assert.isUndefined(hold({ billed: 20 }), 'the same amount')
+    assert.isUndefined(hold({ billed: 0 }), 'a new month starts from zero')
+    assert.isUndefined(hold({ billed: 25, allowed: true }), 'the person allowed it')
+    assert.isUndefined(hold({ billed: 25, before: null }), 'nothing to compare with')
+    assert.isUndefined(hold({ billed: 25, before: { ...before, checkedAt: now - 6 * hour } }), 'billed in a session that may be over')
+  })
+
+  it('a later reading with the same amount does not bring it back early', () => {
+    const held: Quota = { ...before, billedUntil: now + hour }
+    assert.strictEqual(hold({ billed: 20, before: held }), now + hour)
+    assert.isUndefined(hold({ billed: 20, before: { ...held, billedUntil: now } }))
+  })
+
+  it.effect('is refused for a turn, stopped in one, and says who billed it', () =>
+    Effect.gen(function* () {
+      const { kernel, database } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'cc-billed', kind: 'claude' })
+      const start = yield* Clock.currentTimeMillis
+      yield* record(database, { ...reading({ account: 'cc-billed', now: start, session: 40 }), billedUntil: start + 4 * hour })
+      for (const asked of [strict, request]) {
+        const refused = yield* Effect.flip(kernel.invoke(agentExternalAccount, { ...asked, model: 'opus' }))
+        assert(refused._tag === 'ExternalAccountUnavailable')
+        assert.match(refused.message, /the provider billed extra usage on this login/)
+      }
+      const { stop } = yield* kernel.invoke(agentExternalPlanCheck, { agent: 'claude-code', threadId: 't1', account: 'cc-billed', model: 'opus' })
+      assert.strictEqual(stop?.until, start + 4 * hour)
+      assert.include(stop?.message, 'stopped on account cc-billed')
+      yield* TestClock.adjust(4 * hour)
+      const after = yield* kernel.invoke(agentExternalPlanCheck, { agent: 'claude-code', threadId: 't1', account: 'cc-billed', model: 'opus' })
+      assert.isNull(after.stop, 'the session started over')
     }),
   )
 })

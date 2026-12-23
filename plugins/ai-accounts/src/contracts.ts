@@ -147,6 +147,8 @@ export const Quota = Schema.Struct({
    * reading but names only the window that binds, so the others are as old as this.
    */
   fullReadAt: Schema.optionalKey(Millis),
+  /** The provider billed extra usage nobody allowed on this login: the account stays out until then, whatever its windows show. */
+  billedUntil: Schema.optionalKey(Millis),
 })
 export type Quota = typeof Quota.Type
 

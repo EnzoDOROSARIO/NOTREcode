@@ -195,6 +195,21 @@
           "test": "it is stopped once a report fills the window, with the reset, and by the other entry of the same login too"
         },
         {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/plan-guard-lease.test.ts",
+          "test": "refuses a turn on that model, or on a model nobody named, and names the week"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/plan-guard-lease.test.ts",
+          "test": "is refused for a turn, stopped in one, and says who billed it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/cli.system.test.ts",
+          "test": "a read that shows more extra usage billed than the one before stops the account, and the next read does not bring it back"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/ai-accounts/artifacts/accounts-desktop-02-signed-in.png",
           "phone": "plugins/ai-accounts/artifacts/accounts-phone-02-signed-in.png"

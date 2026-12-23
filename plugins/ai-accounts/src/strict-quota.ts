@@ -42,6 +42,8 @@ export interface StrictReading {
   readonly quotaTtlMs: number
   /** How many points before a full window an account stops when its provider would bill it (`stopBeforeFullPercent`). */
   readonly stopBefore: number
+  /** The model the turn runs on, null when nobody named one: its own full week is billed like the plan's. */
+  readonly model: string | null
   /**
    * The Vibe login the turn was claimed to run (`agent-runtimes.auth`), when the caller named one: `oidc` admits only a
    * profile whose own status names that browser sign-in, `cli` keeps a profile key. Absent: every kind's own rules.
@@ -106,8 +108,8 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
       reason: `quota exhausted until ${quotaResetLabel(view.account.kind, resetAt)}${quota.reason === null ? '' : ` (${quota.reason})`}`,
     }
   }
-  const guard = PlanGuard.verdict({ account: view.account, quota, now, stopBefore: reading.stopBefore })
-  if (guard._tag === 'full') {
+  const guard = PlanGuard.verdict({ account: view.account, quota, now, stopBefore: reading.stopBefore, model: reading.model })
+  if (guard._tag === 'full' || guard._tag === 'billed') {
     const reason = PlanGuard.reason(guard, now)
     return guard.until === null ? skip(reason) : { _tag: 'Held', id, resetAt: guard.until, reason }
   }

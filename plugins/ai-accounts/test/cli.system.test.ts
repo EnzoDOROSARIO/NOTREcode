@@ -15,7 +15,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
-import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch } from './harness.ts'
+import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch, withStore } from './harness.ts'
 
 // Each test spawns several Node processes (the fake CLIs, one per status or quota read); on a loaded machine a cold
 // `node` start alone can take a few hundred milliseconds.
@@ -40,6 +40,14 @@ const profiles: FakeProfiles = {
   // Two entries signed in as one login whose provider bills past the plan.
   'claude-bills': { loggedIn: true, email: 'ana@example.test', fiveHour: 40, sevenDay: 10, resetsAt, extra: { is_enabled: true } },
   'claude-bills-too': { loggedIn: true, email: 'ana@example.test', fiveHour: 40, sevenDay: 10, resetsAt, extra: { is_enabled: true } },
+  // Its provider billed 200.00 beyond the plan, far from a full window.
+  'claude-billed': {
+    loggedIn: true,
+    fiveHour: 40,
+    sevenDay: 10,
+    resetsAt,
+    extra: { is_enabled: true, monthly_limit: 20_000, used_credits: 20_000, utilization: 100 },
+  },
   'claude-fresh': { loggedIn: true, fiveHour: 5, sevenDay: 10, resetsAt },
   'codex-1': { loggedIn: true, method: 'ChatGPT', primary: 12, secondary: 40, resetsAtSeconds: 1_900_000_000 },
   'codex-2': { loggedIn: false },
@@ -285,6 +293,28 @@ describe('selection with fresh CLI readings', () => {
         const stopped = yield* Effect.flip(select)
         assert(stopped._tag === 'NoAccountAvailable')
         assert.deepStrictEqual(stopped.skipped.map(entry => entry.account).toSorted(), ['claude-bills', 'claude-bills-too'])
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a read that shows more extra usage billed than the one before stops the account, and the next read does not bring it back',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, database } = yield* kernelWithFakes()
+        yield* kernel.invoke(accountsAdd, { id: 'claude-billed', kind: 'claude' })
+        const read = kernel.invoke(accountsQuota, { account: 'claude-billed' })
+        const first = yield* read
+        assert.isFalse(first.exhausted, 'one amount alone says nothing about now')
+        const billed = first.extraUsage
+        assert(billed !== null)
+        yield* withStore(database, store => store.saveQuota({ ...first, extraUsage: { ...billed, used: 199.5 } }))
+        for (const _ of ['the rise', 'the same amount again']) {
+          const quota = yield* read
+          assert.isTrue(quota.exhausted)
+          assert.strictEqual(quota.exhaustedUntil, Date.parse(resetsAt))
+          assert.match(quota.reason ?? '', /the provider billed extra usage on this login/)
+        }
       }),
     spawns,
   )

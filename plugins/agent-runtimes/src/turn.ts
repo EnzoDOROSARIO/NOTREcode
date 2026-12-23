@@ -766,7 +766,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const planChecked = Option.isSome(yield* Effect.option(kernel.operation(agentExternalPlanCheck.id)))
     /** Whether the account has to stop here. Null when nobody can say: losing one answer must not end a turn. */
     const planCheck = (account: string) =>
-      kernel.invoke(agentExternalPlanCheck, { agent: input.agent, threadId: input.threadId, account }).pipe(
+      Effect.flatMap(Ref.get(model), reported =>
+        kernel.invoke(agentExternalPlanCheck, { agent: input.agent, threadId: input.threadId, account, model: reported ?? runModel }),
+      ).pipe(
         withInvocation(as),
         Effect.catch(error =>
           Effect.as(Effect.logDebug('agent.external.planCheck did not answer', { agent: input.agent, account, error: String(error) }), null),

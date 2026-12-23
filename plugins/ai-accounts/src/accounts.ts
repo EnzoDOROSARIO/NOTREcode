@@ -712,7 +712,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const quotaFrom = (
     account: Account,
-    reading: { readonly windows: ReadonlyArray<QuotaWindow>; readonly extraUsage: Quota['extraUsage']; readonly plan?: string | undefined },
+    reading: {
+      readonly windows: ReadonlyArray<QuotaWindow>
+      readonly extraUsage: Quota['extraUsage']
+      readonly plan?: string | undefined
+      readonly billedUntil?: number | undefined
+    },
     now: number,
     cooldown: number,
     fullReadAt: number = now,
@@ -721,8 +726,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const billable = account.allowExtraUsage && reading.extraUsage?.enabled === true
     // Every lane the reading names is spent: a provider that bills two buckets on one account stays usable while one of
     // them has headroom, and `limitedRoutes` says which one is really spent.
-    const guard = PlanGuard.verdict({ account, quota: { ...reading, checkedAt: now }, now, stopBefore: deps.settings.stopBeforeFullPercent })
-    const stopped = guard._tag === 'full' ? guard : null
+    const billed = reading.billedUntil === undefined ? {} : { billedUntil: reading.billedUntil }
+    const guard = PlanGuard.verdict({
+      account,
+      quota: { windows: reading.windows, extraUsage: reading.extraUsage, checkedAt: now, ...billed },
+      now,
+      stopBefore: deps.settings.stopBeforeFullPercent,
+    })
+    const stopped = guard._tag === 'full' || guard._tag === 'billed' ? guard : null
     const exhausted = !billable && (stopped !== null || QuotaLanes.spentEverywhere(reading, now))
     const resets = stopped === null ? QuotaLanes.resetsOf(reading, now) : stopped.until === null ? [] : [stopped.until]
     const why =
@@ -744,6 +755,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       reason: exhausted ? `${planSpent}${why}` : null,
       checkedAt: now,
       ...(fullReadAt < now ? { fullReadAt } : {}),
+      ...billed,
     }
   }
 
@@ -907,7 +919,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (last !== null && PlanGuard.applies(account, last)) return yield* missed(reading.value.unavailable)
       return yield* save(unknownQuota(account, reading.value.unavailable, now))
     }
-    const value = quotaFrom(account, reading.value, now, deps.settings.exhaustedCooldownMs)
+    const billedUntil = PlanGuard.billedUntil({
+      account,
+      before: (yield* deps.store.state(account.id)).quota,
+      reading: reading.value,
+      now,
+      cooldown: deps.settings.exhaustedCooldownMs,
+    })
+    const value = quotaFrom(account, { ...reading.value, billedUntil }, now, deps.settings.exhaustedCooldownMs)
     yield* recordHold(account, value)
     return yield* save(value)
   })
@@ -1410,13 +1429,22 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (fullest !== undefined) byId.set(fullest.id, { ...fullest, usedPercent: 100 })
     }
     const extraUsage = state.quota?.extraUsage ?? null
+    const billing = overage ? { usedPercent: null, used: null, monthlyLimit: null, currency: null, ...extraUsage, enabled: true } : extraUsage
     const everyWindow = planWindows({ windows: [...byId.values()] }).every(window => told.has(window.id))
     const value = quotaFrom(
       account,
       {
         windows: [...byId.values()],
-        extraUsage: overage ? { usedPercent: null, used: null, monthlyLimit: null, currency: null, ...extraUsage, enabled: true } : extraUsage,
+        extraUsage: billing,
         plan: state.quota?.plan,
+        billedUntil: PlanGuard.billedUntil({
+          account,
+          before: state.quota,
+          reading: { windows: [...byId.values()], extraUsage: billing },
+          saidBilled: overage,
+          now,
+          cooldown: deps.settings.exhaustedCooldownMs,
+        }),
       },
       now,
       deps.settings.exhaustedCooldownMs,
@@ -1631,24 +1659,27 @@ export const makeAccounts = (deps: AccountsDeps) => {
    * Whether a turn already running on this account has to stop. A reading that no longer proves room is taken again first.
    * Only a reading stops a turn, never a guess: when nobody can read the account, the turn goes on and is asked about again.
    */
-  const planCheck = Effect.fn('accounts plan check')(function* (id: string) {
+  const planCheck = Effect.fn('accounts plan check')(function* (id: string, model: string | null) {
     const look = Effect.gen(function* () {
       const found = yield* deps.store.get(id)
-      if (Option.isNone(found)) return { verdict: null, now: 0 }
+      if (Option.isNone(found)) return { verdict: null, due: false, now: 0 }
       const quota = (yield* deps.store.state(id)).quota
       const now = yield* Clock.currentTimeMillis
-      const verdict = quota === null ? null : PlanGuard.verdict({ account: found.value.account, quota, now, stopBefore: deps.settings.stopBeforeFullPercent })
+      const verdict =
+        quota === null ? null : PlanGuard.verdict({ account: found.value.account, quota, now, stopBefore: deps.settings.stopBeforeFullPercent, model })
+      // Only a new reading can show that the provider started to bill, so a guarded account is read on while a turn runs.
+      const due = quota !== null && PlanGuard.applies(found.value.account, quota) && now - PlanGuard.readAt(quota) >= deps.settings.quotaTtlMs
 
-      return { verdict, now }
+      return { verdict, due: verdict?._tag === 'old' || (verdict?._tag === 'clear' && due), now }
     })
     const first = yield* look
-    if (first.verdict?._tag === 'old') yield* readNow([id])
-    const { verdict, now } = first.verdict?._tag === 'old' ? yield* look : first
+    if (first.due) yield* readNow([id])
+    const { verdict, now } = first.due ? yield* look : first
     yield* Effect.annotateCurrentSpan({ 'account.id': id, verdict: verdict?._tag ?? 'unread' })
 
     return {
       stop:
-        verdict?._tag === 'full'
+        verdict?._tag === 'full' || verdict?._tag === 'billed'
           ? {
               until: verdict.until,
               message: `stopped on account ${id}: plan spent${verdict.until === null ? '' : ` until ${new Date(verdict.until).toISOString()}`} (${PlanGuard.reason(verdict, now)})`,
@@ -1718,7 +1749,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
    * `only`: the accounts an agent is pinned to; the others are no candidates, so a refusal does not list them.
    */
   const select = Effect.fn('accounts select')(function* (
-    input: SelectInput & { readonly awaitReads?: boolean; readonly only?: ReadonlyArray<string> | undefined },
+    input: SelectInput & {
+      readonly awaitReads?: boolean
+      readonly only?: ReadonlyArray<string> | undefined
+      /** The model a CLI turn runs on, null when nobody named one: its own full week is billed like the plan's. */
+      readonly turnModel?: string | null
+    },
   ) {
     const kernel = yield* Kernel
     const strategy = input.strategy ?? deps.settings.strategy
@@ -1785,7 +1821,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
         const guard =
           state.quota === null
             ? null
-            : PlanGuard.verdict({ account: stored.account, quota: state.quota, now: at, stopBefore: deps.settings.stopBeforeFullPercent })
+            : PlanGuard.verdict({
+                account: stored.account,
+                quota: state.quota,
+                now: at,
+                stopBefore: deps.settings.stopBeforeFullPercent,
+                model: input.turnModel,
+              })
         if (guard !== null && guard._tag !== 'clear') {
           if (guard._tag === 'old') unproven.push(stored.account.id)
           why.push({ account: stored.account.id, reason: PlanGuard.reason(guard, at) })

@@ -71,7 +71,7 @@ const planChecker = (plan: { readonly of: (account: string) => Effect.Effect<boo
     name: 'plan',
     run: request =>
       Effect.map(plan.of(request.account), spent => ({
-        stop: spent ? { message: `stopped on account ${request.account}: plan spent until 2026-12-23T20:00:00.000Z`, until: null } : null,
+        stop: spent ? { message: `stopped on account ${request.account} (${request.model}): plan spent until 2026-12-23T20:00:00.000Z`, until: null } : null,
         nextCheckMs: plan.nextCheckMs,
       })),
   })
@@ -449,8 +449,9 @@ describe.concurrent('a running turn whose plan is spent', () => {
       const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
       // The plan fills up while the CLI works in silence: another reading says so, not this CLI.
       const planSpent = { of: () => fs.exists(`${held}.started`).pipe(Effect.orElseSucceed(() => false)), nextCheckMs: 20 }
+      const plugins = [accountRouter({ profiles: `${dirs.home}/profiles`, preference, refused, planSpent })]
       yield* session(
-        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles: `${dirs.home}/profiles`, preference, refused, planSpent })] },
+        { ...dirs, mode: 'claude', runtimeOptions: { model: 'sonnet' }, plugins },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'silent' })
@@ -458,7 +459,8 @@ describe.concurrent('a running turn whose plan is spent', () => {
           const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
           const run = yield* kernel.invoke(runsGet, { runId: started.runId })
           assert.strictEqual(run.state, 'failed')
-          assert.match(run.reason ?? '', /stopped on account ok: plan spent until/)
+          // The model asked for, or the one the CLI reported when its first line was read before the check.
+          assert.match(run.reason ?? '', /stopped on account ok \((?:sonnet|claude-sonnet-4-5)\): plan spent until/)
           assert.match(run.reason ?? '', /every account refused/, 'the reason no other account took it')
         }),
       )
