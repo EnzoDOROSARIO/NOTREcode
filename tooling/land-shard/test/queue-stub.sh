@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# queue-stub.sh [<shard-unit.ts>]: drives the real shard-unit.ts against a fake fleet (stub `ssh`, `rsync`, `pnpm` and
+# queue-stub.sh [<shard-unit.ts> [<part>]]: drives the real shard-unit.ts against a fake fleet (stub `ssh`, `rsync`, `pnpm` and
 # `timeout`, so no test runs at all). Every host claims from one queue: every file runs once, a slow host leaves the file a
 # fast one finishes sooner, a file with host-bound tests runs where they run, a host whose run leaves no Vitest summary
 # stops claiming and another host runs its files, a red file leaves the run at 1, an empty selection runs nothing, and a
-# selected list is queued the same way.
+# selected list is queued the same way. A part has a fleet of its own, so shard-unit.test.ts runs them side by side;
+# without one, all of them run.
 set -u
+PART=${2:-all}; part() { [ "$PART" = all ] || [ "$PART" = "$1" ]; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SU=$(cd "$(dirname "${1:-$HERE/shard-unit.ts}")" && pwd)/$(basename "${1:-$HERE/shard-unit.ts}")
 S=$(mktemp -d "${TMPDIR:-/tmp}/shard-queue.XXXXXX"); trap 'if [ "${STUB_DEBUG:-0}" = 1 ]; then echo "kept $S" >&2; else rm -rf "$S"; fi' EXIT
@@ -97,6 +99,7 @@ chmod +x "$S/bin/"*
 runs() { awk 'NF > 1 { for (i = 2; i <= NF; i++) print $i }' "$S/calls"; }
 run() { : >"$S/calls"; node "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
 
+if part green; then
 # 1. Green fleet: every file once, each where the plan puts it, one log section per host.
 out=$S/run1; run "$out"
 check "green: exit 0" '[ "$(cat "$out.rc")" = 0 ]'
@@ -120,7 +123,9 @@ check "red: exit 1" '[ "$(cat "$out.rc")" = 1 ]'
 check "the red file is in the merged log" 'grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
 check "every file still ran once" '[ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]'
 : >"$S/rules"
+fi
 
+if part dead; then
 # 3. A host whose run dies leaves no summary: it stops claiming, another host runs its files, the run is green. Every
 # other host waits for emi's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
 rm -f "$S/ran-emi"; touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
@@ -133,24 +138,33 @@ check "every file finished on a host that lived" '[ "$(grep -v "^emi " "$S/calls
 touch "$S/dies-local"; out=$S/run3a; : >"$S/calls"; "$TIMEOUT" 30 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc3a=$?; rm -f "$S/dies-local"
 check "the fast host died: the slow ones run its long file too, exit 0" '[ "$rc3a" = 0 ] && grep -v "^local " "$S/calls" | grep -q "a.test.ts"'
 
+fi
+
+if part dropped; then
 # 3b. Every host drops its first batch: nobody claims any more, so the rest runs once more on a host that answers.
 for h in local emi cachyos; do touch "$S/drops-$h"; done; out=$S/run3b; run "$out"; rm -f "$S"/drops-*
 check "every host dropped: the rest is retried, exit 0, the note says so" '[ "$(cat "$out.rc")" = 0 ] && grep -q "retried 7 files on" "$out/shards.note" && grep -q "^=== retry .* 7 files" "$out/tests.log"'
 for h in local emi cachyos; do touch "$S/dies-$h"; done; out=$S/run3c; run "$out"; rm -f "$S"/dies-*
 check "no host ever completes: rc 75, never green" '[ "$(cat "$out.rc")" = 75 ] && [ "$(cat "$out/rc")" = 75 ]'
 
+fi
+
+printf 'a.test.ts\nc.test.ts\n' >"$S/selected.files"; : >"$S/empty.files"
+if part selected; then
 # 4. The lander's selected list is queued the same way; an empty list runs nothing.
-printf 'a.test.ts\nc.test.ts\n' >"$S/selected.files"; : >"$S/calls"
+: >"$S/calls"
 SHARD_FILES=$S/selected.files node "$SU" "$S/tree" "$S/run4" >/dev/null 2>&1; rc4=$?
 check "selected: exit 0 and only its two files ran" '[ "$rc4" = 0 ] && [ "$(runs | sort -u | tr "\n" " ")" = "a.test.ts c.test.ts " ]'
-: >"$S/empty.files"
 SHARD_FILES=$S/empty.files node "$SU" "$S/tree" "$S/run5" 2>/dev/null; rc5=$?
 check "empty selection: exit 0 and nothing to run" '[ "$rc5" = 0 ] && grep -q "nothing to run" "$S/run5/shards.note"'
+
+fi
 
 # 5. SHARD_AWAY_FILES, the line's own changed files, ran here already. One whose tests may skip here runs on another host
 # too, once, whatever the record says of it; the others do not, and no host's answer is a note, never a red.
 printf 's.test.ts\nb.test.ts\n' >"$S/away.files"
 away() { : >"$S/calls"; SHARD_AWAY_FILES=$S/away.files SHARD_FILES=$2 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; }
+if part away; then
 out=$S/run5a; away "$out" "$S/empty.files"
 check "own file alone: it runs on one other host, not here, and the plain one nowhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs)" = s.test.ts ] && ! grep -q "^local" "$S/calls" && grep -q "s.test.ts (1 test)" "$out/tests.log"'
 check "own file alone: the note names the host" 'grep -q "also ran on emi: s.test.ts" "$out/away.note"'
@@ -160,6 +174,9 @@ echo "emi s.test.ts" >"$S/skips"; echo jq, >"$S/hosts/emi@emi/no-command"; out=$
 check "own file skipped elsewhere: still green, and the note says it was skipped there and what that host lacks" '[ "$(cat "$out.rc")" = 0 ] && grep -q "also ran on emi: s.test.ts; skipped tests: s.test.ts 2/2 on emi; missing commands: jq on emi$" "$out/away.note"'
 echo "emi s.test.ts" >"$S/rules"; out=$S/run5c; away "$out" "$S/empty.files"; : >"$S/rules"
 check "own file red elsewhere: exit 1 and its FAIL line is in the merged log" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| s.test.ts" "$out/tests.log"'
+fi
+
+if part away-lost; then
 touch "$S/dies-emi"; out=$S/run5d; away "$out" "$S/selected.files"; rm -f "$S/dies-emi"
 check "the other host dies: the selection still ends green, the own file is named as not run" '[ "$(cat "$out.rc")" = 0 ] && grep -q "not run on another host (emi did not finish): s.test.ts" "$out/away.note"'
 for h in emi@emi me@cachyos; do mv "$S/hosts/$h/load" "$S/hosts/$h/off"; done
@@ -172,11 +189,19 @@ printf '{"entries":[{"file":"s.test.ts"}]}' >"$S/tree/tooling/quarantine/quarant
 touch "$S/dies-emi"; out=$S/run5f; away "$out" "$S/empty.files"; rm -f "$S/dies-emi" "$S/tree/tooling/quarantine/quarantine.json"
 check "own file in quarantine: no host runs it, exit 0, no note about it" '[ "$(cat "$out.rc")" = 0 ] && [ ! -s "$S/calls" ] && [ ! -s "$out/away.note" ]'
 
+fi
+
+if part floor; then
 # 6. SHARD_LOCAL_AFTER: the gate's floor still runs on this host, so the other hosts start and this one waits for its answer.
 out=$S/run6; export FAKE_FLOOR=$S/floor.rc SHARD_LOCAL_AFTER=$S/floor.rc; run "$out"; unset FAKE_FLOOR SHARD_LOCAL_AFTER
 check "floor running: another host ran a batch, this one claimed nothing before the floor's answer" 'grep -qv "^local " "$S/calls" && [ ! -e "$S/local-early" ]'
 check "floor running: every file ran, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | grep -c .)" = 7 ]'
 check "floor running: the end counts from the start of the shards, the wait for the floor included" 'grep -Eq "ends.* me 0m0[2-9]s" "$out/shards.note"'
+
+fi
+
+# The last part has no guard to close: what is added at the end of this file belongs to it.
+part prepared || { echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; }
 
 # 7. --prepare ships, installs and lists ahead; the run uses it only for the tree the host still holds, and says what a host lacks.
 ( cd "$S/tree" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm t )

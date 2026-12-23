@@ -12,6 +12,7 @@ import { TestSelectCore } from '@notrecode/project-checks/test-select'
  */
 const timeout = 90_000
 const queueStub = new URL('./queue-stub.sh', import.meta.url).pathname
+const shardUnit = new URL('../shard-unit.ts', import.meta.url).pathname
 const reserveStub = new URL('./reserve-stub.sh', import.meta.url).pathname
 
 const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd?: string; readonly env?: Record<string, string> }) =>
@@ -35,15 +36,17 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
     }),
   )
 
-const runStub = (stub: string) =>
+/** One part of a stub: each builds a fake fleet of its own, so the parts share nothing. */
+const runStub = (stub: string, part: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const result = yield* exec({ command: 'bash', args: [stub], env: { STUB_DEBUG: '1' } })
+    const result = yield* exec({ command: 'bash', args: [stub, shardUnit, part], env: { STUB_DEBUG: '1' } })
     const kept = /kept (\S+)/u.exec(result.stderr)?.[1]
     if (result.code !== 0 || !/pass=[1-9]\d* fail=0/u.test(result.stdout)) {
       const evidence: Array<string> = []
       if (kept !== undefined) {
-        for (const run of ['run1', 'run2', 'run3']) {
+        const runs = (yield* fs.readDirectory(kept)).filter(name => /^(run|rec)\w+$/u.test(name))
+        for (const run of runs.sort()) {
           const dir = `${kept}/${run}`
           const files = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
           for (const name of files.filter(name => /\.(log|note|failed|counts|rc|shipped)$|^hosts\.active$/u.test(name)).sort()) {
@@ -132,7 +135,7 @@ exit 0
   yield* fs.writeFileString(durations, '{"version":1,"projects":{"unit":{"files":{}}}}')
   const result = yield* exec({
     command: globalThis.process.execPath,
-    args: [path.resolve(import.meta.dirname, '..', 'shard-unit.ts'), tree, out, '--record'],
+    args: [shardUnit, tree, out, '--record'],
     env: {
       SHARD_HOSTS_FILE: hosts,
       SHARD_DURATIONS: durations,
@@ -164,26 +167,31 @@ exit 0
   return { root, out, read }
 })
 
-describe('shard-unit', () => {
+const stubCases = [
+  ['the shared queue: every file once where the plan puts it, a red file leaves the run at 1', queueStub, 'green'],
+  ['a host that dies stops claiming, and the others run its files', queueStub, 'dead'],
+  ['every host drops its first batch: the rest is retried, and never green when none completes', queueStub, 'dropped'],
+  ['a selected list runs alone, and an empty one runs nothing', queueStub, 'selected'],
+  ["the line's own host-bound file also runs on one other host", queueStub, 'away'],
+  ["the line's own file when the other host dies, none answers or it is quarantined", queueStub, 'away-lost'],
+  ['the queue host waits for the floor while the others start', queueStub, 'floor'],
+  ['a prepared tree is not sent again, unless it or the host changed', queueStub, 'prepared'],
+  ['a reserve host joins only when the capacity others offer is under the minimum', reserveStub, 'capacity'],
+  ['a record run takes a landing host at once, at two workers', reserveStub, 'record'],
+  ['an old record: a landing host at its most, giving way to its gates', reserveStub, 'record-old'],
+  ['a record run ends at its total limit and names the files that did not run', reserveStub, 'limit'],
+] as const
+
+describe.concurrent('shard-unit', () => {
   /**
-   * The two stub cases are a fleet of fake *Linux* hosts: the probe a shard host answers reads `/proc/loadavg`,
+   * The stub cases are a fleet of fake *Linux* hosts: the probe a shard host answers reads `/proc/loadavg`,
    * `/proc/meminfo` and `ps -eLo cls=`. Off Linux each fake host answers nothing, reads as unusable, and only the local
    * host runs files, so the cases assert a fleet this machine cannot simulate. The `--record` case is local and runs
    * everywhere.
    */
   const notLinux = globalThis.process.platform !== 'linux'
 
-  it.effect.skipIf(notLinux)(
-    'the shared queue, its reds, a dead host and a selection against the fake fleet',
-    () => runStub(queueStub).pipe(Effect.provide(NodeServices.layer)),
-    timeout,
-  )
-
-  it.effect.skipIf(notLinux)(
-    'a reserve host joins only when the capacity others offer is under the minimum',
-    () => runStub(reserveStub).pipe(Effect.provide(NodeServices.layer)),
-    timeout,
-  )
+  for (const [title, stub, part] of stubCases) it.effect.skipIf(notLinux)(title, () => runStub(stub, part).pipe(Effect.provide(NodeServices.layer)), timeout)
 
   it.effect(
     '--record runs a local static shard, merges the modules and durations, and keeps the read traces and the coverage',
