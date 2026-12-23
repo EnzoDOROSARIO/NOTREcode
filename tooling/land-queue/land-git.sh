@@ -1125,7 +1125,12 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
 # worker, the tool reports `PlatformError: Unknown … signal: 'SIGKILL'`, and the gate used to file that as `gate=typecheck`
 # and refuse a line nobody could fix (five of nine refusals between 02:30 and 08:10 tonight). host_death reads that shape,
 # host_state says what the host looked like, and the gate retries the step once before naming the host instead of the line.
-host_death() { lander host-death "$1" "$G"; } # host_death <step> → 0 when that step's log shows its child was killed rather than its code failing
+# The wait beside the tests asks every pass, each time a Node start (114 for one red lint, 2026-12-23): the answer is kept
+# in <step>.death until the step has run again (g_now).
+host_death() { # host_death <step> → 0 when that step's log shows its child was killed rather than its code failing
+  [ -s "$G/$1.death" ] || { lander host-death "$1" "$G"; echo $? >"$G/$1.death"; }
+  [ "$(cat "$G/$1.death")" = 0 ]
+}
 host_state() {
   local mem=""
   [ -r /proc/meminfo ] && mem=$(awk '/^MemAvailable/{printf "%d GiB available", $2/1048576}' /proc/meminfo)
@@ -1139,7 +1144,8 @@ g_now() { # g_now <name> <cmd...>: one step in the foreground, its log/rc/second
     [ "${STEP_NICE:-0}" != 0 ] && renice -n "$STEP_NICE" -p "$(sh -c 'echo $PPID')" >/dev/null 2>&1
     if declare -F "$1" >/dev/null; then "$@"; else timeout 1800 "$@"; fi >"$G/$n.log" 2>&1
   )
-  echo $? >"$G/$n.rc"; echo $(($(date +%s) - t)) >"$G/$n.secs"
+  local rc=$?; rm -f "$G/$n.death"
+  echo "$rc" >"$G/$n.rc"; echo $(($(date +%s) - t)) >"$G/$n.secs"
 }
 host_retry() { # host_retry <step> → 0 when the retried step passes; writes <step>.host when the host killed it again
   local n=$1 why prev

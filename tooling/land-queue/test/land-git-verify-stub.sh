@@ -187,6 +187,7 @@ EOF
 printf 'error TS2322: Type string is not assignable to type number\n' >"$G/typecheck.log"; echo 1 >"$G/typecheck.rc"
 hd=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; eval "$QUICK"; G=$2; host_death typecheck && echo yes || echo no' _ "$LG" "$G" 9>&-)
 check "a real type error is not a host death" '[ "$hd" = no ]'
+rm "$G/typecheck.death" # as g_now does when the step runs again
 printf 'ERROR (#1): PlatformError: Unknown: ChildProcess.exitCode\n  [cause]: Error: Process interrupted due to receipt of signal: '"'"'SIGKILL'"'"'\n' >"$G/typecheck.log"
 hd=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; eval "$QUICK"; G=$2; host_death typecheck && echo yes || echo no' _ "$LG" "$G" 9>&-)
 check "a child killed by the kernel reads as a host death" '[ "$hd" = yes ]'
