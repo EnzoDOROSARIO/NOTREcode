@@ -7,7 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schema, Tracer } from 'effect'
 import { policiesCheck, policiesList, policiesPlugin, policiesRemove, policiesSave } from '../src/index.ts'
 
 const agent = agentCaller('agent:coder', { scope: { thread: 't1' }, correlationId: 'c1' })
@@ -38,7 +38,53 @@ const databaseFile = Effect.gen(function* () {
 
 const forcePush = { name: 'no force push', tool: 'demo.*', match: 'push.*--force', reason: 'rewrites shared history' }
 
+/** Runs `effect` and answers the attributes of each `policies check` span it opened. */
+const checkSpans = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const spans: Array<Tracer.NativeSpan> = []
+    const recording = Tracer.make({
+      span: options => {
+        const span = new Tracer.NativeSpan(options)
+        if (options.name === 'policies check') spans.push(span)
+
+        return span
+      },
+    })
+    yield* effect.pipe(Effect.provideService(Tracer.Tracer, recording))
+
+    return spans.map(span => Object.fromEntries(span.attributes))
+  })
+
 describe('policies', () => {
+  it.live('leaves a span for a check that refused or was slow, not for each call it let through', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([demo, policiesPlugin({ rules: [forcePush] })])
+        const run = (command: string) => Effect.exit(kernel.invoke(demoRun, { command }).pipe(withInvocation(agent)))
+        // A clock that stands still, so a loaded machine cannot make a check slow.
+        const clock = yield* Clock.Clock
+        const reading = (currentTimeMillis: Effect.Effect<number>): Clock.Clock => ({
+          currentTimeMillis,
+          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          sleep: duration => clock.sleep(duration),
+        })
+        const still = reading(Effect.succeed(1_000))
+        let now = 0
+        const slow = reading(Effect.sync(() => (now += 50)))
+        const at = (time: Clock.Clock, command: string) => checkSpans(run(command).pipe(Effect.provideService(Clock.Clock, time)))
+
+        assert.deepStrictEqual(yield* at(still, 'git status'), [])
+        assert.deepStrictEqual(yield* at(still, 'git push --force'), [{ operation: 'demo.run', denied: 'no force push', 'took.ms': 0 }])
+        assert.deepStrictEqual(yield* at(slow, 'git status'), [{ operation: 'demo.run', denied: '', 'took.ms': 50 }])
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('denies a matching agent call whatever the approval says, by operation id or tool name, and leaves the rest', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile

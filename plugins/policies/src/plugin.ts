@@ -24,6 +24,9 @@ import { policiesPanel } from './ui-metadata.ts'
 
 const ownReads = new Set<string>([policiesList.id, policiesCheck.id])
 
+/** A check reads one pragma and some rules from memory, well under a millisecond: at this it waited for something. */
+const slowCheckMillis = 20
+
 const exposures = exposeTools({
   name: 'policies',
   entries: [
@@ -132,12 +135,21 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               if (exempt.has(invocation.participant.kind)) return Verdict.allow
+              const startedAt = yield* Clock.currentTimeMillis
               // A rule set that cannot be read fails closed for the configured rules and open for nothing else.
               const rules = yield* Effect.orElseSucceed(allRules, () => configured)
 
               const rule = PolicyMatch.denying(rules, { tool: operation.id, input })
+              const tookMillis = (yield* Clock.currentTimeMillis) - startedAt
+              // Every call of an agent passes here, and the trace totals count those calls already. A span for each check
+              // that allowed one was 535 of the 5,000 a server kept (2026-12-24), so only a refusal or a slow one leaves one.
+              if (rule !== undefined || tookMillis >= slowCheckMillis)
+                yield* Effect.void.pipe(
+                  Effect.withSpan('policies check', { attributes: { operation: operation.id, denied: rule?.name ?? '', 'took.ms': tookMillis } }),
+                )
+
               return rule === undefined ? Verdict.allow : Verdict.deny(PolicyMatch.refusal(rule))
-            }).pipe(Effect.withSpan('policies check', { attributes: { operation: operation.id } })),
+            }),
         }),
       })
 

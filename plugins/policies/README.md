@@ -43,7 +43,7 @@ average 6.7:
 | --------------------------------------------------- | ----------- |
 | `kernel.invoke`, no contributions                   | 1 929       |
 | one `admit` that allows                             | 6 607       |
-| that `admit` inside a span, as `policies` wraps it  | 19 248      |
+| that `admit` inside a span, as `policies` did then  | 19 248      |
 | `policies` enabled, person at the keyboard (exempt) | 12 952      |
 | `policies` enabled, agent caller, no rules          | 29 825      |
 | `policies` enabled, agent caller, five rules        | 32 904      |
@@ -52,9 +52,9 @@ average 6.7:
 So an **agent** call pays ~30–33 µs with the plugin on against ~1.9 µs bare: 15× the call path, not a rounding error.
 The two pieces the design named are there and cost about what they look like — the `admit` guard is ~4.7 µs over the bare
 call, and the `PRAGMA data_version` that decides whether another process saved a rule is 7.4–11 µs on its own, a SQLite
-round trip inside every guarded call. Together they are ~40 % of the agent path. The rest is the
-`Effect.withSpan('policies check')` the guard wraps itself in, which allocates a span per call to make a refusal visible
-in `notre traces`; the row that isolates it was the noisiest of the run (14.2 µs once, 19.2 µs the next), so read it as
+round trip inside every guarded call. Together they are ~40 % of the agent path. The rest was the
+`Effect.withSpan('policies check')` the guard wrapped itself in. Since 2026-12-24 only a check that refused, or took 20 ms
+or more, leaves that span in `notre traces`, and these numbers were not measured again; the row that isolates it was the noisiest of the run (14.2 µs once, 19.2 µs the next), so read it as
 "a span per call, several µs" rather than a constant. The five-rule scan adds ~3 µs. A **person** is exempt and stops
 before the SQL at ~13 µs: that is what the default `exempt: ['human']` buys, and the reason a `notre` command a person
 types is cheaper than the same operation called by an agent.

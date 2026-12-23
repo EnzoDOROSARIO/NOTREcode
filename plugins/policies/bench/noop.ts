@@ -64,7 +64,7 @@ const admitPlugin = definePlugin({
   ]),
 })
 
-/** The same admit as `policies` registers it: `Effect.withSpan('policies check', { attributes })` on every call. */
+/** The same admit inside a span, as `policies` wrapped every check until 2026-12-24: what that span costs. */
 const spanPlugin = definePlugin({
   id: 'bench-admit-span',
   version: '1.0.0',
