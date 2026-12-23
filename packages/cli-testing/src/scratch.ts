@@ -1,6 +1,6 @@
 import { Clock, Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { expect } from 'vitest'
-import { runCliIn } from './boot.ts'
+import { cliBoot } from './registry.ts'
 
 /** A fresh installation home and project directory, both temporary; the caller scopes it. */
 export interface Scratch {
@@ -91,7 +91,7 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       if (!(yield* fs.exists(path.join(home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
-      const stopped = yield* runCliIn({ home, project, args: ['processes', 'shutdown', '--yes'] })
+      const stopped = yield* (yield* cliBoot).runCliIn({ home, project, args: ['processes', 'shutdown', '--yes'] })
       if (!stopped.success)
         return yield* Effect.die(
           new ScratchSupervisorStuck({

@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { checkout } from '@notrecode/cli-testing/checkout'
@@ -15,27 +15,6 @@ const script = JSON.stringify([
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
-
-/**
- * The first in-process CLI boot in a worker loads the whole plugin graph through Vite: measured 4.3–8.5 s on a loaded
- * machine against 0.3–1.5 s for the boots after it. Pay it once here, so a test's timeout only covers its own commands;
- * the 60 s hook timeout is for this shared boot alone.
- */
-beforeAll(
-  () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.provide(
-          Effect.gen(function* () {
-            const dirs = yield* scratch
-            yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
-          }),
-          NodeServices.layer,
-        ),
-      ),
-    ),
-  60_000,
-)
 
 describe.concurrent('chat', () => {
   live(

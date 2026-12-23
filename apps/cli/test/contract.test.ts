@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { commandTable, visibleCommands } from '../src/command-table.ts'
 import { runCliIn, runMainIn } from '@notrecode/cli-testing'
@@ -24,25 +24,6 @@ const decodeEnvelope = (text: string) => {
   assert.strictEqual(lines.length, 1, `exactly one envelope line on stderr: ${text}`)
   return Schema.decodeUnknownSync(Schema.fromJsonString(Envelope))(lines[0] ?? '')
 }
-
-/**
- * A process's first commands import over a thousand modules: 2 s alone, 12 s on a loaded landing host, all of it inside
- * the first test's limit. Loaded here instead, so a test's limit measures its own commands.
- */
-beforeAll(
-  () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      for (const args of [
-        ['threads', 'new', 'warm'],
-        ['threads', 'list'],
-      ]) {
-        const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
-        assert.isTrue(run.success, run.output)
-      }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise),
-  60_000,
-)
 
 describe('command table', () => {
   live(

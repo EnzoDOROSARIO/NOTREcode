@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type CliBoot, type CliMainResult, type CliResult, type CliRunOptions, type CliStream, registerCliBoot } from '@notrecode/cli-testing'
+import type { CliBoot, CliMainResult, CliResult, CliRunOptions, CliStream } from '@notrecode/cli-testing'
 import { recordingClock } from '@notrecode/cli-testing/clock'
+import { registerCliBoot } from '@notrecode/cli-testing/registry'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Cause, Clock, ConfigProvider, Effect, Exit, Fiber, Layer, Option, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { runCli, runMain } from '../src/cli.ts'
@@ -177,8 +179,18 @@ const runMainIn = (options: CliRunOptions): Effect.Effect<CliMainResult> =>
   })
 
 /**
+ * One scripted turn, because it reaches the most modules. It checks nothing: a start that fails here fails again, with
+ * its own message, in the cases.
+ */
+const firstStart = Effect.gen(function* () {
+  const dirs = yield* scratch
+  const env = yield* withScript(dirs, [{ text: ['Loaded.'] }])
+  yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'load the runtime', '--yes', '--json'], env })
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie)
+
+/**
  * The boot this checkout hands `@notrecode/cli-testing`: a plugin's `test/` imports the contract, and the first
  * boot loads this module by path. It is not imported statically by anything, which is the point (knip.jsonc lists it as
  * an entry): the app keeps its own assembly, and no package depends on it.
  */
-registerCliBoot({ runCliIn, runMainIn, startCli } satisfies CliBoot)
+registerCliBoot({ runCliIn, runMainIn, startCli, firstStart } satisfies CliBoot)

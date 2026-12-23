@@ -1,6 +1,8 @@
-/* oxlint-disable antislop/no-export-bag -- this module is the boot seam: one contract (`CliBoot`), the registration a checkout calls once, and the three calls a test makes through it; they are named as the harness always named them, so no call site gains a `.runCliIn` hop. */
-import { Effect, Schema, type Queue, type Scope, type Terminal } from 'effect'
+/* oxlint-disable antislop/no-export-bag -- this module is the boot seam: one contract (`CliBoot`) and the three calls a test makes through it; they are named as the harness always named them, so no call site gains a `.runCliIn` hop. */
+import { Effect, type Queue, type Scope, type Terminal } from 'effect'
+import { beforeAll } from 'vitest'
 import type { CliFailure } from '@notrecode/cli-plugin'
+import { cliBoot } from './registry.ts'
 
 /**
  * The CLI boot a plugin test drives: the same `runCli`/`runMain` the binary runs, in this process, on a temporary home.
@@ -71,47 +73,9 @@ export interface CliBoot {
   readonly runCliIn: (options: CliRunOptions) => Effect.Effect<CliResult>
   readonly runMainIn: (options: CliRunOptions) => Effect.Effect<CliMainResult>
   readonly startCli: (options: CliRunOptions) => Effect.Effect<CliStream, never, Scope.Scope>
+  /** One scripted turn on a throwaway home: loads what a start needs, and checks nothing. */
+  readonly firstStart: Effect.Effect<void>
 }
-
-class CliBootNotRegistered extends Schema.TaggedError<CliBootNotRegistered>()('CliBootNotRegistered', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
-let registered: CliBoot | undefined
-
-/** The CLI boot a checkout registers once, before a test drives a command. */
-export const registerCliBoot = (candidate: CliBoot): void => {
-  registered = candidate
-}
-
-const noBoot = () =>
-  new CliBootNotRegistered({
-    message: 'no CLI boot is registered for this test run',
-    hint: 'Import `@notrecode/cli-testing` from a checkout, whose `apps/cli/test/cli-boot.ts` registers one, or call `registerCliBoot` first.',
-  })
-
-/**
- * The module a checkout registers from, computed from this module's URL: `packages/cli-testing/src` is three directories
- * under the repository root, the same checkout shape `repositoryRootOf` reads. It is a path, never a dependency, so no
- * workspace cycle closes through it.
- */
-const bootModule = new URL('../../../apps/cli/test/cli-boot.ts', import.meta.url).href
-
-/**
- * The registered boot: a checkout's own module registers on first use, so a plugin test drives the real CLI without
- * importing `apps/cli`.
- */
-const cliBoot: Effect.Effect<CliBoot> = Effect.gen(function* () {
-  if (registered !== undefined) return registered
-  yield* Effect.tryPromise({
-    try: () => import(/* @vite-ignore */ bootModule),
-    catch: cause => new CliBootNotRegistered({ message: `no CLI boot is registered for this test run: ${String(cause)}`, hint: noBoot().hint }),
-  }).pipe(Effect.orDie)
-  if (registered === undefined) return yield* Effect.die(noBoot())
-
-  return registered
-})
 
 /** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */
 export const runCliIn = (options: CliRunOptions): Effect.Effect<CliResult> => Effect.flatMap(cliBoot, boot => boot.runCliIn(options))
@@ -121,3 +85,16 @@ export const runMainIn = (options: CliRunOptions): Effect.Effect<CliMainResult> 
 
 /** Starts a long-running command (a tail, a watch) in the background of the caller's scope. */
 export const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never, Scope.Scope> => Effect.flatMap(cliBoot, boot => boot.startCli(options))
+
+/**
+ * A worker's first CLI start loads the CLI and every built-in plugin. With a cold module cache on the Linux fleet host
+ * that took 30 to 40 s, against 0.3 to 2 s for each start after it, so whichever case came first ran into its own limit.
+ *
+ * Test files share one module graph per worker, so this module runs once per worker, while its first importer is
+ * collected: that file pays the start here, before its cases, and the files after it find everything loaded. The 120 s
+ * limit is for this start alone, three times the slowest one seen; no case needs a longer limit for it.
+ *
+ * `scratch.ts` and the CLI's own `cli-boot.ts` import `registry.ts` instead: a test that only wants a scratch home starts
+ * no CLI.
+ */
+beforeAll(() => Effect.runPromise(Effect.flatMap(cliBoot, boot => boot.firstStart)), 120_000)

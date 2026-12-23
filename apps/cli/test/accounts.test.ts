@@ -1,33 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
-
-/**
- * The first in-process CLI start in a worker loads the whole plugin graph through Vite. With a cold module cache on
- * cachyos that took 29 s at load 18 and about 40 s at load 25, against 0.3–1.2 s for each start after it, so whichever
- * case ran first timed out. Pay it once here, so a case's limit only covers its own commands; the 120 s limit is for this
- * shared start alone, three times the slowest one seen.
- */
-beforeAll(
-  () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.provide(
-          Effect.gen(function* () {
-            const dirs = yield* scratch
-            yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'] })
-          }),
-          NodeServices.layer,
-        ),
-      ),
-    ),
-  120_000,
-)
 
 /** A home profile that declares the accounts a person expects, the shape `~/.notrecode/profiles/mine.json` uses. */
 const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: string; name: string }>) =>

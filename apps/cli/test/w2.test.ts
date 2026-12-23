@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Runtime, Secrets } from '@notrecode/runtime'
 import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Ref, Stdio, Stream, Terminal, type Scope } from 'effect'
@@ -118,24 +118,6 @@ interface UsageGroupJson {
 }
 
 const usageGroups = (stdout: string) => parse<{ groups: ReadonlyArray<UsageGroupJson> }>(stdout).groups
-
-/**
- * Loads the runtime every case below needs: the first full start in a process imports it, and no single case should be
- * charged for that. One scripted turn, because it reaches the most modules, on a throwaway home its scope removes. It
- * checks nothing: a start that fails here fails again, with its own message, in the cases.
- */
-beforeAll(
-  () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const env = yield* withScript(dirs, [{ text: ['Loaded.'] }])
-        yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'load the runtime', '--yes', '--json'], env })
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    ),
-  // Importing the runtime from sources takes about 2 s on an idle machine and many times that on a loaded one.
-  60_000,
-)
 
 describe.concurrent('agents and models', () => {
   live(

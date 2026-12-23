@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { checkout } from '@notrecode/cli-testing/checkout'
@@ -59,28 +59,6 @@ export default codexRuntime({ binary: process.execPath, args: [${JSON.stringify(
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
-
-/**
- * The first in-process CLI boot in a worker loads the whole plugin graph through Vite: measured 5.8 and 6.6 s of the
- * first test's own 15 s budget on this loaded box, against 0.3–1.5 s for every boot after it, so a test's budget was
- * paying the graph before it drove anything (Q1: five timeouts with no assertion failing). Pay it once here, the way
- * chat.test.ts does; the 60 s hook timeout is for this shared boot alone.
- */
-beforeAll(
-  () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.provide(
-          Effect.gen(function* () {
-            const dirs = yield* scratch
-            yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
-          }),
-          NodeServices.layer,
-        ),
-      ),
-    ),
-  60_000,
-)
 
 /** Read, then answer: no approval needed (reads are allowed in `ask` mode). */
 const readScript = [
