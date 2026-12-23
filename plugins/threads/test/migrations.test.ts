@@ -77,6 +77,7 @@ describe('threads migrations', () => {
           '015-thread-cold-messages',
           '016-threads-by-creator',
           '017-message-once',
+          '018-threads-one-update-index',
         ],
       )
     }).pipe(Effect.provide(database)),

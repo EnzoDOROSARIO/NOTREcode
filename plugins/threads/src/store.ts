@@ -204,6 +204,11 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // `threads_by_update_id` starts with the same column, so it answers all this one did; every message moved both.
+    id: '018-threads-one-update-index',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`DROP INDEX threads_by_update`)),
+  },
 ]
 
 /**
