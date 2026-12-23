@@ -305,10 +305,14 @@ describe('web: two browsers, one invitation', () => {
             (instance: Browser) => Effect.promise(() => instance.close()),
           )
           const pageErrors: Array<string> = []
+          let stage = 'before the revoke,'
           const watching = (page: Page, label: string) => {
             page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
             page.on('console', message => {
-              if (message.type() === 'error') pageErrors.push(`${label}: ${message.text()}`)
+              if (message.type() !== 'error') return
+              // The path alone: a query or fragment may hold a one-use code.
+              const from = URL.canParse(message.location().url) ? new URL(message.location().url).pathname : 'the page'
+              pageErrors.push(`${stage} ${label}: ${message.text()} at ${from}`)
             })
           }
 
@@ -463,6 +467,7 @@ describe('web: two browsers, one invitation', () => {
           yield* Effect.promise(() => beaRow.locator('[data-select-field^="share-role-"]').click())
           yield* Effect.promise(() => owner.locator('[data-select-option^="share-role-"][data-value="remove"]').click())
           yield* waitFor(owner, '#page-dialog')
+          stage = 'after the revoke,'
           yield* Effect.promise(() => owner.locator('#page-dialog-confirm').click())
           yield* waitFor(owner, '[data-share="notice"]')
           yield* shoot(owner, 'invite-desktop-04-revoked.png')
@@ -479,7 +484,16 @@ describe('web: two browsers, one invitation', () => {
           )
           assert.strictEqual(overflow.scroll, overflow.client, 'the guest page does not scroll sideways at 390 px')
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
+          // Signed out, the guest's page tries the two ways back in that need no link, its cookie and a listed tailnet login
+          // (`served-boot.ts`). The server refuses both, or the revoke would not hold; nothing else failed on either page.
+          assert.deepStrictEqual(
+            pageErrors,
+            [
+              'after the revoke, guest: Failed to load resource: the server responded with a status of 401 (Unauthorized) at /web/resume',
+              'after the revoke, guest: Failed to load resource: the server responded with a status of 403 (Forbidden) at /web/tailnet',
+            ],
+            'no page error but the two sign-ins refused to the revoked guest',
+          )
         }).pipe(Effect.scoped),
       // Justified: the run's shared bundle (built here or awaited), a real `notre serve`, two Chromium contexts and the presence heartbeat before the
       // share binds; the work is cross-process and the machine may be loaded.
