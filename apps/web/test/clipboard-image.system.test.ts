@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Page } from '@playwright/test'
-import { count, engine, fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { count, engine, fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * AT4 (plans/17): the clipboard tests above paste a synthetic `ClipboardEvent`, so they prove the handler and not the
@@ -90,10 +90,10 @@ describe('web: an image pasted from the real clipboard', () => {
           const path = yield* Path.Path
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-clipboard-' })
           const gate = path.join(scratch, 'release')
-          const { paths, home, open, pageErrors } = yield* openSession(script, {
+          const { paths, invoke, open, pageErrors } = yield* openSession(script, {
             env: { NOTRECODE_WEB_PLUGINS: `${import.meta.dirname}/fixtures/g2-held-tool.ts`, NOTRECODE_G2_GATE: gate },
           })
-          yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])])
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['g2.hold'] }] })
           for (const viewport of viewports) {
             if (yield* fs.exists(gate)) yield* fs.remove(gate)
             const page = yield* open(viewport)
@@ -109,7 +109,7 @@ describe('web: an image pasted from the real clipboard', () => {
 
             yield* fill(page, '#message-draft', `Hold the ${viewport.name} turn`)
             yield* press(page, '#message-draft', 'Enter')
-            yield* seeVisible(page, '[data-part="tool"][data-status="running"]', 30_000)
+            yield* seeVisible(page, '[data-part="calls-head"][data-status="running"]', 30_000)
             yield* fill(page, '#message-draft', 'What does this chart show?')
             yield* press(page, '#message-draft', pasteKey)
             // The handler's own read of the event: a real paste carries the image as a File, so the tray draws a thumb.
@@ -118,16 +118,18 @@ describe('web: an image pasted from the real clipboard', () => {
             const pasted = yield* srcOf(page, '#attachment-tray [data-part="pending-file"] img')
             const name = (yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').getAttribute('data-tip'))) ?? ''
             assert.isTrue((pasted ?? '').startsWith('data:image/png;base64,'), `the chip previews the pasted PNG, not text (${String(pasted?.slice(0, 40))})`)
-            assert.match(name, /\.png/u, 'the chip names the pasted file')
-            yield* seeVisible(page, '[data-part="tool"][data-status="running"]')
+            // A pasted image carries the engine's own file name, which says nothing: the chip counts it instead.
+            assert.match(name, /^Image 1 · /u, 'the chip numbers the pasted picture and gives its size')
+            yield* seeVisible(page, '[data-part="calls-head"][data-status="running"]')
             yield* shoot('01-composer')
             yield* fs.writeFileString(gate, 'release')
             yield* seeText(page, '#messages', 'The held call finished.')
             yield* seeVisible(page, '#send[aria-label="Send"]')
 
             yield* press(page, '#message-draft', 'Enter')
-            // The timeline uses a transcoded thumbnail. Open it to compare the original bytes from the artifact store.
-            const sentImage = '#messages [data-part="message-files"] [data-part="file-image"]'
+            // A paste names its picture in the draft (`@Image1`), so the message draws it there, among the words. The timeline
+            // uses a transcoded thumbnail: open it to compare the original bytes from the artifact store.
+            const sentImage = '#messages [data-turn="user"] [data-part="inline-image"]'
             yield* seeVisible(page, sentImage)
             yield* seeText(page, '#messages', 'A blue chart titled build times')
             assert.strictEqual(yield* count(page, '#attachment-tray [data-part="pending-file"]', ''), 0, 'the tray empties once sent')

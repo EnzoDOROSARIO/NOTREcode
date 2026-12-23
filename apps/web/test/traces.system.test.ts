@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, notreCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { fill, openSettings, platform, press, pressKey, seeAttached, seeGone, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -20,9 +22,9 @@ describe('web: traces', () => {
       'Settings › Traces appears once tracing is on, lists the traced turn, opens its span waterfall and inspects its run',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession(script)
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession(script)
           // Off by default: tracing's section exists, and a turn records spans, only once the plugin is on.
-          yield* notreCli(home, ['plugins', 'enable', 'tracing'])
+          yield* invoke('plugins.enable', { id: 'tracing' })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `traces-${viewport.name}-${name}.png`)
@@ -30,13 +32,14 @@ describe('web: traces', () => {
               yield* openSettings(page, viewport)
               yield* settingsTab(page, 'Traces')
               yield* seeAttached(page, '#traces')
+              // The row opens the Traces panel behind the dialog, which hides the page from a reader until it closes.
+              yield* pressKey(page, 'Escape')
+              yield* seeGone(page, '[data-settings-section="general"]')
             })
 
             if (!phone(viewport)) {
               yield* openTraces
-              yield* seeAttached(page, '#traces')
               yield* shoot('01-on')
-              yield* press(page, '#traces', 'Escape')
             }
 
             yield* fill(page, '#message-draft', `Trace this turn (${viewport.name})`)
@@ -69,14 +72,15 @@ describe('web: traces', () => {
             yield* Effect.promise(() => page.locator('#trace-inspect-run').click())
             yield* seeText(page, '#run-inspection', 'agent.turn · completed')
             yield* seeText(page, '#inspection-timeline', 'step:1:model')
-            yield* seeText(page, '#inspection-usage', 'scripted')
+            // The usage report names a model without its provider: this script's is `scripted/default`.
+            yield* seeText(page, '#inspection-usage', 'default · ')
             yield* shoot('04-inspector')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports with a turn each.
-      90_000,
+      // Boots the server and draws two pages with a turn each.
+      liveTimeout,
     )
   })
 })

@@ -190,7 +190,6 @@
     "apps/web/test/touch-hover.system.test.ts": 1,
     "apps/web/test/touch-targets.system.test.ts": 1,
     "apps/web/test/traces-phone.system.test.ts": 1,
-    "apps/web/test/traces.system.test.ts": 1,
     "apps/web/test/turn-rail.system.test.ts": 2,
     "apps/web/test/vcs-thread-folder.system.test.ts": 1,
     "apps/web/test/watchtower-panel.system.test.ts": 1,
