@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, pickFolded, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A popover anchored above the composer never pans a phone's page sideways while it opens (the lander's redesign walk,
@@ -51,13 +51,6 @@ const settled = (page: Page, selector: string) =>
       { timeout: 15_000 },
     ),
   )
-
-/** A narrow composer folds its context gauge and its usage line into ⋯: opens that menu and picks one entry. */
-const pickFolded = (page: Page, entry: 'page:context' | 'page:usage') =>
-  Effect.promise(async () => {
-    await page.locator('#composer-more').click()
-    await page.locator(`[data-more-entry="${entry}"]`).click()
-  })
 
 describe("a phone's composer popovers", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
