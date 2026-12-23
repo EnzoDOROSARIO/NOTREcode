@@ -165,6 +165,7 @@ const catalog = {
     market('goals', { tags: ['agents'], pitch: 'Keep a goal in view while you work.' }),
     market('threads', { core: true, tags: ['collaboration'] }),
   ],
+  packs: [],
   sources: [],
 }
 
@@ -307,7 +308,7 @@ export default defineScenes({
       label: 'Discover with nothing to list',
       state: 'empty',
       viewport: 'desktop',
-      fixtures: [{ operation: 'plugins.catalog', reply: answered({ entries: [], sources: [] }) }, noSteps],
+      fixtures: [{ operation: 'plugins.catalog', reply: answered({ entries: [], packs: [], sources: [] }) }, noSteps],
     },
     {
       id: 'plugin-manager-discover-loading',
