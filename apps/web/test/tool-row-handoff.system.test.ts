@@ -14,7 +14,8 @@ import { openLiveSession } from './fixtures/live-app.ts'
  * The turn parks on a gated tool call (`demo_write`, approval mode ask). The person opens the row and leaves the focus
  * on its head; releasing the call answers the approval card, the call finishes and the next step posts under it.
  * The row must stay one row, open, the node they touched, with the focus still on its head. That next step parks on a
- * call of its own, so the turn is still running when the row is read: a turn that ends draws its work in one box.
+ * call of its own, so the turn is still running when the row is read. Releasing that one ends the turn, which folds its
+ * work under one line: the opened row keeps the fold open, its node and the focus.
  *
  * The release below is the Approve button's own click event, not a pointer press: a pointer press moves the focus to
  * the card, and the card unmounts with the answer, so the browser would drop the focus whoever owned it. Everything
@@ -40,6 +41,7 @@ const script = JSON.stringify(
     { text: ['Ready.'] },
     { text: ['Writing.'], toolCalls: [{ id: 'note', name: 'demo_write', params: { text: 'hello' } }] },
     { text: ['Saved.'], toolCalls: [{ id: 'next', name: 'demo_write', params: { text: 'and again' } }] },
+    { text: ['All done.'] },
   ]),
 )
 
@@ -112,6 +114,27 @@ describe('an open tool disclosure keeps its row through the release of its call'
             )
             yield* seeText(page, toolBody, 'hello')
             yield* shoot('02-posted-open')
+
+            yield* Effect.promise(() => page.getByRole('button', { name: 'Allow once', exact: true }).dispatchEvent('click'))
+            yield* seeText(page, '#messages', 'All done.')
+            yield* seeAttached(page, '#run-state[data-state="completed"]')
+            yield* seeAttached(page, `[data-part="fold-group"] ${toolRow.replace('#messages ', '')}`)
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator(`${toolRow}[data-g2-opened="live"]`).count()),
+              1,
+              'the row in the folded turn is the node the person opened',
+            )
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator(toolHead).first().getAttribute('aria-expanded')),
+              'true',
+              'the folded turn keeps it open',
+            )
+            assert.strictEqual(
+              yield* Effect.promise(() => page.evaluate(() => (document.activeElement === null ? null : document.activeElement.getAttribute('data-part')))),
+              'tool-head',
+              'the focus stays on the head when the turn ends',
+            )
+            yield* shoot('03-turn-folded')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

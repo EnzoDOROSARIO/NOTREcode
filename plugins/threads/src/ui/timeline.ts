@@ -1083,6 +1083,8 @@ export class TimelineRead {
 export class CallGroups {
   /** The `expanded` entry that keeps the group led by the row `rowKey` open. */
   static readonly key = (rowKey: string) => `calls:${rowKey}`
+  /** The run a tool row or a group of them belongs to, from its key (`toolKey`); empty when its step carries no stamp. */
+  static readonly runOf = (rowKey: string): string => /^(?:calls:)?tool:(.+?):\d+:/u.exec(rowKey)?.[1] ?? ''
   /** The group drawn among `items` that holds the call `callId`. */
   static readonly of = (items: ReadonlyArray<Item>, callId: string) =>
     items.find((item): item is Extract<Item, { readonly _tag: 'Calls' }> => item._tag === 'Calls' && item.calls.some(call => call.callId === callId))

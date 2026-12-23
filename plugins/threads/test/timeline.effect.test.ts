@@ -466,6 +466,70 @@ describe('a tool whose view titles its row and leaves its outcome to its own met
   )
 })
 
+describe("a turn's work", () => {
+  const user: Item = {
+    _tag: 'User',
+    key: 'm1',
+    messageId: 'm1',
+    author: undefined,
+    authorName: undefined,
+    text: 'Ship it',
+    steer: undefined,
+    files: [],
+    quotes: [],
+    at: 0,
+  }
+  const words = (key: string, text: string): Item => ({
+    _tag: 'Prose',
+    key,
+    messageId: key,
+    author: undefined,
+    authorName: undefined,
+    text,
+    live: false,
+    at: 0,
+    media: {},
+    unshown: {},
+    sizes: {},
+  })
+  const call = (callId: string, status: 'done' | 'approval' | 'stopped'): Item => ({
+    _tag: 'Tool',
+    key: `tool:r1:1:${callId}`,
+    callId,
+    tool: 'fs.read',
+    input: { path: 'a.ts' },
+    result: status === 'done' ? { output: 'hello', isError: false } : undefined,
+    status,
+    at: 0,
+  })
+  const thought: Item = { _tag: 'Thought', key: 'thought:m2', text: 'Reading the tests', open: false }
+  const work = Locator.attr('data-part', 'turn-work')
+
+  it.effect('is in its box while the turn still runs, with the thoughts before its first call and without the text after the last one', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-work-running', {
+        items: [user, thought, call('a', 'done'), words('m3', 'Now the next one.'), call('b', 'approval'), words('m4', 'Still writing.')],
+      })
+      s.expect(work).toHaveCount(1)
+      s.expect(Locator.inside(work, Locator.attr('data-part', 'thought'))).toHaveCount(1)
+      s.expect(Locator.inside(work, Locator.attr('data-part', 'tool'))).toHaveCount(2)
+      s.expect(Locator.inside(work, Locator.text('Now the next one.'))).toExist()
+      s.expect(Locator.inside(work, Locator.text('Still writing.'))).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'fold-collapse')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('has one box per run: the calls after a steer stay rows of their own', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-work-steered', { items: [user, call('a', 'done'), { ...user, key: 'm5', messageId: 'm5' }, call('b', 'stopped')] })
+      s.expect(work).toHaveCount(1)
+      s.expect(Locator.inside(work, Locator.attr('data-call', 'a'))).toExist()
+      s.expect(Locator.inside(work, Locator.attr('data-call', 'b'))).toBeAbsent()
+      s.expect(Locator.attr('data-call', 'b')).toExist()
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('a group of tool calls (owner round 11, r11-img3)', () => {
   const call = (callId: string, tool: string, input: Record<string, string>, status: 'done' | 'failed' = 'done'): Extract<Item, { _tag: 'Tool' }> => ({
     _tag: 'Tool',
