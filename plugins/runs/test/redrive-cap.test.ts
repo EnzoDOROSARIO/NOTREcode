@@ -5,6 +5,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
+import { TestClock } from 'effect/testing'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'
 import { runsRelease } from '../src/contracts.ts'
@@ -136,6 +137,33 @@ describe('bounded redrive of a stranded run', () => {
         })
         const second = yield* lifetime({ db, maxRedrives: 0, extra: broken })
         yield* recover(second.kernel)
+        assert.strictEqual((yield* second.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'failed')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    20_000,
+  )
+
+  it.effect(
+    'a release that never answers holds the run for 30 seconds, then it fails at the cap',
+    () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const first = yield* lifetime({ db })
+        yield* untilCrash(start(first.kernel, file), first.paused)
+        const entered = yield* Deferred.make<void>()
+        const stuck = definePlugin({
+          id: 'stuck-release',
+          version: '0.0.0',
+          setup: Effect.succeed([
+            contribute(runsRelease).finalize({ name: 'stuck-release', map: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never) }),
+          ]),
+        })
+        const second = yield* lifetime({ db, maxRedrives: 0, extra: stuck })
+        const recovery = yield* Effect.forkChild(recover(second.kernel))
+        yield* Deferred.await(entered)
+        yield* TestClock.adjust('29 seconds')
+        assert.strictEqual((yield* second.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'running', 'the release still has its time')
+        yield* TestClock.adjust('1 second')
+        yield* Fiber.join(recovery)
         assert.strictEqual((yield* second.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'failed')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     20_000,

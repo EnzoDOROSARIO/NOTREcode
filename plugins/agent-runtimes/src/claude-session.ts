@@ -200,7 +200,22 @@ const startLocks = processState({
  * the scope releases it too.
  */
 const startLock = Effect.fnUntraced(function* (threadId: string) {
-  const lock = startLocks.get(threadId) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 }
+  // Read, counted and stored in one step: a last user leaving in between would drop the entry, and two turns would each
+  // hold their own lock.
+  const lock = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const shared = startLocks.get(threadId) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 }
+      shared.users += 1
+      startLocks.set(threadId, shared)
+
+      return shared
+    }),
+    shared =>
+      Effect.sync(() => {
+        shared.users -= 1
+        if (shared.users === 0) startLocks.delete(threadId)
+      }),
+  )
   let held = false
   const release = Effect.suspend(() => {
     if (!held) return Effect.void
@@ -219,20 +234,7 @@ const startLock = Effect.fnUntraced(function* (threadId: string) {
           ),
     ),
   )
-  yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      lock.users += 1
-      startLocks.set(threadId, lock)
-    }),
-    () =>
-      Effect.andThen(
-        release,
-        Effect.sync(() => {
-          lock.users -= 1
-          if (lock.users === 0) startLocks.delete(threadId)
-        }),
-      ),
-  )
+  yield* Effect.addFinalizer(() => release)
 
   return { take, release }
 })
