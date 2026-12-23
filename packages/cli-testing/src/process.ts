@@ -20,12 +20,16 @@ export const spawnNotre = Effect.fn('notre spawn')(function* (options: {
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const paths = yield* checkout
+  const path = yield* Path.Path
+  // Every test home is fresh, so the CLI's own compile cache (under its home) is always empty and each process strips and
+  // compiles its sources again. Node takes this directory over that one; entries are checked against the source's content.
+  const compileCache = path.join(paths.root, 'node_modules/.cache/notrecode-cli-testing')
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make('node', [paths.cliMain, ...options.args], {
           cwd: paths.root,
-          env: options.env,
+          env: { NODE_COMPILE_CACHE: compileCache, ...options.env },
           extendEnv: true,
           stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')),
         }),

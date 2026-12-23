@@ -16,7 +16,14 @@ describe('notre as a process', () => {
           { toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }] },
           { text: ['Edited.'] },
         ])
-        const env = { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SCRIPTED_MODEL: script }
+        // In-process: the default starts a daemon for this fresh home, a second cold boot the REPL waits for, and the daemon
+        // outlives the test. `thin-repl.system.test.ts` covers the piped REPL on the daemon.
+        const env = {
+          NOTRECODE_HOME: dirs.home,
+          NOTRECODE_PROJECT: dirs.project,
+          NOTRECODE_SCRIPTED_MODEL: script,
+          NOTRECODE_SHARED_SERVER: 'off',
+        }
         const ran = yield* notre({ args: ['repl'], env, stdin: '/new\nChange hello to goodbye in notes.txt\n/approve\n/exit\n' })
         assert.strictEqual(ran.exitCode, 0, ran.stderr)
         assert.include(ran.stdout, 'Edited.')
@@ -24,7 +31,8 @@ describe('notre as a process', () => {
         const runs = yield* notre({ args: ['runs', 'list', '--json'], env })
         assert.include(runs.stdout, '"state": "completed"')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    30_000,
+    // Two whole CLI starts: about 5 s on a quiet host, but up to 30 s with a cold compile cache at twice the load a host has CPUs for.
+    60_000,
   )
 
   it.live(
