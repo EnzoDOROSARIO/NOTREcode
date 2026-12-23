@@ -1,3 +1,4 @@
 {
-  "test/builtin.test.ts": ["artifacts.list","health.list","integrations.watch","leftovers.list","leftovers.scan","runs.list","runs.recover","runs.watch","ui.contributions","workspaces.list"]
+  "test/builtin.test.ts": ["artifacts.list","health.list","integrations.watch","leftovers.list","leftovers.scan","runs.list","runs.recover","runs.watch","ui.contributions","workspaces.list"],
+  "test/screen-leftovers.test.ts": ["health.list","host.metrics","leftovers.list","leftovers.remove","runs.list","runs.recover","runs.watch","threads.list","threads.watch","tui.pair","ui.contributions"]
 }
