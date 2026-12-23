@@ -121,6 +121,15 @@ export const callerRootedAtOwner: Effect.Effect<boolean> = /* @__PURE__ */ Effec
   return true
 })
 
+/**
+ * Whether a person makes this call themselves: a human acting for nobody. A plan, a trigger, a notice, an agent (its shell
+ * included) acts for someone, or is no human. What a guard reads when only a person may start something.
+ */
+export const callerIsPerson: Effect.Effect<boolean> = /* @__PURE__ */ Effect.map(
+  CurrentInvocation,
+  invocation => invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined,
+)
+
 export const withInvocation =
   (invocation: Invocation) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>

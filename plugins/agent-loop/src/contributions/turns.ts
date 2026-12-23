@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, callerIsPerson } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -39,12 +39,6 @@ type MutableRunStart = { -readonly [Key in keyof typeof runsStart.input.Type]: (
 
 const decodeTurnInput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnInput))
 const decodeTurnOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnOutput))
-
-/**
- * A person starting a thread from a surface (the composer, the CLI, the TUI): a human acting for nobody. A plan, a
- * trigger, a notice or an agent acts for someone, or is no human, so the installation's start choice is never theirs.
- */
-const personStarted = Effect.map(CurrentInvocation, invocation => invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined)
 
 /**
  * A thread with nothing picked keeps what its first native turn ran on as its own `agent-loop.modelRoute`, so a later
@@ -400,7 +394,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       input.model === undefined &&
       (named === undefined || ownsNothing(named)) &&
       Option.isNone(overrides.model)
-    const person = unchosen ? yield* personStarted : false
+    const person = unchosen ? yield* callerIsPerson : false
     const startRoute = person ? ((yield* ThreadSettings.startRoute) ?? settings.startRoute) : undefined
     if (startRoute !== undefined) {
       // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.

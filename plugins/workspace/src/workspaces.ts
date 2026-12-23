@@ -917,6 +917,8 @@ export const workspaceContributions = ({
               band: 'policy',
               wrap: next => input =>
                 Effect.gen(function* () {
+                  // An isolated turn works in the folder its caller made for it, which is no repository.
+                  if (input.isolation !== undefined) return yield* next(input)
                   const existing = yield* store.find(input.threadId).pipe(
                     Effect.mapError(
                       error =>
