@@ -99,7 +99,7 @@ describe('the page’s one source of a thread’s subagents', () => {
       s.expect(Locator.attr('data-turn-subagents', '5')).toExist()
       s.expectHas(LoadTurnSubagents.make()).resolve(
         LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'banner', runId: 'turn-new', rows: fiveRunning, now: 2_000, ended: false }),
+        TurnSubagentsMessage.Loaded({ threadId: 'banner', runId: 'turn-new', rows: fiveRunning, now: 2_000, ended: false, banner: true }),
       )
       s.expect(Locator.attr('data-turn-subagents', '5')).toExist()
     }),

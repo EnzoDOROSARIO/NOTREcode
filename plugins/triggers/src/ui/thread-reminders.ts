@@ -7,6 +7,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect, Schema } from 'effect'
 import { triggersDisable, triggersFire, triggersList, wakeMe } from '../contracts.ts'
 
@@ -175,13 +176,19 @@ const Def = Html.component({ name: 'ThreadReminders', model: Model, message: Thr
 export const ThreadRemindersNoDeps = Def.make({
   init: $ => $.set({ threadId: '', reminders: [], error: '', picking: false, open: false }).run(StartThreadReminders.make()),
   update: {
-    Started: ($, { threadId }) => (threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId }).run(LoadReminders.make({ threadId }))),
+    Started: ($, { threadId }) =>
+      threadId === ''
+        ? $.evolve({ threadId })
+        : $.evolve({ threadId, open: StripFold.read('automations', [threadId]) ?? false }).run(LoadReminders.make({ threadId })),
     Loaded: ($, { reminders }) => $.evolve({ reminders, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Cancelled: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id })),
     RanNow: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id, now: true })),
     ToggledRemind: $ => $.evolve({ picking: !$.model.picking }),
-    ToggledOpen: $ => $.evolve({ open: !$.model.open }),
+    ToggledOpen: $ => {
+      StripFold.press('automations', [$.model.threadId], !$.model.open)
+      return $.evolve({ open: !$.model.open })
+    },
     PickedRemind: ($, { after }) =>
       $.model.threadId === '' ? $.evolve({ picking: false }) : $.evolve({ picking: false }).run(SetReminder.make({ threadId: $.model.threadId, after })),
   },

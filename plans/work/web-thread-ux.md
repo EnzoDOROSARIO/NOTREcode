@@ -66,6 +66,7 @@ Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `ap
 | 8   | `/` stays the skills menu on the card and ⌘K the command list (DSH splits them the same way); kept without the owner's answer. | `DECIDED` |
 | 9   | Done (thread list) clears when anyone else posts, the agent included: a thread with news is not done (DSH's "Mark done when idle" is a separate opt-in). | `DECIDED` |
 | 10  | Rich references (owner 2026-12-18, council Opus 7/10 and Astra 8/10 after ask-rephrased and replicate-best): an id links only when written with its kind (`land:`, `thread:`, `commit:`, `jj:`, `ask:`) or in a shape that is its own kind (`ask00003`, `^nvcqa71p`, `trg_…`); a bare number never links. The chip keeps the id as written (GitHub `#123`, Linear `ENG-42`), the hover card holds the title and state, a click opens the owning panel, and an id nothing answers stays text. Ids inside fenced code stay code. | `DECIDED` |
+| 11 | Only a press opens or closes a strip above the composer (owner, 2026-12-23: the subagents panel "keeps re-opening/closing"). `StripFold` (`@notrecode/web-plugin/strip-fold`) keeps it per strip and thread: a press for this browser, the state first drawn for the page. An untouched subagents list opens on work and starts folded when all succeeded, then stays. | `DECIDED` |
 
 ## Progress
 

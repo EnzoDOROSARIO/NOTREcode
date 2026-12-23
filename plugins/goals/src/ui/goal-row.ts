@@ -10,6 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { type Goal, GoalPhase, GoalVerdict, goalsBlock, goalsGet, goalsPause, goalsResume, goalsUpdate, goalsWatch } from '../contracts.ts'
 
@@ -287,14 +288,16 @@ export const GoalRowNoDeps = Def.make({
     $.set({ threadId: '', goal: null, busy: false, error: '', draft: null, open: false, whole: false, last: null, evidence: null }).run(StartGoalRow.make()),
   subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('goal', model.threadId, watchGoal)],
   update: {
-    Started: ($, { threadId }) => $.evolve({ threadId }),
+    Started: ($, { threadId }) => $.evolve({ threadId, open: StripFold.read('goal', [threadId]) ?? false }),
     Watched: ($, { goal }) => {
       const next = $.evolve({ goal, busy: false })
       return goal === null || !$.model.open ? next : next.run(ReadGoalHistory.make({ id: goal.id }))
     },
     Folded: $ => {
       const goal = $.model.goal
-      if ($.model.open || goal === null) return $.evolve({ open: false })
+      if (goal === null) return $
+      StripFold.press('goal', [$.model.threadId], !$.model.open)
+      if ($.model.open) return $.evolve({ open: false })
       return $.evolve({ open: true }).run(ReadGoalHistory.make({ id: goal.id }))
     },
     ToggledWhole: $ => $.evolve({ whole: !$.model.whole }),

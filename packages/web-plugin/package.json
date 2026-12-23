@@ -80,6 +80,7 @@
     "./asked-operations": "./src/asked-operations.ts",
     "./transient": "./src/transient.ts",
     "./device-store": "./src/device-store.ts",
+    "./strip-fold": "./src/strip-fold.ts",
     "./viewer": "./src/viewer.ts",
     "./host-call": "./src/host-call.ts",
     "./slot-items": "./src/slot-items.ts",

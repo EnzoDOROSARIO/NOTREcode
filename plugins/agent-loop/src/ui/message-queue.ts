@@ -13,6 +13,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 
 /**
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn
@@ -448,7 +449,7 @@ const QueueDef = Html.component({ name: 'Queue', props: QueueProps, model: Queue
 
 /** The queue part on Effect UI: its read goes through the page's connection, provided by the panel at mount. */
 export const Queue = QueueDef.make({
-  init: $ => $.set({ messages: [], paused: false, error: '', folded: false, drag: null }),
+  init: $ => $.set({ messages: [], paused: false, error: '', folded: StripFold.read('queue', [$.props.threadId]) === false, drag: null }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
     // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
@@ -457,7 +458,10 @@ export const Queue = QueueDef.make({
       return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
-    Toggled: $ => $.evolve({ folded: !$.model.folded }),
+    Toggled: $ => {
+      StripFold.press('queue', [$.props.threadId], $.model.folded)
+      return $.evolve({ folded: !$.model.folded })
+    },
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
     StartedPick: ($, { id }) => $.emit(QueueEvents.PickThread({ id })),
     Pressed: ($, { id, change }) => {

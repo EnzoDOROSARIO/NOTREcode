@@ -81,6 +81,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/asked-operations': 'operations an island may ask for',
     '@notrecode/web-plugin/transient': 'a Schema annotation',
     '@notrecode/web-plugin/device-store': 'a value in localStorage',
+    '@notrecode/web-plugin/strip-fold': 'which strips above the composer are open, as data',
     '@notrecode/web-plugin/link': 'what a press on a link does; it adds no look',
     '@notrecode/web-plugin/approval-views': 'which views answer an approval, as data',
     '@notrecode/web-plugin/panel-channel': 'one channel per panel',

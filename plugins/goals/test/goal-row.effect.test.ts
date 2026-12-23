@@ -1,10 +1,11 @@
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { stackBanner, stackCard } from '@notrecode/web-plugin/stack-card'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import { goalRowItem } from '../src/ui-metadata.ts'
 import goalRowIsland, { EditGoal, GoalRow, GoalRowMessage, GoalRowNoDeps, ReadGoalHistory, StartGoalRow, StopGoal, ToggleGoal } from '../src/ui/goal-row.ts'
@@ -48,6 +49,12 @@ const withGoal = (seed: Partial<Fields> = {}) =>
     s.subscription(watched, GoalRowMessage.Watched({ goal: goal(seed) }))
     return s
   })
+
+// The page and this browser keep a strip's fold: each test starts with neither.
+beforeEach(() => {
+  StripFold.forgetPage()
+  globalThis.localStorage?.clear()
+})
 
 describe('the Ongoing Goal row of the composer stack', () => {
   it.effect('its slot item sits in the dock between the subagents and the reminders, and the module is the provided component', () =>
@@ -165,6 +172,16 @@ describe('the Ongoing Goal row of the composer stack', () => {
         .expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
         .resolve(ToggleGoal, GoalRowMessage.Answered({ goal: goal() }))
       s.expect(row).toHaveAttribute('data-phase', 'active')
+    }),
+  )
+
+  it.effect('mounted again, it stays as the person left it and reads its last progress', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal()
+      s.click(action('fold')).resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
+      const again = yield* withGoal()
+      again.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
+      again.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
     }),
   )
 

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { stackBanner, stackCard, stackRow } from '@notrecode/web-plugin/stack-card'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import { threadRemindersItem } from '../src/ui-metadata.ts'
 import threadRemindersIsland, {
@@ -33,6 +34,12 @@ const started = (threadId: string) =>
     return s
   })
 
+// The page and this browser keep a strip's fold: each test starts with neither.
+beforeEach(() => {
+  StripFold.forgetPage()
+  globalThis.localStorage?.clear()
+})
+
 describe('the thread automations dock item', () => {
   it.effect('sits in the composer dock between the goal and the queue, and the module is the provided component', () =>
     Effect.sync(() => {
@@ -55,6 +62,22 @@ describe('the thread automations dock item', () => {
       const s = yield* started('t1')
       s.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [] }))
       s.expect(part).toHaveAttribute('hidden')
+    }),
+  )
+
+  it.effect('mounted again, it stays as the person left it in that thread, whatever is armed meanwhile', () =>
+    Effect.gen(function* () {
+      const armed = (id: string) => ({ id, title: id, nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 })
+      const toggle = Locator.attr('data-reminders-action', 'toggle')
+      const s = yield* started('t1')
+      s.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1')] }))
+      s.click(toggle)
+      const again = yield* started('t1')
+      again.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1'), armed('w2')] }))
+      again.expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      const other = yield* started('t2')
+      other.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w3')] }))
+      other.expect(toggle).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

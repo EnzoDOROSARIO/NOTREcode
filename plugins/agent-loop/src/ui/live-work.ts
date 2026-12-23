@@ -11,6 +11,7 @@ import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { Format } from '@notrecode/web-plugin/format'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { stackBanner, stackCard, stackIcons, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
@@ -395,6 +396,8 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       $.evolve({
         threadId,
         runId,
+        // The row mounts again at every turn: the thread keeps whether its steps show.
+        working: StripFold.read('working', [threadId]) ?? false,
         ...(mode === undefined ? {} : { mode }),
         ...(workingSince === undefined ? {} : { workingSince }),
       }),
@@ -446,7 +449,10 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         : $,
     Ticked: ($, { now }) => $.evolve({ now }),
     WorkLoaded: ($, { items, now }) => $.evolve({ work: items, now: Math.max($.model.now, now) }),
-    ToggledWorking: $ => $.evolve({ working: !$.model.working }),
+    ToggledWorking: $ => {
+      StripFold.press('working', [$.model.threadId], !$.model.working)
+      return $.evolve({ working: !$.model.working })
+    },
     PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),
     PressedPanel: ($, { kind, params }) => $.emit(IslandEvents.OpenPanel({ kind, params })),
     PressedCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),

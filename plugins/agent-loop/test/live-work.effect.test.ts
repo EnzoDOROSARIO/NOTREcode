@@ -3,11 +3,12 @@ import { Subscription } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { stackBanner } from '@notrecode/web-plugin/stack-card'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -38,6 +39,12 @@ const placed = (runId: string) =>
     return s
   })
 
+// The page and this browser keep a strip's fold: each test starts with neither.
+beforeEach(() => {
+  StripFold.forgetPage()
+  globalThis.localStorage?.clear()
+})
+
 describe('the Working row', () => {
   it.effect('is declared as an island leading the running turn’s Working line, and under it as the turn live view', () =>
     Effect.sync(() => {
@@ -54,6 +61,26 @@ describe('the Working row', () => {
       })
       assert.strictEqual(liveWorkIsland.component, LiveWork)
       assert.strictEqual(liveWorkIsland.events, IslandEvents)
+    }),
+  )
+
+  it.effect("the next turn's row keeps the steps open once the person opened them", () =>
+    Effect.gen(function* () {
+      const toggle = Locator.attr('data-part', 'working-toggle')
+      const working = (runId: string) =>
+        Effect.gen(function* () {
+          const s = yield* placed(runId)
+          s.subscription(
+            Subscription.keyOf('calls', ['t1']),
+            LiveWorkMessage.Called({ runId, callId: 'c1', tool: 'fs.glob', detail: 'Fs glob', input: { pattern: '*.md' }, at: 1_500 }),
+          )
+          return s
+        })
+      const first = yield* working('r1')
+      first.expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      first.click(toggle)
+      const next = yield* working('r2')
+      next.expect(toggle).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 

@@ -2,7 +2,8 @@
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/ui/message-queue.ts'
 
@@ -38,6 +39,12 @@ const loadedQueue = (busy: boolean, paused: 'stopped' | 'failed' | null = null) 
     return s
   })
 
+// The page and this browser keep a strip's fold: each test starts with neither.
+beforeEach(() => {
+  StripFold.forgetPage()
+  globalThis.localStorage?.clear()
+})
+
 describe('the queue in the composer stack', () => {
   it.effect('says how many wait and that the top runs first, and folds', () =>
     Effect.gen(function* () {
@@ -46,6 +53,20 @@ describe('the queue in the composer stack', () => {
       s.expect(Locator.attr('data-queued')).toHaveCount(3)
       s.click(Locator.attr('data-part', 'queue-header')).expect(Locator.attr('data-queued')).toHaveCount(0)
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
+  it.effect('mounted again, a queue the person folded stays folded', () =>
+    Effect.gen(function* () {
+      const header = Locator.attr('data-part', 'queue-header')
+      const s = yield* loadedQueue(true)
+      s.click(header)
+      // Folded, no row draws, so nothing mounts the drag.
+      const again = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: true, paused: null, pending: [] })
+      again.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false }))
+      again.expect(header).toHaveAttribute('aria-expanded', 'false')
+      again.click(header).expectMount(DragQueued({}))
+      again.expect(Locator.attr('data-queued')).toHaveCount(3)
     }),
   )
 

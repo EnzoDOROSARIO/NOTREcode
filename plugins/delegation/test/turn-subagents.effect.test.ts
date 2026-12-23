@@ -1,9 +1,10 @@
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { turnSubagentsItem, turnSubagentsLiveItem } from '../src/ui-metadata.ts'
@@ -84,10 +85,25 @@ const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
 
     s.expectHas(LoadTurnSubagents.make()).resolve(
       LoadTurnSubagents,
-      TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, ended }),
+      TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, ended, banner: false }),
     )
     return s
   })
+
+/** One list of a coordinator thread's banner, as the page mounts it: a running turn's line, or its last turn's footer. */
+const banner = (input: { readonly threadId: string; readonly runId: string; readonly ended: boolean; readonly rows: ReadonlyArray<TurnChild> }) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
+    const loadedWith = (rows: ReadonlyArray<TurnChild>) =>
+      TurnSubagentsMessage.Loaded({ threadId: input.threadId, runId: input.runId, rows, now: 66_000, ended: input.ended, banner: true })
+    s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
+    s.expectHas(LoadTurnSubagents.make()).resolve(LoadTurnSubagents, loadedWith(input.rows))
+
+    return { s, reads: (rows: ReadonlyArray<TurnChild>) => s.subscription('poll', TurnSubagentsMessage.Refresh()).resolve(LoadTurnSubagents, loadedWith(rows)) }
+  })
+
+// The page's memory outlives a scene: each test starts as a fresh page.
+beforeEach(() => StripFold.forgetPage())
 
 describe('the subagents under a turn', () => {
   it.effect("its slot items are a turn footer and a running turn's line, and the module is the provided component", () =>
@@ -340,6 +356,7 @@ describe('the subagents under a turn', () => {
           ],
           now: 66_000,
           ended: true,
+          banner: false,
         }),
       )
       s.expect(steps).toHaveText(/^counted\s*Bash sleep 20; echo counted\s*Counting now\.$/u)
@@ -400,6 +417,7 @@ describe('the subagents under a turn', () => {
           rows: [{ ...working, state: 'failed', finishedAt: 67_000 }, delegated, cli],
           now: 67_000,
           ended: false,
+          banner: false,
         }),
       )
       s.expect(row('run-c')).toHaveAttribute('data-state', 'failed')
@@ -417,10 +435,13 @@ describe('the subagents under a turn', () => {
       s.subscription('poll', TurnSubagentsMessage.Refresh())
       assert.strictEqual(s.pending.length, 1, 'one read out, the asks meanwhile wait for it')
       assert.deepStrictEqual([...s.interrupted], [])
-      s.resolve(LoadTurnSubagents, TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false }))
+      s.resolve(
+        LoadTurnSubagents,
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false, banner: false }),
+      )
       s.expectHas(LoadTurnSubagents.make()).resolve(
         LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, ended: true }),
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, ended: true, banner: false }),
       )
       assert.strictEqual(s.pending.length, 0)
       assert.deepStrictEqual([...s.subscriptions], [])
@@ -465,6 +486,7 @@ describe('the subagents under a turn', () => {
           rows: [delegated, { ...crashed, state: 'running', result: null, detail: null, finishedAt: null }, cancelled],
           now: 67_000,
           ended: false,
+          banner: false,
         }),
       )
       s.expect(row('run-b')).toHaveAttribute('data-state', 'running')
@@ -559,6 +581,61 @@ describe('the subagents under a turn', () => {
       s.expect(row('run-a')).toHaveAttribute('data-state', 'finished')
       const failed = yield* loaded([delegated, crashed], true)
       failed.expect(head).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  // Owner 2026-12-23: "the subagents panel keeps re-opening/closing seemingly randomly".
+  const child = (id: string, seed: Partial<TurnChild> = {}): TurnChild => ({ ...cli, id, callId: id, name: id, ...seed })
+  const done = (id: string) => child(id, { state: 'finished', result: 'done', finishedAt: 9_000 })
+  const waiting = (id: string) => child(id, { waitingOn: 'Wakes in 30m' })
+  const replay: ReadonlyArray<ReadonlyArray<TurnChild>> = [
+    [child('a'), child('b')],
+    [child('a'), waiting('b')],
+    [done('a'), waiting('b'), child('c')],
+    [done('a'), child('b', { state: 'failed', result: 'Failed', finishedAt: 9_000 }), child('c')],
+    // The last to end: with nothing running the list stops reading.
+    [done('a'), done('b'), done('c')],
+  ]
+  const head = Locator.attr('data-part', 'summary')
+
+  it.effect('children starting, waiting, failing and ending never open or close the banner, untouched, closed or opened again', () =>
+    Effect.gen(function* () {
+      for (const presses of [0, 1, 2]) {
+        const threadId = `replay-${String(presses)}`
+        const { s, reads } = yield* banner({ threadId, runId: 'turn-1', ended: true, rows: replay[0] ?? [] })
+        for (let press = 0; press < presses; press++) s.click(head)
+        const expanded = presses === 1 ? 'false' : 'true'
+        s.expect(head).toHaveAttribute('aria-expanded', expanded)
+        for (const rows of replay.slice(1)) {
+          reads(rows)
+          s.expect(head).toHaveAttribute('aria-expanded', expanded)
+        }
+      }
+    }),
+  )
+
+  it.effect("a new turn's banner and that turn's footer keep what the person chose, per thread", () =>
+    Effect.gen(function* () {
+      const first = yield* banner({ threadId: 'coordinator', runId: 'turn-1', ended: false, rows: [child('a')] })
+      first.s.click(head)
+      const footer = yield* banner({ threadId: 'coordinator', runId: 'turn-1', ended: true, rows: [child('a')] })
+      footer.s.expect(head).toHaveAttribute('aria-expanded', 'false')
+      const next = yield* banner({ threadId: 'coordinator', runId: 'turn-2', ended: false, rows: [child('a'), child('b')] })
+      next.s.expect(head).toHaveAttribute('aria-expanded', 'false')
+      next.s.click(head)
+      const settled = yield* banner({ threadId: 'coordinator', runId: 'turn-2', ended: true, rows: [done('a'), done('b')] })
+      settled.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      const other = yield* banner({ threadId: 'another', runId: 'turn-1', ended: false, rows: [child('a')] })
+      other.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  it.effect('an untouched banner stays as it was drawn when its turn ends and its subagents are all done', () =>
+    Effect.gen(function* () {
+      const live = yield* banner({ threadId: 'untouched', runId: 'turn-1', ended: false, rows: [child('a')] })
+      live.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      const footer = yield* banner({ threadId: 'untouched', runId: 'turn-1', ended: true, rows: [done('a')] })
+      footer.s.expect(head).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 
@@ -666,7 +743,9 @@ describe('the subagents under a turn', () => {
       const body = Locator.attr('id', 'turn-subagent-body-run-g')
       s.expect(Locator.inside(body, Locator.attr('data-part', 'retry-reason'))).toBeAbsent()
       s.click(Locator.inside(body, Locator.attr('data-part', 'redo'))).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
-      // Redone and succeeded is a settled list: an ended turn's footer folds it like an all-succeeded one.
+      // Redone and succeeded is a settled list: an ended turn's footer, first drawn on a fresh page, starts folded like an
+      // all-succeeded one.
+      StripFold.forgetPage()
       const settled = yield* loaded([gone, delegated], true)
       settled.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-expanded', 'false')
     }),
