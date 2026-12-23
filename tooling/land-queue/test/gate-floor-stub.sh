@@ -9,10 +9,11 @@
 # pre-floor script the first cases fail.
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
+. "$(cd "$(dirname "$0")" && pwd)/stub-watch.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/gate-floor-stub.XXXXXX") || exit 1; trap 'rm -rf "$T"' EXIT; watch_stub "$T"
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

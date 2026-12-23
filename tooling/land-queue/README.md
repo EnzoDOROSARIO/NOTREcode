@@ -558,6 +558,8 @@ The step runs its floor (always files, earlier reds, the changed files the plan 
 the gate lands with `untested N system file(s)`, which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
+This stub and `test/gate-floor-stub.sh` end with the test run that started them (`test/stub-watch.sh`, proven by
+`test/stub-watch.test.ts`).
 
 A red system step reruns its red files alone, shortest first by the same book, so the queue's deadline leaves the fewest
 without an answer: a file the rerun finished is answered, the others stay red and the note names them (line 3154,
