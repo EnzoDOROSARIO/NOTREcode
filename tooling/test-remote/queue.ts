@@ -7,7 +7,7 @@ export interface QueueWorker {
   readonly slots: number
 }
 
-/** One unit of work: a shard of a labeled run (the test project, or a single typecheck/preflight job). */
+/** One unit of work: a shard of a labeled run (the test project, or the one typecheck job). */
 export interface QueueTask {
   readonly label: string
   readonly shard: Shard

@@ -1,14 +1,14 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Console, Effect, Path, Runtime, Schema } from 'effect'
+import { Array, Console, Effect, Path, Runtime, Schema, Stdio } from 'effect'
 import { LintAll, type StepOutcome } from '../lint-all/main.ts'
 import { Orchestrator } from '../test-remote/orchestrator.ts'
 import { preflightSteps } from './steps.ts'
 
 /**
  * `node --run preflight`: every static check a landing gate runs, at once, each to its end, and one verdict that names
- * every red step. `node --run test:remote -- preflight` runs it on a fleet worker, so a line is checked in about two
- * minutes without a landing slot and without loading the machine that sent it.
+ * every red step. `node --run test:remote -- preflight` runs it on a fleet host, on the line merged onto main@origin, so a
+ * line is checked in about two minutes without a landing slot and without loading the machine that sent it.
  *
  * Why (2026-12-13): 30 of the day's 68 refused landings were red on a static step, and 12 of those repeated a step the
  * same gate had already seen red. A refusal round cost a median 17 min of fix and restage; this check costs ~2 min and
@@ -95,7 +95,17 @@ const report = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<string> => 
  */
 const stepsFor = (fleet: boolean) => preflightSteps.map(step => (step.name === 'typecheck' ? { ...step, command: Orchestrator.typecheckStep(fleet) } : step))
 
-export const Preflight = { steps: preflightSteps, stepsFor, judge, report, excerpt }
+const mostAtOnce = 3
+
+/** `--at-once <n>`: how many steps run side by side, for a host that gave this run fewer workers. Never more than three. */
+const atOnce = (args: ReadonlyArray<string>): number => {
+  const at = args.indexOf('--at-once')
+  const asked = Number(at === -1 ? mostAtOnce : args[at + 1])
+
+  return Number.isInteger(asked) && asked >= 1 ? Math.min(asked, mostAtOnce) : mostAtOnce
+}
+
+export const Preflight = { steps: preflightSteps, stepsFor, judge, report, excerpt, atOnce }
 
 class PreflightRed extends Schema.TaggedError<PreflightRed>()('PreflightRed', { message: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 1
@@ -105,7 +115,7 @@ class PreflightRed extends Schema.TaggedError<PreflightRed>()('PreflightRed', { 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const steps = stepsFor(yield* Orchestrator.typechecksOnFleet(path.resolve(import.meta.dirname, '..', '..')))
-  const outcomes = yield* LintAll.runAll({ steps, concurrency: 3 })
+  const outcomes = yield* LintAll.runAll({ steps, concurrency: atOnce(yield* (yield* Stdio.Stdio).args) })
   for (const outcome of outcomes) {
     if (outcome.code === 0) continue
     yield* Console.error(`== ${outcome.name} (exit ${outcome.code})\n${excerpt(`${outcome.stdout}\n${outcome.stderr}`)}`)

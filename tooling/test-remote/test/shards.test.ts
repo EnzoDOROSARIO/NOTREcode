@@ -75,11 +75,10 @@ describe('the split across workers', () => {
 })
 
 describe('when a job is finished', () => {
-  it('asks Vitest for its summary only from a Vitest project, never from typecheck or preflight', () => {
+  it('asks Vitest for its summary only from a Vitest project, never from the typecheck', () => {
     assert.isTrue(jobNeedsVitestSummary('system'))
     assert.isTrue(jobNeedsVitestSummary('acceptance'))
     assert.isFalse(jobNeedsVitestSummary('typecheck'))
-    assert.isFalse(jobNeedsVitestSummary('preflight'))
   })
 
   it('takes an empty selection that exits 0 as a finished shard, and a nonzero empty exit as not finished', () => {

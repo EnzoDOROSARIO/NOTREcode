@@ -71,6 +71,17 @@ const identify = Effect.fn('preflight identify')(function* (input: {
   }
 })
 
+/** The planned files the merged tree still has: main may have deleted one since the line forked. */
+const present = Effect.fn('preflight files present')(function* (input: {
+  readonly root: string
+  readonly tree: string
+  readonly files: ReadonlyArray<string>
+}) {
+  const listed = new Set((yield* output({ root: input.root, command: 'git', args: ['ls-tree', '-r', '--name-only', '-z', input.tree] })).split('\0'))
+
+  return input.files.filter(file => listed.has(file))
+})
+
 type Identity = Effect.Success<ReturnType<typeof identify>>
 
 /** Writes the stamp for a green run through the queue's writer, or says why not when `@` moved while it ran. */
@@ -109,4 +120,4 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
   })
 })
 
-export const PreflightStamp = { identify, write }
+export const PreflightStamp = { identify, present, write }

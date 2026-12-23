@@ -3,9 +3,9 @@ set -euo pipefail
 umask 077
 
 case ${1:-} in
-  system | acceptance | typecheck | preflight) ;;
+  system | acceptance | typecheck) ;;
   *)
-    printf '[remote] worker.sh runs system, acceptance, typecheck and preflight, not "%s": unit files run through host.sh\n' "${1:-}" >&2
+    printf '[remote] worker.sh runs system, acceptance and their typecheck, not "%s": unit files and the preflight run through host.sh\n' "${1:-}" >&2
     exit 2
     ;;
 esac
@@ -121,8 +121,6 @@ shift
 if [[ $project = typecheck ]]; then
   # The snapshot carries no history, so there is no change to narrow to: the whole repository, as CI runs it.
   run=(node tooling/typecheck/main.ts --all)
-elif [[ $project = preflight ]]; then
-  run=(node tooling/preflight/main.ts)
 else
   run=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@")
 fi

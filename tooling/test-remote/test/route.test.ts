@@ -24,8 +24,16 @@ describe('what a test:remote run asks for', () => {
     assert.equal(parseRequest(['unit', '--nightly-main'])._tag, 'Usage')
   })
 
-  it('reads a bare preflight as the static landing checks on one worker', () => {
+  it('reads a bare preflight as the static landing checks, and --fresh as a repeat', () => {
     assert.deepEqual(parseRequest(['preflight']), { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [] })
+    assert.deepEqual(parseRequest(['preflight', '--fresh']), {
+      _tag: 'Request',
+      project: 'preflight',
+      typecheck: false,
+      changed: false,
+      files: [],
+      fresh: true,
+    })
     assert.equal(parseRequest(['preflight', 'a.ts'])._tag, 'Usage')
   })
 
@@ -184,8 +192,17 @@ describe('the requests the detached queue takes', () => {
     )
   })
 
-  it('leaves system, acceptance and preflight to the shards', () => {
-    for (const project of ['system', 'acceptance', 'preflight'] as const) assert.deepEqual(queuedRuns({ ...unit, project }), [])
+  it('sends the preflight as its test plan and one run of the static checks, each repeated by --fresh', () => {
+    const request = { project: 'preflight', typecheck: false, files: ['a.test.ts'] } as const
+    assert.deepEqual(queuedRuns(request), [['unit', 'a.test.ts'], ['preflight']])
+    assert.deepEqual(queuedRuns({ ...request, fresh: true }), [
+      ['unit', 'a.test.ts', '--fresh'],
+      ['preflight', '--fresh'],
+    ])
+  })
+
+  it('leaves system and acceptance to the shards', () => {
+    for (const project of ['system', 'acceptance'] as const) assert.deepEqual(queuedRuns({ ...unit, project }), [])
   })
 
   it('refuses the shard options on a unit run: the queue splits it', () => {

@@ -3,7 +3,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Cause, Clock, Config, Console, Effect, Fiber, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
+import { Cause, Clock, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, HostRoster, makeCoordinator } from '../../plugins/fleet/src/index.ts'
@@ -12,7 +12,7 @@ import { bootstrap, bootstrapInput } from './bootstrap.ts'
 import { ChangedFiles } from './changed.ts'
 import { detached, detachedUsage, detachedVerbs } from './detached-main.ts'
 import { TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
-import { allowLocalFrom, fromSelection, localSteps, parseRequest, queuedRuns, routeWithoutWorkers, type TestRequest, unitRuns, usage } from './route.ts'
+import { allowLocalFrom, fromSelection, localSteps, parseRequest, queuedRuns, routeWithoutWorkers, type TestRequest, usage } from './route.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
 import { parseDurations, planShardCount, projectFiles } from './plan.ts'
 import { runShardQueue } from './queue.ts'
@@ -169,6 +169,34 @@ const gatePlan = Effect.fn('remote tests preflight plan')(function* (root: strin
   return { files, guards, note, left }
 })
 
+/** Every static landing check and the gate's test plan, on the line merged onto main@origin: the tree its stamp names. */
+const preflight = Effect.fn('remote tests preflight')(function* (input: { readonly request: TestRequest; readonly root: string }) {
+  const { root } = input
+  const path = yield* Path.Path
+  const plan = yield* gatePlan(root)
+  yield* Console.error(plan.note)
+  // Read before anything is sent: a working copy edited during the run cannot borrow its verdict.
+  const identity = yield* PreflightStamp.identify({ root, plan })
+  const files = yield* PreflightStamp.present({ root, tree: identity.tree, files: plan.files })
+  if (files.length < plan.files.length)
+    yield* Console.error(`[preflight] ${String(plan.files.length - files.length)} of them no longer exist on main@origin and are left out`)
+  const code = yield* detached({ runs: queuedRuns({ ...input.request, files }), note: plan.left, merged: identity }).pipe(
+    Effect.catchTag('NoHostTakesIt', none =>
+      runHere({ request: input.request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal: false, root }),
+    ),
+  )
+  if (code === 0) {
+    const stamp = yield* PreflightStamp.write({ root, identity, steps: files.length === 0 ? ['preflight'] : ['unit', 'preflight'] })
+    yield* Console.error(`[preflight] green: stamped ${path.relative(root, stamp)}`)
+  } else
+    yield* Console.error(
+      '[preflight] no stamp. After a fix run the same command again; to repeat it on this same tree: node --run test:remote -- preflight --fresh',
+    )
+  if (plan.left !== undefined) yield* Console.log(plan.left)
+
+  return code
+})
+
 const taskKey = (label: string, shard: Shard) => `${label}:${String(shard.index)}/${String(shard.total)}`
 
 const program = Effect.gen(function* () {
@@ -190,14 +218,11 @@ const program = Effect.gen(function* () {
     durations: parsedRequest.durations,
     yieldLane: parsedRequest.yieldLane,
     allowLocal: parsedRequest.allowLocal,
+    fresh: parsedRequest.fresh,
   }
+  if (asked.project === 'preflight') return yield* preflight({ request: asked, root })
   const { request, left } = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : { request: asked, left: undefined }
   if (request.project === 'none' && !request.typecheck) return 0
-  const preflight = request.project === 'preflight'
-  // The preflight also runs the gate's test plan, and its identity is read now, before any file is synced.
-  const plan = preflight ? yield* gatePlan(root) : undefined
-  if (plan !== undefined) yield* Console.error(plan.note)
-  const identity = plan === undefined ? undefined : yield* PreflightStamp.identify({ root, plan })
   const shardTimeoutOverride = shardTimeoutSeconds(yield* Config.String('NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS').pipe(Config.withDefault('')))
   const configured = yield* Config.all({
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
@@ -224,9 +249,6 @@ const program = Effect.gen(function* () {
 
     return code
   }
-  // The gate's test plan waits in the queue on the hosts while the static checks run as this command's one job.
-  const planned =
-    plan === undefined || plan.files.length === 0 ? undefined : yield* detached({ runs: unitRuns(plan.files), note: plan.left }).pipe(Effect.forkScoped)
   const { parsed, home } = yield* configuredWorkers(root)
   if (parsed._tag === 'Unconfigured') {
     return yield* runHere({ request, reason: parsed.message, workersTried: [], contextHint: parsed.hint, allowLocal, root })
@@ -300,37 +322,33 @@ const program = Effect.gen(function* () {
       root,
     })
   }
-  const hasTests = !preflight
-  const testProject = request.project
   const priorText = request.stateFile === undefined ? '' : yield* fs.readFileString(request.stateFile).pipe(Effect.orElseSucceed(() => ''))
   const prior = priorText === '' ? undefined : parseBaselineState(priorText)
   let totalShards = 1
   let pendingTestShards: ReadonlyArray<Shard> = []
-  if (hasTests) {
-    if (prior !== undefined) {
-      totalShards = prior.total
-      pendingTestShards = pendingShards(prior)
-    } else {
-      let chosen: number | undefined
-      if (request.shards === 'auto') {
-        const recordedText =
-          request.durations === undefined
-            ? yield* fs.readFileString(path.join(root, 'node_modules/.vitest/results.json')).pipe(Effect.orElseSucceed(() => ''))
-            : yield* fs.readFileString(request.durations).pipe(Effect.orElseSucceed(() => ''))
-        const durations = parseDurations({ text: recordedText, project: testProject })
-        chosen = planShardCount({ project: testProject, files: projectFiles(testProject, files), durations })
-      } else if (request.shards !== undefined) chosen = request.shards
-      pendingTestShards = planShards({
-        workers: connections.map(connection => connection.worker),
-        ...(chosen === undefined ? {} : { shards: chosen }),
-      })
-      totalShards = pendingTestShards[0]?.total ?? 1
-    }
+  const testProject = request.project
+  if (prior !== undefined) {
+    totalShards = prior.total
+    pendingTestShards = pendingShards(prior)
+  } else {
+    let chosen: number | undefined
+    if (request.shards === 'auto') {
+      const recordedText =
+        request.durations === undefined
+          ? yield* fs.readFileString(path.join(root, 'node_modules/.vitest/results.json')).pipe(Effect.orElseSucceed(() => ''))
+          : yield* fs.readFileString(request.durations).pipe(Effect.orElseSucceed(() => ''))
+      const durations = parseDurations({ text: recordedText, project: testProject })
+      chosen = planShardCount({ project: testProject, files: projectFiles(testProject, files), durations })
+    } else if (request.shards !== undefined) chosen = request.shards
+    pendingTestShards = planShards({
+      workers: connections.map(connection => connection.worker),
+      ...(chosen === undefined ? {} : { shards: chosen }),
+    })
+    totalShards = pendingTestShards[0]?.total ?? 1
   }
-  const single = preflight ? 'preflight' : 'typecheck'
   const jobEntries: Array<{ readonly label: string; readonly shard: Shard; readonly job: ReadonlyArray<string> }> = [
     ...pendingTestShards.map(shard => ({ label: testProject, shard, job: [testProject, ...request.files] })),
-    ...(request.typecheck || preflight ? [{ label: single, shard: { index: 1, total: 1 }, job: [single] }] : []),
+    ...(request.typecheck ? [{ label: 'typecheck', shard: { index: 1, total: 1 }, job: ['typecheck'] }] : []),
   ]
   const jobByKey = new Map(jobEntries.map(entry => [taskKey(entry.label, entry.shard), entry.job]))
   const labels = [...new Set(jobEntries.map(entry => entry.label))]
@@ -487,7 +505,7 @@ const program = Effect.gen(function* () {
     for (const line of merged.lines) yield* Console.error(line)
     if (exitCode === 0) exitCode = merged.exitCode
   }
-  if (request.stateFile !== undefined && hasTests) {
+  if (request.stateFile !== undefined) {
     const finished = queue.runs
       .filter(completed => completed.task.label === testProject)
       .map(completed => ({ shard: completed.task.shard, reds: completed.value.reds ?? [] }))
@@ -510,15 +528,6 @@ const program = Effect.gen(function* () {
     if (worker.success.code !== 0)
       return yield* new RemoteTestFailure({ message: `SSH cleanup on ${worker.success.workerId} returned ${worker.success.code}`, hint: sshHint })
   }
-  if (planned !== undefined) {
-    const code = yield* Fiber.join(planned)
-    if (exitCode === 0) exitCode = code
-  }
-  if (identity !== undefined && exitCode === 0) {
-    const stamp = yield* PreflightStamp.write({ root, identity, steps: planned === undefined ? labels : ['unit', ...labels] })
-    yield* Console.error(`[preflight] green: stamped ${path.relative(root, stamp)}`)
-  }
-  if (plan?.left !== undefined) yield* Console.log(plan.left)
 
   return exitCode
 })

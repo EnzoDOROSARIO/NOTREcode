@@ -2,7 +2,7 @@
 # detached-stub.sh [<part>]: the real client (main.ts submit, wait, stop) and the real host.sh over a fake `ssh` that runs the
 # command on this machine with a home per host, and a fake `pnpm` whose install writes a small vitest. That vitest reads
 # the test files it is given: RED fails, HOLD waits for a file, SILENT ends green without a word about the file. Every
-# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts, verbs) share
+# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts, verbs, preflight) share
 # nothing, so the test runs them side by side; without one all run.
 set -u
 PART=${1:-}
@@ -177,5 +177,39 @@ rm "$T/off-a" "$T/off-b"; hosts a=a; mkdir -p .jj; echo .jj >>.git/info/exclude;
 printf '#!/usr/bin/env bash\ncase "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; esac\n' "$T/w" >"$T/bin/jj"; chmod +x "$T/bin/jj"
 out=$(remote unit --changed); rc=$?; id=$(echo "$out" | head -1); later=$(remote wait "$id" 20)
 check "a change no record can answer for runs the new test alone, and the last line counts the rest, also for a later wait" '[ $rc = 0 ] && echo "$out" | grep -q "^Green (narrowed): 1 files" && echo "$out" | tail -1 | grep -q "^Narrowed: 1 unit files in this run, 5 left" && [ "$(echo "$later" | tail -1)" = "$(echo "$out" | tail -1)" ] && [ "$(ran new.test)" = 1 ]'
+fi
+if want preflight; then
+hosts a=a; mkdir -p node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; mkdir -p .jj plugins/integration-queue/src tooling/preflight; echo .jj >>.git/info/exclude; : >.node-version
+printf '#!/usr/bin/env bash\ncase "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; *main@origin*) git rev-parse refs/remotes/origin/main;; *) git rev-parse HEAD;; esac\n' "$T/w" >"$T/bin/jj"; chmod +x "$T/bin/jj"
+# The static checks: red when the tree holds both the line and what main got since, two changes that only break together.
+cat >tooling/preflight/main.ts <<'E'
+import fs from 'node:fs'
+fs.appendFileSync(`${process.env.STUB}/static`, `${process.argv.slice(2).join(' ')}\n`)
+const red = fs.existsSync('mod.ts') && fs.existsSync('main-only')
+console.error(red ? '== typecheck (exit 1)\nerror TS2\nred typecheck 1.0 s' : 'ok  typecheck 1.0 s\nfix fmt 1.0 s')
+process.exit(red ? 1 : 0)
+E
+cat >plugins/integration-queue/src/landing-preflight-main.ts <<'E'
+import fs from 'node:fs'
+const of = name => process.argv[process.argv.indexOf(name) + 1]
+fs.writeFileSync(`${process.env.STUB}/stamp-${of('--tree')}`, of('--steps'))
+console.log(`${of('--root')}/stamp`)
+E
+git add -A && git commit -qm tools && git update-ref refs/remotes/origin/main HEAD
+echo '// new' >t/new.test.ts; : >mod.ts; git add -A && git commit -qm line; line=$(git rev-parse HEAD)
+stamps() { ls "$T" | grep -c '^stamp-'; }
+statics() { wc -l <"$T/static" | tr -d ' '; }
+out=$(remote preflight); rc=$?
+check "green: tests and static checks ran, each step is named, and the stamp names the line's tree" '[ $rc = 0 ] && [ "$(ran new.test)" = 1 ] && grep -q "^--at-once [1-9]" "$T/static" && echo "$out" | grep -q "^fix fmt" && [ "$(cat "$T/stamp-$(git rev-parse "HEAD^{tree}")")" = unit,preflight ]'
+remote preflight >/dev/null; rc=$?; once=$(statics); remote preflight --fresh >/dev/null; again=$?
+check "the same command again takes the answers, and --fresh runs both again" '[ $rc = 0 ] && [ $once = 1 ] && [ $again = 0 ] && [ "$(statics)" = 2 ] && [ "$(ran new.test)" = 2 ]'
+git checkout -q --detach refs/remotes/origin/main && : >main-only && git add -A && git commit -qm main && git update-ref refs/remotes/origin/main HEAD && git checkout -q "$line"
+before=$(stamps); out=$(remote preflight); rc=$?
+check "green alone but red on today's main: red, the step's errors shown, no stamp" '[ $rc = 1 ] && [ ! -e main-only ] && echo "$out" | grep -q "error TS2" && echo "$out" | grep -q "test:remote -- preflight --fresh" && grep -q "no stamp" "$T/err" && [ "$(stamps)" = "$before" ]'
+git update-ref refs/remotes/origin/main HEAD~1; echo '// RED' >t/new.test.ts; git add -A && git commit -qm red
+out=$(remote preflight); rc=$?
+check "a red test beside green static checks leaves no stamp" '[ $rc = 1 ] && echo "$out" | grep -q "✗ t/new.test.ts > is red" && echo "$out" | grep -q "^Green: 1 files, 0 tests" && [ "$(stamps)" = "$before" ]'
+touch "$T/off-a"; count=$(statics); echo '// off' >t/new.test.ts; git add -A && git commit -qm off; remote preflight --fresh >/dev/null; rc=$?; rm "$T/off-a"
+check "no host answers: refused, and it never runs here" '[ $rc != 0 ] && grep -q "never runs on this machine" "$T/err" && [ "$(statics)" = "$count" ] && [ "$(stamps)" = "$before" ]'
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

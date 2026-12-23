@@ -47,6 +47,10 @@ describe('the preflight verdict', () => {
     expect(Preflight.judge([map, outcome('features', 1)]).failing).toEqual(['features'])
   })
 
+  it('runs fewer steps at once where a host has less room, and never more than three', () => {
+    expect([[], ['--at-once', '1'], ['--at-once', '6'], ['--at-once', 'x']].map(Preflight.atOnce)).toEqual([3, 1, 3, 3])
+  })
+
   it('ends with one line naming the red steps and the repaired ones', () => {
     const lines = Preflight.report([outcome('typecheck', 1), outcome('regen', 1)])
     expect(lines).toEqual([

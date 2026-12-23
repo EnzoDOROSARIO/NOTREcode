@@ -167,6 +167,7 @@ run_one() { # ID LANE WORKERS, in its own session
     while IFS= read -r file; do files+=("$file"); done <"$dir/files"
     command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
     [[ $project = typecheck ]] && command=(node tooling/typecheck/main.ts --all --allow-local)
+    [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local began; began=$(now_ms)
     # The run is one process group: the cap, a stop and a normal end all leave nothing of it behind.
     CI=1 NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS=$workers nice -n 10 perl -e '
@@ -178,9 +179,9 @@ run_one() { # ID LANE WORKERS, in its own session
       $p = $child; $end->(143) if $asked;
       alarm $m; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$dir/stop" "${command[@]}"
     rc=$?
-    # A typecheck has no reporter: its exit code is its one result. Any other code than 0 and 1 says it did not finish.
-    if [[ $project = typecheck && $rc = [01] ]]; then
-      printf '\n@@notre-file {"file":"typecheck","state":"%s","at":%s,"ms":%s}\n' "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))"
+    # These two have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
+    if [[ $project = typecheck || $project = preflight ]] && [[ $rc = [01] ]]; then
+      printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))"
     fi
   fi
   mark "$id" ended
@@ -277,7 +278,11 @@ report() { # ID
   echo "queued-before $(ids queued | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
   grep -a -o '@@notre-file .*' "$dir/log" 2>/dev/null
-  if [[ -f $dir/rc && $(cat "$dir/rc") != 0 ]]; then echo '@@log'; grep -a -v '@@notre-file' "$dir/log" | tail -n 120 | cut -c1-400; fi
+  # A preflight says what each step answered: up to 40 lines for each of its eight when red, one for each when green.
+  local tail=120
+  [[ $(cat "$dir/project") = preflight ]] && tail=400
+  if [[ -f $dir/rc && $(cat "$dir/rc") = 0 ]]; then if [[ $tail = 400 ]]; then tail=10; else tail=0; fi; fi
+  if [[ -f $dir/rc && $tail != 0 ]]; then echo '@@log'; grep -a -v '@@notre-file' "$dir/log" | tail -n "$tail" | cut -c1-400; fi
   # An empty log is an answer too, not a failed command.
   return 0
 }

@@ -36,10 +36,10 @@ export const detachedUsage = [
 const exitStillRunning = 75
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
 const silentRounds = 3
-/** A typecheck is one job over the whole tree; this name stands where a test run lists its files. */
-const typecheckEntry = 'typecheck'
+/** One job over the whole tree: the name stands where a test run lists its files. */
+const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'preflight'])
 /** tooling/typecheck's own default; the host gives it fewer when it has less room. */
-const typecheckWorkers = 4
+const wholeTreeWorkers = 4
 /** Past this many red files the repeat command says which to name instead of listing them. */
 const repeatFiles = 8
 
@@ -93,12 +93,18 @@ const concat = (...parts: ReadonlyArray<Uint8Array>) => {
   return whole
 }
 
+/** The line merged onto main@origin, as the preflight's stamp names it. */
+interface MergedTree {
+  readonly tree: string
+  readonly base: string
+}
+
 /**
  * The workspace as one commit on its fork point with main: tracked files and the new ones `.gitignore` does not cover,
  * through a private index, so neither jj nor git sees anything move. Author and dates are fixed: the same tree on the
- * same base is the same commit, which is what joins two identical requests.
+ * same base is the same commit, which is what joins two identical requests. With `merged`, that tree on main instead.
  */
-const snapshotCommit = Effect.fn('detached snapshot')(function* () {
+const snapshotCommit = Effect.fn('detached snapshot')(function* (merged: MergedTree | undefined) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const kept = path.resolve('.notrecode/test-remote-index')
@@ -108,22 +114,20 @@ const snapshotCommit = Effect.fn('detached snapshot')(function* () {
     Effect.map(hex => hex.slice(0, 12)),
   )}`
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(index)))
-  const [gitDir, base] = yield* Effect.all(
-    [
-      execText({ binary: 'git', args: ['rev-parse', '--absolute-git-dir'] }),
-      execText({ binary: 'git', args: ['merge-base', 'HEAD', 'refs/remotes/origin/main'] }),
-    ],
-    { concurrency: 'unbounded' },
-  )
-  yield* fs.makeDirectory(path.dirname(index), { recursive: true })
-  yield* fs.copyFile((yield* fs.exists(kept)) ? kept : path.join(gitDir, 'index'), index)
   const env = { GIT_INDEX_FILE: index }
-  yield* exec({ binary: 'git', args: ['add', '-A'], env })
+  yield* fs.makeDirectory(path.dirname(index), { recursive: true })
+  const base = merged === undefined ? yield* execText({ binary: 'git', args: ['merge-base', 'HEAD', 'refs/remotes/origin/main'] }) : merged.base
+  if (merged === undefined) {
+    const gitDir = yield* execText({ binary: 'git', args: ['rev-parse', '--absolute-git-dir'] })
+    yield* fs.copyFile((yield* fs.exists(kept)) ? kept : path.join(gitDir, 'index'), index)
+    yield* exec({ binary: 'git', args: ['add', '-A'], env })
+  } else yield* exec({ binary: 'git', args: ['read-tree', merged.tree], env })
   const changed = (yield* execText({ binary: 'git', args: ['diff', '--cached', '--name-only', '-z', base], env })).split('\0').filter(Boolean)
   const denied = changed.filter(isDenied)
   if (denied.length > 0) yield* exec({ binary: 'git', args: ['update-index', '--force-remove', '--', ...denied], env })
   const tree = yield* execText({ binary: 'git', args: ['write-tree'], env })
-  yield* fs.rename(index, kept)
+  // An index read from a tree holds no file times, so it would make the next submit read every file again.
+  if (merged === undefined) yield* fs.rename(index, kept)
   const who = 'notrecode test:remote'
   const mail = 'test-remote@notrecode.invalid'
   const date = '2026-01-01T00:00:00Z'
@@ -156,6 +160,8 @@ export interface HeldRuns {
   readonly runs: ReadonlyArray<ReadonlyArray<string>>
   /** What the caller left out of these unit files and why (`changed.ts`): kept with each run, so no verdict reads as a plain green. */
   readonly note?: string | undefined
+  /** Run them on this tree instead of the workspace's own. */
+  readonly merged?: MergedTree | undefined
 }
 
 /** The words after `test:remote --`, or runs this process holds until each has ended. */
@@ -234,7 +240,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       yield* Console.error(
         `[${part.workerId}] ${part.state} rc=${String(part.exitCode ?? '-')} ${String(part.wanted.length)} files, ${String(part.workers)} workers; queued ${span(at('submitted'), at('picked'))}, sync ${span(at('picked'), at('synced'))}, first file ${span(at('synced'), first)}, tests ${span(first, at('ended'))}; load ${part.load}`,
       )
-      if (verdict._tag === 'Red' || verdict._tag === 'Incomplete') for (const line of part.log) yield* Console.log(line)
+      // A green preflight still says which steps the lander will regenerate.
+      if (verdict._tag === 'Red' || verdict._tag === 'Incomplete' || (verdict._tag === 'Green' && part.project === 'preflight'))
+        for (const line of part.log) yield* Console.log(line)
     }
     for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
     if (verdict._tag === 'Unknown' && answers.some(answer => answer._tag === 'Failure')) {
@@ -260,8 +268,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     const note = project === 'unit' ? (known ?? reports.find(part => part.note !== '')?.note ?? '') : ''
     const redFiles = [...new Set(verdict.reds.map(red => red.split(' > ')[0] ?? red))]
     const repeat = [
-      `node --run test:remote -- run ${project} --fresh`,
-      ...(project === typecheckEntry ? [] : redFiles.length === 0 || redFiles.length > repeatFiles ? ['<test files>'] : redFiles),
+      `node --run test:remote -- ${project === 'preflight' ? '' : 'run '}${project} --fresh`,
+      ...(wholeTree.has(project) ? [] : redFiles.length === 0 || redFiles.length > repeatFiles ? ['<test files>'] : redFiles),
     ].join(' ')
     yield* Console.log(
       `${verdict._tag}${note === '' ? '' : ' (narrowed)'}: ${String(verdict.files)} files, ${String(verdict.tests)} tests, ${String(verdict.reds.length)} red, ${String(verdict.missing.length)} never finished (${id})${verdict._tag === 'Green' ? '' : `. Run it again: ${repeat}`}`,
@@ -299,10 +307,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         file.endsWith('.system.test.ts') === (project === 'system') &&
         file.startsWith('verification/acceptance/') === (project === 'acceptance'),
     )
-    const files =
-      project === typecheckEntry
-        ? [typecheckEntry]
-        : [...new Set(filters.flatMap(filter => (tests.includes(filter) ? [filter] : tests.filter(file => file.includes(filter)))))].sort()
+    const files = wholeTree.has(project)
+      ? [project]
+      : [...new Set(filters.flatMap(filter => (tests.includes(filter) ? [filter] : tests.filter(file => file.includes(filter)))))].sort()
     const nothing = filters.filter(filter => !tests.some(file => file.includes(filter)))
     if (nothing.length > 0)
       return yield* new DetachedFailure({
@@ -352,7 +359,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           hint: 'Make room there (`df -h ~/.cache`), then run it again.',
           tried: hosts.map(host => host.workerId),
         })
-      const parts = planParts({ files, hosts: usable }).map(part => (project === typecheckEntry ? { ...part, workers: typecheckWorkers } : part))
+      const parts = planParts({ files, hosts: usable }).map(part => (wholeTree.has(project) ? { ...part, workers: wholeTreeWorkers } : part))
       yield* Effect.forEach(
         parts,
         part =>
@@ -402,7 +409,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return id
   })
   if ('runs' in asked) {
-    const snapshot = yield* snapshotCommit()
+    const snapshot = yield* snapshotCommit(asked.merged)
     const ids = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
     yield* Console.error(`[remote] this waits until it ends; if it is cut, nothing is lost: node --run test:remote -- wait <id> (${ids.join(', ')})`)
     const codes = yield* Effect.forEach(ids, id => hold(id, asked.note ?? ''))
@@ -410,13 +417,13 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return codes.find(code => code !== 0 && code !== exitStillRunning) ?? Math.max(0, ...codes)
   }
   const [project = '', ...filters] = rest.filter(word => word !== '--fresh')
-  const wellFormed = project === typecheckEntry ? filters.length === 0 : ['unit', 'system', 'acceptance'].includes(project) && filters.length > 0
+  const wellFormed = project === 'typecheck' ? filters.length === 0 : ['unit', 'system', 'acceptance'].includes(project) && filters.length > 0
   if ((verb !== 'submit' && verb !== 'run') || !wellFormed || filters.some(filter => filter.startsWith('--'))) {
     yield* Console.error(detachedUsage)
     return 2
   }
 
-  const id = yield* send(yield* snapshotCommit(), rest)
+  const id = yield* send(yield* snapshotCommit(undefined), rest)
   if (verb === 'submit') return 0
 
   return (yield* collect(id, env.waitSeconds, '')).code

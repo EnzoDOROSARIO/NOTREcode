@@ -13,7 +13,7 @@ export const usage = [
   '       node --run test:remote -- <system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [--allow-local] <file filters>',
   '       node --run test:remote -- unit --changed [--typecheck] [--allow-local]',
   '       node --run test:remote -- typecheck [--allow-local]',
-  '       node --run test:remote -- preflight',
+  '       node --run test:remote -- preflight [--fresh]',
   '',
   '--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin); when the record cannot',
   '               answer, the tree guards and the tests nearest the change, and the last line says how many were left to main',
@@ -23,11 +23,12 @@ export const usage = [
   '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
   '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
   '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
-  'Unit files and the typecheck wait in a queue on the hosts (`run`, below) and survive a cut command; the same command joins them.',
+  'Unit files, the typecheck and the preflight wait in a queue on the hosts (`run`, below) and survive a cut command; the same',
+  'command joins them. preflight --fresh repeats one that ended on the same tree.',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a shard rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows the system run rewrites come back the same way',
-  "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
-  '             (checks.select files and every tree guard) sharded; green writes .notrecode/preflight/<merged tree>.json,',
+  "preflight    every static landing check at once (node --run preflight), plus the gate's test plan (checks.select files",
+  '             and every tree guard), on the line merged onto main@origin; green writes .notrecode/preflight/<merged tree>.json,',
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
   'With no worker answering a run refuses and names the workers it tried; the preflight never runs here.',
@@ -51,6 +52,8 @@ export interface TestRequest {
   readonly yieldLane?: string | undefined
   /** `--allow-local`: run the batch on this machine when no worker answers or every worker stays busy. */
   readonly allowLocal?: boolean | undefined
+  /** `preflight --fresh`: run it again on a tree that already has an answer. */
+  readonly fresh?: boolean | undefined
 }
 
 type Parsed = TestRequest & { readonly changed: boolean }
@@ -75,7 +78,11 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
       }
     return { _tag: 'Usage', message: `typecheck takes no argument besides --allow-local: got ${invalid}` }
   }
-  if (first === 'preflight' && Array.isReadonlyArrayEmpty(rest)) return { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [] }
+  if (first === 'preflight') {
+    const invalid = rest.find(arg => arg !== '--fresh')
+    if (invalid !== undefined) return { _tag: 'Usage', message: `preflight takes no argument besides --fresh: got ${invalid}` }
+    return { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [], ...(rest.length > 0 ? { fresh: true } : {}) }
+  }
   if (first === undefined || !projects.has(first)) return { _tag: 'Usage', message: 'choose unit, system, acceptance, typecheck or preflight' }
   const files: Array<string> = []
   let changed = false
@@ -166,14 +173,14 @@ export const fromSelection = (input: { readonly request: TestRequest; readonly f
 const unitFilesPerRun = 50
 
 /** Unit files as runs of the detached queue. */
-export const unitRuns = (files: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> =>
-  Array.chunksOf(files, unitFilesPerRun).map(chunk => ['unit', ...chunk])
+const unitRuns = (files: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> => Array.chunksOf(files, unitFilesPerRun).map(chunk => ['unit', ...chunk])
 
-/** The runs of the detached queue that answer this request; none for system, acceptance and preflight, which run as shards. */
+/** The runs of the detached queue that answer this request; none for system and acceptance, which run as shards. */
 export const queuedRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
-  if (request.project !== 'unit' && request.project !== 'none') return []
+  if (request.project === 'system' || request.project === 'acceptance') return []
+  const runs = [...unitRuns(request.files), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
 
-  return [...unitRuns(request.files), ...(request.typecheck ? [['typecheck']] : [])]
+  return request.fresh === true ? runs.map(run => [...run, '--fresh']) : runs
 }
 
 type Route = { readonly _tag: 'Local'; readonly note: string } | { readonly _tag: 'Refuse'; readonly message: string; readonly hint: string }
