@@ -323,7 +323,7 @@ export const makeStore = Effect.gen(function* () {
             const result = fire.result === null ? null : yield* encodeJson(fire.result)
             yield* sql`INSERT INTO trigger_fires (id, trigger_id, trigger_name, at, outcome, reason, dedup_key, event, result, depth)
               VALUES (${fire.id}, ${fire.triggerId}, ${fire.triggerName}, ${fire.at}, ${fire.outcome}, ${fire.reason}, ${fire.dedupKey}, ${event}, ${result}, ${fire.depth})
-              ON CONFLICT (id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason, result = excluded.result`
+              ON CONFLICT (id) DO UPDATE SET at = excluded.at, outcome = excluded.outcome, reason = excluded.reason, result = excluded.result`
             if (fire.outcome === 'fired') yield* sql`UPDATE triggers SET fires = fires + 1, last_fired_at = ${fire.at} WHERE id = ${fire.triggerId}`
           }),
         ),
@@ -335,16 +335,16 @@ export const makeStore = Effect.gen(function* () {
     ),
 
     /**
-     * The failed firing that already holds this dedup key, with the attempt its retry makes next. Steps are journaled
-     * per firing, so a fire with no journaled step (an action that is not `Steps`) never resumes.
+     * The firing with this dedup key that did not go through, with the attempt its retry makes next: failed, or refused
+     * by a guard (only a one-shot keeps its key on a refusal). The retry keeps its id, so one event is one row of history.
      */
     resumeFiring: (input: { readonly triggerId: string; readonly dedupKey: string }) =>
       query('resumeFiring')(
         Effect.map(
           Effect.flatMap(
-            sql`SELECT f.id AS fire_id, MAX(s.attempt) AS attempt FROM trigger_fires f
-              JOIN trigger_steps s ON s.fire_id = f.id
-              WHERE f.trigger_id = ${input.triggerId} AND f.dedup_key = ${input.dedupKey} AND f.outcome = 'failed'
+            sql`SELECT f.id AS fire_id, COALESCE(MAX(s.attempt), 0) AS attempt FROM trigger_fires f
+              LEFT JOIN trigger_steps s ON s.fire_id = f.id
+              WHERE f.trigger_id = ${input.triggerId} AND f.dedup_key = ${input.dedupKey} AND f.outcome IN ('failed', 'skipped')
               GROUP BY f.id ORDER BY f.at DESC LIMIT 1`,
             decodeResume,
           ),
@@ -352,11 +352,20 @@ export const makeStore = Effect.gen(function* () {
         ),
       ),
 
-    /** Takes a failed fire back to `firing` for its retry; false when another writer resumed it first. */
+    /** Whether a fire with this dedup key went through. */
+    hasFired: (input: { readonly triggerId: string; readonly dedupKey: string }) =>
+      query('hasFired')(
+        Effect.map(
+          sql`SELECT 1 FROM trigger_fires WHERE trigger_id = ${input.triggerId} AND dedup_key = ${input.dedupKey} AND outcome = 'fired' LIMIT 1`,
+          rows => rows.length > 0,
+        ),
+      ),
+
+    /** Takes a failed or refused fire back to `firing` for its retry; false when another writer resumed it first. */
     reclaim: (input: { readonly fireId: string; readonly reason: string }) =>
       query('reclaim')(
         Effect.map(
-          sql`UPDATE trigger_fires SET outcome = 'firing', reason = ${input.reason} WHERE id = ${input.fireId} AND outcome = 'failed' RETURNING id`,
+          sql`UPDATE trigger_fires SET outcome = 'firing', reason = ${input.reason} WHERE id = ${input.fireId} AND outcome IN ('failed', 'skipped') RETURNING id`,
           rows => rows.length > 0,
         ),
       ),

@@ -1,6 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
-import { RuntimeConfig, TrustStore, type TrustStoreShape } from '@notrecode/runtime-contracts/services'
+import { PluginControl, RuntimeConfig, TrustStore, type TrustStoreShape } from '@notrecode/runtime-contracts/services'
 import { Effect, Redacted, Schema } from 'effect'
 import { TriggersConfig } from './settings.ts'
 
@@ -9,6 +9,7 @@ interface TriggerServices {
   secrets?: SecretsShape
   trust?: TrustStoreShape
   project?: string | null
+  serving?: Effect.Effect<boolean>
 }
 
 /**
@@ -55,6 +56,7 @@ export const triggersBuiltin = {
               Effect.map(Redacted.value),
               Effect.mapError(error => error.message),
             ),
+      serving: Effect.suspend(() => services.serving ?? Effect.succeed(true)),
       project: Effect.suspend(() => {
         const directory = services.project
         const trust = services.trust
@@ -74,6 +76,7 @@ export const triggersBuiltin = {
           services.secrets = yield* Secrets
           services.trust = yield* TrustStore
           services.project = (yield* RuntimeConfig).project
+          services.serving = (yield* PluginControl).holdsAddress
           return yield* inner.setup
         }),
       }),

@@ -20,6 +20,8 @@ A client attaches to a running turn from its own cursor (`DECIDED`, 2026-11-29, 
 
 `DECIDED` (2026-12-12): a thread waiting for a fleet landing ends its turn, even when its warm CLI still has background work. `wake.me` on `landing` remembers the bookmark’s ledger position at registration and queues the next pushed or refused verdict through `agent.queue.add`. Reuse the trigger supervisor and the queue’s own history, not a held turn or a second ledger.
 
+`DECIDED` (owner, 2026-12-23: "fix the root cause", not a time limit): a one-shot trigger is spent only when its action went through. Its source position is saved after that, never after a refusal or a failure, so the same event is tried again with a doubling wait of at most 5 minutes, by this process or by the next one after a restart, and all tries share one history row and one step journal. A server that is handing its address over fires nothing: the trigger waits until this process serves again or its successor takes it. The CLI runtime a wake was armed on is a snapshot: when the thread's own route names another CLI by the time it fires, the route wins. Proven by `plugins/triggers/test/lost-fire.test.ts` and `plugins/triggers/test/wake.test.ts`. `OPEN`: when a one-shot that keeps failing gives up, and how its thread learns it.
+
 1. Automation = `WHEN` (event, schedule, signal) + `IF` (composable conditions) + `THEN` (operation or workflow).
 2. Trigger sources (T:3663): time, Git/JJ, threads, agents, webhooks, MCP, external services (GitHub, Linear), fleet landings, workers, quotas, resource events.
 3. Workflow steps: activities, waits, signals, human approvals, branches, parallel steps, retries, compensations (sagas, not distributed ACID).

@@ -28,20 +28,21 @@ const echo = (request: ModelRequest) => {
 }
 
 /** A CLI runtime's turn kind (`agent.external.<runtime>`, as agent-runtimes registers Claude Code's): its threads carry no loop route. */
-const externalTurns = definePlugin({
-  id: 'fixture-external-turns',
-  version: '1.0.0',
-  setup: Effect.succeed(
-    runKind({
-      kind: 'agent.external.fixture',
-      description: 'A turn an external CLI runtime ran.',
-      input: Schema.Struct({}),
-      output: Schema.Struct({}),
-      startOperation: agentRun.id,
-      run: () => Effect.succeed({}),
-    }),
-  ),
-})
+const externalTurns = (runtime: string) =>
+  definePlugin({
+    id: `${runtime}-external-turns`,
+    version: '1.0.0',
+    setup: Effect.succeed(
+      runKind({
+        kind: `agent.external.${runtime}`,
+        description: 'A turn an external CLI runtime ran.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: () => Effect.succeed({}),
+      }),
+    ),
+  })
 
 const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, plugins: ReadonlyArray<Plugin> = []) => {
   const extra = [
@@ -81,7 +82,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     project: null,
     pluginLoad: 'off',
     builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'config'].includes(entry.id)), ...extra]),
-    plugins: [triggersPlugin({ reconcileInterval: '1 minute' }), externalTurns, ...plugins],
+    plugins: [triggersPlugin({ reconcileInterval: '1 minute' }), externalTurns('fixture'), ...plugins],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), Effect.provideService(CurrentInvocation, alice))
@@ -442,6 +443,31 @@ describe('wake', () => {
           assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'fixture' })
           assert.notProperty(woken.trigger.action, 'model')
         }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake armed while one CLI served the thread runs on the other runtime a person moved the thread to since', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'moved to another runtime' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'fixture' })
+          // Incident 2026-12-23: the wake kept naming the first CLI, which refused the new runtime's model at every fire.
+          const route = { model: 'scripted/b', account: null, effort: null }
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'fired', fire.reason)
+          const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+          assert.include(JSON.stringify((yield* kernel.invoke(runsGet, { runId: started.runId })).input), '"model":"scripted/b"')
+        }),
+        [externalTurns('scripted')],
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

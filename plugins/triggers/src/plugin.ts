@@ -90,6 +90,11 @@ export interface TriggersOptions {
    * only when `trusted`. Read lazily, so a runtime entry can fill it from services its setup receives.
    */
   readonly project?: Effect.Effect<{ readonly directory: string; readonly trusted: boolean } | undefined>
+  /**
+   * Whether this process serves the installation. False while a server hands its address to a successor: its guards refuse
+   * new work then, so an event waits, unconsumed, for whichever of the two serves next. Default always true.
+   */
+  readonly serving?: Effect.Effect<boolean>
   /** Where a thread shows its armed automations (`threadAutomations` in `TriggersConfig`). Default both. */
   readonly threadAutomations?: ThreadAutomationsPlacement
 }
@@ -602,6 +607,42 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* PubSub.publish(fires, fire)
         })
 
+      const backoff = (tries: number) => Effect.sleep(Duration.millis(Math.min(300_000, restartDelay * 2 ** Math.max(0, tries - 1))))
+      const serving = options.serving ?? Effect.succeed(true)
+      const untilServing = Effect.gen(function* () {
+        while (!(yield* serving)) yield* backoff(1)
+      })
+
+      /**
+       * Handles one event, then runs `passed`, which moves the cursor past it. A one-shot has no later event to make up for
+       * a fire that was refused or failed, so it keeps this one and tries again. The waits are interruptible and leave the
+       * cursor where it was: a stop, or the server that takes over, replays the event.
+       */
+      const deliver = <E, R>(trigger: Trigger, event: SourceEvent, passed: Effect.Effect<void, E, R>) =>
+        Effect.gen(function* () {
+          let tries = 0
+          while (true) {
+            yield* untilServing
+            const through = yield* Effect.gen(function* () {
+              const fire = yield* pipeline.handle({ trigger, event, mode: 'live' })
+              if (trigger.once && Option.exists(fire, ({ outcome }) => outcome === 'failed' || outcome === 'skipped')) return false
+              yield* passed
+
+              return true
+            }).pipe(
+              // A fire runs to its record even when its own action disables or edits the trigger (which restarts this fiber).
+              Effect.uninterruptible,
+            )
+            if (through) return
+            tries += 1
+            yield* backoff(tries)
+            const stored = Option.getOrUndefined(yield* store.get(trigger.id))
+            // Ended or edited meanwhile: the supervisor stops this fiber and starts the new version from the kept cursor. A
+            // return would let the source's next position move past the event that did not go through.
+            if (stored === undefined || !stored.trigger.enabled || stored.trigger.updatedAt !== trigger.updatedAt) return yield* Effect.never
+          }
+        })
+
       const runTrigger = (kernel: KernelShape, initial: StoredTrigger) =>
         Effect.gen(function* () {
           let failures = 0
@@ -629,6 +670,16 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 }),
               )
             })
+            const passed = (event: SourceEvent) =>
+              Effect.gen(function* () {
+                if (event.cursor === undefined) return
+                waiting = event.cursor
+                const wait = event.checkpoint === true ? savedAt + checkpointEvery - (yield* Clock.currentTimeMillis) : 0
+                if (wait <= 0) return yield* save
+                if (scheduled) return
+                scheduled = true
+                yield* Effect.forkScoped(Effect.delay(save, Duration.millis(wait)))
+              })
             const outcome = yield* kernel
               .stream(triggersSource, {
                 triggerId: trigger.id,
@@ -640,20 +691,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               })
               .pipe(
                 Stream.runForEach(event =>
-                  Effect.gen(function* () {
+                  Effect.suspend(() => {
                     emitted = true
-                    yield* pipeline.handle({ trigger, event, mode: 'live' })
-                    if (event.cursor === undefined) return
-                    waiting = event.cursor
-                    const wait = event.checkpoint === true ? savedAt + checkpointEvery - (yield* Clock.currentTimeMillis) : 0
-                    if (wait <= 0) return yield* save
-                    if (scheduled) return
-                    scheduled = true
-                    yield* Effect.forkScoped(Effect.delay(save, Duration.millis(wait)))
-                  }).pipe(
-                    // A fire runs to its record even when its own action disables or edits the trigger (which restarts this fiber).
-                    Effect.uninterruptible,
-                  ),
+                    return deliver(trigger, event, passed(event))
+                  }),
                 ),
                 Effect.provideService(Kernel, kernel),
                 Effect.scoped,
@@ -665,7 +706,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const error = outcome.failure
               yield* sourceFailure(trigger, 'hint' in error ? `${error.message} (${error.hint})` : String(error))
             } else failures = 0
-            yield* Effect.sleep(Duration.millis(Math.min(300_000, restartDelay * 2 ** Math.max(0, failures - 1))))
+            yield* backoff(failures)
           }
         }).pipe(Effect.withSpan('trigger source', { attributes: { triggerId: initial.trigger.id, source: initial.trigger.source.type } }))
 

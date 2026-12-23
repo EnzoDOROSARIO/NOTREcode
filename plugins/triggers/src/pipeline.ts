@@ -1,6 +1,6 @@
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsSignal, runsStart } from '@notrecode/runs'
+import { runsKinds, runsSignal, runsStart } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {
@@ -41,6 +41,28 @@ const decodeThreadRoute = Schema.decodeUnknownEffect(ThreadRoute)
 const ResolvedSetting = Schema.Struct({ value: Schema.Json, source: Schema.String })
 const decodeResolvedSetting = Schema.decodeUnknownEffect(ResolvedSetting)
 const isString = Schema.is(Schema.String)
+
+const cliKind = (agent: string) => `agent.external.${agent}`
+
+/**
+ * The CLI runtime a wake was armed on is only a snapshot: once the thread's own route names another CLI, the first one
+ * refuses that model at every fire (2026-12-23). The wake then names no agent, and the route picks it.
+ */
+const onThreadRuntime = Effect.fn('trigger wake runtime')(
+  function* (wake: Extract<StepAction, { _tag: 'Wake' }>) {
+    if (wake.agent === undefined || wake.model !== undefined) return wake
+    const kernel = yield* Kernel
+    const kinds = new Set((yield* kernel.invoke(runsKinds, {})).map(kind => kind.kind))
+    if (!kinds.has(cliKind(wake.agent))) return wake
+    const { route } = yield* kernel.invokeEncoded('agent.threadRoute', { threadId: wake.threadId }).pipe(Effect.flatMap(decodeThreadRoute))
+    const [namespace, ...rest] = route?.model.split('/') ?? []
+    if (namespace === undefined || rest.length === 0 || namespace === wake.agent || !kinds.has(cliKind(namespace))) return wake
+    const { agent: _stale, ...unnamed } = wake
+
+    return unnamed
+  },
+  (effect, wake) => Effect.orElseSucceed(effect, () => wake),
+)
 
 /**
  * A fresh run's thread inherits the woken thread's agent and route, field by field: whatever the wake names wins and
@@ -146,8 +168,9 @@ export const makePipeline = (options: {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       return yield* Match.valueTags(action, {
-        Wake: wake =>
+        Wake: armed =>
           Effect.gen(function* () {
+            const wake: Extract<StepAction, { _tag: 'Wake' }> = yield* onThreadRuntime(armed)
             const requested = Template.renderText(wake.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
             if (wake.queue) {
               const clientId = Template.renderText('trigger:{{fire.id}}', context)
@@ -308,8 +331,11 @@ export const makePipeline = (options: {
       // A settle before the claim (loop, rate limit, dry run, skip, deduped) is a fire of its own: it must not write
       // over the failed firing a retry resumes, or the next delivery starts that firing from step 1 again. Only the
       // firing the claim takes over carries the resumed id.
+      // A one-shot has a single event, tried again until it goes through: every try is that one firing, so a refusal that
+      // repeats for an hour stays one row of history.
+      const oneShot = trigger.once && mode === 'live'
       const base = {
-        id: candidate,
+        id: oneShot ? fireId : candidate,
         triggerId: trigger.id,
         triggerName: trigger.name,
         at,
@@ -382,12 +408,17 @@ export const makePipeline = (options: {
         .invoke(triggersAdmit, { triggerId: trigger.id, action: trigger.action._tag, ...wake })
         .pipe(withInvocation(invocation), Effect.result)
       if (admitted._tag === 'Failure' && (admitted.failure._tag === 'OperationDenied' || admitted.failure._tag === 'ApprovalRequired'))
-        return yield* settle({ ...base, outcome: 'skipped', reason: `${why}; skipped: ${admitted.failure.reason}`, dedupKey: null, depth })
+        return yield* settle({ ...base, outcome: 'skipped', reason: `${why}; skipped: ${admitted.failure.reason}`, dedupKey: oneShot ? dedupKey : null, depth })
 
       const claimed = Option.isSome(resumed)
         ? yield* store.reclaim({ fireId, reason: why })
         : yield* store.begin({ ...base, id: fireId, outcome: 'firing', reason: why, dedupKey, depth })
-      if (!claimed) return yield* settle({ ...base, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
+      if (!claimed) {
+        // The process stopped between the fire and the end of its one-shot: the fire counts, so the trigger ends here.
+        if (oneShot && dedupKey !== null && (yield* store.hasFired({ triggerId: trigger.id, dedupKey }))) yield* options.disabled(trigger)
+
+        return yield* settle({ ...base, id: candidate, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
+      }
 
       const previous = Option.isSome(resumed) ? yield* store.steps(fireId) : []
       const journal: StepJournal = {
