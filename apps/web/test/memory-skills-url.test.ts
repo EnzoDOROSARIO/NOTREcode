@@ -4,7 +4,7 @@ import { Story } from '@effect/ui/testing'
 import type { SkillDetail, SkillSummary } from '@notrecode/skills/contracts'
 import { Effect } from 'effect'
 import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@notrecode/memory/ui/memory'
-import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@notrecode/skills/ui/skills'
+import { LoadDetail, LoadHistory, LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@notrecode/skills/ui/skills'
 
 /**
  * The Memory and Skills sections keep nothing shareable to themselves: the search over the notes and the skill whose
@@ -36,6 +36,9 @@ const detail = (name: string): SkillDetail => ({
   instructions: 'Run the failing test first, then make it pass.',
   contents: null,
 })
+
+/** The commits a drawn skill asks for next (`skills.history`). */
+const loadedHistory = (name: string) => SkillsMessage.LoadedHistory({ history: { name, source: 'checkout', commits: [], reason: null } })
 
 describe('Memory and Skills keep their search and their open item in the address bar', () => {
   it.effect('the memory search a reload opens, the write a keystroke makes, and Back over it', () =>
@@ -76,6 +79,7 @@ describe('Memory and Skills keep their search and their open item in the address
         .resolve(skillsUrl.reading, { q: '', skill: 'tdd' })
         .expectExact(LoadDetail.make({ name: 'tdd' }))
         .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
+        .resolve(LoadHistory, loadedHistory('tdd'))
       assert.strictEqual(panel.model.detail?.name, 'tdd', 'a reload opens the skill the URL names')
       assert.isFalse(panel.model.busy)
     }),
@@ -90,7 +94,7 @@ describe('Memory and Skills keep their search and their open item in the address
       panel.send(SkillsMessage.ClickedShow({ name: 'tdd' }))
       Effect.runSync(skillsUrl.write({ skill: 'tdd' }))
       panel.resolve(skillsUrl.writing, undefined).expectExact(LoadDetail.make({ name: 'tdd' }))
-      panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
+      panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') })).resolve(LoadHistory, loadedHistory('tdd'))
       assert.include(search(), 'p.skills.skill=tdd', 'Show puts the open skill in the address bar')
       assert.strictEqual(panel.model.detail?.name, 'tdd')
 
@@ -102,7 +106,7 @@ describe('Memory and Skills keep their search and their open item in the address
       // Forward: the skill again, read again from `skills.get`.
       at('?p.skills.skill=tdd')
       panel.send(SkillsMessage.OpenedByUrl({ query: '', name: 'tdd' })).expectExact(LoadDetail.make({ name: 'tdd' }))
-      panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
+      panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') })).resolve(LoadHistory, loadedHistory('tdd'))
       assert.strictEqual(panel.model.detail?.name, 'tdd')
     }),
   )
