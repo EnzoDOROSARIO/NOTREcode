@@ -7,15 +7,16 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
-import { Effect } from 'effect'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
+import { Effect, Fiber, Stream } from 'effect'
 import type { ModelInfo } from '../src/contracts.ts'
 import { loadCatalog } from '../src/ui/catalog-cache.ts'
 import {
+  announceOpen,
   LoadCatalog,
   LoadDetails,
   PickerMessage,
   PickerNoDeps,
-  PublishOpen,
   RanPick,
   ReadFacts,
   SaveChains,
@@ -93,8 +94,6 @@ const opened = (input: { readonly catalog?: PickerCatalog; readonly facts?: Part
       .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: false }))
       .expectMount(RevealActiveListRow({ id: revealOf(catalog, facts) }))
-      // The seat says which card's picker is open; the shell would apply it, and this scene has no shell.
-      .resolve(PublishOpen, PickerMessage.Focused())
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: true }))
     if (input.fix !== undefined && input.fix !== null) s.subscription('fix', PickerMessage.GotFix({ fix: input.fix }))
 
@@ -155,12 +154,32 @@ describe('the models picker', () => {
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, thread) }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
       s.expect(chip).toHaveAttribute('aria-expanded', 'true')
       s.subscription(Subscription.keyOf('requests', 't1'), PickerMessage.Asked({ open: false }))
-      s.resolve(PublishOpen, PickerMessage.Focused()).resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(chip).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
+  it.effect('a seat that leaves the page with its picker open no longer counts as an open overlay', () =>
+    Effect.gen(function* () {
+      const heard = composerSeat.open.changes.pipe(
+        Stream.filter(anchor => anchor === 'composer-1'),
+        Stream.runHead,
+      )
+      const seat = yield* Effect.forkChild(Stream.runDrain(announceOpen('composer-1')))
+      yield* heard
+      yield* Fiber.interrupt(seat)
+      assert.strictEqual(composerSeat.open.current(), '')
+
+      // A card whose picker opened after it keeps its own word.
+      const first = yield* Effect.forkChild(Stream.runDrain(announceOpen('composer-1')))
+      yield* heard
+      composerSeat.open.publish('composer-2')
+      yield* Fiber.interrupt(first)
+      assert.strictEqual(composerSeat.open.current(), 'composer-2')
+      composerSeat.open.publish('')
     }),
   )
 
@@ -180,7 +199,6 @@ describe('the models picker', () => {
       s.expectExact(SaveThreadRoute.make({ thread: 't1', route, applied: kept, close: true }))
         .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: kept, close: true, error: '' }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
     }),
   )
@@ -191,7 +209,6 @@ describe('the models picker', () => {
       s.click(Locator.attr('data-value', 'model:scripted/alt'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
     }),
   )
@@ -208,13 +225,11 @@ describe('the models picker', () => {
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
       s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
       s.click(Locator.attr('data-value', 'model:scripted/alt'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt', effort: 'high' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
     }),
   )
@@ -245,7 +260,6 @@ describe('the models picker', () => {
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter')
         .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('id', 'model-picker')).toBeAbsent()
       s.expect(chip).toHaveAttribute('aria-expanded', 'false')
@@ -255,10 +269,9 @@ describe('the models picker', () => {
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, model: 'scripted/alt' }) }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
       s.childEmit(Popover, 'model-picker-popover', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
-      s.resolve(PublishOpen, PickerMessage.Focused()).resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('id', 'model-picker')).toBeAbsent()
       s.expect(chip).toHaveAttribute('aria-expanded', 'false')
     }),
@@ -308,7 +321,6 @@ describe('the models picker', () => {
       s.click(Locator.attr('data-account', 'claude-reserve'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }))
         .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
       // A CLI's model has no models.fallbacks chain to edit.
       s.expect(Locator.attr('data-part', 'picker-fallbacks')).toBeAbsent()
@@ -357,7 +369,6 @@ describe('the models picker', () => {
       s.click(Locator.attr('data-value', 'model:scripted/alt'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt', effort: 'high' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
     }),
   )
@@ -418,7 +429,6 @@ describe('the models picker', () => {
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter')
         .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }))
         .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
     }),
   )
@@ -445,7 +455,6 @@ describe('the models picker', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: false }))
-        .resolve(PublishOpen, PickerMessage.Focused())
       s.expect(Locator.attr('data-value', 'model:scripted/fresh')).toExist()
       s.expect(Locator.attr('data-value', 'model:scripted/cached')).toExist()
       s.resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: true }))
@@ -460,7 +469,6 @@ describe('the models picker', () => {
         .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: 'model-option-model%3Ascripted%2Fdefault' }))
-        .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
     }),
   )

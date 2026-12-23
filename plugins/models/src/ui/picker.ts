@@ -201,13 +201,21 @@ const watchRequests = (threadId: string) =>
     }),
   )
 
-/** Says which card's picker is open (`''`: none), so the page's state reports it as an overlay. */
-export const PublishOpen = Command.make('models-picker/PublishOpen', { args: { anchor: Schema.String } }, ({ anchor }) =>
-  Effect.sync(() => {
-    composerSeat.open.publish(anchor)
-    return PickerMessage.Focused()
-  }),
-)
+/**
+ * Says this card's picker is open for as long as it is, so the page's state reports it as an overlay. Its end says it
+ * closed: a seat that leaves the page with its picker open (another thread, another view) never gets to close it.
+ */
+export const announceOpen = (anchor: string): Stream.Stream<never> =>
+  Stream.callback<never>(() =>
+    Effect.acquireRelease(
+      Effect.sync(() => composerSeat.open.publish(anchor)),
+      () =>
+        Effect.sync(() => {
+          // Another card's picker may have opened meanwhile: its own word stands.
+          if (composerSeat.open.current() === anchor) composerSeat.open.publish('')
+        }),
+    ),
+  )
 
 /**
  * The catalog: the agents with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps
@@ -966,7 +974,7 @@ const PickerDef = Html.component({
 type PickerStep<R, L> = Component.Step<PickerModel, typeof PickerMessage.Type, typeof IslandEvents.Type, R, L>
 
 /**
- * Opens the picker above the card: a fresh search, the catalog and the details read as it opens, the page told, and the
+ * Opens the picker above the card: a fresh search, the catalog and the details read as it opens, and the
  * caret in the search (a touch screen keeps its keyboard down).
  */
 const opened = <R, L>($: PickerStep<R, L>) => {
@@ -982,20 +990,13 @@ const opened = <R, L>($: PickerStep<R, L>) => {
     addingFallbackTo: '',
     error: '',
     confirmSpent: '',
-  }).run(
-    LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: false, readModels: $.model.readModels }),
-    LoadDetails.make(),
-    PublishOpen.make({ anchor: $.model.facts.anchor }),
-  )
+  }).run(LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: false, readModels: $.model.readModels }), LoadDetails.make())
   return touchScreen() ? next : next.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
 }
 
-/** Closes the picker: the page told, the caret back on the chip. */
+/** Closes the picker: the caret back on the chip. */
 const closedPicker = <R, L>($: PickerStep<R, L>) =>
-  $.evolve({ open: false, addingFallbackTo: '', confirmSpent: '' }).run(
-    PublishOpen.make({ anchor: '' }),
-    HtmlCommand.focus(SeatChip, () => PickerMessage.Focused()),
-  )
+  $.evolve({ open: false, addingFallbackTo: '', confirmSpent: '' }).run(HtmlCommand.focus(SeatChip, () => PickerMessage.Focused()))
 
 export const PickerNoDeps = PickerDef.make({
   init: $ => {
@@ -1030,6 +1031,7 @@ export const PickerNoDeps = PickerDef.make({
       : Subscription.make('shown', [$.model.facts.threadId, $.model.facts.anchor], ([threadId, anchor]) => watchShown({ threadId, anchor })),
     $.props.target === undefined ? Subscription.make('requests', $.model.facts.threadId, watchRequests) : false,
     $.model.open ? Subscription.make('fix', watchFix) : false,
+    $.model.open ? Subscription.make('open', $.model.facts.anchor, announceOpen) : false,
   ],
   update: {
     GotFacts: ($, { facts }) => {
