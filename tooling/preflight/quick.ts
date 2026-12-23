@@ -46,14 +46,15 @@ const oxfmtTrees = /^(?:(?:packages|plugins|apps|verification|poc|tooling|plans|
 const quickSteps = (input: {
   readonly changed: ReadonlyArray<string>
   readonly deleted: ReadonlyArray<string>
+  readonly oxlintMoved?: boolean | undefined
   readonly rules?: ReadonlyArray<string> | undefined
 }): ReadonlyArray<LintStep> => {
   const plan = GateSteps.plan(input)
   const reached = (name: string) => plan.steps.some(step => step === name)
   const deleted = new Set(input.deleted)
-  // No file list (a toolchain or formatter change) formats the whole tree, as the gate does.
+  // A toolchain or formatter change formats the whole tree, as the gate does.
   const formatted =
-    plan.why.length === 0 || input.changed.includes('.oxfmtrc.json')
+    input.changed.length === 0 || input.changed.some(file => GateSteps.toolchain.has(file)) || input.changed.includes('.oxfmtrc.json')
       ? []
       : input.changed.filter(file => !deleted.has(file) && oxfmtTrees.test(file) && oxfmtReads.test(file))
   const step = (name: string) => Preflight.steps.filter(each => each.name === name)
@@ -237,10 +238,13 @@ const program = Effect.gen(function* () {
   const base = value('--base') ?? (yield* git('merge-base', 'HEAD', 'origin/main'))
   const changed = [...lines(yield* git('diff', '--name-only', '--no-renames', base)), ...lines(yield* git('ls-files', '--others', '--exclude-standard'))]
   const deleted = lines(yield* git('diff', '--name-only', '--no-renames', '--diff-filter=D', base))
+  const oxlintMoved = GateSteps.oxlintMoved({ changed, diff: yield* git('diff', '-U0', base, '--', ...GateSteps.oxlintVersionFiles) })
   const rules = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_RULE_TESTS_COMMAND')))
   const only = value('--only')?.split(',')
   // With no change list the plan is every step, whole: what `--only` picks from.
-  const planned = quickSteps(only === undefined ? { changed, deleted, rules: rules?.split(' ') } : { changed: [], deleted: [], rules: rules?.split(' ') })
+  const planned = quickSteps(
+    only === undefined ? { changed, deleted, oxlintMoved, rules: rules?.split(' ') } : { changed: [], deleted: [], rules: rules?.split(' ') },
+  )
   const steps = only === undefined ? planned : planned.filter(step => only.includes(step.name))
   const concurrency = Number(value('--concurrency') ?? 3)
   const first = yield* LintAll.runAll({ steps, concurrency })

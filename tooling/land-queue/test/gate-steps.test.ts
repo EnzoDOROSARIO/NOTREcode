@@ -55,6 +55,23 @@ describe('gate-steps', () => {
     assert.deepStrictEqual([root.steps, root.lintSteps, root.oxlintFiles, root.systemAlways], [GateSteps.staticSteps, GateSteps.lintSteps, undefined, true])
   })
 
+  it('a toolchain change that leaves oxlint as it was lints the changed files only', () => {
+    const script = '--- a/package.json\n+++ b/package.json\n@@ -20,0 +21 @@\n+    "preflight:quick": "node tooling/preflight/quick.ts",\n'
+    const moved = (changed: ReadonlyArray<string>, diff: string) => GateSteps.oxlintMoved({ changed, diff })
+    assert.isFalse(moved(['package.json', 'pnpm-lock.yaml'], script))
+    assert.isTrue(moved(['pnpm-lock.yaml'], '-  oxlint@1.98.0:\n+  oxlint@1.99.0:\n'))
+    assert.isTrue(moved(['package.json', '.node-version'], script))
+    assert.isTrue(moved(['tsconfig.base.json'], ''))
+
+    const changed = ['package.json', 'plugins/x/src/a.ts', 'plans/a.md']
+    const plan = GateSteps.plan({ changed, deleted: [], oxlintMoved: false })
+    assert.deepStrictEqual([plan.steps, plan.lintSteps, plan.oxlintFiles], [GateSteps.staticSteps, GateSteps.lintSteps, ['plugins/x/src/a.ts']])
+    assert.isUndefined(GateSteps.plan({ changed, deleted: [] }).oxlintFiles)
+    assert.isUndefined(GateSteps.plan({ changed: [...changed, 'tooling/antislop/index.mjs'], deleted: [], oxlintMoved: false }).oxlintFiles)
+    // An empty list reads as the whole tree further down: with no code file changed, oxlint leaves the plan.
+    assert.notInclude(GateSteps.plan({ changed: ['pnpm-lock.yaml'], deleted: [], oxlintMoved: false }).lintSteps, 'oxlint')
+  })
+
   it('a rule change lints the whole tree and a deletion runs every lint step', () => {
     assert.isUndefined(GateSteps.plan({ changed: ['.oxlintrc.json'], deleted: [] }).oxlintFiles)
     const removed = GateSteps.plan({ changed: ['plugins/x/src/a.ts', 'plugins/x/src/b.ts'], deleted: ['plugins/x/src/b.ts'] })
