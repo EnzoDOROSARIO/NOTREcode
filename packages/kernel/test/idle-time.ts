@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, FileSystem, Layer } from 'effect'
+import { Clock, Context, Effect, FileSystem, Layer, Scheduler } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
 
@@ -7,11 +7,11 @@ const quietTurns = 2
 
 /**
  * Time that passes only while the program waits for it: the clock stands still while a file operation or a child process
- * is in flight, and jumps to the soonest sleep once nothing else can happen (Tokio's paused clock and Trio's autojump
- * clock do the same). The program keeps its real files, its real processes and its production intervals; a minute of
- * polling costs the work it does, not a minute.
+ * is in flight or a fiber's next step is scheduled, and jumps to the soonest sleep once nothing else can happen (Tokio's
+ * paused clock and Trio's autojump clock do the same). The program keeps its real files, its real processes and its
+ * production intervals; a minute of polling costs the work it does, not a minute.
  *
- * Its four limits:
+ * Its five limits:
  *
  * 1. A case that says "long before the next poll" asserts the `Clock` time that passed (`currentTimeMillis` before and
  *    after). An hour's poll takes no real time here, so the test's own time limit no longer catches a waiter that slept
@@ -24,6 +24,7 @@ const quietTurns = 2
  * 4. Time does not advance between two steps that wait for nothing, so two rows written one after the other carry the same
  *    millisecond. An order by that time with a random id behind it is then a coin toss: a real fault, only rarer on the
  *    live clock. Break the tie by creation order in the product, not in the test.
+ * 5. A fiber that yields for ever without a sleep keeps the clock still, so a time limit on it never comes.
  */
 const make = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem
@@ -33,6 +34,14 @@ const make = Effect.gen(function* () {
   yield* testClock.setTime(yield* testClock.withLive(Clock.currentTimeMillis))
   const runFork = Effect.runForkWith(yield* Effect.context())
   const state = { busy: 0, steps: 0, checking: false }
+
+  // A fiber that yields runs again on the event loop's next turn: each such step counts, or time would jump over its work.
+  const scheduler = new Scheduler.MixedScheduler('async', run => {
+    state.steps += 1
+    const pending = setImmediate(run)
+
+    return () => clearImmediate(pending)
+  })
 
   const check = (seen: number, quiet: number): void => {
     setImmediate(() => {
@@ -139,6 +148,7 @@ const make = Effect.gen(function* () {
   )
 
   return Context.make(Clock.Clock, clock).pipe(
+    Context.add(Scheduler.Scheduler, scheduler),
     Context.add(FileSystem.FileSystem, countedFiles),
     Context.add(ChildProcessSpawner.ChildProcessSpawner, countedSpawner),
   )

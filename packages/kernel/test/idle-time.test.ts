@@ -57,6 +57,21 @@ describe('the idle clock', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('stands still while a fiber hands over its turn many times without waiting', () =>
+    Effect.gen(function* () {
+      const steps = yield* Ref.make(0)
+      // A plain loop: `Effect.repeat` sleeps between its rounds, which the clock already counts.
+      const work = Effect.forEach(Array.from({ length: 200 }), () =>
+        Effect.andThen(
+          Effect.yieldNow,
+          Ref.update(steps, n => n + 1),
+        ),
+      )
+      assert.strictEqual(yield* elapsed(Effect.timeoutOption(work, second)), 0)
+      assert.strictEqual(yield* Ref.get(steps), 200)
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('stands still while a child process runs', () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
