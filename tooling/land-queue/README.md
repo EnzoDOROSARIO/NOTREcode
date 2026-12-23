@@ -493,6 +493,14 @@ red or a skipped file. `ask` runs such a command a second time, and when it dies
 command and the host named; the queue requeues the line twice, then refuses it as any host failure. Use `ask` for a new
 command whose empty answer could push or refuse a line. `test/lander-crash-stub.sh` kills each of them.
 
+## A line is landed only when its commits are in the tip
+
+`stage` notes each line's commits (author, time, subject: what a replay, a change id and a work stamp all keep) and those git
+dropped at the replay because the tree already held them. Before `LANDED`, `lines_in_tip` looks for every other one in the
+tip. A tip that lacks one is not pushed, whatever lost it: each line of the batch ends `HOST_FAILED lost line: …` with the
+line and the first lost commit named, and the queue requeues them. Before 2026-12-23 a change-id step that died staged nothing for its line, the next
+one was replayed without it, and both were called landed. `test/stacked-batch-stub.sh` (`lost`, `kept`) proves it.
+
 ## The system step fits its wall and stops at its deadline
 
 `tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the

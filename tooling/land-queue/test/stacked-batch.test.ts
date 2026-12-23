@@ -11,6 +11,8 @@ describe.concurrent('land-git stage', () => {
     'takes a linear stack as one batch, each commit once': { part: 'stack', checks: 6 },
     'stages a line between two of a stack, and one already contained': { part: 'between', checks: 2 },
     'still splits lines that conflict': { part: 'clash', checks: 2 },
-    'keeps the stack one batch after main moved': { part: 'moved', checks: 1 },
+    'keeps the stack one batch after main moved': { part: 'moved', checks: 2 },
+    'never calls a line landed whose commits are not in the tip': { part: 'lost', checks: 6 },
+    'does not take a contained, repeated or stamped line for a lost one': { part: 'kept', checks: 3 },
   })
 })

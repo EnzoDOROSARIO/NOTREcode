@@ -10,6 +10,9 @@ describe.concurrent('lander crash', () => {
     'trusts no red of an earlier main unchecked': { part: 'known', checks: 3 },
     'keeps the reds that ended before a deadline': { part: 'deadline', checks: 2 },
     'pushes no tree without its repair': { part: 'repair', checks: 2 },
+    'runs no whole project for a repair without a file': { part: 'rerun', checks: 3 },
+    'refuses no line because nobody read its red': { part: 'ids', checks: 2 },
+    'refuses no line for a question that died': { part: 'read', checks: 3 },
     'skips no file of the selection': { part: 'split', checks: 3 },
   })
 })

@@ -31,7 +31,7 @@ mkdir -p "$T/gates" "$T/x" && : >"$T/gates/tests.failing" && : >"$T/gates/system
 if want land; then
 out=$(LAND_SOURCE_ONLY=1 LANDQ_TOKEN=batch-token bash -c '
   . "$1"; eval "$QUICK"
-  stage() { MEMBERS=(one two); }
+  stage() { MEMBERS=(one two); }; lines_in_tip() { :; }
   gates() { GATETIME="gate 1m00s (install 0 tests 1s)"; TESTNOTE=""; return 0; }
   land one two' _ "$LG" 9>&- 2>&1)
 head=$(git rev-parse HEAD)
@@ -89,7 +89,7 @@ if want precheck; then
 printf 'main %s t\nchecked *\nred a.test.ts > stays\n' "$base" >"$T/x/known-reds.txt"; kr_before=$(cat "$T/x/known-reds.txt")
 pout=$(LAND_SOURCE_ONLY=1 LAND_PRECHECK=1 bash -c '
   . "$1"; eval "$QUICK"
-  stage() { MEMBERS=(one); }
+  stage() { MEMBERS=(one); }; lines_in_tip() { :; }
   gates() { GATETIME="gate 1m00s (install 0 tests 1s)"; TESTNOTE=""; return 0; }
   land one' _ "$LG" 9>&- 2>&1)
 head=$(git rev-parse HEAD)
@@ -108,7 +108,7 @@ printf ' \xe2\x9c\x93 |unit| a.test.ts (2 tests) 5ms\n \xe2\x9d\xaf |unit| b.tes
 printf 'b.test.ts > still red\n' >"$T/gates/tests.failing"; printf 'b.test.ts > still red\n' >"$T/gates/reds.main"
 LAND_SOURCE_ONLY=1 LANDQ_TOKEN=t bash -c '
   . "$1"; eval "$QUICK"
-  stage() { MEMBERS=(one); }
+  stage() { MEMBERS=(one); }; lines_in_tip() { :; }
   gates() { GATETIME="gate 1m00s"; TESTNOTE=""; return 0; }
   land one' _ "$LG" 9>&- >/dev/null 2>&1
 check "a known red that passed in a landed gate is dropped" '! grep -q "a.test.ts > goes green" "$KRF"'
@@ -205,7 +205,7 @@ check "killed twice: the host is named as out of memory, not the line" 'grep -q 
 # The verdict that file produces: HOST_FAILED (the queue requeues), never a NOT_PUSHED refusal with a repro.
 hostout=$(LAND_SOURCE_ONLY=1 bash -c '
   . "$1"; eval "$QUICK"
-  stage() { MEMBERS=(one); }
+  stage() { MEMBERS=(one); }; lines_in_tip() { :; }
   gates() { mkdir -p "$G"; cp "'"$G"'/typecheck.host" "$G/typecheck.host"; GATETIME="gate 1m00s (install 0 typecheck 5s)"; FAILGATE=host; FAILLINE=$(cat "$G/typecheck.host"); return 1; }
   land one' _ "$LG" 9>&- 2>&1)
 check "a host death lands as HOST_FAILED, naming the host" 'echo "$hostout" | grep -q "^VERDICT agent-imp-one HOST_FAILED the host ran out of memory: typecheck was killed twice"'

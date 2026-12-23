@@ -55,7 +55,7 @@ printf ' FAIL  apps/web/test/a.test.ts > a 5ms\n' >"$T/gates/tests.log"; echo 1 
 gated() { # gated <0|1> → one land() run printing its verdicts
   LAND_SOURCE_ONLY=1 LAND_BASE=$base LAND_W=$T/w LAND_G=$T/gates bash -c '
     . "$1"
-    stage() { MEMBERS=(one); TESTS="apps/web/test/a.test.ts"; }
+    stage() { MEMBERS=(one); TESTS="apps/web/test/a.test.ts"; }; lines_in_tip() { :; }
     gates() { verdict_notes; GATETIME="gate 1m00s (install 1 tests 30 s)"; TESTNOTE=""; FAILGATE=tests; FAILLINE="apps/web/test/a.test.ts > a"; return '"$1"'; }
     land one' _ "$LG" 2>&1
 }

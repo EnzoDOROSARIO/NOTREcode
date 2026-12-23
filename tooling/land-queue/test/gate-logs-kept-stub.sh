@@ -23,7 +23,7 @@ run_land() { # run_land <gates rc> <FAILGATE>
     . "$1"
     G=$2 LANDER_GATE_LOGS=$3 KR=$2/../kr.txt GRC=$4 GFAIL=$5
     echo "main abc" >"$KR"
-    stage() { MEMBERS=("${MEMBER:-one}"); }
+    stage() { MEMBERS=("${MEMBER:-one}"); }; lines_in_tip() { :; }
     gates() {
       echo "FAIL x.test.ts" >"$G/tests.log"; printf "a.test.ts\nx.test.ts\n" >"$G/selected.files"
       echo a.test.ts >"$G/floor.files"; echo x.test.ts >"$G/extra.files"

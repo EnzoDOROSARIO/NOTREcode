@@ -33,6 +33,7 @@ run() { # run <case> <queue-host: push|other|none> [env...]: lands `a b`, red to
   local queue=$! began=$SECONDS
   env LANDER_CONFIG="$C/lander.conf" LANDQ_TOKEN=tok LAND_SOURCE_ONLY=1 LAND_PUSH_POLL=0.1 C="$C" "$@" bash -c '
     . "$LG"
+    lines_in_tip() { :; }
     stage() { MEMBERS=("$@"); cd "$R" && git fetch -q origin && git checkout -q -f --detach origin/main
       for b in "$@"; do echo "$b" >"$b.txt"; git add -A; git commit -qm "$b"; done; echo "BASE $* $(git rev-parse origin/main)"; }
     gates() { GATETIME="gate 1m"; TESTNOTE=; FRAMESNOTE=; FAILGATE=tests FAILLINE=red REDS=tests; [ ${#MEMBERS[@]} = 1 ]; }

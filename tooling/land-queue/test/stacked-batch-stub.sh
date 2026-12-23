@@ -26,7 +26,9 @@ for n in 2 3 4; do git checkout -q -b "s$n"; echo "$n" >src/stack.ts; echo t >"s
 # Two lines from main that edit the stack's file and each other's.
 git checkout -q main && git checkout -q -b clash; echo clash >src/stack.ts; commit clash
 git checkout -q main && git checkout -q -b apart; echo apart >src/other.ts; commit apart
-git push -q origin s1 s2 s3 s4 clash apart
+# The same change as another line's, under another name: git replays nothing for the second of them.
+git checkout -q main && git checkout -q -b twin; echo apart >src/other.ts; commit twin
+git push -q origin s1 s2 s3 s4 clash apart twin
 git clone -q "$T/origin.git" "$T/clone"
 warm_lander_start "$T/lander" || exit 1
 (warm_lander "$Q/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/clone" --wt "$T/x/wt" --main-wt "$T/x/main" \
@@ -63,11 +65,50 @@ out=$(stage_lines clash s1 s2)
 check "a stack behind a line it conflicts with is thrown out whole" '[ "$(echo "$out" | grep -c PEER_CONFLICT)" = 2 ] && echo "$out" | grep -qx "MEMBERS clash"'
 fi
 
+# land_lines <shell> <branch>...: the real land() over the real stage(), with gates() green, after <shell>
+land_lines() {
+  local setup=$1; shift; rm -f "$T/calls"
+  SETUP=$setup CALLS=$T/calls LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$T/gates bash -c '. "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; shift
+    eval "real_$(declare -f lander)"
+    GATETIME=gate TESTNOTE="" FRAMESNOTE=""; gates() { :; }
+    keep_gate_logs() { :; }; gate_record() { :; }
+    eval "$SETUP"; land "$@"' _ "$LG" "$@" 2>&1 9>&-
+}
+says() { echo "$out" | grep -q "^VERDICT agent-imp-$1 $2"; }
+if want lost; then
+# 2026-12-23: the command that puts the change ids back died, nothing was staged for the line, the next one was replayed
+# without it, and both were called landed.
+dead='lander() { if [ "$1" = carry-change-ids ] && [ "$4" = apart ]; then echo x >>"$CALLS"; [ "$(grep -c . "$CALLS")" -gt "$TIMES" ] || return 137; fi; real_lander "$@"; }'
+out=$(TIMES=9 land_lines "$dead" apart s1)
+check "a line whose change-id step died twice is the host's, by name, never landed" 'says apart "HOST_FAILED lander carry-change-ids died" && ! says apart READY && [ "$(grep -c . "$T/calls")" = 2 ]'
+check "and the other line of the batch lands without it" 'says s1 READY && [ "$(staged)" = "s1a s1b" ] && echo "$out" | grep -q "^LANDED direct $(git -C "$W" rev-parse HEAD)$"'
+out=$(TIMES=1 land_lines "$dead" apart s1)
+check "answered the second time, both land" 'says apart READY && says s1 READY && [ "$(staged)" = "apart s1a s1b" ]'
+# Whatever the cause, a tip that lacks a commit of its batch is not pushed.
+out=$(land_lines 'lander() { if [ "$1" = carry-change-ids ] && [ "$4" = apart ]; then echo "$2"; else real_lander "$@"; fi; }' apart s1)
+check "a line lost by an answer that was wrong stops the push, by name" '! echo "$out" | grep -q "^LANDED\|READY" && says apart "HOST_FAILED lost line: 1 commit(s) of apart " && says s1 "HOST_FAILED lost line: 1 commit(s) of apart "'
+out=$(land_lines 'gates() { git checkout -q -B _lander HEAD~1; }' apart s1)
+check "so does one commit of a line lost while the gate ran" '! echo "$out" | grep -q "^LANDED\|READY" && says s1 "HOST_FAILED lost line: 1 commit(s) of s1 .*s1b"'
+out=$(LAND_PRECHECK=1 land_lines 'gates() { git checkout -q -B _lander HEAD~1; }' s1)
+check "a precheck does not pass such a line either" '! echo "$out" | grep -q "PRECHECK OK" && says s1 "HOST_FAILED lost line"'
+fi
+
+if want kept; then
+out=$(land_lines '' s3 s1)
+check "a line another one contains lands with it" 'says s3 READY && says s1 READY && echo "$out" | grep -q "^LANDED "'
+out=$(land_lines '' apart twin)
+check "a line whose change the batch already has is not a lost one" 'says apart READY && says twin READY && [ "$(staged)" = apart ]'
+out=$(LAND_WORK_ITEMS="apart=3kq7m2xd" land_lines 'gates() { git commit -q --allow-empty -m "chore(derived): x"; }' apart s2)
+check "nor is one with a work stamp, or with a commit of the gate on top" 'git -C "$W" log --format=%B origin/main..HEAD | grep -qx "Work-Item: 3kq7m2xd" && says apart READY && says s2 READY && [ "$(staged)" = "apart s1a s1b s2 chore(derived): x" ]'
+fi
+
 if want moved; then
 # Main moves under the stack: every commit is rewritten, still once.
 git checkout -q main; echo moved >README.md; commit moved; git push -q origin main
 out=$(stage_lines s1 s2 s3 s4)
 check "after main moved the stack is still one batch, each commit once" 'echo "$out" | grep -qx "MEMBERS s1 s2 s3 s4" && [ "$(staged)" = "s1a s1b s2 s3 s4" ] && [ "$(cat "$W/src/stack.ts")" = 4 ]'
+out=$(land_lines '' s2 apart)
+check "a rewritten commit is still its line's own" 'says s2 READY && says apart READY && [ "$(staged)" = "s1a s1b s2 apart" ]'
 fi
 
 echo "pass=$pass fail=$fail"

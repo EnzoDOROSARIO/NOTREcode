@@ -16,7 +16,7 @@ node "$(dirname "$LG")/setup-lander.ts" --config "$S/lander.conf" --clone "$S/cl
 export LANDER_CONFIG=$S/lander.conf
 out=$(LAND_SOURCE_ONLY=1 bash -c "
   . '$LG'
-  stage() { MEMBERS=(\"\$@\"); echo \"STAGE \$*\"; }
+  stage() { MEMBERS=(\"\$@\"); echo \"STAGE \$*\"; }; lines_in_tip() { :; }
   gates() { GATETIME=gate; TESTNOTE=; FRAMESNOTE=; case \" \${MEMBERS[*]} \" in *' c '*) FAILGATE=tests FAILLINE='bad.test.ts > breaks'; REDS=tests; return 1 ;; esac; return 0; }
   keep_gate_logs() { echo \"\$G\"; }
   gate_record() { :; }
@@ -33,7 +33,7 @@ check "the other green line d lands" 'echo "$out" | grep -q "VERDICT agent-imp-d
 check "the green half is never bisected" '! echo "$out" | grep -q "^STAGE a$"'
 check "c is refused" 'echo "$out" | grep -q "^VERDICT agent-imp-c NOT_PUSHED"'
 check "c's refusal names it the culprit of the batch of 4, before the 300-character cut" 'echo "$out" | grep -q "^VERDICT agent-imp-c NOT_PUSHED agent-imp-c culprit-of-batch=4 gate=tests"'
-check "a line refused alone, never bisected, is no culprit" '! (LAND_SOURCE_ONLY=1 bash -c ". '"'"'$LG'"'"'; stage() { MEMBERS=(\"\$@\"); }; gates() { GATETIME=gate; FRAMESNOTE=; FAILGATE=tests; return 1; }; keep_gate_logs() { :; }; gate_record() { :; }; regate_on() { false; }; log_tail() { :; }; repro_command() { :; }; land c" 2>&1 | grep -q culprit)'
+check "a line refused alone, never bisected, is no culprit" '! (LAND_SOURCE_ONLY=1 bash -c ". '"'"'$LG'"'"'; stage() { MEMBERS=(\"\$@\"); }; lines_in_tip() { :; }; gates() { GATETIME=gate; FRAMESNOTE=; FAILGATE=tests; return 1; }; keep_gate_logs() { :; }; gate_record() { :; }; regate_on() { false; }; log_tail() { :; }; repro_command() { :; }; land c" 2>&1 | grep -q culprit)'
 [ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

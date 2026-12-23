@@ -192,10 +192,11 @@ ask() { # ask <step> <lander command> <arg>...: its answer; dead twice → 1 and
     [ "$rc" = 0 ] && { [ -z "$out" ] || printf '%s\n' "$out"; return 0; }
   done
   [ "$step" = floor ] && step=tests  # the floor is the tests step's first half
+  mkdir -p "$G"
   echo "lander $1 died twice (exit $rc) on $(host_state): the gate has no answer to go on with, not a red of the line" >"$G/$step.host"
   return 1
 }
-failing_ids() { lander failing-ids "$1"; }
+failing_ids() { ask "$1" failing-ids "$2"; } # failing_ids <step> <log>
 # A refusal a helper can act on without an ssh roundtrip (2026-12-08, tooling/land-queue/README.md):
 # repro_command names the staged commit and the exact red step; log_tail keeps the last 40 lines of that step's log. The
 # command installs first because a checkout of the sha is a fresh one (`pnpm install --frozen-lockfile`), then reruns only
@@ -695,14 +696,14 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
 # base-reds (2026-12-13: a record that trusted "the test file did not change" answered green for two tree guards main had
 # turned red, and 15 of 22 refusals that evening were main's): only its own sha answers a tree guard, and an older one
 # answers only a file whose imports, reads and listed folders main left alone.
-record_answer() { lander record-answer "$LANDER_TEST_MAP" "$main" "$R" "$G" "$@"; } # record_answer <file>... → one `<green|red|unknown> <file>` line; reads the record for origin/main
+record_answer() { ask "$step" record-answer "$LANDER_TEST_MAP" "$main" "$R" "$G" "$@"; } # record_answer <file>... → one `<green|red|unknown> <file>` line; reads the record for origin/main
 
 # 2026-12-13: main-check stopped writing the map on Dec 8 (its git dir was a deleted thread folder) and no verdict said
 # so; five days later 221 unit files had no record and every gate ran them. The verdict now names a map more than
 # LAND_MAP_STALE commits (20) behind origin/main, or one whose sha is missing or unknown to the clone.
 map_age_note() { lander map-age-note "$W" "$LANDER_TEST_MAP" "${LAND_MAP_STALE:-20}"; } # → `; test map …` or nothing
 
-known_reds() { known_reds_start "$1"; known_reds_wait; known_reds_read; } # known_reds <ids> → $G/reds.main (ids red on origin/main)
+known_reds() { known_reds_start "$1"; known_reds_wait; known_reds_read tests; } # known_reds <ids> → $G/reds.main (ids red on origin/main)
 known_reds_running() { [ -n "${MAIN_RERUN:-}" ] && kill -0 "$MAIN_RERUN" 2>/dev/null; }
 known_reds_wait() { while known_reds_running && ! triage_over; do sleep 1; done; }
 # triage_capped: the triages after the steps have used their LAND_TRIAGE_MAX seconds (180, 0 = no cap), all steps together:
@@ -713,7 +714,7 @@ triage_capped() { [ -n "$TRIAGE_BY" ] && [ "$(date +%s)" -ge "$TRIAGE_BY" ]; }
 # (floor_triage) once a static red refuses the line anyway.
 triage_over() { [ -f "$G/landq.deadline" ] || triage_capped || { [ -n "${FLOOR_TRIAGING:-}" ] && [ -f "$G/floor.stop" ]; }; }
 triage_stopper() { [ -f "$G/landq.deadline" ] && echo "the queue's deadline" || echo "the ${TRIAGE_MAX}s cap on triage (LAND_TRIAGE_MAX)"; }
-known_reds_read() { lander kr-main-reds "$KR" "$G/main-record.txt" >"$G/reds.main"; }
+known_reds_read() { ask "$1" kr-main-reds "$KR" "$G/main-record.txt" >"$G/reds.main"; }
 # known_reds_drop: nobody needs this rerun's answer, and a busy worktree would leave the next gate's reds unchecked. Its
 # tests stop now; a checkout or install finishes first (a cut one leaves the worktree broken) and starts no test after it.
 known_reds_drop() {
@@ -813,7 +814,7 @@ triage_skip_step() { # → the first red step no repair clears (typecheck, lint)
 }
 
 drop_main_reds() { # drop_main_reds <gate>: main's rerun answered, so its reds leave the new ones
-  known_reds_read
+  known_reds_read "$1"
   [ -s "$G/reds.main" ] || return 0
   grep -vxF -f "$G/reds.main" "$G/$1.new" >"$G/$1.new.left"; mv "$G/$1.new.left" "$G/$1.new"
 }
@@ -826,16 +827,16 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
   local n=$1 files rr
-  failing_ids "$G/$n.log" >"$G/$n.failing"
+  failing_ids "$n" "$G/$n.log" >"$G/$n.failing" || return 0  # the gate ends as the host's
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   local triage_start; triage_start=$(date +%s); echo "$triage_start" >"$G/$n.triage.start"
   # The early triage runs beside the steps and its unanswered red would stop them: it has no cap of its own.
   TRIAGE_BY=""
   [ "$TRIAGE_MAX" -gt 0 ] && [ -z "${FLOOR_TRIAGING:-}" ] && TRIAGE_BY=$((triage_start + TRIAGE_MAX - TRIAGE_SPENT))
   known_reds_start "$G/$n.failing" || return 0  # the gate ends as the host's: no rerun can change it
-  known_reds_read
+  known_reds_read "$n" || { known_reds_drop; return 0; }
   # Strict reds refuse a red main already has, so there its answer is always needed.
-  [ "${LAND_STRICT_REDS:-0}" = 1 ] && { known_reds_wait; known_reds_read; }
+  [ "${LAND_STRICT_REDS:-0}" = 1 ] && { known_reds_wait; known_reds_read "$n"; }
   # `grep -c` prints 0 and exits 1 on no match: `|| echo 0` made that "0\n0", which named 0 files in #2044's note.
   local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
   [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
@@ -890,7 +891,7 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     elif kill -0 "$rerun" 2>/dev/null; then
       stop_rerun "$rerun"
       drop_main_reds "$n"
-      local unanswered; unanswered=$(lander triage-rerun "$G" "$n" cut | tr '\n' ' ')
+      local unanswered; unanswered=$(ask "$n" triage-rerun "$G" "$n" cut | tr '\n' ' ')
       if [ -n "$unanswered" ]; then
         : >"$G/$n.untriaged"
         TESTNOTE="$TESTNOTE; $n: not triaged: out of time, $(triage_stopper) stopped the rerun alone before: $unanswered"
@@ -898,7 +899,7 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     else
       wait "$rerun"; rr=$?
       # Only what was rerun counts (a new id there is noise); a rerun that failed naming no test proves nothing passed.
-      lander triage-rerun "$G" "$n" "$rr"
+      ask "$n" triage-rerun "$G" "$n" "$rr"
       [ -s "$G/$n.new" ] && { known_reds_wait; drop_main_reds "$n"; }
     fi
   fi
@@ -1000,7 +1001,7 @@ clean_checkout() { lander clean-checkout; } # run in the checkout, after git che
 # rebase keeps all three); its children are rewritten onto it. Prints the tip to stage. A fast-forward wrote nothing.
 # A third argument, the branch, also stamps `Work-Item:` from LAND_WORK_ITEMS (the queuing thread's work links, WH25) on
 # each replayed commit that names no work.
-carry_change_ids() { lander carry-change-ids "$1" "$2" "${3:-}"; }
+carry_change_ids() { ask stage carry-change-ids "$1" "$2" "${3:-}"; }
 
 # conflict_peers <branch> <file>... → "<file> (with <who>) …": each conflicted file named with the batch members staged
 # before it that touch it, else the main commit that changed it since the branch forked. 2026-12-19: a bare file list
@@ -1033,7 +1034,32 @@ stacked_on() {
   echo "$near"
 }
 
-stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
+# line_commits <range> → `<author time> <author> <subject>` per commit, sorted: what the replay, the change id and the work
+# stamp all keep, so a commit and its staged copy give the same line.
+line_commits() { git log --no-merges --format='%at %ae %s' "$1" | LC_ALL=C sort; }
+
+# lines_in_tip: before a line is called landed, every commit it had when it was staged is in the tip the queue will push,
+# or git dropped it at the replay because the tree already held it (DROPPED). 2026-12-23: a change-id step that died staged
+# nothing, the next line was replayed without this one, and the gate printed READY for both. Whatever loses a commit, a tip
+# that holds half a batch is not pushed: the gate ends as the host's, by the line's name, and the queue requeues.
+lines_in_tip() {
+  local i=0 b have lost
+  have=$(line_commits "$STAGED_ON..HEAD") || have=""
+  for b in "${MEMBERS[@]}"; do
+    lost="(never recorded at staging)"
+    if [ -n "${WANTED[$i]:-}" ]; then
+      lost=$(LC_ALL=C comm -23 <(printf '%s\n' "${WANTED[$i]}") <(printf '%s\n' "$have" "$DROPPED" | LC_ALL=C sort)) || lost="(comm died)"
+    fi
+    if [ -n "$lost" ]; then
+      FAILGATE=host
+      FAILLINE="lost line: $(grep -c . <<<"$lost") commit(s) of $b are not in the staged tip $(git rev-parse --short HEAD), nothing of this batch is pushed: $(head -1 <<<"$lost" | cut -c1-120)"
+      return 1
+    fi
+    i=$((i + 1))
+  done
+}
+
+stage() { # stage <branch>... → sets MEMBERS (and WANTED, each one's commits), TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
   cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && clean_checkout
@@ -1042,8 +1068,8 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   rm -rf docs/site/src/generated apps/*/dist
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
-  MEMBERS=(); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
-  local base from
+  MEMBERS=(); WANTED=(); DROPPED=""; STAGED_ON=$(git rev-parse origin/main); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
+  local base from tip commits own replayed
   for b in "$@"; do
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
     n=$(git rev-list --count "origin/main..origin/$b")
@@ -1076,8 +1102,15 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
       echo "VERDICT agent-imp-$b $kind $(cut -c1-300 <<<"$peers")"
       continue
     fi
-    git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
-    MEMBERS+=("$b")
+    rm -f "$G/stage.host"
+    if ! { commits=$(line_commits "$STAGED_ON..origin/$b") && own=$(line_commits "$from..origin/$b") && replayed=$(line_commits "$base..HEAD") \
+      && tip=$(carry_change_ids "$base" "origin/$b" "$b") && git checkout -q -B _lander "$tip"; }; then
+      git checkout -q -f _lander
+      host_failure "$(cat "$G/stage.host" 2>/dev/null || echo "$b could not be staged on $(host_state): git failed after the replay")" "$b"
+      continue
+    fi
+    MEMBERS+=("$b"); WANTED+=("$commits")
+    DROPPED="$DROPPED"$'\n'"$(LC_ALL=C comm -23 <(printf '%s\n' "$own") <(printf '%s\n' "$replayed"))"
     git diff --name-only "$from...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1
     # Two lines that both change the lockfile can merge without a conflict into one that names a package neither tree
@@ -1130,10 +1163,14 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
   [ "$(cat "$G/features.rc" 2>/dev/null)" != 0 ] && g features node --run features:check
   # A test that only reads a generated file was red because the file was: rerun those files now that it is current.
   if [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && [ -s "$G/tests.new" ]; then
-    local files; files=$(lander derived-rerun-files "$G" | tr '\n' ' ')
-    timeout 1800 pnpm exec vitest run --maxWorkers=1 $files >"$G/tests-derived.log" 2>&1
-    echo $? >"$G/tests.rc"
-    failing_ids "$G/tests-derived.log" >"$G/tests.failing"
+    local files; files=$(ask tests derived-rerun-files "$G" | tr '\n' ' ')
+    if [ -n "${files// /}" ]; then
+      timeout 1800 pnpm exec vitest run --maxWorkers=1 $files >"$G/tests-derived.log" 2>&1
+      echo $? >"$G/tests.rc"
+      failing_ids tests "$G/tests-derived.log" >"$G/tests.failing"
+    else  # vitest without a file is the whole project (2026-12-23): the red stays, or the host is named
+      DERIVEDNOTE="$DERIVEDNOTE; no test file to rerun after the repair"
+    fi
   fi
   wait
   derived_typecheck_end
@@ -1206,7 +1243,7 @@ static_shadow() { # static_shadow <step>...
   for n in "$@"; do
     [ -f "$G/$n.log" ] || continue
     ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$chain" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
-    lander static-shadow-record "$n" "$?" "$G" "$(date '+%F %T')"
+    ask "$n" static-shadow-record "$n" "$?" "$G" "$(date '+%F %T')"
   done
   return 0
 }
@@ -1543,7 +1580,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # after the derived repair so it reads the logs the verdict reads. A pass means every finding was already on main's
   # record, so the step is excused below; unknown and refuse keep the refusal. LAND_STATIC_DIFF=shadow only logs.
   local m3_steps excused=""
-  m3_steps=$(lander static-shadow-steps "$G")
+  m3_steps=$(ask lint static-shadow-steps "$G")
   [ -n "$m3_steps" ] && static_shadow $m3_steps
   if [ "${LAND_STATIC_DIFF:-enforce}" != shadow ]; then
     for n in $m3_steps; do [ "$(cat "$G/$n.m3.rc" 2>/dev/null)" = 0 ] && grep -q "^static-diff $n: pass" "$G/$n.m3" 2>/dev/null && excused="${excused:+$excused,}$n"; done
@@ -1741,7 +1778,7 @@ await_pushed() {
 land() { # land <branch>...
   stage "$@"
   [ ${#MEMBERS[@]} = 0 ] && return
-  if gates; then
+  if gates && lines_in_tip; then
     deferred_system_files >"$G/system.deferred"
     keep_gate_logs ready >/dev/null
     sha=$(git rev-parse HEAD)

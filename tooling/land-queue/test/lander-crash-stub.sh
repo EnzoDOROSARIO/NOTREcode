@@ -57,7 +57,7 @@ gate() {
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0
     unit_tests() { echo 1 >"$G/tests.ran"; echo "unit ran"; }
     eval "$SETUP"
-    gates; echo "RC=$? FAILGATE=${FAILGATE:-} REDS=${REDS:-} FAILLINE=${FAILLINE:-}" >"$T/rc"' _ "$LG" >"$T/out" 2>&1 9>&-
+    gates; echo "RC=$? FAILGATE=${FAILGATE:-} REDS=${REDS:-} FAILLINE=${FAILLINE:-} GATETIME=${GATETIME:-}" >"$T/rc"' _ "$LG" >"$T/out" 2>&1 9>&-
   RC=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); FAILGATE=$(sed -n 's/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p' "$T/rc")
   [ "${STUB_DEBUG:-0}" = 0 ] || { echo "-- $1 x$2"; cat "$T/rc" "$T/out" "$T/calls"; }
 }
@@ -107,6 +107,39 @@ gate derived-commit 9 ''
 check "a repair nobody committed never passes for the tree the gate pushes" 'died derived-commit && [ "$(git rev-parse HEAD)" = "$before" ]'
 git reset -q --hard "$before"; gate derived-commit 1 ''
 check "committed the second time, the gate passes on it" '[ "$RC" = 0 ] && [ "$(git log -1 --format=%s)" = "chore(derived): regenerate what the line left stale" ] && [ -z "$(git status --porcelain)" ]'
+fi
+
+if want rerun; then
+# A test red for the generated file is run again after the repair: without the answer which file, vitest gets none and
+# runs the whole project.
+fake_command "$T/bin" pnpm <<'EOF'
+case "$*" in "exec vitest run --maxWorkers=1"*) echo "$*" >>"$T/vitest" ;; esac
+EOF
+echo '{"stale":1}' >stale.gen.json && git add -A && git commit -qm "a stale generated file"
+before=$(git rev-parse HEAD); own="$red; triage() { failing_ids tests \"\$G/tests.log\" >\"\$G/tests.failing\"; cp \"\$G/tests.failing\" \"\$G/tests.new\"; }; derived_owned() { :; }"
+rm -f "$T/vitest"; gate derived-rerun-files 9 "$own"
+check "nobody said which file to run again: the whole project does not run, the gate is the host's" 'died derived-rerun-files && [ ! -e "$T/vitest" ]'
+git reset -q --hard "$before"; gate derived-rerun-files 0 "$own; lander() { [ \"\$1\" = derived-rerun-files ] || real_lander \"\$@\"; }"
+check "no file to run again is no rerun: the red stays, and the gate says so" '[ "$FAILGATE" = tests ] && [ ! -e "$T/vitest" ] && grep -q "no test file to rerun after the repair" "$T/rc"'
+git reset -q --hard "$before"; gate derived-rerun-files 1 "$own"
+check "answered the second time, that file alone runs" '[ "$RC" = 0 ] && grep -qx "exec vitest run --maxWorkers=1 src/a.test.ts *" "$T/vitest"'
+fi
+
+if want ids; then
+# These and the next part's cost a good line a refusal: the red is asked for again, or the host is named.
+for c in failing-ids record-answer; do
+  : >"$T/x/known-reds.txt"; gate "$c" 9 "$red"
+  check "$c dead: the host is named, not the line's red" 'died "$c"'
+done
+fi
+
+if want read; then
+for c in kr-main-reds triage-rerun; do
+  : >"$T/x/known-reds.txt"; gate "$c" 9 "$red"
+  check "$c dead: the host is named, not the line's red" 'died "$c"'
+done
+echo "src/a.ts(1,1): error TS2322" >"$T/typecheck"; gate static-shadow-steps 9 ''
+check "static-shadow-steps dead: the same for a static red" 'died static-shadow-steps'
 fi
 
 if want split; then

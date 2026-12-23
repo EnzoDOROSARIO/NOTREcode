@@ -35,7 +35,7 @@ echo 1 >"$T/gates/tests.rc"; echo 130 >"$T/gates/tests.secs"; : >"$T/gates/selec
 refuse() { # refuse <gate> [<failing test>] → one refusal, everything the lander printed
   STUB_GATE=$1 STUB_LINE=${2:-} LAND_SOURCE_ONLY=1 LAND_W=$T/work LAND_G=$T/gates LANDQ_TOKEN=tok bash -c '
     . "$1"
-    stage() { MEMBERS=(one); TESTS=""; }
+    stage() { MEMBERS=(one); TESTS=""; }; lines_in_tip() { :; }
     gates() { GATETIME="gate 1m10s (install 1 typecheck 2 lint 1 fmt 1 regen 1 map 1 features 1 tests 60 system 1 s; cache hits 0; unit selected 1 (record))"; TESTNOTE=""; FAILGATE=$STUB_GATE; FAILLINE=$STUB_LINE; return 1; }
     gate_record() { local line=$1; shift; ( cd "'"$WS"'" && node tooling/land-queue/gates-main.ts record --file "'"$T"'/gates.jsonl" --gates-dir "'"$T"'/gates" --members one --line "$line" ${@+"$@"} ); }
     land one' _ "$LG" 2>&1
