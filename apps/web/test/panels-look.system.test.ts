@@ -1,12 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, pageCaller, platform, pressKey, seeAttached, type Viewport } from '@notrecode/web-testing'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
+import { ShellLayout, type ShellRegistry } from '../src/web/shell/shell-layout.ts'
 
 /**
  * One look for every panel (owner round 9: "revisit them all and unify the UX/UI"): every view the new tab's launcher
- * offers opens from it and draws the shared panel page — its header (`data-panel-header`) at the top, inset from the
- * pane's edge. `NOTRECODE_SCREENSHOTS=1` keeps one desktop screenshot per view under `artifacts/panels-look/`, and a phone
+ * offers opens from it and, unless its kind declares its own top (`header: 'own'`), draws the shared panel page — its
+ * header (`data-panel-header`) at the top, inset from the pane's edge. `NOTRECODE_SCREENSHOTS=1` keeps one desktop screenshot per view under `artifacts/panels-look/`, and a phone
  * one for the views the owner named.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
@@ -16,11 +18,20 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 /** The views the owner's round-9 screenshots showed, kept as phone screenshots too. */
 const phoneKinds = ['access-requests', 'server-clients.clients', 'compositions', 'processes', 'prompts']
 
-/**
- * Views that draw a whole surface of their own instead of a list page (AI accounts and Agents: DSH's list and detail;
- * the backlog's board: Linear's board, columns under a capture toolbar).
- */
-const ownSurface = new Set(['thread', 'settings', 'threads', 'side-chat', 'browser', 'launcher', 'ai-accounts', 'agents', 'backlog.board', 'rail-organize'])
+const Contributions = Schema.Array(Schema.Struct({ _tag: Schema.String, id: Schema.optionalKey(Schema.String), header: Schema.optionalKey(Schema.String) }))
+
+/** The views that say they draw their own top (`PanelKind.header`): the plugins' as the page reads them, and the shell's own kinds. */
+const ownTop = (page: Page) =>
+  Effect.gen(function* () {
+    const call = yield* pageCaller(page)
+    const contributed = yield* Schema.decodeUnknownEffect(Contributions)((yield* call('ui.contributions', {})).body)
+    const plugins = contributed.flatMap(entry => (entry._tag === 'PanelKind' && entry.header === 'own' && entry.id !== undefined ? [entry.id] : []))
+    const registry: ShellRegistry = createRegistry()
+    ShellLayout.registerKinds(registry)
+    const shell = registry.kinds().flatMap(kind => (kind.header === 'own' ? [kind.id] : []))
+
+    return new Set([...plugins, ...shell])
+  })
 
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 
@@ -96,7 +107,8 @@ const openView = (options: { readonly page: Page; readonly kind: string }) =>
   Effect.gen(function* () {
     yield* openLauncher(options.page)
     yield* Effect.promise(() => options.page.locator(`[data-launcher-view="${options.kind}"]:visible`).first().click())
-    yield* attachedWithin(options.page, '[data-wb-center] [data-panel-header]', 3_000)
+    // The tabs opened before keep their headers attached: only one on screen is this view's.
+    yield* attachedWithin(options.page, '[data-wb-center] [data-panel-header]:visible', 10_000)
     yield* settled(options.page)
   })
 
@@ -118,8 +130,9 @@ describe('panels look', () => {
           )
           assert.isAbove(kinds.length, 10)
           yield* pressKey(page, 'Escape')
+          const own = yield* ownTop(page)
           const missing: Array<string> = []
-          for (const kind of kinds.filter(candidate => !ownSurface.has(candidate))) {
+          for (const kind of kinds.filter(candidate => !own.has(candidate))) {
             yield* openView({ page, kind })
             yield* paths.shoot(page, `panels-look/${kind}-after-desktop.png`)
             if ((yield* headersIn(page)) === 0) missing.push(kind)
