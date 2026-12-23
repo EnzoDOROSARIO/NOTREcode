@@ -273,6 +273,8 @@ export interface Model {
   readonly agents: ReadonlyArray<AgentInfo>
   /** The rows each `picker-source` plugin adds, one entry per declaration, in the order they were read. */
   readonly pickers: ReadonlyArray<{ readonly feature: string; readonly rows: ReadonlyArray<TuiPickerRow> }>
+  /** The named comments a loaded `markdown-comment` plugin reads as text, by feature id. */
+  readonly comments: ReadonlyArray<string>
   readonly choice: ThreadChoice
   /**
    * The choice each thread was given in this session, keyed by thread id: opening a thread restores its own, and one it
@@ -368,6 +370,7 @@ const initialModel = (options: {
   pastes: [],
   agents: [],
   pickers: [],
+  comments: [],
   choice: { agent: null, model: null },
   choices: {},
   tools: null,
@@ -424,6 +427,7 @@ export type Msg =
   | { readonly _tag: 'SendFailed'; readonly message: string }
   | { readonly _tag: 'Unavailable'; readonly feature: Feature }
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
+  | { readonly _tag: 'CommentLoaded'; readonly feature: string }
   | { readonly _tag: 'PickerRows'; readonly feature: string; readonly rows: ReadonlyArray<TuiPickerRow> }
   | {
       readonly _tag: 'ToolsLoaded'
@@ -530,6 +534,7 @@ export type Command =
   | { readonly _tag: 'ReadRun'; readonly runId: string }
   | { readonly _tag: 'FindRun'; readonly thread: string }
   | { readonly _tag: 'LoadAgents' }
+  | { readonly _tag: 'LoadComment'; readonly feature: string }
   | { readonly _tag: 'LoadPicker'; readonly feature: string }
   | { readonly _tag: 'LoadTools' }
   /** Reads the plugins' draft suggestions (`ui.contributions`) and each one's query. */

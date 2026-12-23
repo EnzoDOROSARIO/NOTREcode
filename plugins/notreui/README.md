@@ -37,8 +37,8 @@ a computed value waits for every name it reads. A chart's own total, shares and 
 arrived. Until `-->` arrives nothing can be pressed, nothing is read or stored, and no line is reported as
 left out. A program with nothing to draw yet keeps the "Building view…" placeholder.
 
-Agents learn the language from the `notreui` skill (`skill/notreui/SKILL.md`, read on demand) and one short paragraph
-in every thread's instructions. `notreui.check` validates a program before it is sent: the components it draws, names
+Agents learn when to draw a card from one short paragraph in every thread's instructions, native or run by an external CLI:
+the cases, one program to copy for them, and the `notreui` skill (`skill/notreui/SKILL.md`, read on demand) for the rest. `notreui.check` validates a program before it is sent: the components it draws, names
 outside the catalog, every line left out, and every value that would draw wrong (`problems`, `src/values.ts`: a chart figure
 that reads as no number, data in no shape the component reads). Each rule asks the renderer's own parser, so a shape a
 card accepts passes the check. The skill's Catalog section is written by hand; `test/skill-catalog.effect.test.ts`
@@ -95,6 +95,10 @@ Under every card: **Expand** (the same live card in a wide dialog), **Pin / Unpi
 `<!--notreui … -->` comment). The **Saved cards** panel (`notreui-saved`) lists pinned and imported cards across
 threads, searches them on the server (the search stays in the URL), opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in its
 comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing is refused.
+
+The terminal reads a card as text: `src/card-text.ts` gives a program's figures, tables, lists and steps as Markdown, and the
+feature row `notrecode.tui` (`kind: markdown-comment`, `src/tui/card.ts`) hands it to the terminal once the reply is posted.
+A program that draws nothing is shown as its source. Buttons and fields are left out: a card in the terminal is read, not pressed.
 
 ## Options
 

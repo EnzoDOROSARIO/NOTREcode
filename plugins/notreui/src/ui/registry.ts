@@ -1,3 +1,4 @@
+import { aliases } from '../lang/aliases.ts'
 import { contentRenderers } from './components/content.ts'
 import { dataRenderers } from './components/data.ts'
 import { inputRenderers } from './components/input.ts'
@@ -9,29 +10,6 @@ import type { Renderer, Renderers } from './render-types.ts'
  * (`rune-betterui` SKILL.md, "Aliases"). A name nobody declares draws nothing.
  */
 const catalog: Renderers = { ...layoutRenderers, ...contentRenderers, ...dataRenderers, ...inputRenderers }
-
-const aliases = new Map([
-  ['Surface', 'Card'],
-  ['Stack', 'Group'],
-  ['Title', 'Text'],
-  ['Heading', 'Text'],
-  ['Caption', 'Text'],
-  ['Callout', 'Notice'],
-  ['Alert', 'Notice'],
-  ['Chips', 'Tags'],
-  ['Facts', 'KeyValue'],
-  ['Stat', 'Metric'],
-  ['Stats', 'Metrics'],
-  ['Meter', 'Progress'],
-  ['Donut', 'DonutChart'],
-  ['PieChart', 'DonutChart'],
-  ['ColumnChart', 'BarChart'],
-  ['FollowUps', 'Suggestions'],
-  ['TextField', 'Input'],
-  ['Switch', 'Toggle'],
-  ['RadioGroup', 'Radio'],
-  ['Board', 'Kanban'],
-])
 
 /**
  * Upstream's question components, left out on purpose: a card shows, and an agent that needs an answer asks with

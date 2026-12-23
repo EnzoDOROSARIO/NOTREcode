@@ -5,9 +5,10 @@ import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { Coerce } from '../../lang/coerce.ts'
+import type { Tone } from '../../lang/shapes.ts'
 import type { Value } from '../../lang/types.ts'
 import type { RenderContext, Renderers } from '../render-types.ts'
-import { Chart, chartRenderers, markTones, textTones, type Tone } from './charts.ts'
+import { Chart, chartRenderers, markTones, textTones } from './charts.ts'
 import { tableRenderers } from './table.ts'
 
 const { formatNumber, isAction, isComponent, isOptions, list, number, text, unbind } = Coerce

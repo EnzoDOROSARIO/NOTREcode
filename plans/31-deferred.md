@@ -1106,10 +1106,12 @@ The queue and the niceness of the agent CLIs are in [06-resources.md](06-resourc
 
 From the second comparison of NOTREui with json-render 0.24.0 and AG-UI 1.0.
 
-| Item                                                                             | Status   | Why                                                                                                                                                             |
-| -------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cards in the terminal, starting with tables, metrics and key/value lists as text | DEFERRED | The TUI hides a card, so a terminal reader misses its content. Agreed as later work; json-render draws one spec in terminals, chat apps and PDF.                |
-| An AG-UI adapter plugin (threads and cards as AG-UI events)                      | DEFERRED | AG-UI carries messages, state and cards between an agent and an app; it does not describe cards. It pays off once an outside app wants to connect to NOTREcode. |
+| Item                                                             | Status   | Why                                                                                                                                                                                       |
+| ---------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Buttons and fields of a card in the terminal                     | DEFERRED | The terminal draws a posted card as text since 2026-12-23 (`plugins/notreui/src/card-text.ts`): a press would need the page's action rules and card state there.                          |
+| A card as text in the output of `notre` commands                 | DEFERRED | A command that prints a reply prints the program as written, which loses nothing but reads badly; the terminal's reader (`card-text.ts`) can serve it.                                    |
+| Plugin documents told again after a CLI compacts its own history | DEFERRED | Only a CLI with no appended system prompt (OpenCode, Vibe, Copilot, Antigravity), or a document that changed mid-session, can lose them: no protocol here acts on a CLI's compaction yet. |
+| An AG-UI adapter plugin (threads and cards as AG-UI events)      | DEFERRED | AG-UI carries messages, state and cards between an agent and an app; it does not describe cards. It pays off once an outside app wants to connect to NOTREcode.                           |
 
 ## Warm Claude Code sessions: what the resume of a dead CLI does not do (2026-12-23)
 

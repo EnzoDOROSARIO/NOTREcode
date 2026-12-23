@@ -5,11 +5,12 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { searchField } from '@notrecode/web-plugin/search-field'
 import { Coerce } from '../../lang/coerce.ts'
+import { Shapes } from '../../lang/shapes.ts'
 import type { Json, Value } from '../../lang/types.ts'
 import type { RenderContext, Renderers } from '../render-types.ts'
-import { Chart } from './charts.ts'
 
-const { isComponent, isOptions, isRecord, list, number, text, unbind } = Coerce
+const { isComponent, isOptions, isRecord, number, text, unbind } = Coerce
+const { cellText, isList, tableData } = Shapes
 
 /**
  * `Table` and `DataTable`, ported from `rune-betterui` `components.js` (MIT). A table sits in a box of its own that
@@ -96,12 +97,6 @@ const styles = {
 
 const NUMERIC = /^[\s$€£+\-−]*[\d.,]+\s*(%|[KMB]|ms|s|x)?$/
 
-/** A cell as text: a component cell (`Badge("€9", …)`) reads as its first argument. */
-const cellText = (cell: Value | undefined): string => {
-  const v = unbind(cell)
-  return isComponent(v) ? text(unbind(v.args[0])) : text(v)
-}
-
 /** `"$0,11"`, `"1.240,50"`, `"12%"` → a number; `null` when the cell is not a figure. */
 const cellNumber = (cell: Value | undefined): number | null => {
   const t = cellText(cell).trim()
@@ -128,37 +123,12 @@ export const csvOf = (head: ReadonlyArray<string>, rows: ReadonlyArray<Row>): st
   return [head.map(h => cell(h)).join(','), ...rows.map(line)].join('\r\n')
 }
 
-const rowOf = (head: ReadonlyArray<string> | null, value: Value): Row => {
-  const v = unbind(value)
-  if (Chart.isList(v)) return v
-  if (isOptions(v)) return head === null ? Object.values(v) : head.map(k => v[k] ?? null)
-  return [v]
-}
-
 const firstOptions = (args: ReadonlyArray<Value>, from: number): { readonly [key: string]: Value } => {
   for (let i = from; i < args.length; i++) {
     const v = unbind(args[i])
     if (isOptions(v)) return v
   }
   return {}
-}
-
-/** `(columns, rows)` with rows as lists or maps by column, or `(rows)` whose first row is the header. */
-const tableData = (args: ReadonlyArray<Value>): { readonly head: ReadonlyArray<string>; readonly rows: ReadonlyArray<Row> } | null => {
-  const a = args.map(unbind).filter(x => !isOptions(x))
-  const a0 = a[0]
-  const a1 = a[1]
-  if (Chart.isList(a0) && Chart.isList(a1) && a0.every(x => !Chart.isList(unbind(x)))) {
-    const head = a0.map(x => text(unbind(x)))
-    return { head, rows: a1.map(r => rowOf(head, r)) }
-  }
-  // Rows-with-header: the first row must be a row (a list or a map); a bare scalar is no table.
-  const firstRaw = unbind(list(a0)[0])
-  if (!Chart.isList(firstRaw) && !isOptions(firstRaw)) return null
-  const all = list(a0).map(r => rowOf(null, r))
-  const first = all[0]
-  if (first === undefined) return null
-  return { head: first.map(x => text(unbind(x))), rows: all.slice(1) }
 }
 
 const cellView = <M>(ctx: RenderContext<M>, value: Value | undefined, key: string): ReadonlyArray<Node<M> | string> => {
@@ -281,11 +251,11 @@ const dataTable = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
   let parsed: ReturnType<typeof tableData>
   let opts: { readonly [key: string]: Value }
   const a0 = a[0]
-  if (typeof a0 === 'string' && a.length >= 3 && Chart.isList(a[1])) {
+  if (typeof a0 === 'string' && a.length >= 3 && isList(a[1])) {
     title = a0
     parsed = tableData([a[1] ?? null, a[2] ?? null])
     opts = firstOptions(a, 3)
-  } else if (Chart.isList(a0) && a.length >= 2 && Chart.isList(a[1])) {
+  } else if (isList(a0) && a.length >= 2 && isList(a[1])) {
     parsed = tableData([a0, a[1] ?? null])
     opts = firstOptions(a, 2)
   } else {

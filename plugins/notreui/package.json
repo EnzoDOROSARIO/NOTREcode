@@ -10,11 +10,13 @@
     "./contracts": "./src/contracts.ts",
     "./ui/card": "./src/ui/card.ts",
     "./ui/saved": "./src/ui/saved.ts",
-    "./scenes": "./ui/scenes.ts"
+    "./scenes": "./ui/scenes.ts",
+    "./tui/card": "./src/tui/card.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -29,6 +31,17 @@
     "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
-    "id": "notreui"
+    "id": "notreui",
+    "tui": [
+      {
+        "feature": "notreui",
+        "kind": "markdown-comment",
+        "title": "NOTREui card",
+        "module": "./tui/card",
+        "operations": [
+          "notreui.check"
+        ]
+      }
+    ]
   }
 }

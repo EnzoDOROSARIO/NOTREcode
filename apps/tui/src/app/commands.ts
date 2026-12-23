@@ -257,6 +257,14 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         if (rows._tag === 'Failure') return yield* emit(failure(rows.failure, command.feature))
         yield* emit({ _tag: 'PickerRows', feature: command.feature, rows: rows.success })
       }),
+    LoadComment: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const loaded = yield* featureSpec(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const declared = capability(loaded.spec.comment, `the ${command.feature} feature declares no comment text`)
+        if ('message' in declared) return yield* emit({ _tag: 'Failed', message: declared.message })
+        yield* emit({ _tag: 'CommentLoaded', feature: command.feature })
+      }),
     // The plugins' `/` commands come with the tools: a row is offered while its operation is, so both are read together.
     // A server without the layout contributes none.
     LoadTools: (): Effect.Effect<void, unknown> =>

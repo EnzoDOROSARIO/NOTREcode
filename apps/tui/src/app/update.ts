@@ -182,6 +182,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
   if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
   const questions = questionSources(model)
   const contexts = offered(model, 'context-source')
+  const comments = offered(model, 'markdown-comment').filter(feature => !model.comments.includes(feature))
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
   return run(
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
@@ -190,6 +191,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     { _tag: 'LoadCards', thread: id },
     ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: id, attempts: 1, feature }) as const),
     ...contexts.map(feature => ({ _tag: 'LoadContext', thread: id, feature }) as const),
+    ...comments.map(feature => ({ _tag: 'LoadComment', feature }) as const),
   )
 }
 
@@ -1911,6 +1913,7 @@ const update = (model: Model, msg: Msg): Next => {
           ? { ...model, pickers: model.pickers.map(entry => (entry.feature === msg.feature ? { feature: msg.feature, rows: msg.rows } : entry)) }
           : { ...model, pickers: [...model.pickers, { feature: msg.feature, rows: msg.rows }] },
       ),
+    CommentLoaded: (msg): Next => stay(model.comments.includes(msg.feature) ? model : { ...model, comments: [...model.comments, msg.feature] }),
     ToolsLoaded: (msg): Next =>
       stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands }),
     // Two reads can cross (thread opened, an action ran): only the open thread's cards are kept.

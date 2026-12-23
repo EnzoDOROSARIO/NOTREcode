@@ -163,7 +163,7 @@ const blockLines = (block: Block, width: number, theme: Theme): ReadonlyArray<Li
     List: (block): ReadonlyArray<Line> => listLines(block, width, theme),
     Quote: (block): ReadonlyArray<Line> => wrapped(block.text, width, '▎ ', '▎ ', theme.muted, theme),
     Table: (block): ReadonlyArray<Line> => tableLines(block, width, theme),
-    // A named HTML comment is for a plugin to draw on the page (`markdown.comment:<name>`): the terminal keeps it hidden.
+    // `markdownLines` replaced each comment a plugin reads as text; one no plugin reads stays hidden, as on the page.
     Comment: (): ReadonlyArray<Line> => [],
     Code: (block): ReadonlyArray<Line> => {
       const label = block.language === '' ? 'code' : block.language
@@ -179,8 +179,18 @@ const blockLines = (block: Block, width: number, theme: Theme): ReadonlyArray<Li
  * Markdown as terminal rows at `width` columns: headings bold, lists with markers and their nesting indented, quotes
  * with a bar, code blocks on a shaded background with their language, never wrapped (a long code line is cut so columns
  * stay aligned), and GFM tables as aligned columns under a header rule — all from the one parse the page draws too.
+ * A named comment is drawn as the Markdown `comment` gives for it, and hidden when that is `null` or it is still streaming.
  */
-export const markdownLines = (source: string, width: number, theme: Theme): ReadonlyArray<Line> =>
+export const markdownLines = (
+  source: string,
+  width: number,
+  theme: Theme,
+  comment: (name: string, text: string) => string | null = () => null,
+): ReadonlyArray<Line> =>
   parseBlocks(source)
-    .filter(block => block._tag !== 'Comment')
+    .flatMap(block => {
+      if (block._tag !== 'Comment') return [block]
+      const said = block.open === true ? null : comment(block.name, block.text)
+      return said === null ? [] : parseBlocks(said).filter(inner => inner._tag !== 'Comment')
+    })
     .flatMap((block, at) => (at > 0 ? [{ spans: [] }, ...blockLines(block, width, theme)] : blockLines(block, width, theme)))

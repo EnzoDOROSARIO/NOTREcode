@@ -284,6 +284,14 @@ export interface TuiPickerSource {
   readonly rows: (options: { readonly connection: TuiFeatureConnection }) => Effect.Effect<ReadonlyArray<TuiPickerRow>, unknown>
 }
 
+/**
+ * A `markdown-comment` feature: what an answer's `<!--name … -->` says, as Markdown the terminal draws. Synchronous and
+ * pure, because a frame draws it; the comment's name is the feature id.
+ */
+interface TuiMarkdownComment {
+  readonly markdown: (text: string) => string
+}
+
 /** What a feature module default-exports: its id, matching its manifest row, and the capabilities its kind draws from. */
 export interface TuiFeatureSpec {
   readonly id: string
@@ -291,6 +299,7 @@ export interface TuiFeatureSpec {
   readonly choices?: TuiChoiceCard | undefined
   readonly context?: TuiContextSource | undefined
   readonly pickers?: TuiPickerSource | undefined
+  readonly comment?: TuiMarkdownComment | undefined
 }
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''

@@ -1,5 +1,5 @@
 import type { ContributedFeature, TuiFeatureKind, TuiFeatureSpec } from '@notrecode/cli-plugin/tui'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { contributedFeatures } from '../screens.gen.ts'
 
 /** The modules a feature id already loaded, so a second lease, card or picker reuses the one it opened. */
@@ -20,6 +20,22 @@ export class FeatureRegistry {
   static readonly byId = (feature: string): ContributedFeature | undefined => contributedFeatures.find(entry => entry.feature === feature)
 
   static readonly ofKind = (kind: TuiFeatureKind): ReadonlyArray<ContributedFeature> => contributedFeatures.filter(entry => entry.kind === kind)
+
+  /**
+   * What a named comment reads as, for the `markdown-comment` features the model says are loaded (`comments`); `null`
+   * leaves the comment hidden. A frame calls it, so a module that throws on one comment gives that comment's source
+   * instead of ending the terminal.
+   */
+  static readonly commentMarkdown =
+    (comments: ReadonlyArray<string>) =>
+    (name: string, text: string): string | null => {
+      const comment = comments.includes(name) ? loaded.get(name)?.comment : undefined
+      if (comment === undefined) return null
+      return Result.getOrElse(
+        Result.try(() => comment.markdown(text)),
+        () => `\`\`\`\n${text.trim()}\n\`\`\``,
+      )
+    }
 
   /**
    * The module one feature declares, loaded once and kept: a plugin that declares no such feature, or a module that

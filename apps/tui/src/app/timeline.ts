@@ -12,6 +12,7 @@ import {
 import { Match, Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
+import { FeatureRegistry } from './features/index.ts'
 import { markdownLines, type Line, type Span } from './markdown.ts'
 import type { Model } from './model.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -318,6 +319,7 @@ const itemRows = (
   theme: Theme,
   selected: boolean,
   expanded: ReadonlyArray<string>,
+  comments: ReadonlyArray<string>,
   above: boolean,
   previous: PreviousRows,
 ): ReadonlyArray<Line> => {
@@ -358,7 +360,7 @@ const itemRows = (
         return rows
       }
       previous.answer = item.text
-      const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
+      const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme, FeatureRegistry.commentMarkdown(comments))
       for (const line of body) rows.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }) })
       return rows
     },
@@ -484,6 +486,7 @@ interface DrawnItem {
 interface Posted {
   /** The exact inputs the rest of this snapshot was built from, compared by identity. */
   readonly input: TimelineInput
+  readonly comments: Model['comments']
   readonly width: number
   readonly theme: Theme
   readonly expanded: Model['timeline']['expanded']
@@ -507,6 +510,7 @@ const postedCache: Array<Posted> = []
 const samePosted = (posted: Posted, model: Model, width: number, theme: Theme): boolean =>
   posted.input.messages === model.messages &&
   posted.input.toolStatus === model.toolStatus &&
+  posted.comments === model.comments &&
   posted.input.steers === model.steers &&
   posted.input.me === model.me &&
   posted.input.busy === (model.run !== null) &&
@@ -520,7 +524,7 @@ const samePosted = (posted: Posted, model: Model, width: number, theme: Theme): 
 /** One item's rows and its block, with the selection and the sentence the next item continues from applied. */
 const drawnItem = (item: Item, index: number, model: Model, width: number, theme: Theme, above: boolean, previous: PreviousRows): DrawnItem => {
   const selected = model.focus === 'timeline' && model.timeline.selected === index
-  const lines = itemRows(item, width, theme, selected, model.timeline.expanded, above, previous).map(line =>
+  const lines = itemRows(item, width, theme, selected, model.timeline.expanded, model.comments, above, previous).map(line =>
     // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
     line.spans.length === 0 ? line : { ...line, item: index },
   )
@@ -563,6 +567,7 @@ const postedOf = (model: Model, width: number, theme: Theme): Posted => {
   const posted: Posted = {
     input,
     width,
+    comments: model.comments,
     theme,
     expanded: model.timeline.expanded,
     focus: model.focus,

@@ -53,6 +53,7 @@
     "@notrecode/memory": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
+    "@notrecode/notreui": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/plugin-manager": "workspace:*",
