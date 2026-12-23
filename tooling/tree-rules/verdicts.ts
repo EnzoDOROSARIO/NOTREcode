@@ -6,6 +6,8 @@ import { AllowedCrossing, PluginImports } from '../plugin-boundaries/imports.ts'
 import { PluginWorkspace } from '../plugin-boundaries/workspace.ts'
 import type { TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
+import { clickable } from './rules/clickable.ts'
+import { copy } from './rules/copy.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { glyphs } from './rules/glyphs.ts'
 import { imports } from './rules/imports.ts'
@@ -60,7 +62,9 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [paneRecipes, 1],
   [serveOwner, 100],
   [urlState, 200],
+  [clickable, 200],
   [conflictMarkers, 300],
+  [copy, 1000],
   [diskFloor, 1000],
   [jjSpawns, 1000],
   [nodeImports, 5000],
@@ -218,6 +222,16 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     serveOwner,
     'every test file that spawns notre serve with a clean environment passes the test owner pid',
     `pass this process's own ${ownerVariable} (or '') in the spawn's env`,
+  ),
+  lineVerdict(
+    copy,
+    'names no id, config key or backtick in the copy about a view',
+    'say what the person sees or can do, in their words, and keep the id, the config key and the backtick out of it',
+  ),
+  lineVerdict(
+    clickable,
+    'every clickable row or card is a link, a native control or a dismiss backdrop',
+    'use Link.on from @notrecode/web-plugin/link, or a native button',
   ),
   lineVerdict(conflictMarkers, 'no Markdown file holds a conflict marker line', 'keep one side and delete the marker lines'),
   lineVerdict(

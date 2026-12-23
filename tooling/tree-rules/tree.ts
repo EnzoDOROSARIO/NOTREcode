@@ -2,7 +2,9 @@ import { Array, Effect, FileSystem, Path } from 'effect'
 import { Tree } from '../composition/tree.ts'
 import type { TreeFile, TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
+import { clickable } from './rules/clickable.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, systemBoots } from './rules/composition.ts'
+import { copy } from './rules/copy.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { edges, imports } from './rules/imports.ts'
@@ -43,7 +45,9 @@ const rules: ReadonlyArray<TreeRule> = [
   paneRecipes,
   serveOwner,
   urlState,
+  clickable,
   conflictMarkers,
+  copy,
   diskFloor,
   jjSpawns,
   nodeImports,
