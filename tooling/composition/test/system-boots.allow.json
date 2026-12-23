@@ -9,7 +9,7 @@
     "apps/web/test/backlog.system.test.ts": 1,
     "apps/web/test/bar-popovers.system.test.ts": 1,
     "apps/web/test/boot-titles.system.test.ts": 1,
-    "apps/web/test/budgets.system.test.ts": 3,
+    "apps/web/test/budgets.system.test.ts": 1,
     "apps/web/test/build-skew-offers.system.test.ts": 1,
     "apps/web/test/build-skew-restart.system.test.ts": 1,
     "apps/web/test/build-skew.system.test.ts": 1,

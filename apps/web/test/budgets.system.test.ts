@@ -5,7 +5,6 @@ import {
   desktop as desktopView,
   fill,
   modKey,
-  notreCli,
   openPanel,
   openSession,
   platform,
@@ -16,6 +15,8 @@ import {
   seeVisible,
   type Viewport,
 } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 import { scriptedTurns } from './scripted.ts'
 
 const phoneView: Viewport = { name: 'phone', width: 390, height: 844 }
@@ -35,11 +36,9 @@ describe('web: budgets', () => {
       'the Budgets panel sets the first budget; the thread header shows how full it is',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession(script)
+          const { paths, open, pageErrors, invoke } = yield* openLiveSession(script)
           // The Budgets panel is listed only while the plugin is on (N1): Settings › Plugins or the CLI turns it on.
-          yield* notreCli(home, ['plugins', 'enable', 'budgets'])
-          // Presence is off in the shipped profile (fdd717fa76f6); the phone header's settled state waits on its chip.
-          yield* notreCli(home, ['plugins', 'enable', 'presence'])
+          yield* invoke('plugins.enable', { id: 'budgets' })
           for (const viewport of viewports) {
             const openBudgets = (on: Page) =>
               Effect.gen(function* () {
@@ -83,17 +82,9 @@ describe('web: budgets', () => {
               yield* Effect.promise(() => page.locator('button[data-budget-indicator]').first().getAttribute('data-state')),
               phone(viewport) ? 'alert' : 'ok',
             )
-            // The chip never squeezes the title to an ellipsis on a phone: the model chip gives way first. A wide screen
-            // names the thread in its tab only (DESIGN.md, Panels 1).
-            if (phone(viewport)) {
-              // Measured once the header settled: every pinned chip drawn and presence past its first answer (the title
-              // keeps its floor whatever presence lists, and chips past the room move into the ⋯).
-              yield* seeAttached(page, 'header [data-wb-slot="thread.header.actions"]:not(:has([data-wb-body-loading]))')
-              yield* seeAttached(page, 'header button[data-route-sheet-trigger]')
-              yield* seeAttached(page, 'header [data-presence]:not([data-presence="reading"])')
-              const titleWidth = yield* Effect.promise(() => page.locator('#thread-title').evaluate(element => element.getBoundingClientRect().width))
-              assert.isAtLeast(titleWidth, 96, `the title keeps room for a few words (${titleWidth}px)`)
-            } else yield* seeText(page, '[data-wb-tab]', 'Spend some tokens')
+            // A wide screen names the thread in its tab only (DESIGN.md, Panels 1). The title's room beside the chips of a
+            // phone is the last case's, with every chip drawn.
+            if (!phone(viewport)) yield* seeText(page, '[data-wb-tab]', 'Spend some tokens')
             yield* shoot('01-header')
 
             yield* openBudgets(page)
@@ -104,43 +95,49 @@ describe('web: budgets', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports with a turn each.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
       'a budget holding a run is a palette row, "Resume runs held by <id>", that resumes it',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Resumed.'], usage: { inputTokens: 10, outputTokens: 2 } }]))
+          const { paths, open, openAt, pageErrors, invoke } = yield* openLiveSession(
+            JSON.stringify([{ text: ['Resumed.'], usage: { inputTokens: 10, outputTokens: 2 } }]),
+          )
           // Ten tokens a day: the turn's first model call is refused before the provider runs, and the run is held.
-          yield* notreCli(home, ['budgets', 'set', 'tiny', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '10'])
+          yield* invoke('plugins.enable', { id: 'budgets' })
+          const tiny = { id: 'tiny', scope: 'installation', metric: 'tokens', window: 'day' }
+          yield* invoke('budgets.set', { budget: { ...tiny, limit: 10 } })
           const desktop = yield* open(desktopView)
           yield* fill(desktop, '#message-draft', 'Spend over the budget')
           yield* press(desktop, '#message-draft', 'Enter')
           yield* seeText(desktop, '#run-reason', 'tiny')
+          const thread = new URL(desktop.url()).searchParams.get('thread') ?? ''
           // Raised without resuming: what continues the run is the palette row.
-          yield* notreCli(home, ['budgets', 'set', 'tiny', '--limit', '100000000', '--no-resume'])
+          yield* invoke('budgets.set', { budget: { ...tiny, limit: 100_000_000 }, resume: false })
+          yield* Effect.promise(() => desktop.close())
           const row = '#palette-list [role="option"][data-value=\'action:budgets.resume:row:{"budgetId":"tiny"}\']'
           const palette = (viewport: Viewport, page: Page) =>
             Effect.gen(function* () {
+              yield* seeText(page, '#run-reason', 'tiny')
               yield* pressKey(page, `${modKey}+k`)
               yield* seeVisible(page, '#palette-input', 20_000)
               yield* fill(page, '#palette-input', 'resume')
               yield* seeText(page, row, 'Resume runs held by tiny')
               yield* paths.shoot(page, `budgets-${viewport.name}-03-palette-resume.png`)
             })
-          const phonePage = yield* open(phoneView)
+          const phonePage = yield* openAt(phoneView, `/?thread=${thread}`)
           yield* palette(phoneView, phonePage)
           yield* Effect.promise(() => phonePage.close())
-          yield* palette(desktopView, desktop)
-          yield* Effect.promise(() => desktop.locator(row).click())
-          yield* seeText(desktop, '#messages', 'Resumed.')
-          yield* paths.shoot(desktop, 'budgets-desktop-04-resumed.png')
+          const again = yield* openAt(desktopView, `/?thread=${thread}`)
+          yield* palette(desktopView, again)
+          yield* Effect.promise(() => again.locator(row).click())
+          yield* seeText(again, '#messages', 'Resumed.')
+          yield* paths.shoot(again, 'budgets-desktop-04-resumed.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, a refused turn, two CLI writes and the resumed turn.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
@@ -151,11 +148,11 @@ describe('web: budgets', () => {
           const parked = [
             { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }], usage: { inputTokens: 40_000, outputTokens: 2_000 } },
           ]
-          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify(parked))
-          yield* notreCli(home, ['plugins', 'enable', 'budgets'])
+          const { paths, open, pageErrors, invoke } = yield* openSession(JSON.stringify(parked))
+          yield* invoke('plugins.enable', { id: 'budgets' })
           // Presence is off in the shipped profile (fdd717fa76f6): the parked run's "2 watching" chip is one of the four.
-          yield* notreCli(home, ['plugins', 'enable', 'presence'])
-          yield* notreCli(home, ['budgets', 'set', 'web-tokens', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '100000'])
+          yield* invoke('plugins.enable', { id: 'presence' })
+          yield* invoke('budgets.set', { budget: { id: 'web-tokens', scope: 'installation', metric: 'tokens', window: 'day', limit: 100_000 } })
           const page = yield* open(phoneView)
           yield* fill(page, '#message-draft', 'Write a note and wait for my answer')
           yield* press(page, '#message-draft', 'Enter')
@@ -200,7 +197,7 @@ describe('web: budgets', () => {
           yield* paths.shoot(page, 'budgets-phone-06-menu-chips.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, two CLI writes and a turn that parks on its approval.
+      // Boots the dev server and Chromium, and a turn that parks on its approval.
       180_000,
     )
   })
