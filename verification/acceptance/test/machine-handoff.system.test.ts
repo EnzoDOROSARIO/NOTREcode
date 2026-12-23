@@ -223,6 +223,24 @@ const changeIdOn = (host: Host | 'here', workspace: string, cwd: string) => {
   })
 }
 
+/**
+ * Stops the worker this run started on the other machine: ending the ssh client leaves it running there. The pid is the one
+ * its own ssh command printed, and the name is checked too, so a pid the machine reused is never signalled.
+ */
+const stopRemoteWorker = (host: Host, remote: LongRunning, workerId: string, cwd: string) =>
+  Effect.gen(function* () {
+    const pid = (yield* remote.lines).map(line => /^worker pid (\d+)$/u.exec(line)?.[1]).find(found => found !== undefined)
+    if (pid === undefined) return
+    yield* ssh(host, `ps -ww -o command= -p ${pid} | grep -q -- ${workerId} && kill ${pid}`, cwd)
+    // Its ssh session ends with it, so this is the worker's own end and not only the signal being sent.
+    yield* remote.exitCode.pipe(
+      Effect.timeoutOrElse({
+        duration: '30 seconds',
+        orElse: () => Effect.die(new Error(`worker ${workerId} (pid ${pid}) on ${host.target} did not stop within 30 seconds of SIGTERM`)),
+      }),
+    )
+  }).pipe(Effect.orDie)
+
 /** How many processes still run on a machine under one directory: the safe-shutdown proof, never a kill. */
 const liveProcessesOn = (host: Host, directory: string, cwd: string) =>
   Effect.map(ssh(host, `pgrep -f -- ${directory} | wc -l`, cwd), ran => Number(ran.stdout.trim()))
@@ -347,10 +365,11 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
             '-o',
             'ConnectTimeout=8',
             host.target,
-            `${settings.node} ${remoteRoot}/cli/notre.mjs worker join ${joinUrl} --token ${join.token} --id ${targetId} --slots 1 --home ${remoteRoot}/home`,
+            `echo "worker pid $$"; exec ${settings.node} ${remoteRoot}/cli/notre.mjs worker join ${joinUrl} --token ${join.token} --id ${targetId} --slots 1 --home ${remoteRoot}/home`,
           ],
           { cwd: home.root },
         )
+        yield* Effect.addFinalizer(() => stopRemoteWorker(host, remote, targetId, home.root))
         yield* remote.waitFor(/^joined /)
 
         const listed = yield* notreOk(cli, home, ['fleet', 'workers', '--remote-url', served.url], secret)
