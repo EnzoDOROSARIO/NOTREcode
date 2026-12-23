@@ -138,7 +138,8 @@ const makeWrite =
       request,
     })
 
-describe('workstream GitHub backend', () => {
+/** Side by side: each case waits on its own `gh` and `jj` children, in its own folders, with its own kernel. */
+describe.concurrent('workstream GitHub backend', () => {
   it.effect('previews one issue per plan, with the task list as the body, and writes nothing', () =>
     withGithub(({ gh, sync }) =>
       Effect.gen(function* () {
