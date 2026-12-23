@@ -79,11 +79,12 @@ disk_mb() { df -Pm "$root" | awk 'NR==2{print $4}'; }
 # The last five idle percentages in `idle`, one a second, so a start never waits for a measurement and one busy second does
 # not decide how many workers a run keeps to its end. A second not measured yet, the queue just woke, counts as 30.
 keep_idle() { { tail -4 "$root/idle" 2>/dev/null; echo "$1"; } >"$root/idle.next"; mv -- "$root/idle.next" "$root/idle"; }
+# It ends with the process it measures for, also when that one was killed and its trap never ran.
 sample_cpu() {
   if [[ -r /proc/stat ]]; then
     local a b
     a=$(head -1 /proc/stat)
-    while sleep "$sample_seconds"; do
+    while sleep "$sample_seconds" && kill -0 $$ 2>/dev/null; do
       b=$(head -1 /proc/stat)
       keep_idle "$(printf '%s\n%s\n' "$a" "$b" | awk 'NR==1{for(i=2;i<=9;i++)x[i]=$i} NR==2{for(i=2;i<=9;i++){d=$i-x[i];t+=d;if(i==5||i==6)f+=d} print t?int(100*f/t):0}')"
       a=$b
@@ -92,6 +93,7 @@ sample_cpu() {
     # Its first line is the average since the machine started.
     local boot=1
     iostat -n 0 -w "$sample_seconds" | while read -r _ _ idle _; do
+      kill -0 $$ 2>/dev/null || break
       [[ $idle =~ ^[0-9]+$ ]] || continue
       if [[ $boot = 1 ]]; then boot=0; else keep_idle "$idle"; fi
     done
@@ -271,13 +273,14 @@ let_lanes_go() {
   rm -rf -- "${root:?}"/gone-* &
 }
 
+stop_sampling() { pkill -P "$sampler" 2>/dev/null; kill "$sampler" 2>/dev/null; }
 drain() {
   exec 9>"$root/drain.lock"; flock -n 9 || return 0 # `submit` refused a host without flock, so this is "held"
   [[ -p $root/wake ]] || mkfifo "$root/wake"
   exec 8<>"$root/wake"
   mkdir -p -- "$root/served"
-  sample_cpu 8>&- 9>&- & local sampler=$!
-  trap 'pkill -P '"$sampler"' 2>/dev/null; kill '"$sampler"' 2>/dev/null' EXIT
+  sample_cpu 8>&- 9>&- & sampler=$!
+  trap stop_sampling EXIT
   local id lane l r used free want waited oldest disk
   prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   while :; do
@@ -323,7 +326,7 @@ drain() {
   repack 8>&- 9>&- >>"$root/drain.log" 2>&1 &
   flock -u 9; exec 9>&-
   # A submit that lost the lock to this process just before it let go.
-  [[ -n $(ids waiting) ]] && drain
+  if [[ -n $(ids waiting) ]]; then stop_sampling; drain; fi
   return 0
 }
 

@@ -239,6 +239,15 @@ drained a; long_files; echo 0 >"$T/a/d/idle"; echo '// one reading' >t/one.test.
 id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
 check "the first second after the queue woke does not decide alone" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
 unset NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS; drained a
+echo '// HOLD killed' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+serving() { pgrep -f "^[^ ]*bash $T/a/d/host-[^ ]* drain$"; }
+all=" $(serving | tr '\n' ' ')"
+# The queue is the one whose parent is another program; a subshell that ended meanwhile has no parent to show.
+queue=; for pid in $all; do parent=$(ps -o ppid= -p "$pid" | tr -d ' '); [[ -z $parent || $all = *" $parent "* ]] || queue=$pid; done
+kill -9 "$queue"
+for _ in $(seq 1 60); do serving >/dev/null || break; sleep 0.1; done
+check "a killed queue leaves nothing that measures on" '[ -n "$queue" ] && ! serving'
+touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go"
 fi
 
 if want limits; then

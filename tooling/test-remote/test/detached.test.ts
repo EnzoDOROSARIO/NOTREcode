@@ -131,7 +131,7 @@ const parts = {
   seat: 2,
   order: 4,
   hosts: 7,
-  workers: 4,
+  workers: 5,
   limits: 4,
   verbs: 7,
   changed: 1,
