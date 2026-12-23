@@ -79,6 +79,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
   runs. `test:remote -- ls` says how big they are. Only the stub test has exercised this so far: it has not yet run on a real host.
+- **`ls` lists your own runs** and whatever runs now, and counts the rest; `ls --all` names every run. The queue of all
+  workspaces was 232 lines when this was measured (2026-12-24).
 - **Recordings come back as a patch.** `NOTRECODE_SCREENSHOTS` and `NOTRE_COMMAND_BUDGET` travel with a run, which then stays on
   one host and is never joined by a run without them. What it rewrote (ignored files aside) is applied to the workspace that
   waits, whether the tests were green or red. If a file changed there since, nothing is written: the patch is kept in

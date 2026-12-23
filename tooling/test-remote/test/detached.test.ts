@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
-import { joins, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
+import { joins, ownRuns, parseReport, parseStatus, planParts, verdictOf } from '../detached.ts'
 import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
@@ -153,3 +153,24 @@ for (let from = 0; from < names.length; from += 3)
   describe.concurrent(`the detached client and its host script, parts ${String(from + 1)} to ${String(Math.min(from + 3, names.length))}`, () => {
     for (const [part, checks] of names.slice(from, from + 3)) stubPart(part, checks, slow.has(part) ? 60_000 : undefined)
   })
+
+describe('the list of runs', () => {
+  const row = (id: string, state: string, owner: string) => `${id.repeat(16)} ${state} ${owner} unit 0/2 files, 0 red, rc=, for 19min`
+  const host = ['repo.git: 749 MB in 74 packs', 'machine: load 15.00, room for 1 workers']
+  const running = row('a', 'running', 'theirs')
+  const mine = [row('b', 'waiting', 'mine'), row('c', 'done', 'mine')]
+
+  it('names what runs and the own runs of the caller, and counts the others', () => {
+    const others = [row('d', 'waiting', 'theirs'), row('e', 'waiting', 'theirs'), row('f', 'waiting', 'third'), row('0', 'done', 'third')]
+    assert.deepStrictEqual(ownRuns([...host, running, ...mine, ...others, ''].join('\n'), 'mine').split('\n'), [
+      ...host,
+      running,
+      ...mine,
+      'and 3 waiting from 2 other workspaces, 1 ended: ls --all names them',
+    ])
+  })
+
+  it('adds no line when nothing is left out', () => {
+    assert.deepStrictEqual(ownRuns([...host, running, ...mine].join('\n'), 'mine').split('\n'), [...host, running, ...mine])
+  })
+})

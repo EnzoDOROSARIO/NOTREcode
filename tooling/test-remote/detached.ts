@@ -275,3 +275,29 @@ export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
 
   return { _tag: parts.every(part => part.exitCode === 0) ? 'Green' : 'Red', ...base }
 }
+
+/**
+ * A host's `ls` answer without the queue of the others: the host itself, what runs now, the caller's own runs, and how
+ * many more there are. The host answers `<id> <state> <owner> …` per run; every other line is about the host.
+ */
+export const ownRuns = (answer: string, owner: string): string => {
+  const others = { waiting: 0, done: 0 }
+  const owners = new Set<string>()
+  const kept = answer
+    .trimEnd()
+    .split('\n')
+    .filter(line => {
+      const [, state, from = ''] = /^[0-9a-f]{16} (waiting|done) (\S+) /u.exec(line) ?? []
+      if ((state !== 'waiting' && state !== 'done') || from === owner) return true
+      others[state] += 1
+      if (state === 'waiting') owners.add(from)
+
+      return false
+    })
+  const more = [
+    ...(others.waiting === 0 ? [] : [`${String(others.waiting)} waiting from ${String(owners.size)} other ${owners.size === 1 ? 'workspace' : 'workspaces'}`]),
+    ...(others.done === 0 ? [] : [`${String(others.done)} ended`]),
+  ]
+
+  return more.length === 0 ? kept.join('\n') : [...kept, `and ${more.join(', ')}: ls --all names them`].join('\n')
+}

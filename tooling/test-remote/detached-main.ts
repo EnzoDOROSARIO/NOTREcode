@@ -4,7 +4,7 @@ import { Base64Url } from 'effect/encoding'
 import { ChildProcess } from 'effect/process'
 import { HostRoster } from '../../plugins/fleet/src/index.ts'
 import { configuredWorkers } from './configured.ts'
-import { type HostStatus, joins, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
+import { type HostStatus, joins, ownRuns, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
 import { Nightly } from './nightly.ts'
 import { isDenied } from './snapshot.ts'
 import { type RemoteWorker, withoutPaused } from './worker.ts'
@@ -31,7 +31,7 @@ export const detachedUsage = [
   '       node --run test:remote -- wait <id> [seconds]          0 green, 1 red, 75 still running',
   '       node --run test:remote -- log <id> [lines] [--grep <regex>]   what it wrote so far, also while it runs or when green (40 lines)',
   '       node --run test:remote -- stop <id>',
-  '       node --run test:remote -- ls                           per host: load, memory, disk, room, and each run with its progress',
+  '       node --run test:remote -- ls [--all]                   per host: load, memory, disk, room, what runs, and your runs; --all names every run',
   'The same files on the same tree run once: a second request gets the first answer. --fresh runs them again.',
 ].join('\n')
 
@@ -403,9 +403,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
     return silent ? exitStillRunning : 2
   }
+  const ownerName = (owner: string) => (owner === '' ? path.basename(path.resolve('.')) : owner).replaceAll(/[^\w.-]/gu, '-')
   if (verb === 'stop' || verb === 'ls') {
+    const shown = (answer: string) => (verb === 'stop' || rest.includes('--all') ? answer : ownRuns(answer, ownerName(env.owner)))
     const answers = yield* everyWorker(parsed.workers, worker =>
-      call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${answer}`)),
+      call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${shown(answer)}`)),
     )
     for (const [at, answer] of answers.entries())
       if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
@@ -495,7 +497,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
               stdin: utf8.encode(`${revs}\n`),
             })
             const mine = utf8.encode(`${part.files.join('\n')}\n`)
-            const from = (owner === '' ? path.basename(path.resolve('.')) : owner).replaceAll(/[^\w.-]/gu, '-')
+            const from = ownerName(owner)
             yield* call(
               worker,
               [
