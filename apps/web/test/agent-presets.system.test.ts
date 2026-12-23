@@ -8,7 +8,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
  * The composer's agent menu in the real composer row (`thread.composer.start`, `plugins/agent-presets/src/ui/tools.ts`),
  * owner round 51: the thread runs the default profile, the role profiles (Reviewer, Executor…) are offered with their
  * policy in the details, and a pick runs the thread as that profile (`page.picker.agent`); the menu wrapper carries the
- * choice (`[data-thread-agent="reviewer"]`). The menu's sizes are `control-boxes`'. `NOTRECODE_SCREENSHOTS=1` writes `artifacts/presets-{desktop,phone}-0*-*.png`.
+ * choice (`[data-thread-agent="reviewer"]`). The menu's sizes are `agent-boxes`'. `NOTRECODE_SCREENSHOTS=1` writes `artifacts/presets-{desktop,phone}-0*-*.png`.
  */
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },

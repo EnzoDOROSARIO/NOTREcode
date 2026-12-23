@@ -81,7 +81,12 @@ export const listOption = (page: Page, value: string) =>
     await page.locator(`[data-list-option="${value}"]`).click()
     // The pointer leaves first: resting on a submenu's row would open that submenu again once Escape closed it.
     await page.mouse.move(0, 0)
-    for (let presses = 0; presses < 3 && (await page.locator(menu).isVisible()); presses++) await page.keyboard.press('Escape')
+    // One Escape a level, each after the level before it is gone: one that comes while a submenu still closes is lost on it.
+    const levels = page.locator(`${menu}[data-open], ${menu} [data-menu-popup][data-open]`)
+    for (let open = await levels.count(); open > 0; open--) {
+      await page.keyboard.press('Escape')
+      await levels.nth(open - 1).waitFor({ state: 'hidden', timeout: 5_000 })
+    }
     await page.locator(menu).waitFor({ state: 'hidden', timeout: 5_000 })
   })
 

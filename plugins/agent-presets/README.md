@@ -105,7 +105,7 @@ The same declarations (`src/exposures.ts`) make them agent tools, MCP tools and 
 has a preset picker (`thread.composer.start` slot, after Plan in the composer's control row, `ui/preset-picker.js`, Effect UI module): it lists the presets, shows
 the thread's current one and calls `set`; `picker: false` removes it. Proven by
 [`apps/web/test/agent-presets.system.test.ts`](../../apps/web/test/agent-presets.system.test.ts), its size and place in a browser by
-[`apps/web/test/control-boxes.system.test.ts`](../../apps/web/test/control-boxes.system.test.ts).
+[`apps/web/test/agent-boxes.system.test.ts`](../../apps/web/test/agent-boxes.system.test.ts).
 
 ## What an agent may do
 

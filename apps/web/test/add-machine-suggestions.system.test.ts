@@ -86,7 +86,7 @@ describe('web: Add a machine… suggestions', () => {
             assert.deepStrictEqual(failed, [], kernel)
             yield* paths.shoot(page, `add-machine-checks-${viewport.name}.png`)
             // Closing it keeps what was typed: the next open restores the address. Where it sits, and a press outside it, are
-            // in card-boxes.system.test.ts.
+            // in panel-boxes.system.test.ts.
             yield* Effect.promise(() => page.locator('[data-machine-address]').press('Escape'))
             yield* Effect.promise(() => page.locator('[data-add-machine-dialog]').waitFor({ state: 'detached', timeout: 10_000 }))
             assert.isFalse((yield* call('page.composer.machine.add')).isError)

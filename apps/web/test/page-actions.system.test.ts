@@ -123,7 +123,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
       liveTimeout,
     )
 
-    // What the opt-in installs, and that a disabled plugin fetches none of it, are `control-boxes`'.
+    // What the opt-in installs, and that a disabled plugin fetches none of it, are `agent-boxes`'.
     it.effect(
       'Settings › WebMCP keeps the MCP-B polyfill opt-in in this browser, and disabling the plugin removes the section',
       () =>

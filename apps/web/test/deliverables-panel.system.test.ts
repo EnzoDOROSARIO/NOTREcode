@@ -172,7 +172,7 @@ describe('web: the Deliverables panel', () => {
             )
             yield* closeLightbox(page)
 
-            // The page draws in a sandboxed frame; that its script runs there is card-boxes.system.test.ts's claim.
+            // The page draws in a sandboxed frame; that its script runs there is panel-boxes.system.test.ts's claim.
             yield* openRow(page, 'plan.html')
             yield* seeAttached(page, '[data-deliverables-frame]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-deliverables-frame]').getAttribute('sandbox')), 'allow-scripts')

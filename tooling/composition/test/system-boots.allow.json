@@ -194,6 +194,8 @@
     "apps/web/test/workstream-width.system.test.ts": 1,
     "apps/web/test/view-boxes.system.test.ts": 1,
     "apps/web/test/card-boxes.system.test.ts": 1,
-    "apps/web/test/menu-boxes.system.test.ts": 1
+    "apps/web/test/menu-boxes.system.test.ts": 1,
+    "apps/web/test/answer-boxes.system.test.ts": 1,
+    "apps/web/test/panel-boxes.system.test.ts": 1
   }
 }

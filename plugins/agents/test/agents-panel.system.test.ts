@@ -7,7 +7,7 @@ import { fill, liveTimeout, openLiveSession, platform, press, pressKey, seeAttac
  * The Agents panel (DSH's Agents › Directory) on the real dev app: a person creates an agent, gives it a brief and a
  * model, starts a thread from it and sends the first message, and that turn runs the agent (`agents.threads` lists the
  * thread, which only a turn naming the agent records). The composer's `@agent:` list offers it. A phone, where the editor
- * replaces the list, is in `apps/web/test/card-boxes.system.test.ts`: a style rule hides the list. Screenshots under
+ * replaces the list, is in `apps/web/test/panel-boxes.system.test.ts`: a style rule hides the list. Screenshots under
  * `plugins/agents/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 

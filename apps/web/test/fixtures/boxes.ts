@@ -1,7 +1,8 @@
 import { assert } from '@effect/vitest'
-import { invokeOperation } from '@notrecode/kernel-test/child'
+import { invokeOperation, jj } from '@notrecode/kernel-test/child'
+import { openThreads, phone, seeAttached, seeVisible } from '@notrecode/web-testing'
 import type { Page } from '@playwright/test'
-import { Cause, Effect, Exit, type Schema } from 'effect'
+import { Cause, Effect, Exit, FileSystem, Path, type Schema } from 'effect'
 
 /** What the files that measure drawn boxes in a real browser share: the server's door, a control's box and a thumb's target. */
 
@@ -14,6 +15,29 @@ export const door = (page: Page) =>
 
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
   })
+
+/** A scratch JJ project with `main` on its base and an empty working copy above it. */
+export const makeProject = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-boxes-' })
+  // A thread workspace defaults to the sibling `<project>-threads`, outside this scoped directory.
+  yield* Effect.addFinalizer(() => fs.remove(`${project}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
+  yield* jj({ args: ['git', 'init'], cwd: project })
+  yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
+  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
+  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
+  yield* jj({ args: ['new'], cwd: project })
+
+  return project
+})
+
+/** Clicks the first of `selector`'s elements. */
+export const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
+
+/** The thread the page shows. */
+export const openThreadId = (page: Page) =>
+  Effect.promise(() => page.locator('[data-thread-panel]:visible').first().getAttribute('data-thread-panel')).pipe(Effect.map(id => id ?? ''))
 
 /** Waits for the first of `selector`'s elements to be drawn: a cold dev server compiles a panel on its first open. */
 export const seeFirst = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ timeout: 30_000 }))
@@ -52,4 +76,24 @@ export const everyClaim = <E, R>(claims: Readonly<Record<string, Effect.Effect<u
       if (Exit.isFailure(exit)) broken.push(`${name}: ${Cause.pretty(exit.cause).split('\n')[0]}`)
     }
     assert.deepStrictEqual(broken, [], 'every claim holds')
+  })
+
+/** Opens a thread from the phone's Threads list. */
+export const openOnPhone = (page: Page, thread: string) =>
+  Effect.andThen(openThreads(page, phone), clickOn(page, `#threads li[data-thread="${thread}"] button`))
+
+/** The first element of `selector` is at least 44 px high; `what` names it when it is not. */
+export const isTouchTarget = (page: Page, selector: string, what: string) =>
+  Effect.gen(function* () {
+    yield* seeVisible(page, selector)
+    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
+    assert.isAtLeast(Math.round(box?.height ?? 0), 44, `${what} is a 44 px target on a phone`)
+  })
+
+/** Opens a thread by its address and waits for the page to connect again. */
+export const showThread = (page: Page, thread: string) =>
+  Effect.gen(function* () {
+    const here = yield* Effect.sync(() => page.url())
+    yield* Effect.promise(() => page.goto(`${here.split('?')[0] ?? here}?thread=${encodeURIComponent(thread)}`))
+    yield* seeAttached(page, '#connection[data-status="connected"]')
   })

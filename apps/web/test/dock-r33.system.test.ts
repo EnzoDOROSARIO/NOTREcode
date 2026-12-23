@@ -8,7 +8,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
 /**
  * Owner round 33 on the real page, desktop and phone: the bottom group's layout menu prints its keys, the
  * bottom panel's Hide control, named layouts saved and listed in the palette. That the menu stays inside the window is
- * measured in a browser (`view-boxes.system.test.ts`).
+ * measured in a browser (`answer-boxes.system.test.ts`).
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/dock-r33/*.png`.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }

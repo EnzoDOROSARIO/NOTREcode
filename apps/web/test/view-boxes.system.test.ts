@@ -2,7 +2,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   desktop,
   fill,
@@ -10,90 +9,29 @@ import {
   notreCli,
   openRowMenu,
   openSession,
-  openSettings,
   openThreads,
-  pairedTools,
   phone,
   platform,
   press,
   pressKey,
-  seeAttached,
   seeText,
   seeVisible,
-  settingsTab,
   type Viewport,
   waitStep,
-  webmcpBrowser,
 } from '@notrecode/web-testing'
-import { door } from './fixtures/boxes.ts'
-import { panelsOf, stateOf } from './all-kinds-session.ts'
+import { clickOn, door, isTouchTarget, makeProject, openOnPhone, openThreadId } from './fixtures/boxes.ts'
 
 /**
- * The sizes and colours of views whose content is checked in the test process (`turn-land`, `page-actions`,
- * `thread-row-purge`, `fleet-hosts-manage`, `zen`, `dock-r33`, `web-fork-sync` and the launcher's `badges`): only a real
- * browser lays them out. One session holds them all: the review card's boxes stay inside the card at 1280 and 390 px, the
- * launcher's count keeps its light digits, a layout menu at the bottom edge stays inside the window, zen's exit is a 44 px
- * target, and on a phone the turn's Land, the purge question and Forget are 44 px targets inside the screen and the fork
- * card fits it. A width shows the thread's context column or its one-line strip, never both, a fact's label sits on its
- * value's baseline, and a card's places menu opens in the top layer, every row whole and on top: the card and the column
- * clipped its left half while it hung off the chevron in place. The Landing card is the one whose action still has places.
+ * The sizes and places of what a thread with work to land draws, whose content is checked in the test process
+ * (`turn-land`, `thread-row-purge`, `dock-r33` and `context-column`): only a real browser lays them out. A width shows the
+ * thread's context column or its one-line strip, never both, and a fact's label sits on its value's baseline. A card's
+ * places menu opens in the top layer, every row whole and on top: the card and the column clipped its left half while it
+ * hung off the chevron in place. The Landing card is the one whose action still has places. On a phone the turn's Land and
+ * the purge question are 44 px targets inside the screen. The other views' boxes are in `answer-boxes`, so two workers can
+ * share them.
  */
 
 const landScript = [{ text: ['Hi.'] }, { text: ['Done: the app is ready.'] }]
-
-/** A turn that writes a file, held for approval, then for review. */
-const reviewScript = [{ toolCalls: [{ name: 'demo_write', params: { text: 'Notes' } }] }, { text: ['Wrote the notes.'] }]
-
-/** A real JJ repository with `main` on its base and an empty working copy above it. */
-const makeProject = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-view-boxes-' })
-  // A thread workspace defaults to the sibling `<project>-threads`, outside this scoped directory.
-  yield* Effect.addFinalizer(() => fs.remove(`${project}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
-  yield* jj({ args: ['git', 'init'], cwd: project })
-  yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
-  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
-  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
-  yield* jj({ args: ['new'], cwd: project })
-
-  return project
-})
-
-const git = (cwd: string, ...args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const identity = ['-c', 'user.name=Ada', '-c', 'user.email=ada@example.invalid', '-c', 'commit.gpgsign=false']
-    const code = yield* spawner.exitCode(ChildProcess.make('git', [...identity, ...args], { cwd, stdin: 'ignore' }))
-    assert.strictEqual(Number(code), 0, `git ${args.join(' ')}`)
-  })
-
-/** A checkout one long-titled revision behind its upstream: what the Fork card draws on a phone. */
-const makeFork = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-view-boxes-fork-' })
-  const upstream = path.join(root, 'upstream')
-  const checkout = path.join(root, 'notrecode')
-  yield* fs.makeDirectory(upstream)
-  yield* git(upstream, 'init', '--quiet', '--initial-branch=main')
-  yield* git(upstream, 'commit', '--quiet', '--allow-empty', '-m', 'chore: first revision')
-  yield* git(root, 'clone', '--quiet', '--bare', upstream, path.join(root, 'fork.git'))
-  yield* git(root, 'clone', '--quiet', path.join(root, 'fork.git'), checkout)
-  yield* git(upstream, 'commit', '--quiet', '--allow-empty', '-m', 'feat(web): tab hovercards under the tab, only when the title is cut')
-  yield* git(checkout, 'remote', 'add', 'upstream', upstream)
-  yield* git(checkout, 'fetch', '--quiet', 'upstream', 'main')
-
-  return checkout
-})
-
-const openThreadId = (page: Page) =>
-  Effect.promise(() => page.locator('[data-thread-panel]:visible').first().getAttribute('data-thread-panel')).pipe(Effect.map(id => id ?? ''))
-
-const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
-
-/** Opens a thread from the phone's Threads list. */
-const openOnPhone = (page: Page, thread: string) => Effect.andThen(openThreads(page, phone), click(page, `#threads li[data-thread="${thread}"] button`))
 
 /** A card nobody opened stays on its one line, its facts and places with it: this opens it, unless the device kept it open. */
 const openCard = (page: Page, card: string) =>
@@ -101,76 +39,6 @@ const openCard = (page: Page, card: string) =>
     const head = page.locator(`${card} [data-part="context-card-head"]`)
     yield* waitStep({ page, step: `${card} is drawn`, locator: head, state: 'visible' })
     if ((yield* Effect.promise(() => head.getAttribute('aria-expanded'))) === 'false') yield* Effect.promise(() => head.click())
-  })
-
-const isTouchTarget = (page: Page, selector: string, what: string) =>
-  Effect.gen(function* () {
-    yield* seeVisible(page, selector)
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isAtLeast(Math.round(box?.height ?? 0), 44, `${what} is a 44 px target on a phone`)
-  })
-
-/** The open layout menu's box against the window, once its popover placed it. */
-const placedMenu = (page: Page) =>
-  Effect.promise(async () => {
-    await page.locator('[data-wb-menu-popover] [role="menu"]').first().waitFor({ timeout: 10_000 })
-    return page.evaluate(() => {
-      const menu = document.querySelector('[data-wb-menu-popover] [role="menu"]')
-      const box = menu?.getBoundingClientRect()
-      return {
-        top: box?.top ?? -1,
-        bottom: box?.bottom ?? Infinity,
-        height: window.innerHeight,
-      }
-    })
-  })
-
-/** Zen mode from the palette, its one way out measured, then left by it. */
-const zenExitIsATarget = (page: Page, where: string) =>
-  Effect.gen(function* () {
-    yield* pressKey(page, 'ControlOrMeta+k')
-    yield* fill(page, '#palette-input', 'Zen mode')
-    yield* seeText(page, '#palette', 'Zen mode')
-    yield* press(page, '#palette-input', 'Enter')
-    yield* seeVisible(page, '[data-wb-zen-exit]')
-    const exit = yield* Effect.promise(() => page.locator('[data-wb-zen-exit]').boundingBox())
-    assert.isAtLeast(Math.round(exit?.width ?? 0), 44, `${where}: the zen exit is 44 px wide`)
-    assert.isAtLeast(Math.round(exit?.height ?? 0), 44, `${where}: the zen exit is 44 px high`)
-    yield* click(page, '[data-wb-zen-exit]')
-    yield* Effect.promise(() => page.locator('[data-wb-zen]').waitFor({ state: 'detached', timeout: 5000 }))
-  })
-
-const card = '[data-review-card]'
-
-/** Opens the pending review's diff and a line comment, then holds both text boxes against the card's content edges. */
-const reviewBoxesStayInside = (page: Page, where: string) =>
-  Effect.gen(function* () {
-    yield* seeAttached(page, `${card}[data-status="pending"]`)
-    yield* click(page, `${card} [data-review-part="toggle"]`)
-    yield* click(page, `${card} [data-review-part="diff-toggle"]`)
-    yield* click(page, `${card} [data-review-part="diff"] [data-line] button`)
-    yield* seeAttached(page, `${card} [data-review-part="comment-draft"]`)
-    for (const part of ['changes', 'comment-draft'] as const) {
-      const box = yield* Effect.promise(() =>
-        page
-          .locator(`${card} [data-review-part="${part}"]`)
-          .first()
-          .evaluate(element => {
-            const outer = element.closest('[data-review-card]') ?? element
-            const edge = outer.getBoundingClientRect()
-            const style = getComputedStyle(outer)
-            const own = element.getBoundingClientRect()
-            return {
-              left: own.left - (edge.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft)),
-              right: edge.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight) - own.right,
-              width: own.width,
-            }
-          }),
-      )
-      assert.isAbove(box.width, 0, `${where}: the ${part} box is drawn`)
-      assert.isAtLeast(box.left, -0.5, `${where}: the ${part} box stays inside the card's left content edge`)
-      assert.isAtLeast(box.right, -0.5, `${where}: the ${part} box stays inside the card's right content edge`)
-    }
   })
 
 const placesMenu = '[role="menu"][aria-label="Open Landing queue in"]'
@@ -259,22 +127,19 @@ const factBaselineGaps = (page: Page, selector: string) =>
     }, selector),
   )
 
-describe('web: the boxes of views checked in process', () => {
+describe('web: the boxes of a thread with work to land', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the review card holds its boxes, the launcher count its digit colour, a places menu shows whole, and a phone gets 44 px answers inside the screen',
+      'facts sit on their baseline, a places menu shows whole, and a phone gets 44 px answers inside the screen',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const checkout = yield* makeFork
-          const { open, home, pageErrors } = yield* openSession(JSON.stringify([...landScript, ...reviewScript]), {
-            devArgs: ['--project', project, '--review-mode', 'human'],
-            env: { NOTRECODE_WEB_ENABLE: 'integration-queue,fleet', NOTRECODE_WEB_OWNER: '1' },
-            browserArgs: webmcpBrowser,
+          const { open, home, pageErrors } = yield* openSession(JSON.stringify(landScript), {
+            devArgs: ['--project', project],
+            env: { NOTRECODE_WEB_ENABLE: 'integration-queue', NOTRECODE_WEB_OWNER: '1' },
           })
-          yield* notreCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
           // The queue holds what this test asks it to land: the Landing card stays, and nothing runs.
           yield* notreCli(home, ['config', 'set', 'integration-queue.paused', 'true'])
           const page = yield* open(desktop)
@@ -305,41 +170,7 @@ describe('web: the boxes of views checked in process', () => {
           for (const gap of gaps) assert.isBelow(Math.abs(gap), 0.05, 'a fact’s label sits on its value’s baseline')
           assert.isFalse(yield* visible(page, `${contextOf('context-strip')} button`), 'no strip beside the column')
 
-          // A second thread whose write waits for its review.
-          yield* click(page, '#sidebar-new-thread')
-          yield* seeText(page, '[data-wb-center] [role="tab"][aria-selected="true"]', 'New thread')
-          yield* fill(page, '#message-draft:visible', 'Write the notes')
-          yield* press(page, '#message-draft:visible', 'Enter')
-          yield* click(page, '#approve:visible')
-          yield* reviewBoxesStayInside(page, 'desktop')
-          const reviewed = yield* openThreadId(page)
-          assert.notStrictEqual(reviewed, landing)
-
-          // The waiting review is one notice: its count on the launcher keeps light digits on the pill.
-          yield* pressKey(page, 'ControlOrMeta+k')
-          yield* fill(page, '#palette-input', 'Open New tab')
-          yield* seeVisible(page, '#palette-list [data-value="action:panel.open:launcher"]')
-          yield* click(page, '#palette-list [data-value="action:panel.open:launcher"]')
-          const pill = '[data-launcher-count="notification-inbox"]'
-          yield* seeVisible(page, pill)
-          assert.strictEqual(yield* Effect.promise(() => page.locator(pill).evaluate(element => getComputedStyle(element).color)), 'rgb(254, 252, 250)')
-
-          yield* zenExitIsATarget(page, 'desktop')
-          // A layout menu opened at the window's bottom edge opens upwards, whole.
-          const wide = yield* pairedTools(page, desktop)
-          const below = yield* wide.call('page.layout.open', { kind: 'traces', to: { _tag: 'Bottom', index: 0 } })
-          assert.isFalse(below.isError, below.content[0]?.text ?? '')
-          yield* click(page, '[data-wb-bottom] [data-wb-menu]')
-          const menu = yield* placedMenu(page)
-          assert.isAtLeast(menu.top, 0, 'the menu starts above the window')
-          assert.isAtMost(menu.bottom, menu.height, 'the menu runs past the window’s bottom edge')
-          yield* pressKey(page, 'Escape')
-
           const small = yield* open(phone)
-          yield* zenExitIsATarget(small, 'phone')
-          yield* openOnPhone(small, reviewed)
-          yield* reviewBoxesStayInside(small, 'phone')
-
           yield* openOnPhone(small, landing)
           const offer = '[data-part="turn-footer"] [data-turn-land="offer"]'
           yield* seeText(small, `${offer} [data-turn-land-summary]`, '2 revisions to land into main')
@@ -352,18 +183,18 @@ describe('web: the boxes of views checked in process', () => {
           yield* call('landing.enqueue', { source: 'thread', thread: landing })
           const landingCard = '[data-context-card="integration-queue.landing"]'
           const places = `${landingCard} [data-context-place="queue"]`
-          yield* click(small, `[data-thread-panel="${landing}"] [data-context-strip]`)
+          yield* clickOn(small, `[data-thread-panel="${landing}"] [data-context-strip]`)
           yield* openCard(small, `[data-part="context-sheet"] ${landingCard}`)
-          yield* click(small, `[data-part="context-sheet"] ${places}`)
+          yield* clickOn(small, `[data-part="context-sheet"] ${places}`)
           yield* assertPlaceRows(small, phone)
           yield* pressKey(small, 'Escape')
           yield* waitStep({ page: small, step: 'the places menu closes', locator: small.locator(placesMenu), state: 'detached' })
-          yield* click(small, '[data-part="context-sheet-close"]')
+          yield* clickOn(small, '[data-part="context-sheet-close"]')
 
           yield* openThreads(page, desktop)
-          yield* click(page, `#threads li[data-thread="${landing}"] button`)
+          yield* clickOn(page, `#threads li[data-thread="${landing}"] button`)
           yield* openCard(page, `${contextOf('context-column')} ${landingCard}`)
-          yield* click(page, `${contextOf('context-column')} ${places}`)
+          yield* clickOn(page, `${contextOf('context-column')} ${places}`)
           yield* assertPlaceRows(page, desktop)
           yield* pressKey(page, 'Escape')
 
@@ -380,27 +211,11 @@ describe('web: the boxes of views checked in process', () => {
           assert.isAtMost(Math.round(right), 390, 'the sheet fits the phone')
           yield* isTouchTarget(small, '#page-dialog-cancel', 'Cancel')
           yield* isTouchTarget(small, '#page-dialog-confirm', 'Purge for good')
-          yield* click(small, '#page-dialog-cancel')
-
-          yield* call('fleet.hostSet', { host: 'wsl-box', name: 'WSL Windows box' })
-          const tools = yield* pairedTools(small, phone)
-          const opened = yield* tools.call('page.layout.open', { kind: 'fleet.hosts' })
-          assert.isFalse(opened.isError, opened.content[0]?.text ?? '')
-          const panel = panelsOf(stateOf(opened)).find(each => each.kind === 'fleet.hosts')
-          yield* tools.call('page.layout.activate', { panel: panel?.id ?? '' })
-          yield* click(small, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]')
-          yield* click(small, '[data-fleet-forget="wsl-box"]')
-          yield* isTouchTarget(small, '[data-fleet-forget-confirm="wsl-box"]', 'Forget')
-
-          yield* openSettings(small, phone)
-          yield* settingsTab(small, 'Fork')
-          yield* seeText(small, '#fork-sync [data-fork="headline"]', '0 revisions ahead of, 1 behind upstream/main')
-          const fits = yield* Effect.promise(() => small.locator('#fork-sync').evaluate(node => node.scrollWidth <= node.clientWidth + 1))
-          assert.isTrue(fits, 'the fork card fits a phone without scrolling sideways')
+          yield* clickOn(small, '#page-dialog-cancel')
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Ten views in one real browser session, with two turns, a workspace and a review; the parts alone took 15 to 40 s each.
+      // One thread at two sizes in one real browser session, with two turns and a workspace.
       180_000,
     )
   })
