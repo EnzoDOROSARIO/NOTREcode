@@ -4,9 +4,11 @@ import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } fro
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SystemOwn } from './system-own.ts'
 import { SystemPlan } from './system-plan.ts'
+import { SystemProject } from './system-project.ts'
 
 const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] [--base <commit>] [--prior "<files>"] [--floor <file>] [--untested <file>] [--deferred <file>] -- <system files>
 node tooling/land-queue/system-plan-main.ts order --book <tsv> -- <system files>
+node tooling/land-queue/system-plan-main.ts projects -- <system files>
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 
 plan    prints the files the gate's system step runs, one per line, and writes the gate note to --note. With --base, a file
@@ -15,6 +17,7 @@ plan    prints the files the gate's system step runs, one per line, and writes t
         completion, --untested the verdict's clause for own files the wall left out, --deferred every file left out, one
         own<TAB><file> or reached<TAB><file> line each
 order   prints the files shortest first by the book, one per line
+projects  prints <vitest project><TAB><file> for each file, as the checkout in the working directory sorts them
 record  folds a system step's vitest JSON report into the book`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String }) {
@@ -80,6 +83,11 @@ const program = Effect.gen(function* () {
     const value = Number(flags.get(name) ?? '')
     return flags.has(name) && Number.isFinite(value) && value > 0 ? value : fallback
   }
+  if (command === 'projects') {
+    const quarantined = yield* SystemProject.quarantined
+    for (const file of rest) yield* Console.log(`${SystemProject.of(file, quarantined)}\t${file}`)
+    return
+  }
   const listed = (name: string) => (flags.get(name) ?? '').split(/\s+/u).filter(file => file !== '')
   const book = yield* required('--book')
   const durations = SystemPlan.readDurations(yield* fs.readFileString(book).pipe(Effect.orElseSucceed(() => '')))
@@ -100,6 +108,7 @@ const program = Effect.gen(function* () {
       maxFileSeconds: number('--max-file', 120),
       ...(flags.has('--unknown') ? { unknownSeconds: number('--unknown', 60) } : {}),
       contention: number('--contention', 1.4),
+      quarantined: yield* SystemProject.quarantined,
     })
     yield* fs.writeFileString(note, SystemPlan.note(plan))
     const [floor = '', untested = '', deferred = ''] = [flags.get('--floor'), flags.get('--untested'), flags.get('--deferred')]

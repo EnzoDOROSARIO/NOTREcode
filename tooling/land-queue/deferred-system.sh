@@ -7,6 +7,7 @@
 #   done <file> <seconds>        it ran to its end, red or green
 #   red <file> <test id>         failed twice (or ran past --file-seconds, once)
 #   flaky <file>                 failed, then passed
+#   not-run <file> <why>         quarantined, or an acceptance file past --seconds, or no project has it: never a red
 #   stopped gate|time|owner [<file it interrupted>]
 #   end                          always last; without it the host or the connection failed
 set -u
@@ -33,23 +34,37 @@ sweep() { # a server whose test died is reparented and stays: ended here, by the
     kill -TERM -- "-$p" 2>/dev/null || kill -TERM -- "$p" 2>/dev/null
   done
 }
-run_file() { # run_file <file> <log> → RC: vitest's, 124 past the cap; WHY when interrupted
-  run_giving_way "$cap" pnpm exec vitest run --project system --maxWorkers=1 "$1" >"$2" 2>&1
+run_file() { # run_file <file> <log> → RC: vitest's, 124 past the limit; WHY when interrupted
+  run_giving_way "$limit" pnpm exec vitest run --project "$project" --maxWorkers=1 "$1" >"$2" 2>&1
   sweep
+}
+# The vitest project of each file on this checkout: the list was written by a gate, and main may have quarantined one since.
+node "$here/system-plan-main.ts" projects -- "$@" >"$out/projects.tsv" 2>"$out/projects.err" || echo "deferred-system: WARNING the files' projects are unknown, all run as system ($out/projects.err)"
+collected_none() { # collected_none <log>: vitest's own answer at the top and no summary, not a test that prints the words
+  head -n 8 "$1" | grep -q 'No test files found, exiting with code' && ! grep -q 'Test Files ' "$1"
 }
 started=$SECONDS
 for file in "$@"; do
   why=$(halt)
   [ -z "$why" ] && [ $((SECONDS - started)) -ge "$seconds" ] && why=time
   [ -n "$why" ] && { say stopped "$why"; break; }
+  project=$(awk -F'\t' -v file="$file" '$2 == file { print $1; exit }' "$out/projects.tsv") limit=$cap
+  case ${project:=system} in
+    quarantine) say not-run "$file" quarantined; continue ;;
+    acceptance) [ "$seconds" -lt "$cap" ] && limit=$seconds ;;
+  esac
   log=$out/logs/$(git rev-parse --short=12 HEAD)-${file//\//-}.log t=$SECONDS
   run_file "$file" "$log"
+  if [ -z "$WHY" ] && [ "$RC" != 0 ] && collected_none "$log"; then
+    say not-run "$file" "the $project project has no such file"; continue
+  fi
   if [ -z "$WHY" ] && [ "$RC" != 0 ] && [ "$RC" != 124 ]; then
     mv "$log" "$log.first"; run_file "$file" "$log"
     [ -z "$WHY" ] && [ "$RC" = 0 ] && say flaky "$file"
   fi
   [ -n "$WHY" ] && { say stopped "$WHY" "$file"; break; }
-  if [ "$RC" = 124 ]; then say red "$file" "$file (stopped after ${cap}s)"
+  [ "$RC" = 124 ] && [ "$project" = acceptance ] && { say not-run "$file" "an acceptance file over ${limit}s"; continue; }
+  if [ "$RC" = 124 ]; then say red "$file" "$file (stopped after ${limit}s)"
   elif [ "$RC" != 0 ]; then
     ids=$(lander failing-ids "$log" 2>/dev/null)
     while IFS= read -r id; do say red "$file" "$id"; done <<<"${ids:-$file}"

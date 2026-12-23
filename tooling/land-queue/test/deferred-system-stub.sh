@@ -13,9 +13,11 @@ check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 REAL_NODE=$(command -v node)
 git init -q --bare "$T/origin.git"; git init -q -b main "$T/src"
-mkdir -p "$T/src/tooling/land-queue" "$T/src/s" "$T/bin" "$T/behave" "$T/fleet/main-system"
+mkdir -p "$T/src/tooling/land-queue" "$T/src/tooling/quarantine" "$T/src/verification/acceptance/test" "$T/src/s" "$T/bin" "$T/behave" "$T/fleet/main-system"
 cp "$Q/land-git.sh" "$Q/deferred-system.sh" "$Q/give-way.sh" "$Q/orphan-sweep.ts" "$T/src/tooling/land-queue/"
-for f in green red flaky slow other later; do : >"$T/src/s/$f.system.test.ts"; done
+for f in green red flaky slow other later shaky nowhere quoting; do : >"$T/src/s/$f.system.test.ts"; done
+for f in proof long; do : >"$T/src/verification/acceptance/test/$f.system.test.ts"; done
+echo '{ "entries": [{ "file": "s/shaky.system.test.ts" }] }' >"$T/src/tooling/quarantine/quarantine.json"
 commit() { git -C "$T/src" add -A; git -C "$T/src" commit -q --allow-empty -m "$1"; git -C "$T/src" rev-parse HEAD; }
 push() { git -C "$T/src" push -q "$T/origin.git" main; }
 ONE=$(commit one); TWO=$(commit two); push
@@ -27,7 +29,8 @@ for last; do :; done
 case " \$* " in *" down "*) exit 255 ;; esac
 exec bash -c "\$last"
 EOS
-# vitest: each file does what behave/<name> says (green when unset). `hold` waits in a child until it is killed.
+# vitest: each file does what behave/<name> says (green when unset). `hold` waits in a child until it is killed. A file
+# its --project does not collect gets vitest's real answer, colours included.
 cat >"$T/bin/pnpm" <<EOS
 #!/usr/bin/env bash
 [ "\$1" = install ] && { [ ! -e "$T/no-install" ]; exit; }
@@ -35,9 +38,15 @@ for f; do :; done
 name=\${f##*/}; name=\${name%%.*}
 echo "\$(basename "\$(dirname "\$PWD")") \$name" >>"$T/runs"
 does=\$(cat "$T/behave/\$name" 2>/dev/null)
+project=system; case \$f in verification/acceptance/*) project=acceptance ;; esac
+case "\$name \$*" in shaky*|nowhere*) project=none ;; esac
+case " \$* " in *" --project \$project "*) ;; *)
+  printf '\n RUN  v5\n\n\033[31mNo test files found, exiting with code 1\n\033[39m\nfilter: %s\n' "\$f"; exit 1 ;;
+esac
 [ "\$does" = flaky ] && { does=red; echo green >"$T/behave/\$name"; }
 case \$does in
   red) printf ' ❯ |system| %s (1 test | 1 failed) 3ms\n   ❯ group (1)\n     × breaks 1ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  |system| %s > group > breaks\n\n Test Files  1 failed (1)\n' "\$f" "\$f"; exit 1 ;;
+  quotes) printf '\n RUN  v5\n\nNo test files found, exiting with code 1\n FAIL  |system| %s > group > breaks\n\n Test Files  1 failed (1)\n' "\$f"; exit 1 ;;
   hold) sleep 300 & echo \$! >"$T/held.pid"; mv "$T/held.pid" "$T/held"; wait ;;
 esac
 echo " ✓ |system| \$f (1 test) 3ms"
@@ -46,6 +55,7 @@ cat >"$T/bin/node" <<EOS
 #!/usr/bin/env bash
 case "\$1" in
   *lander-main.ts) [ "\$2" = failing-ids ] || exit 0; shift; exec "$REAL_NODE" "$ROOT/plugins/integration-queue/src/lander-main.ts" "\$@" ;;
+  *system-plan-main.ts) shift; exec "$REAL_NODE" "$Q/system-plan-main.ts" "\$@" ;;
   *orphan-sweep.ts) shift; exec "$REAL_NODE" "$Q/orphan-sweep.ts" "\$@" ;;
 esac
 exec "$REAL_NODE" "\$@"
@@ -115,6 +125,21 @@ MAIN_CHECK_IGNORE_PAUSE=1 go
 check "the next try runs what waited" 'ran "one other " && [ ! -e "$D/$TWO" ]'
 git -C "$T/src" rm -q s/other.system.test.ts; commit removed >/dev/null; push; defer one "$ONE" line-f own=other; go
 check "a file main no longer has is dropped by name" 'ran "" && grep -q "no longer on main, dropped: s/other.system.test.ts" "$T/out" && [ ! -e "$D/$ONE" ]'
+
+# 4. A file the system project does not collect is never a red (2026-12-23, 5d27939c: two were told as new reds).
+file() { echo "s/$1.system.test.ts"; }
+A=verification/acceptance/test
+rm -f "$T/mail"; : >"$T/notify"; printf '%s\n' "$(file shaky)" "$(file nowhere)" "$(file red) > group > breaks" >"$D/reds.txt"
+defer two "$TWO" line-g own=shaky own=nowhere; printf 'own\t%s/proof.system.test.ts\n' "$A" >>"$T/two/state/system-deferred/$TWO"; go
+check "a quarantined file never starts, an acceptance file runs with its own project, one no project has starts once" 'ran "one nowhere one proof "'
+check "each is named as not run in one line, with its file, and the green one is not" 'grep -q "not run, no red: s/shaky.system.test.ts (quarantined), s/nowhere.system.test.ts (the system project has no such file)$" "$T/out" && grep -q "1 ran, 0 red (0 new), 0 flaky, 2 not run, 0 waiting" "$T/out"'
+check "none is told, their false reds go and another file's red stays" '[ ! -e "$T/mail" ] && [ ! -s "$T/notify" ] && [ "$(cat "$D/reds.txt")" = "s/red.system.test.ts > group > breaks" ]'
+check "their list is done" '[ ! -e "$D/$TWO" ]'
+echo quotes >"$T/behave/quoting"; defer two "$TWO" line-g own=quoting; go
+check "a red test that prints vitest's words is still a red" 'ran "one quoting one quoting " && grep -q "^s/quoting.system.test.ts" "$T/mail"'
+echo hold >"$T/behave/long"
+(cd "$T/src" && PATH="$T/bin:$PATH" LANDER_CONFIG="$T/two/lander.conf" bash tooling/land-queue/deferred-system.sh --out "$T/direct" --owner $$ --lock "$T/two/lock" --seconds 2 "$A/long.system.test.ts" >"$T/out" 2>&1)
+check "an acceptance file over the run's time is named as not run" 'grep -q "not-run.*$A/long.system.test.ts.*an acceptance file over 2s" "$T/out" && ! grep -q "DEFERRED.red" "$T/out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

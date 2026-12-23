@@ -721,7 +721,7 @@ const program = Effect.gen(function* () {
       const present = new Set(listed.stdout.split('\n'))
       const gone = listed.code === 0 ? wanted.filter(file => !present.has(file)) : []
       if (gone.length > 0) yield* say(`no longer on main, dropped: ${gone.join(', ')}`)
-      const lists = known.map(list => SystemDeferred.after(list, { done: gone, interrupted: undefined }))
+      const lists = known.map(list => SystemDeferred.after(list, { done: gone, interrupted: undefined, notRun: [] }))
       yield* Effect.forEach(lists, store, { discard: true })
       const files = wanted.filter(file => !gone.includes(file))
       if (files.length === 0) return false
@@ -753,6 +753,7 @@ const program = Effect.gen(function* () {
       const rest = lists.map(list => SystemDeferred.after(list, report))
       yield* Effect.forEach(rest, store, { discard: true })
 
+      if (report.notRun.length > 0) yield* say(`not run, no red: ${report.notRun.map(entry => `${entry.file} (${entry.why})`).join(', ')}`)
       const before = (yield* readText(redsNow)).split('\n').filter(line => line !== '')
       const after = SystemDeferred.reds({ before, report })
       yield* fs.writeFileString(redsNow, after.map(id => `${id}\n`).join(''))
@@ -786,10 +787,10 @@ Fix or quarantine today (AGENTS.md toolchain 9). Logs: ${free.host.name}:${o}/lo
       }
       const waiting = SystemDeferred.queue(rest)
       yield* say(
-        `${String(report.done.length)} ran, ${String(report.reds.length)} red (${String(fresh.length)} new), ${String(report.flaky.length)} flaky, ${String(waiting.length)} waiting${waiting.length === 0 ? '' : `: ${waiting.join(', ')}`}`,
+        `${String(report.done.length)} ran, ${String(report.reds.length)} red (${String(fresh.length)} new), ${String(report.flaky.length)} flaky, ${String(report.notRun.length)} not run, ${String(waiting.length)} waiting${waiting.length === 0 ? '' : `: ${waiting.join(', ')}`}`,
       )
 
-      return report.ended && report.done.length > 0
+      return report.ended && report.done.length + report.notRun.length > 0
     })
 
     const deferredRun = Effect.gen(function* () {

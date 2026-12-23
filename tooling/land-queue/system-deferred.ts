@@ -26,6 +26,8 @@ export interface DeferredReport {
   readonly done: ReadonlyArray<string>
   readonly reds: ReadonlyArray<{ readonly file: string; readonly id: string }>
   readonly flaky: ReadonlyArray<string>
+  /** No project of this run has the file, or its own did not fit the time: neither green nor red. */
+  readonly notRun: ReadonlyArray<{ readonly file: string; readonly why: string }>
   /** The file a gate or the owner's end interrupted. */
   readonly interrupted: string | undefined
   /** The run reached its own last line: without it the host or the connection failed. */
@@ -66,9 +68,9 @@ export class SystemDeferred {
     return [...best.values()].toSorted((a, b) => a.stops - b.stops || kinds.indexOf(a.kind) - kinds.indexOf(b.kind)).map(entry => entry.file)
   }
 
-  /** The list without the files that ran, the interrupted one marked. */
-  static after(list: DeferredList, report: Pick<DeferredReport, 'done' | 'interrupted'>): DeferredList {
-    const done = new Set(report.done)
+  /** The list without the files that ran or that this run can never start, the interrupted one marked. */
+  static after(list: DeferredList, report: Pick<DeferredReport, 'done' | 'interrupted' | 'notRun'>): DeferredList {
+    const done = new Set([...report.done, ...report.notRun.map(entry => entry.file)])
 
     return {
       ...list,
@@ -89,6 +91,7 @@ export class SystemDeferred {
       done: of('done').map(cells => cells[1] ?? ''),
       reds: of('red').map(cells => ({ file: cells[1] ?? '', id: cells[2] ?? '' })),
       flaky: of('flaky').map(cells => cells[1] ?? ''),
+      notRun: of('not-run').map(cells => ({ file: cells[1] ?? '', why: cells[2] ?? '' })),
       interrupted: stopped.find(file => file !== ''),
       ended: of('end').length > 0,
     }
@@ -101,9 +104,9 @@ export class SystemDeferred {
     return words.some(word => input.name === word || input.name.startsWith(`${word}-`))
   }
 
-  /** The reds after a run: a file that ran is judged by this run alone, every other file keeps its reds. */
-  static reds(input: { readonly before: ReadonlyArray<string>; readonly report: Pick<DeferredReport, 'done' | 'reds'> }) {
-    const ran = new Set(input.report.done)
+  /** The reds after a run: a file that ran is judged by this run alone, one it cannot run has none, every other file keeps its reds. */
+  static reds(input: { readonly before: ReadonlyArray<string>; readonly report: Pick<DeferredReport, 'done' | 'reds' | 'notRun'> }) {
+    const ran = new Set([...input.report.done, ...input.report.notRun.map(entry => entry.file)])
     const kept = input.before.filter(id => !ran.has(id.split(' > ')[0] ?? id))
 
     return [...new Set([...kept, ...input.report.reds.map(red => red.id)])].toSorted()

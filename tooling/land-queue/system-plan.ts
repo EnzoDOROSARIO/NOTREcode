@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { SystemProject, type SystemProjectName } from './system-project.ts'
 
 /**
  * The gate's system step plan (plan item 51): which of the system files a stack reaches run in its gate and which go to
@@ -29,6 +30,8 @@ interface PlanInput {
   readonly unknownSeconds?: number
   /** How much slower a file runs in the gate than alone: the unit and static steps share the host. */
   readonly contention: number
+  /** The quarantined files (`system-project.ts`): no gate and no run after the push takes them. None when absent. */
+  readonly quarantined?: ReadonlySet<string>
 }
 
 /** The runs of each file the book keeps. */
@@ -38,7 +41,8 @@ const fallbackUnknownSeconds = 60
 interface Deferred {
   readonly file: string
   readonly seconds: number
-  readonly why: 'slow' | 'over-wall'
+  /** `acceptance`: the gate's `--project system` does not collect it, the run after the push starts its own project. */
+  readonly why: 'slow' | 'over-wall' | 'acceptance'
   /** The line changed this file itself: the verdict names it as untested. */
   readonly own: boolean
 }
@@ -48,6 +52,8 @@ interface Plan {
   /** The always and own files of `run`: the step runs them first and to completion. */
   readonly floor: ReadonlyArray<string>
   readonly deferred: ReadonlyArray<Deferred>
+  /** Named in the note and left out of everything else. */
+  readonly quarantined: ReadonlyArray<string>
   /** The busiest lane's predicted seconds. */
   readonly wallSeconds: number
 }
@@ -92,7 +98,9 @@ export class SystemPlan {
       loads[lane] = (loads[lane] ?? 0) + seconds
     }
     const fits = (seconds: number) => Math.min(...loads) + seconds <= input.wallSeconds
-    const wanted = [...new Set([...input.always, ...input.files])]
+    const asked = [...new Set([...input.always, ...input.files])]
+    const inProject = (name: SystemProjectName) => asked.filter(file => SystemProject.of(file, input.quarantined ?? new Set()) === name)
+    const wanted = inProject('system')
     const always = new Set(input.always)
     const changed = new Set(input.own)
     const optional: Array<{ readonly file: string; readonly seconds: number; readonly timed: boolean; readonly own: boolean }> = []
@@ -109,10 +117,20 @@ export class SystemPlan {
       else place(seconds)
     }
     const left = new Set(deferred.map(entry => entry.file))
+    for (const file of inProject('acceptance')) {
+      const seconds = Math.round((SystemPlan.price(input.durations.get(file)) ?? unknown) * input.contention)
+      deferred.push({ file, seconds, why: 'acceptance', own: changed.has(file) })
+    }
 
     const run = wanted.filter(file => !left.has(file))
 
-    return { run, floor: run.filter(file => always.has(file) || changed.has(file)), deferred, wallSeconds: Math.round(Math.max(...loads)) }
+    return {
+      run,
+      floor: run.filter(file => always.has(file) || changed.has(file)),
+      deferred,
+      quarantined: inProject('quarantine'),
+      wallSeconds: Math.round(Math.max(...loads)),
+    }
   }
 
   /** The verdict's clause for the line's own files the wall left out: empty when it left none. */
@@ -120,7 +138,7 @@ export class SystemPlan {
     const own = plan.deferred.filter(entry => entry.own)
     if (own.length === 0) return ''
 
-    return `untested ${String(own.length)} system file(s) this line changed, over the wall (LAND_SYSTEM_WALL), listed for the deferred run after the push: ${own.map(entry => entry.file).join(', ')}`
+    return `untested ${String(own.length)} system file(s) this line changed, over the wall (LAND_SYSTEM_WALL) or in the acceptance project, listed for the deferred run after the push: ${own.map(entry => entry.file).join(', ')}`
   }
 
   /** What `land-git.sh` keeps for the run after the push (`system-deferred.ts`): the line's own files first. */
@@ -161,17 +179,22 @@ export class SystemPlan {
     return next
   }
 
-  /** The gate note: empty when the plan defers nothing. */
+  /** The gate note: empty when every file runs. */
   static note(plan: Plan) {
-    if (plan.deferred.length === 0) return ''
+    const quarantined = plan.quarantined.length === 0 ? '' : `; quarantined, not run: ${plan.quarantined.join(', ')}`
+    if (plan.deferred.length === 0) return quarantined
     const named = (why: Deferred['why']) =>
       plan.deferred
         .filter(entry => entry.why === why)
         .map(entry => `${entry.file} (${String(entry.seconds)} s)`)
         .join(', ')
-    const parts = [named('slow') === '' ? '' : `slow: ${named('slow')}`, named('over-wall') === '' ? '' : `over the wall: ${named('over-wall')}`]
+    const parts = [
+      named('slow') === '' ? '' : `slow: ${named('slow')}`,
+      named('over-wall') === '' ? '' : `over the wall: ${named('over-wall')}`,
+      named('acceptance') === '' ? '' : `acceptance project: ${named('acceptance')}`,
+    ]
 
-    return `; system ${String(plan.run.length)} files in ~${String(plan.wallSeconds)} s, ${String(plan.deferred.length)} left for the deferred run after the push, ${parts.filter(part => part !== '').join('; ')}`
+    return `; system ${String(plan.run.length)} files in ~${String(plan.wallSeconds)} s, ${String(plan.deferred.length)} left for the deferred run after the push, ${parts.filter(part => part !== '').join('; ')}${quarantined}`
   }
 
   static readDurations(text: string) {

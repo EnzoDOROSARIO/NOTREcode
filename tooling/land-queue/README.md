@@ -499,6 +499,11 @@ can take is named in `deferred-system.log`, never dropped. A red file runs a sec
 `main_check_leads=` against the landings that left it out, red once is logged as flaky. The run after the push does not
 revert anything.
 
+A file the `system` project does not collect is never reported as red (2026-12-23, 5d27939c: a quarantined file and an
+acceptance one were). A quarantined file goes on no list and the gate note names it. An acceptance file runs here with
+its own project, within the run's 600 s. A file that is quarantined by now, takes longer than that, or gets vitest's `No
+test files found` is named `not run`, leaves its list and loses the red it had.
+
 `test/deferred-system.system.test.ts` proves it with two fake landers.
 
 ## The unit floor starts with the files most likely red

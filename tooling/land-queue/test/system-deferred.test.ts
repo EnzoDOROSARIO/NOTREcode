@@ -28,7 +28,7 @@ describe('SystemDeferred', () => {
 
   it('takes a file off its list only when it ran to its end, and counts an interruption', () => {
     const report = SystemDeferred.report('install noise\nDEFERRED\tdone\ta.test.ts\t12\nDEFERRED\tstopped\tgate\tb.test.ts\nDEFERRED\tend\n')
-    assert.deepStrictEqual(report, { done: ['a.test.ts'], reds: [], flaky: [], interrupted: 'b.test.ts', ended: true })
+    assert.deepStrictEqual(report, { done: ['a.test.ts'], reds: [], flaky: [], notRun: [], interrupted: 'b.test.ts', ended: true })
     const left = SystemDeferred.after(SystemDeferred.parse(sha('a'), 'own\ta.test.ts\nown\tb.test.ts\nown\tc.test.ts\n'), report)
     assert.deepStrictEqual(
       left.files.map(entry => [entry.file, entry.stops]),
@@ -45,11 +45,18 @@ describe('SystemDeferred', () => {
   })
 
   it('judges a file that ran by this run alone and keeps the reds of every other file', () => {
-    const report = { done: ['a.test.ts', 'b.test.ts'], reds: [{ file: 'b.test.ts', id: 'b.test.ts > new' }] }
+    const report = { done: ['a.test.ts', 'b.test.ts'], reds: [{ file: 'b.test.ts', id: 'b.test.ts > new' }], notRun: [] }
     assert.deepStrictEqual(SystemDeferred.reds({ before: ['a.test.ts > old', 'b.test.ts > old', 'c.test.ts > old'], report }), [
       'b.test.ts > new',
       'c.test.ts > old',
     ])
+  })
+
+  it('takes a file no project runs off its list and out of the reds', () => {
+    const report = SystemDeferred.report('DEFERRED\tnot-run\ta.test.ts\tquarantined\nDEFERRED\tend\n')
+    assert.deepStrictEqual(report.notRun, [{ file: 'a.test.ts', why: 'quarantined' }])
+    assert.deepStrictEqual(SystemDeferred.after(SystemDeferred.parse(sha('a'), 'own\ta.test.ts\n'), report).files, [])
+    assert.deepStrictEqual(SystemDeferred.reds({ before: ['a.test.ts', 'b.test.ts > old'], report }), ['b.test.ts > old'])
   })
 
   it('never picks a resting host, also when `never` names the machine and the host line its WSL side', () => {

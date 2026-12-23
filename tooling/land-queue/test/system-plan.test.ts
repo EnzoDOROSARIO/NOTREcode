@@ -48,6 +48,18 @@ const always = ['apps/cli/test/bundle-pty.system.test.ts', 'apps/cli/test/bundle
 const settings = { always, own: [], durations: recorded, wallSeconds: 300, lanes: 4, maxFileSeconds: 120, unknownSeconds: 60, contention: 1 }
 
 describe('system plan', () => {
+  it('leaves a quarantined file out with its name and sends an acceptance one to the run after the push', () => {
+    const acceptance = 'verification/acceptance/test/machine-handoff.system.test.ts'
+    const files = ['a.system.test.ts', 'q.system.test.ts', acceptance]
+    const result = SystemPlan.plan({ ...settings, always: [], own: files, files, quarantined: new Set(['q.system.test.ts']) })
+    assert.deepStrictEqual([result.run, result.floor], [['a.system.test.ts'], ['a.system.test.ts']])
+    assert.strictEqual(SystemPlan.deferredList(result), `own\t${acceptance}\n`)
+    assert.include(SystemPlan.note(result), `acceptance project: ${acceptance} (60 s); quarantined, not run: q.system.test.ts`)
+    assert.include(SystemPlan.untested(result), acceptance)
+    const alone = SystemPlan.plan({ ...settings, always: [], files: ['q.system.test.ts'], quarantined: new Set(['q.system.test.ts']) })
+    assert.deepStrictEqual([alone.run, alone.deferred, SystemPlan.note(alone)], [[], [], '; quarantined, not run: q.system.test.ts'])
+  })
+
   it('fits the l-hot-default selection inside the wall on four lanes and leaves the slow files to the deferred run', () => {
     const files = [...recorded.keys()]
     const total = files.reduce((sum, file) => sum + (recorded.get(file)?.[0] ?? 0), 0) / 1000
@@ -104,7 +116,7 @@ describe('system plan', () => {
     const none = plan(0)
     assert.deepStrictEqual(none.run, ['always.system.test.ts'])
     assert.include(SystemPlan.untested(none), 'untested 3 system file(s)')
-    assert.strictEqual(SystemPlan.note({ run: [], floor: [], deferred: [], wallSeconds: 0 }), '')
+    assert.strictEqual(SystemPlan.note({ run: [], floor: [], deferred: [], quarantined: [], wallSeconds: 0 }), '')
   })
 
   it('prices a file at its slowest kept run times the contention, and an untimed one at the book p75 (PR #36)', () => {
@@ -125,6 +137,7 @@ describe('system plan', () => {
       run: ['c.system.test.ts'],
       floor: [],
       deferred: [{ file: 'b.system.test.ts', seconds: 45, why: 'over-wall', own: false }],
+      quarantined: [],
       wallSeconds: 75,
     })
   })
