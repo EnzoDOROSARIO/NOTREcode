@@ -253,6 +253,24 @@ describe('local trace store', () => {
     }).pipe(Effect.provide(services())),
   )
 
+  it.effect('a batch written to a full store touches the pages it adds and frees, not one per span in an index', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-traces-' }), 'traces.sqlite')
+      const calls = (count: number) => traced({}, kernel => Effect.forEach(Array.from({ length: count }), () => ask(kernel), { discard: true }))
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* calls(2_500)
+        yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`
+        yield* calls(50)
+        const [wal] = yield* sql<{ readonly log: number }>`PRAGMA wal_checkpoint(PASSIVE)`
+        assert.isAbove(wal?.log ?? 0, 0, 'the batch is in the log')
+        assert.isBelow(wal?.log ?? 0, 60, 'pages 100 spans wrote')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ filename }))))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('retention drops spans older than maxAgeMillis', () =>
     Effect.gen(function* () {
       const store = { maxAgeMillis: 3_600_000 }

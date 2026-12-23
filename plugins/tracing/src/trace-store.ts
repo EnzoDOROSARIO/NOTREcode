@@ -117,12 +117,41 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE trace_hourly_rekeyed RENAME TO trace_hourly`
     }),
   },
+  {
+    id: '006_trace_spans_append_only',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Span and trace ids are random, so each span dirtied its own page in every index over them, once arriving and once
+      // leaving: six bytes in seven the spans wrote were index pages. The table holds a few thousand rows in the order
+      // they ended; a read scans them in milliseconds, and a batch now writes only the pages it appends and frees.
+      yield* sql`CREATE TABLE trace_spans_appended (
+        id INTEGER PRIMARY KEY,
+        span_id TEXT NOT NULL,
+        trace_id TEXT NOT NULL,
+        parent_span_id TEXT,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        start_us INTEGER NOT NULL,
+        end_us INTEGER NOT NULL,
+        attributes TEXT NOT NULL,
+        operation_id TEXT,
+        correlation_id TEXT,
+        thread TEXT,
+        run_id TEXT,
+        plan_identity TEXT
+      )`
+      yield* sql`INSERT INTO trace_spans_appended (id, span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity)
+        SELECT id, span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity FROM trace_spans ORDER BY id`
+      yield* sql`DROP TABLE trace_spans`
+      yield* sql`ALTER TABLE trace_spans_appended RENAME TO trace_spans`
+    }),
+  },
 ]
 
 export interface TraceStoreOptions {
   /** Spans kept; the oldest beyond it are deleted after each write. Default 20 000. */
   readonly maxSpans?: number
-  /** Spans older than this are deleted after each write. Default 7 days. */
+  /** Spans older than this are deleted after each write, once every span stored before them is that old. Default 7 days. */
   readonly maxAgeMillis?: number
   /**
    * Hourly call totals per operation, caller kind and subject outlive the spans: `analytics.operations` and
@@ -371,7 +400,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   let dropped = 0
 
   const insert = (span: FinishedSpan) =>
-    sql`INSERT OR REPLACE INTO trace_spans (span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity)
+    sql`INSERT INTO trace_spans (span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity)
         VALUES (${span.spanId}, ${span.traceId}, ${span.parentSpanId ?? null}, ${span.name}, ${span.status}, ${Number(span.startTimeNanos / 1_000n)}, ${Number(span.endTimeNanos / 1_000n)},
           ${JSON.stringify(boundedAttributes(span.attributes))}, ${attributeOf(span.attributes, 'operation.id')}, ${attributeOf(span.attributes, 'correlation.id')},
           ${attributeOf(span.attributes, 'scope.thread')}, ${attributeOf(span.attributes, 'run.id')}, ${attributeOf(span.attributes, 'plan.identity')})`
@@ -394,7 +423,9 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
 
   const retain = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    yield* sql`DELETE FROM trace_spans WHERE start_us < ${(now - maxAgeMillis) * 1_000}`
+    // Rows are in the order their spans ended, so the walk from the oldest stops at the first one young enough.
+    const oldest = (now - maxAgeMillis) * 1_000
+    yield* sql`DELETE FROM trace_spans WHERE id < COALESCE((SELECT id FROM trace_spans WHERE start_us >= ${oldest} ORDER BY id LIMIT 1), (SELECT MAX(id) + 1 FROM trace_spans))`
     yield* sql`DELETE FROM trace_spans WHERE id <= (SELECT MAX(id) FROM trace_spans) - ${maxSpans}`
     yield* sql`DELETE FROM trace_hourly WHERE hour < ${Math.floor((now - maxTotalsAgeMillis) / hourMillis)}`
     yield* sql`DELETE FROM trace_durations WHERE hour < ${Math.floor((now - maxDurationsAgeMillis) / hourMillis)}`
