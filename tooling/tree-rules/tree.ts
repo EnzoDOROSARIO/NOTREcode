@@ -1,6 +1,7 @@
 import { Array, Effect, FileSystem, Path } from 'effect'
 import { Tree } from '../composition/tree.ts'
 import type { TreeFile, TreeRule } from './rule.ts'
+import { diskFloor, watchTail } from './rules/calls.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, systemBoots } from './rules/composition.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
@@ -10,6 +11,7 @@ import { migrations } from './rules/migrations.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { conflictMarkers, jjSpawns } from './rules/scripts.ts'
 import { serveOwner } from './rules/serve-owner.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
@@ -40,6 +42,10 @@ const rules: ReadonlyArray<TreeRule> = [
   paneRecipes,
   serveOwner,
   urlState,
+  conflictMarkers,
+  diskFloor,
+  jjSpawns,
+  watchTail,
 ]
 
 /**

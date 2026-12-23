@@ -5,6 +5,7 @@ import { AllowedHints, HandEdits } from '../obvious/hints.ts'
 import { AllowedCrossing, PluginImports } from '../plugin-boundaries/imports.ts'
 import { PluginWorkspace } from '../plugin-boundaries/workspace.ts'
 import type { TreeRule } from './rule.ts'
+import { diskFloor, watchTail } from './rules/calls.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { glyphs } from './rules/glyphs.ts'
 import { imports } from './rules/imports.ts'
@@ -13,6 +14,7 @@ import { migrations } from './rules/migrations.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { conflictMarkers, jjSpawns } from './rules/scripts.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
@@ -56,6 +58,10 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [paneRecipes, 1],
   [serveOwner, 100],
   [urlState, 200],
+  [conflictMarkers, 300],
+  [diskFloor, 1000],
+  [jjSpawns, 1000],
+  [watchTail, 200],
 ]
 
 const reach: TreeVerdict = {
@@ -210,6 +216,14 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     'every test file that spawns notre serve with a clean environment passes the test owner pid',
     `pass this process's own ${ownerVariable} (or '') in the spawn's env`,
   ),
+  lineVerdict(conflictMarkers, 'no Markdown file holds a conflict marker line', 'keep one side and delete the marker lines'),
+  lineVerdict(
+    diskFloor,
+    'every fleet coordinator a test starts takes the test free-disk floor',
+    'build it with makeTestCoordinator or hostedTestFleetPlugin from @notrecode/fleet/testing',
+  ),
+  lineVerdict(jjSpawns, 'every jj spawn in plugins and tooling passes --no-pager and --color=never', 'put --no-pager --color=never on its argv'),
+  lineVerdict(watchTail, 'every messages.watch a view opens asks for a tail', 'pass a tail, the number of messages the view shows'),
   ...compositionVerdicts,
   ...CompositionGuards.all.map(frozen),
 ]

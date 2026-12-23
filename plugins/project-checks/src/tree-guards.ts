@@ -45,17 +45,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // The shipped default profile and every committed profile's plugin switches decode against their built-in Schemas
   // (2026-12-08: a stale key refused the boot).
   'plugins/config/test/committed-profiles.test.ts',
-  // Every jj spawn in plugins/ and tooling/ carries --no-pager --color=never (owner, 2026-12-07).
-  'plugins/project-checks/test/jj-spawn-flags.test.ts',
-  // No Markdown file holds a git or jj conflict marker line (2026-12-09: plans/17 landed with one).
-  'plugins/project-checks/test/markdown-conflict-markers.test.ts',
   // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
   'plugins/project-checks/test/no-docs-research.test.ts',
-  // The old product name stays only in the allowlisted historical files (2026-12-13, rename sweep).
-  // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
-  'plugins/fleet/test/test-disk-floor.test.ts',
-  // A view's messages.watch asks for a tail (2026-12-18: the review card pinned a whole 25k-message thread, 74 MB).
-  'plugins/threads/test/ui-watch-tail.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   // Seven status-bar chips copied one 20 px segment before the kit had one (2026-12-18).
@@ -82,7 +73,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/plugin-boundaries/test/cli-commands.test.ts',
   'tooling/quarantine/test/quarantine.test.ts',
   // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,
-  // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations and the
+  // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations, the
+  // scripted jj flags (owner, 2026-12-07), conflict markers in Markdown, the test free-disk floor, watch tails and the
   // composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.
   'tooling/tree-rules/test/tree-rules.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
