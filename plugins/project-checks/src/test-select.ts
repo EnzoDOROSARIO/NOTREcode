@@ -977,7 +977,7 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
       ? []
       : input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
   // The text with its comments is asked first, and only a source it marks is parsed to ask its code: parsing every loaded
-  // module took 14.8 of the selection's 26.7 s on cachyos (2026-12-23).
+  // module took 14.8 of the selection's 26.7 s on a 12-thread Linux host (2026-12-23).
   yield* Effect.forEach(
     [...sources],
     source =>

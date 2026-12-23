@@ -230,8 +230,7 @@ describe('a folder listing', () => {
       const of = (files: ReadonlyArray<string>) => listingOf(new Map(files.map(file => [file, 'hash'])))('data')
       const listed = yield* of(inside)
       assert.strictEqual(yield* of([...beside, ...inside].reverse()), listed, 'a file beside the folder is not listed')
-      for (const file of inside)
-        assert.notStrictEqual(yield* of([...beside, ...inside.filter(other => other !== file)]), listed, `${file} is listed`)
+      for (const file of inside) assert.notStrictEqual(yield* of([...beside, ...inside.filter(other => other !== file)]), listed, `${file} is listed`)
     }),
   )
 })
