@@ -66,7 +66,7 @@ for h in a b; do
 done
 chmod +x "$T/bin/ssh" "$T"/[ab]/.nix-profile/bin/{pnpm,systemd-inhibit}
 cd "$T/w" || exit 1
-printf 'node_modules\n.notrecode/\n' >.gitignore; echo '{}' >package.json; : >pnpm-lock.yaml
+printf 'node_modules\n.notrecode/\n.tmp/\n' >.gitignore; echo '{}' >package.json; : >pnpm-lock.yaml
 for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t/hold.test.ts; echo '// SILENT' >t/silent.test.ts; ln -s t/one.test.ts link
 mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
 git init -q -b main . && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
@@ -345,7 +345,7 @@ check "a recording run is another run, on one host, and its files come back byte
 git checkout -q -- . && rm shots/added.txt; id=$(remote submit system look.system plain.system); remote wait "$id" 20 >/dev/null; first=$?; remote wait "$id" 20 >/dev/null; rc=$?
 check "a later wait brings them back too, and a second one changes nothing" '[ $first = 0 ] && [ $rc = 0 ] && [ "$(ran look.system)" = 2 ] && [ "$(cat shots/budget.txt)" = "budget 2" ] && ! grep -q "brought back" "$T/err"'
 git checkout -q -- . && rm shots/added.txt; echo mine >shots/budget.txt; remote wait "$id" 20 >/dev/null; rc=$?
-check "a file edited since is not overwritten: nothing is written, the patch is kept, and the exit code says so" '[ $rc = 1 ] && [ "$(cat shots/budget.txt)" = mine ] && [ ! -e shots/added.txt ] && ls .notrecode/recorded-"$id"-*.patch >/dev/null && grep -q "do not fit" "$T/err"'
+check "a file edited since is not overwritten: nothing is written, the patch is kept, and the exit code says so" '[ $rc = 1 ] && [ "$(cat shots/budget.txt)" = mine ] && [ ! -e shots/added.txt ] && ls .tmp/test-remote/recorded-"$id"-*.patch >/dev/null && grep -q "do not fit" "$T/err"'
 unset NOTRECODE_SCREENSHOTS; git checkout -q -- .
 remote system plain.system --shards 2 >/dev/null; rc=$?
 check "the shard options are refused, with the command that works" '[ $rc != 0 ] && grep -q "test:remote -- system <test files>" "$T/err"'

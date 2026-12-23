@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { autoRestartOnFor, followLand, LandPolicy, type LandingReading, watchLands, restartWhenIdle } from '../src/auto-restart.ts'
+import { autoRestartOnFor, followLand, type HeldSince, LandPolicy, type LandingReading, UpdateHold, watchLands, restartWhenIdle } from '../src/auto-restart.ts'
 import type { UpdateApplied } from '../src/contracts.ts'
 
 const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
@@ -306,6 +306,60 @@ describe('auto-restart on a land', () => {
       const restarts = yield* Ref.make(0)
       yield* followLand({ fetch: Effect.fail('offline'), apply: Effect.succeed(applied({})), restart: () => Ref.update(restarts, n => n + 1) })
       assert.strictEqual(yield* Ref.get(restarts), 0)
+    }),
+  )
+
+  // Owner 2026-12-23: 147 changes waited six hours behind one file, and only the Update panel said so.
+  const watched = Effect.gen(function* () {
+    const since = yield* Ref.make<HeldSince>(undefined)
+    const reports = yield* Ref.make<ReadonlyArray<string>>([])
+    const held = UpdateHold.watch({
+      since,
+      after: '1 hour',
+      report: event => Ref.update(reports, all => [...all, event.status === 'failed' ? `${event.hold.reason} ${event.hold.action}` : 'recovered']),
+    })
+    const look = (fetch: Effect.Effect<UpdateApplied['status'], unknown>) =>
+      followLand({ fetch, apply: Effect.succeed(applied({})), restart: () => Effect.void, held })
+
+    return { look, reports }
+  })
+  const edited = fetched({ behind: 147, canApply: false, blocked: 'local changes', changed: ['notes.txt', 'README.md'] })
+
+  it.effect('an update held for an hour is reported with its reason and one action, and its end too', () =>
+    Effect.gen(function* () {
+      const { look, reports } = yield* watched
+      yield* look(Effect.succeed(edited))
+      yield* TestClock.adjust('59 minutes')
+      yield* look(Effect.succeed(edited))
+      assert.deepStrictEqual(yield* Ref.get(reports), [], 'a person at work in the checkout for less than an hour is not told')
+      yield* TestClock.adjust('1 minute')
+      yield* look(Effect.succeed(edited))
+      assert.deepStrictEqual(yield* Ref.get(reports), [
+        '147 changes wait. Someone edited notes.txt and 1 more in the installed checkout. Run `notre installation keep-local-changes`: it sets the edits aside without losing any, and the update goes on by itself.',
+      ])
+      yield* look(Effect.succeed(fetched({ behind: 147, canApply: true })))
+      yield* look(Effect.succeed(fetched({})))
+      assert.strictEqual((yield* Ref.get(reports)).length, 2)
+      assert.strictEqual((yield* Ref.get(reports)).at(-1), 'recovered')
+    }),
+  )
+
+  it.effect('an hour of failed looks is reported, and one look that works starts the hour again', () =>
+    Effect.gen(function* () {
+      const { look, reports } = yield* watched
+      yield* look(Effect.fail(new Error('the repository is locked')))
+      yield* TestClock.adjust('50 minutes')
+      yield* look(Effect.succeed(fetched({})))
+      yield* Ref.set(reports, [])
+      yield* look(Effect.fail(new Error('the repository is locked')))
+      yield* TestClock.adjust('50 minutes')
+      yield* look(Effect.fail(new Error('the repository is locked')))
+      assert.deepStrictEqual(yield* Ref.get(reports), [])
+      yield* TestClock.adjust('10 minutes')
+      yield* look(Effect.fail(new Error('the repository is locked')))
+      assert.strictEqual((yield* Ref.get(reports)).length, 1)
+      assert.include((yield* Ref.get(reports))[0] ?? '', 'the repository is locked')
+      assert.include((yield* Ref.get(reports))[0] ?? '', 'notre installation fetch-updates')
     }),
   )
 

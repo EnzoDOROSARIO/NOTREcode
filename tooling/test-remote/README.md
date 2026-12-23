@@ -74,7 +74,7 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 - **Recordings come back as a patch.** `NOTRECODE_SCREENSHOTS` and `NOTRE_COMMAND_BUDGET` travel with a run, which then stays on
   one host and is never joined by a run without them. What it rewrote (ignored files aside) is applied to the workspace that
   waits, whether the tests were green or red. If a file changed there since, nothing is written: the patch is kept in
-  `.notrecode/`, the exit code is 1 and the message names the command that merges it.
+  `.tmp/test-remote/`, the exit code is 1 and the message names the command that merges it.
 - A host a person paused in the fleet roster takes no new run; `wait` still collects what it already holds.
 - A host needs `flock`; one without it is left out by name, with what to install.
 - **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not

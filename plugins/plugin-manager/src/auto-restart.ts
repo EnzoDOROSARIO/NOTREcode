@@ -1,4 +1,5 @@
-import { Clock, Duration, Effect, Option, Ref, Schedule, Schema } from 'effect'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { Cause, Clock, Duration, Effect, Option, Ref, Schedule, Schema } from 'effect'
 import type { RestartPlan, UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
@@ -45,14 +46,80 @@ export const followLand = Effect.fn('installation follow land')(function* <E, R>
   readonly restart: (applied: UpdateApplied) => Effect.Effect<void, never, R>
   /** Whether the generation that set this up still serves (`stillServes`); a retired one leaves lands to its successor. */
   readonly current?: Effect.Effect<boolean> | undefined
+  /** Hears after each look what holds the update back, `null` when nothing does (`UpdateHold.watch`). */
+  readonly held?: ((hold: Hold | null) => Effect.Effect<void, never, R>) | undefined
 }) {
   if (!(yield* input.current ?? Effect.succeed(true))) return
+  const held = input.held ?? (() => Effect.void)
   yield* Effect.gen(function* () {
     const status = yield* input.fetch
-    if (!landedOnBranch(status)) return
-    yield* input.restart(yield* input.apply)
-  }).pipe(Effect.catchCause(cause => Effect.logWarning('plugin-manager: looking for a land to update onto failed; the next look retries', cause)))
+    if (!landedOnBranch(status)) return yield* held(holdOf(status))
+    const applied = yield* input.apply
+    yield* held(null)
+    yield* input.restart(applied)
+  }).pipe(
+    Effect.catchCause(cause =>
+      Effect.logWarning('plugin-manager: looking for a land to update onto failed; the next look retries', cause).pipe(
+        Effect.andThen(Cause.hasInterruptsOnly(cause) ? Effect.void : held(failedLook(cause))),
+      ),
+    ),
+  )
 })
+
+/** What keeps the installed checkout from following its branch, in plain words, and the one thing to do about it. */
+interface Hold {
+  readonly reason: string
+  readonly action: string
+}
+
+const holdOf = (status: UpdateStatus): Hold | null => {
+  if (status.behind === 0 || status.canApply) return null
+  const waiting = `${TextKit.plural({ count: status.behind, one: 'change' })} ${status.behind === 1 ? 'waits' : 'wait'}`
+  if (status.ahead > 0)
+    return {
+      reason: `${waiting}. The installed checkout has ${TextKit.plural({ count: status.ahead, one: 'revision' })} of its own.`,
+      action: 'Open Update in the status bar: it lists the commands that bring the checkout back onto its branch.',
+    }
+  const [first = 'a file', ...rest] = status.changed
+  return {
+    reason: `${waiting}. Someone edited ${first}${rest.length === 0 ? '' : ` and ${rest.length} more`} in the installed checkout.`,
+    action: 'Run `notre installation keep-local-changes`: it sets the edits aside without losing any, and the update goes on by itself.',
+  }
+}
+
+const failedLook = (cause: Cause.Cause<unknown>): Hold => {
+  const error = Cause.squash(cause)
+  return {
+    reason: `The last look failed: ${error instanceof Error ? error.message : String(error)}`,
+    action: 'Run `notre installation fetch-updates`: it looks again now and says what to do about what is in the way.',
+  }
+}
+
+/** Since when the update is held (epoch ms), `null` when nothing holds it, `undefined` before this process's first look. */
+type HeldSince = number | null | undefined
+
+/**
+ * Reports an update held for `after` (owner 2026-12-23: 147 changes waited six hours, and only the Update panel said so),
+ * and its end. A hold shorter than that is a person at work in the checkout or a network that blinked. The first look of
+ * a process that finds nothing in the way reports the end too: the restart that ended the hold forgot it.
+ */
+const watchHold =
+  <R>(input: {
+    readonly since: Ref.Ref<HeldSince>
+    readonly after: Duration.Input
+    readonly report: (event: { readonly hold: Hold; readonly status: 'failed' } | { readonly status: 'recovered' }) => Effect.Effect<void, never, R>
+  }) =>
+  (hold: Hold | null): Effect.Effect<void, never, R> =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const before = yield* Ref.getAndUpdate(input.since, (since): HeldSince => (hold === null ? null : (since ?? now)))
+      if (hold === null) return yield* before === null ? Effect.void : input.report({ status: 'recovered' })
+      if (now - (before ?? now) >= Duration.toMillis(input.after)) yield* input.report({ hold, status: 'failed' })
+    })
+
+/** What holds an update back, and the notice once it lasts. */
+export const UpdateHold = { of: holdOf, watch: watchHold }
+export type { HeldSince, Hold }
 
 /** The fleet landing ledger as `landing.history` answers it: how many verdicts it holds and the newest ones, newest first. */
 export const LandingReading = Schema.Struct({ total: Schema.Int, rows: Schema.Array(Schema.Struct({ verdict: Schema.String })) })

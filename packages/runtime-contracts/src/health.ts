@@ -122,6 +122,8 @@ export const reportHealth = (input: {
   /** The failure: a string, or the error value (a tagged error is shown as `<tag>: <reason or message>`). */
   readonly error?: unknown
   readonly status?: 'failed' | 'recovered'
+  /** A measured condition: notify at the first report, and again once this long passed (`HealthReportInput`). */
+  readonly notifyEveryMillis?: number
 }): Effect.Effect<void> =>
   Effect.gen(function* () {
     const kernel = yield* Effect.serviceOption(Kernel)
@@ -134,6 +136,7 @@ export const reportHealth = (input: {
     }
     if (error !== undefined) report.error = cut(error)
     if (input.status !== undefined) report.status = input.status
+    if (input.notifyEveryMillis !== undefined) report.notifyEveryMillis = input.notifyEveryMillis
     yield* kernel.value.invoke(healthReport, report)
   }).pipe(
     Effect.catchCause(cause =>

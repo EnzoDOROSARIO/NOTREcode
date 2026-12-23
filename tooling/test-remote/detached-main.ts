@@ -271,7 +271,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
       return true
     }
-    const kept = path.resolve('.notrecode', `recorded-${id}-${part.workerId}.patch`)
+    const kept = path.resolve('.tmp/test-remote', `recorded-${id}-${part.workerId}.patch`)
     yield* fs.makeDirectory(path.dirname(kept), { recursive: true })
     yield* fs.writeFile(kept, patch)
     yield* Console.error(

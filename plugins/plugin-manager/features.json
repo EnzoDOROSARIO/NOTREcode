@@ -444,6 +444,21 @@
         {
           "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "a file an ignore rule covers never holds a jj update back; a new file and an edit to a tracked one still do"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "waits for a lock another process holds on the repository, also when jj only warns, and says so when it never frees"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/auto-restart.test.ts",
+          "test": "an update held for an hour is reported with its reason and one action, and its end too"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
           "test": "stashes a git checkout's edits or drops them only when confirmed, then the update fast-forwards"
         },
         {

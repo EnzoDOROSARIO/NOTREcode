@@ -8,8 +8,21 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Clock, Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
+import { reportHealth } from '@notrecode/runtime-contracts/health'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import { type AutoRestart, type AutoRestartOn, autoRestartOnFor, followLand, LandingReading, watchLands, LandPolicy, restartWhenIdle } from './auto-restart.ts'
+import {
+  type AutoRestart,
+  type AutoRestartOn,
+  autoRestartOnFor,
+  followLand,
+  LandingReading,
+  watchLands,
+  LandPolicy,
+  restartWhenIdle,
+  UpdateHold,
+  type HeldSince,
+} from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -710,9 +723,32 @@ export const makePluginManagerPlugin = (options: {
       if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
         // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.
         const oneLook = yield* Semaphore.make(1)
+        // Survives a reload of this plugin: a config edit must not start the hour again.
+        const heldSince = processState({ key: '@notrecode/plugin-manager/plugin#updateHeldSince', make: () => Ref.makeUnsafe<HeldSince>(undefined) })
+        const held = UpdateHold.watch({
+          since: heldSince,
+          after: '1 hour',
+          report: event =>
+            reportHealth({
+              source: 'Update NOTREcode',
+              problem: 'no update for over an hour',
+              notifyEveryMillis: Duration.toMillis('1 day'),
+              ...(event.status === 'failed'
+                ? { hint: event.hold.action, error: event.hold.reason, status: event.status }
+                : { hint: 'Nothing to do: updates run again.', status: event.status }),
+            }),
+        })
         const look = Effect.flatMap(handle.ready, kernel =>
           Effect.provideService(
-            oneLook.withPermits(1)(followLand({ fetch: run(checkoutUpdate.fetch()), apply: applyUpdate, restart: scheduleRestart, current: stillServes })),
+            oneLook.withPermits(1)(
+              followLand({
+                fetch: run(checkoutUpdate.fetch()),
+                apply: applyUpdate,
+                restart: scheduleRestart,
+                current: stillServes,
+                held,
+              }),
+            ),
             Kernel,
             kernel,
           ),

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { CheckoutUpdate } from '../src/checkout-update.ts'
 import { Sources } from '../src/sources.ts'
 
@@ -225,6 +225,115 @@ describe('Update notrecode: the checkout it runs from', () => {
         assert.include(refused.message, 'local.txt')
         assert.include(refused.hint, 'jj')
         assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'local.txt')), 'a local edit\n')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  /** An origin cloned by jj into a checkout beside git, with one revision origin gained since. */
+  const jjFixture = () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-update-jj-held-' })
+      const origin = path.join(root, 'origin')
+      const checkout = path.join(root, 'checkout')
+      yield* fs.makeDirectory(origin)
+      yield* git(origin, 'init', '--quiet', '--initial-branch=main')
+      yield* fs.writeFileString(path.join(origin, 'recorded.log'), 'tracked although a rule covers it\n')
+      yield* commit(origin, 'README.md', 'chore: first revision')
+      yield* jj(root, 'git', 'clone', '--colocate', origin, checkout)
+
+      return { origin, checkout }
+    })
+
+  /**
+   * Owner 2026-12-23: "we didnt update for a while??". A list our own test tool wrote was recorded by jj as a new file, and
+   * 147 changes waited six hours behind it. The rule that ignores it does not untrack what jj already recorded.
+   */
+  it.effect(
+    'a file an ignore rule covers never holds a jj update back; a new file and an edit to a tracked one still do',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { origin, checkout } = yield* jjFixture()
+        const update = yield* make(checkout)
+        const write = (file: string, text: string) => fs.writeFileString(path.join(checkout, file), text)
+        yield* fs.makeDirectory(path.join(checkout, 'tool'))
+        yield* write('tool/test files', 'a generated list\n')
+        yield* commit(origin, 'one.txt', 'feat: one')
+        assert.deepStrictEqual((yield* update.fetch()).changed, ['tool/test files'], 'recorded before any rule covered it')
+
+        // The rule arrives after jj recorded the file, as on the installed checkout.
+        yield* fs.writeFileString(path.join(checkout, '.git', 'info', 'exclude'), 'tool/\n*.log\n')
+        const generated = yield* update.fetch()
+        assert.deepStrictEqual(generated.changed, [])
+        assert.isTrue(generated.canApply)
+
+        yield* write('notes.txt', 'a person wrote this\n')
+        assert.deepStrictEqual((yield* update.fetch()).changed, ['notes.txt'])
+        yield* fs.remove(path.join(checkout, 'notes.txt'))
+        yield* write('recorded.log', 'edited\n')
+        assert.deepStrictEqual((yield* update.fetch()).changed, ['recorded.log'], 'an edit to a tracked file is a change, whatever the rules say')
+        yield* write('recorded.log', 'tracked although a rule covers it\n')
+        yield* fs.rename(path.join(checkout, 'README.md'), path.join(checkout, 'moved.log'))
+        assert.isFalse((yield* update.fetch()).canApply, 'a tracked file moved under a rule is a change')
+        yield* fs.rename(path.join(checkout, 'moved.log'), path.join(checkout, 'README.md'))
+
+        const held = yield* jj(checkout, 'log', '--no-graph', '-r', '@', '-T', 'change_id')
+        assert.strictEqual((yield* update.apply()).count, 1)
+        assert.strictEqual(yield* jj(checkout, 'file', 'show', '-r', held, 'tool/test files'), 'a generated list', 'the file stays in its revision')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.effect(
+    'waits for a lock another process holds on the repository, also when jj only warns, and says so when it never frees',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { origin, checkout } = yield* jjFixture()
+        yield* commit(origin, 'one.txt', 'feat: one')
+        const lock = (name: string) => path.join(checkout, '.git', name)
+        const waits = yield* Ref.make(0)
+        // The holder lets go while the update waits for its second try.
+        const updateWhile = (name: string) =>
+          CheckoutUpdate.make({
+            checkout,
+            remote: 'origin',
+            branch: 'main',
+            whileBusy: Schedule.recurs(3).pipe(
+              Schedule.tap(() =>
+                Effect.andThen(
+                  Ref.update(waits, n => n + 1),
+                  Effect.ignore(fs.remove(lock(name))),
+                ),
+              ),
+            ),
+          })
+
+        // jj exits 0 here: it fetched, and could not tell git, whose `origin/main` the update reads.
+        for (const name of ['packed-refs.lock', 'refs/remotes/origin/main.lock']) {
+          yield* commit(origin, `${name.length}.txt`, 'feat: another')
+          yield* fs.writeFileString(lock(name), '')
+          const update = yield* updateWhile(name)
+          const before = (yield* update.status()).behind
+          assert.isAbove((yield* update.fetch()).behind, before, name)
+        }
+        assert.strictEqual(yield* Ref.get(waits), 2)
+
+        yield* fs.writeFileString(lock('HEAD.lock'), '')
+        yield* (yield* updateWhile('HEAD.lock')).apply()
+        assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), yield* git(origin, 'rev-parse', 'HEAD'))
+
+        yield* commit(origin, 'last.txt', 'feat: last')
+        yield* fs.writeFileString(lock('packed-refs.lock'), '')
+        const stuck = yield* Effect.flip((yield* CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main', whileBusy: Schedule.recurs(1) })).fetch())
+        assert.include(stuck.message, 'locked by another process')
+        assert.include(stuck.message, 'packed-refs.lock')
+        assert.include(stuck.hint, 'delete it')
+        assert.isTrue(yield* fs.exists(lock('packed-refs.lock')), "another process's lock is never removed")
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

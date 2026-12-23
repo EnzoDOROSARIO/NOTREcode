@@ -1,7 +1,7 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
-import { Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Schedule, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type {
@@ -72,6 +72,16 @@ const text = (options: { readonly command: string; readonly args: ReadonlyArray<
       ? Effect.succeed(output.stdout)
       : Effect.fail(Store.failed(`${options.command} ${options.args.join(' ')} exited with ${output.exitCode}: ${output.stderr || output.stdout}`, gitHint)),
   )
+
+/**
+ * What git and jj print when another process holds a lock of the repository: `cannot lock ref`, `Could not lock packed
+ * refs`, `The lock for resource "…" could not be obtained`. jj prints the last one as a warning and exits 0 when only the
+ * git refs or HEAD could not be written, so the exit code alone reads as a fetch that brought nothing.
+ */
+const lockBusy = (output: Output) => /cannot lock ref|could not lock|could not be obtained after|\.lock': File exists/iu.test(output.stderr)
+
+/** About eight seconds: a busy repository holds a lock for well under one. */
+const whileBusy = Schedule.max([Schedule.exponential('250 millis'), Schedule.recurs(5)])
 
 const parseLog = (output: string): ReadonlyArray<IncomingRevision> =>
   output
@@ -148,6 +158,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   readonly build?: ReadonlyArray<string>
   /** When the server restarts by itself onto commits the checkout holds and it does not run yet. */
   readonly restartPlan?: Effect.Effect<RestartPlan | null> | undefined
+  /** How a fetch or a move waits for a lock another process holds. */
+  readonly whileBusy?: Schedule.Schedule<unknown> | undefined
 }) {
   const install = options.install ?? ['pnpm', 'install', '--frozen-lockfile']
   const build = options.build ?? ['node', buildScript, '--no-binaries']
@@ -159,6 +171,24 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   const tracking = `${options.remote}/${options.branch}`
 
   const git = (cwd: string, args: ReadonlyArray<string>) => provide(text({ command: 'git', args, cwd }))
+
+  /** A command that writes refs, run again while another process holds one of the repository's locks. */
+  const writeRefs = (step: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>
+    provide(run(step)).pipe(
+      Effect.flatMap(output => {
+        const busy = lockBusy(output)
+        if (output.exitCode === 0 && !busy) return Effect.void
+        const failed = Store.failed(
+          `${step.command} ${step.args.join(' ')} ${busy ? 'found the repository locked by another process' : `exited with ${output.exitCode}`}: ${output.stderr || output.stdout}`,
+          busy ? 'Try again in a moment. If no git or jj command runs in that checkout, a crashed one left the lock file named above: delete it.' : gitHint,
+        )
+        return Effect.fail({ busy, failed })
+      }),
+      // A program that could not run or did not end in time is no lock.
+      Effect.mapError(error => ('failed' in error ? error : { busy: false, failed: error })),
+      Effect.retry({ schedule: options.whileBusy ?? whileBusy, while: error => error.busy }),
+      Effect.mapError(error => error.failed),
+    )
 
   /** jj keeps its own view of the history: a fast-forward through git would leave it to reconcile. */
   const vcsOf = (directory: string) =>
@@ -215,13 +245,40 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   const changedFiles = (vcs: UpdateCheckout['vcs'], directory: string, snapshot: boolean) => {
     const viaGit = Effect.map(git(directory, ['diff', '--name-only', 'HEAD']), output => output.split('\n').filter(line => line.length > 0))
     if (vcs === 'git') return viaGit
-    const args = ['diff', '--name-only', '-r', '@', ...(snapshot ? [] : ['--ignore-working-copy'])]
+    const args = ['diff', '-T', 'status_char ++ " " ++ path.display() ++ "\n"', '-r', '@', ...(snapshot ? [] : ['--ignore-working-copy'])]
     return provide(text({ command: 'jj', args, cwd: directory })).pipe(
-      Effect.map(output => output.split('\n').filter(line => line.length > 0)),
+      Effect.flatMap(output => withoutGenerated(directory, output)),
       // A server whose PATH has no jj still sees the edits git sees against the working copy's parent.
       Effect.catch(() => viaGit),
     )
   }
+
+  /**
+   * The paths of jj's `<status> <path>` lines, without the new files the checkout's ignore rules cover. jj records every new file
+   * it is not told to ignore, and keeps it once recorded: a list one of our tools wrote before its rule landed held the
+   * installed checkout back for six hours. The update leaves such a file in the revision it was recorded in.
+   */
+  const withoutGenerated = (directory: string, changes: string) =>
+    Effect.gen(function* () {
+      const lines = changes.split('\n').filter(line => line.length > 0)
+      const added = lines.filter(line => line.startsWith('A ')).map(line => line.slice(2))
+      const ignored = added.length === 0 ? [] : yield* ignoredOf(directory, added)
+
+      return lines.map(line => line.slice(2)).filter(file => !ignored.includes(file))
+    })
+
+  /** Which of these files the ignore rules cover, tracked or not; none when git cannot say, so a doubt keeps the refusal. */
+  const ignoredOf = (directory: string, files: ReadonlyArray<string>) =>
+    Effect.map(
+      Effect.forEach(Array.chunksOf(files, 200), some =>
+        // `check-ignore` exits 1 when no file is ignored.
+        provide(run({ command: 'git', args: ['-c', 'core.quotePath=false', 'check-ignore', '--no-index', '--', ...some], cwd: directory })).pipe(
+          Effect.map(output => (output.exitCode === 0 ? output.stdout.split('\n') : [])),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        ),
+      ),
+      found => found.flat(),
+    )
 
   /** Why the update cannot move the checkout itself, in the order a person would fix it. */
   const blockerOf = (state: {
@@ -379,15 +436,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   const fetchIn = (directory: string) =>
     Effect.flatMap(vcsOf(directory), vcs =>
       vcs === 'jj'
-        ? provide(
-            text({
-              command: 'jj',
-              args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
-              cwd: directory,
-              timeout: '2 minutes',
-            }),
-          )
-        : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: directory, timeout: '2 minutes' })),
+        ? writeRefs({
+            command: 'jj',
+            args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
+            cwd: directory,
+            timeout: '2 minutes',
+          })
+        : writeRefs({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: directory, timeout: '2 minutes' }),
     )
 
   const fetch = Effect.fn('checkout updates fetch')(function* () {
@@ -406,7 +461,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     Effect.gen(function* () {
       const hasBuild = yield* fs.exists(path.join(directory, buildScript)).pipe(Effect.orElseSucceed(() => false))
       const steps = [...(installs ? [install] : []), ...(hasBuild ? [build] : [])]
-      const ran: Array<string> = []
+      const ran: globalThis.Array<string> = []
       for (const [index, step] of steps.entries()) {
         const [command = '', ...args] = step
         const line = step.join(' ')
@@ -445,8 +500,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
     yield* ToCompletion.run(
       before.checkout?.vcs === 'jj'
-        ? provide(text({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory }))
-        : git(directory, ['merge', '--ff-only', '--quiet', tracking]),
+        ? writeRefs({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory })
+        : writeRefs({ command: 'git', args: ['merge', '--ff-only', '--quiet', tracking], cwd: directory }),
     )
     const from = before.checkout?.head ?? ''
     // Unknown when git cannot name them: every reader then treats the land as touching everything.
