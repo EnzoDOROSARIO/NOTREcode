@@ -1374,12 +1374,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           })
         })
 
-      const turnChildren = (input: typeof delegationTurnChildren.input.Type & { readonly until?: number | null }) =>
+      type TurnAsked = Omit<typeof delegationTurnChildren.input.Type, 'threadId'> & { readonly until?: number | null }
+      /** What the turns of one answer share: the thread's transcript back to the oldest of them, and the tool views. */
+      type TurnsRead = { readonly messages: ReadonlyArray<Message>; readonly views: typeof toolViews }
+      const turnRows = (input: TurnAsked & { readonly threadId: string; readonly turn: Option.Option<typeof runsGet.output.Type> } & TurnsRead) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const turn = yield* Effect.option(kernel.invoke(runsGet, { runId: input.runId }))
-          // Read once per answer, and only when a row runs.
-          const views = yield* Effect.cached(toolViews)
+          const { messages, turn, views } = input
           const started = Option.getOrNull(Option.map(turn, found => found.createdAt))
           const settled = Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
           const until = input.until === undefined ? (settled ? Option.getOrNull(Option.map(turn, found => found.updatedAt)) : null) : input.until
@@ -1420,7 +1421,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               if (opened.has(child.id)) waiting.push(child.id)
             }
           }
-          const messages = yield* turnMessages(input.threadId, started ?? 0)
           const cli = cliTurnChildren({
             messages,
             runId: input.runId,
@@ -1435,6 +1435,38 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const named = account === null ? cli : cli.map(child => ({ ...child, account }))
           return [...own, ...nested, ...named].map(child => ({ ...child, turnRunId: input.runId })).toSorted((a, b) => a.startedAt - b.startedAt)
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
+      /**
+       * Several turns of one thread, each with its subagents, from one transcript read back to the oldest turn: read per
+       * turn, a page of 50 walked a long thread 50 times over (2026-12-23). The runs are read before the messages, so a
+       * turn that settles in between reads as still running and never as one whose subagent got no answer.
+       */
+      const childrenOfTurns = (threadId: string, asked: ReadonlyArray<TurnAsked>) =>
+        Effect.gen(function* () {
+          if (asked.length === 0) return []
+          const kernel = yield* Kernel
+          const turns = yield* Effect.forEach(
+            asked,
+            each => Effect.map(Effect.option(kernel.invoke(runsGet, { runId: each.runId })), turn => ({ ...each, turn })),
+            {
+              concurrency: 4,
+            },
+          )
+          // A run the journal no longer holds has no start, so its messages may sit anywhere back.
+          const oldest = Math.min(...turns.map(each => Option.match(each.turn, { onNone: () => 0, onSome: run => run.createdAt })))
+          const messages = yield* turnMessages(threadId, oldest)
+          const views = yield* Effect.cached(toolViews)
+
+          // Newest first: a turn takes the messages back to its own start, never the older turns' ones.
+          const since = (at: number) => messages.slice(0, messages.findLastIndex(message => message.at >= at) + 1)
+
+          return yield* Effect.forEach(
+            turns,
+            each => turnRows({ ...each, threadId, messages: since(Option.match(each.turn, { onNone: () => 0, onSome: run => run.createdAt })), views }),
+            { concurrency: 4 },
+          )
+        })
+      const turnChildren = ({ threadId, ...asked }: typeof delegationTurnChildren.input.Type) =>
+        Effect.map(childrenOfTurns(threadId, [asked]), turns => turns.flat())
 
       /**
        * The account a CLI turn ran as, by display name: its result names it once settled, its input before (a picked
@@ -1566,13 +1598,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 // A CLI's background subagent outlives the turn that started it (owner 2026-12-12: the row listed none while
                 // three ran, started by earlier turns): every recent turn's still-running children count, and the latest
                 // turn's settled ones too while it runs.
-                const perTurn = yield* Effect.forEach(
-                  recent,
-                  (each, index) =>
-                    Effect.map(turnChildren({ threadId, runId: each.runId, until: index === 0 ? null : (recent[index - 1]?.createdAt ?? null) }), children =>
-                      index === 0 && !RunStates.isTerminal(each.state) ? children : children.filter(child => child.state === 'running'),
-                    ),
-                  { concurrency: 2 },
+                const read = yield* childrenOfTurns(
+                  threadId,
+                  recent.map((each, index) => ({ runId: each.runId, until: index === 0 ? null : (recent[index - 1]?.createdAt ?? null) })),
+                )
+                const perTurn = read.map((children, index) =>
+                  index === 0 && !RunStates.isTerminal(turn.state) ? children : children.filter(child => child.state === 'running'),
                 )
 
                 // Children the run tree holds that no delegation row names: a swarm's tasks, any fan-out's children.
@@ -2277,7 +2308,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationPageTurnChildren).impl({
           name: 'threads',
           run: input =>
-            Effect.forEach(input.runIds, runId => turnChildren({ threadId: input.threadId, runId }), { concurrency: 4 }).pipe(
+            childrenOfTurns(
+              input.threadId,
+              input.runIds.map(runId => ({ runId })),
+            ).pipe(
               Effect.map(turns => turns.flat()),
               Effect.withSpan('page turn subagents list', { attributes: { thread: input.threadId, turns: input.runIds.length } }),
             ),
