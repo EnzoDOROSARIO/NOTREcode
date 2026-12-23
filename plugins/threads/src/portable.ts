@@ -20,6 +20,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { replayApprovals } from './replay-approvals.ts'
 import { type ThreadChange, ThreadChanges } from './thread-changes.ts'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
@@ -201,6 +202,8 @@ export interface ThreadsOptions {
   readonly detectProjectImages?: boolean
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
+  /** How long after a server answers it checks the search index for entries it misses. Default 1 minute. */
+  readonly searchCheckAfter?: Duration.Input
   /** How many thread changes `threads.watch` keeps for a client that resumes with `since`; older ones answer `Gone`. */
   readonly watchHistory?: number
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
@@ -337,11 +340,18 @@ export const makePortableThreadsPlugin = (
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
-      yield* Effect.forkScoped(
-        ThreadSearchIndex.backfill({ sql, fullTextSearch }).pipe(
-          Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
-        ),
-      )
+      // Reading the whole index is a server's work, once, a while after it answers. A one-shot command and a process beside
+      // the live server read none of it. `KernelHandle.ready` never resumes during generation 1.
+      const lifetime = yield* HostLifetime
+      const handle = yield* KernelHandle
+      if (lifetime.submitOnly !== true && lifetime.recoverRuns !== false)
+        yield* Effect.forkScoped(
+          Effect.andThen(handle.ready, Effect.sleep(options.searchCheckAfter ?? Duration.minutes(1))).pipe(
+            Effect.andThen(ThreadSearchIndex.backfill({ sql, fullTextSearch })),
+            Effect.andThen(fullTextSearch ? ThreadSearchIndex.repair(sql) : Effect.void),
+            Effect.catchCause(cause => Effect.logWarning('threads: the search index check stopped; the next server start runs it again', cause)),
+          ),
+        )
       const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
@@ -357,7 +367,6 @@ export const makePortableThreadsPlugin = (
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
       const housekeeping = options.housekeeping
       if (housekeeping !== undefined) {
-        const handle = yield* KernelHandle
         yield* Effect.forkScoped(
           Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store }), Kernel, kernel)).pipe(
             Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive fiber stopped; it sweeps again after a restart', cause)),
