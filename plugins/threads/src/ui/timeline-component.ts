@@ -9,7 +9,7 @@ import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effec
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Match, Option, Predicate, Record, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Predicate, Queue, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -216,6 +216,22 @@ const measuredFrame = (node: HTMLElement, work: () => void) =>
   })
 
 /**
+ * Measures and writes heights with the box's scroll anchoring off. Its offset counts from the end (column-reverse), so it
+ * stays right when the reserved block and the rows trade height; the browser, laying out one before the other, would move it.
+ */
+const unanchored = (box: HTMLElement | null, work: () => void) => {
+  if (box === null) return work()
+  box.style.overflowAnchor = 'none'
+  work()
+  // Lays out what `work` wrote before anchoring is back: the browser would otherwise follow that very change.
+  box.getBoundingClientRect()
+  box.style.overflowAnchor = ''
+}
+
+/** How far the estimated range may be off, as a share, before it is written again: a streaming answer must not move the thumb. */
+const estimateSlack = 0.05
+
+/**
  * The space the pages before the drawn rows will take (owner round 95): the thread knows how many messages sit above the
  * window, so their estimated height is reserved up front and each page replaces its share of it. The scroll range then
  * stays the thread's own as pages land, so a thumb dragged fast up the timeline is not pushed back by a track that doubles
@@ -223,56 +239,97 @@ const measuredFrame = (node: HTMLElement, work: () => void) =>
  * block, so a short thread pays nothing.
  *
  * The range is pinned once the block is measured: a page's rows take exactly the height its share of the reservation
- * gives up, so nothing moves under the reader. The estimate is re-read only while the reservation is off screen, where a
- * correction shifts no row (a row keeps its place from the thread's newest end).
+ * gives up, before the browser lays the page out, so nothing moves under the reader. The estimate is re-read only while
+ * the reservation is off screen, where a correction shifts no row (a row keeps its place from the thread's newest end).
  *
  * It also reads the page before when the reader is inside the reserved height: a fast drag to the top lands above the
  * read-ahead mark, in the space the pages have not filled yet.
  */
-export const HistoryReserve = Mount.makeStream(
-  'TimelineHistoryReserve',
-  { args: { scroller: Schema.String, above: Schema.Number, drawn: Schema.Number } },
-  (node: HTMLElement, { scroller }, changes) => {
-    const box = node.ownerDocument.getElementById(scroller)
-    /** The reader is looking at the reservation: the space the pages still have to fill. */
-    const inside = () => {
-      const viewport = box?.getBoundingClientRect()
-      const reserved = node.getBoundingClientRect()
-      return viewport !== undefined && reserved.height > 0 && reserved.bottom > viewport.top && reserved.top < viewport.bottom
-    }
-    // The range the block keeps: a page's rows take exactly the space its share of the reservation gives up.
-    let pinned = 0
-    const resize = (above: number, drawn: number) => {
-      // The rows' own height: the column holds the reservation and every row, so take the reservation back out.
-      const column = node.parentElement
-      const rows = column === null ? 0 : column.getBoundingClientRect().height - node.getBoundingClientRect().height
-      const perMessage = drawn > 0 && rows > 0 ? rows / drawn : 0
-      if (pinned === 0 || !inside()) pinned = rows + above * perMessage
-      // Not rounded: the range stays the pinned one to the subpixel, so a landing moves no row at all.
-      const height = above > 0 ? Math.max(0, pinned - rows) : 0
-      node.style.height = `${height}px`
-      node.style.display = above > 0 && height > 0 ? '' : 'none'
-      node.dataset.above = String(above)
-    }
-    // Each page lands with new counts: resize to the estimate, then say again whether the reader is inside it. Measured a
-    // frame on, so the rows the counts describe are laid out (a mount runs as its node is drawn, before its column is).
-    const resized = changes.pipe(
-      Stream.tap(({ above, drawn }) => measuredFrame(node, () => resize(above, drawn))),
-      Stream.map(() => inside()),
-    )
-    const scrolled =
-      box === null
-        ? Stream.empty
-        : Stream.fromEventListener<Event>(box, 'scroll', { passive: true }).pipe(
-            Stream.map(() => inside()),
-            Stream.changes,
-          )
-    return Stream.merge(resized, scrolled).pipe(
-      Stream.filter(inside => inside),
-      Stream.map(() => TimelineMessage.ShowedEarlier()),
-    )
-  },
-)
+export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args: { scroller: Schema.String } }, (node: HTMLElement, { scroller }) => {
+  const box = node.ownerDocument.getElementById(scroller)
+  /** The reader is looking at the reservation: the space the pages still have to fill. */
+  const inside = () => {
+    const viewport = box?.getBoundingClientRect()
+    const reserved = node.getBoundingClientRect()
+    return viewport !== undefined && reserved.height > 0 && reserved.bottom > viewport.top && reserved.top < viewport.bottom
+  }
+  // The range the block keeps: a page's rows take exactly the space its share of the reservation gives up.
+  let pinned = 0
+  const measure = () => {
+    const above = Number(node.dataset.above)
+    const drawn = Number(node.dataset.drawn)
+    // The rows' own height: the column holds the reservation and every row, so take the reservation back out.
+    const column = node.parentElement
+    const rows = column === null ? 0 : column.getBoundingClientRect().height - node.getBoundingClientRect().height
+    const perMessage = drawn > 0 && rows > 0 ? rows / drawn : 0
+    return { above, filled: rows, whole: rows + above * perMessage }
+  }
+  const resize = () => {
+    const { above, filled, whole } = measure()
+    if (pinned === 0 || !inside()) pinned = whole
+    // Not rounded: the range stays the pinned one to the subpixel, so a landing moves no row at all.
+    const height = above > 0 ? Math.max(0, pinned - filled) : 0
+    node.style.height = `${height}px`
+    node.style.display = above > 0 && height > 0 ? '' : 'none'
+  }
+  // Each page lands with new counts: resize to the estimate, then say again whether the reader is inside it. In the task
+  // that drew the rows: a layout with the rows in and the space not yet given up is a page too tall, and the browser
+  // moves the reader by that page.
+  const resized = Stream.callback<void>(queue =>
+    measuredFrame(node, () => undefined).pipe(
+      Effect.andThen(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            let known = Number(node.dataset.above)
+            const landed = () => {
+              const above = Number(node.dataset.above)
+              // Only a page landing above trades height. A message arriving below the reader is the browser's to follow.
+              if (above < known) unanchored(box, resize)
+              else resize()
+              known = above
+              Queue.offerUnsafe(queue, undefined)
+            }
+            const counted = new MutationObserver(() => queueMicrotask(landed))
+            counted.observe(node, { attributes: true, attributeFilter: ['data-above', 'data-drawn'] })
+            // The rows can take their height after the first measure: an estimate read from them half drawn would keep the
+            // range a fraction of the thread's own until a page lands. In a frame of its own: the observer sees this write.
+            let handle = 0
+            const grown = new ResizeObserver(() => {
+              cancelAnimationFrame(handle)
+              handle = requestAnimationFrame(() => {
+                if (!inside() && Math.abs(measure().whole - pinned) > pinned * estimateSlack) resize()
+              })
+            })
+            if (node.parentElement !== null) grown.observe(node.parentElement)
+            landed()
+            return () => {
+              counted.disconnect()
+              grown.disconnect()
+              cancelAnimationFrame(handle)
+            }
+          }),
+          stop => Effect.sync(stop),
+        ),
+      ),
+      Effect.andThen(Effect.never),
+    ),
+  )
+  // Asked once per page, not once per entry: a page that lands puts the reader below the space with no scroll to say so,
+  // and a jump back into it must read the next one.
+  let asked = ''
+  const wanted = () => {
+    const page = inside() ? `${node.dataset.above ?? ''}:${node.dataset.drawn ?? ''}` : ''
+    const fresh = page !== '' && page !== asked
+    asked = page
+    return fresh
+  }
+  const scrolled = box === null ? Stream.empty : Stream.fromEventListener<Event>(box, 'scroll', { passive: true })
+  return Stream.merge(resized, scrolled).pipe(
+    Stream.filter(wanted),
+    Stream.map(() => TimelineMessage.ShowedEarlier()),
+  )
+})
+
 /** The references' hover cards and clicks (`mention-card.ts`), loaded with the first timeline and bound on its root. */
 export const MentionCards = Mount.makeStream('TimelineMentionCards', { args: {} }, (root: Element) =>
   root instanceof HTMLElement
@@ -3072,7 +3129,11 @@ export const Timeline = TimelineDef.make({
                     .class(styles.historyReserve)
                     .attr('data-part', 'timeline-history-reserve')
                     .attr('aria-hidden', 'true')
-                    .onMount(HistoryReserve({ scroller: id('thread-scroll'), above: facts.above, drawn: facts.drawn }))
+                    .attr('data-above', String(facts.above))
+                    .attr('data-drawn', String(facts.drawn))
+                    // No height until it is measured: its placeholder's own would be the range of a far shorter thread.
+                    .style({ display: 'none' })
+                    .onMount(HistoryReserve({ scroller: id('thread-scroll') }))
                     .children(
                       h.div
                         .key('earlier-placeholder')

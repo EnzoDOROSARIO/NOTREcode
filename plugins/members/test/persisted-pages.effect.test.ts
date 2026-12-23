@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Participant } from '@notrecode/kernel/invocation'
-import { Effect, Option, Ref } from 'effect'
+import { Effect, Fiber, Option, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type DeviceRow, type DeviceRows, keepsPage, type PageAccess, pageStore } from '../src/persisted-pages.ts'
 
@@ -107,6 +107,18 @@ describe('a thread page on the device', () => {
       assert.deepStrictEqual(yield* pages.get('row 299'), Option.none())
       yield* pages.clear
       assert.strictEqual(rows.size, 0)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a device that never answers holds a page back for a second, then the page is read from the server', () =>
+    Effect.gen(function* () {
+      const { device } = yield* memoryRows
+      const pages = yield* pageStore({ rows: { ...device, get: () => Effect.never }, access: () => Effect.succeed(mine) })
+      const read = yield* Effect.forkChild(pages.get('a'))
+      yield* TestClock.adjust('999 millis')
+      assert.isUndefined(read.pollUnsafe(), 'a slow device still has its chance')
+      yield* TestClock.adjust('1 millis')
+      assert.deepStrictEqual(yield* Fiber.join(read), Option.none())
     }).pipe(Effect.scoped),
   )
 

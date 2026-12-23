@@ -213,7 +213,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
       s.expect(Locator.attr('id', 'timeline-earlier--t-other')).toHaveAttribute('aria-hidden', 'true')
       s.expect(Locator.text('Show earlier messages')).toBeAbsent()
-      s.expectMount(HistoryReserve({ scroller: 'thread-scroll--t-other', above: 0, drawn: 1 }))
+      s.expectMount(HistoryReserve({ scroller: 'thread-scroll--t-other' }))
       s.expectMount(ReachEdge({ edge: 'start' }))
     }),
   )
@@ -221,7 +221,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
   it.effect('nearing the top reads the page before, with no press', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-reach', { earlier: true })
-      s.expectMount(HistoryReserve({ scroller: 'thread-scroll', above: 0, drawn: 1 }))
+      s.expectMount(HistoryReserve({ scroller: 'thread-scroll' }))
       s.mounted(ReachEdge, undefined).emitted(TimelineEvents.ShowedEarlier())
     }),
   )

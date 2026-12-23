@@ -34,6 +34,8 @@ const firstWriteAfter = Duration.millis(500)
 const writeEvery = Duration.seconds(10)
 // A thread made private stops being kept within a minute, without asking the server on every page.
 const verdictFor = Duration.minutes(1)
+// A browser under load can leave a read of its store unanswered: the page then comes from the server.
+const readFor = Duration.seconds(1)
 const pages = 'messages.list'
 
 const OlderPage = Schema.Struct({ thread: Schema.String, order: Schema.Literal('desc'), cursor: Schema.Number })
@@ -106,7 +108,7 @@ export const pageStore = Effect.fn('page store')(function* (options: {
     get: (key: string) =>
       Effect.gen(function* () {
         const kept = pending.get(key)
-        const found = kept === undefined ? yield* options.rows.get(key) : Option.some(kept)
+        const found = kept === undefined ? Option.flatten(yield* Effect.timeoutOption(options.rows.get(key), readFor)) : Option.some(kept)
         const now = yield* Clock.currentTimeMillis
 
         return Option.flatMap(found, row => (now - row.at < Duration.toMillis(caps.age) ? Option.some(row.value) : Option.none()))

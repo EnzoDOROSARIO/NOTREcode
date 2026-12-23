@@ -118,6 +118,33 @@ const scrollToTop = (page: Page) =>
 const topOf = (page: Page, id: string) =>
   Effect.promise(() => page.evaluate(target => document.getElementById(target)?.getBoundingClientRect().top ?? Number.NaN, id))
 
+/** Counts every person's message drawn from now on: several pages can come and go between two reads of the test. */
+const recordDrawn = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const messages = document.getElementById('messages')
+      const drawn = new Set<string>()
+      const record = () => {
+        for (const row of document.querySelectorAll('#messages [data-turn="user"]')) drawn.add(row.id)
+        document.documentElement.dataset.drawnTurns = String(drawn.size)
+      }
+      record()
+      if (messages !== null) new MutationObserver(record).observe(messages, { childList: true, subtree: true })
+    }),
+  )
+
+const recordedDrawn = (page: Page) => Effect.promise(() => page.evaluate(() => Number(document.documentElement.dataset.drawnTurns)))
+
+/** Waits until a person's message older than `id` is the first one drawn, or no older page is left. */
+const olderThan = (page: Page, id: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      oldest => document.getElementById('timeline-earlier') === null || (document.querySelector('#messages [data-turn="user"]')?.id ?? oldest) !== oldest,
+      id,
+      { timeout: 15_000 },
+    ),
+  )
+
 /** Waits until more of the person's messages are drawn than `before`. */
 const morePast = (page: Page, before: number) =>
   Effect.promise(() => page.waitForFunction(count => document.querySelectorAll('#messages [data-turn="user"]').length > count, before, { timeout: 15_000 }))
@@ -201,13 +228,14 @@ describe('web: a long thread', () => {
             assert.isBelow(Math.abs(moved), 1, `the message under the eye moved by ${moved}px`)
             yield* shoot('earlier-loaded')
 
-            // Up to the thread's first message, page by page; the mark leaves once nothing is left to read.
-            for (let round = 0; round < 20 && (yield* userRows(page)) < turns; round += 1) {
-              const count = yield* userRows(page)
-              yield* scrollToTop(page)
-              yield* morePast(page, count)
+            // Up to the thread's first message, page by page; the mark leaves once nothing is left to read. A reader resting at
+            // the top gets page after page, so the wait is for an older row or the end, and every row drawn on the way counts.
+            yield* recordDrawn(page)
+            for (let round = 0; round < 20 && (yield* Effect.promise(() => page.locator('#timeline-earlier').count())) > 0; round += 1) {
+              const oldest = yield* scrollToTop(page)
+              yield* olderThan(page, oldest.id)
             }
-            assert.strictEqual(yield* userRows(page), turns, 'every message of the thread is drawn')
+            assert.strictEqual(yield* recordedDrawn(page), turns, 'every message of the thread was drawn')
             yield* Effect.promise(() => page.locator('#timeline-earlier').waitFor({ state: 'detached', timeout: 5_000 }))
 
             yield* Effect.promise(() => page.close())

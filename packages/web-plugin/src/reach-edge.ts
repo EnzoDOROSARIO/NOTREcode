@@ -17,7 +17,14 @@ const scrollBox = (node: Element): Element | null => {
   return null
 }
 
-const attached = (node: Element) => (node.isConnected ? Effect.void : Effect.callback<void>(resume => void requestAnimationFrame(() => resume(Effect.void))))
+/**
+ * The frame after the node was drawn. A mount runs in the middle of a draw, maybe before its node joins the page, and
+ * finding the scroll box lays the page out: rows half replaced, a scroller would move or clamp its offset to them.
+ */
+const drawn = Effect.callback<void>(resume => {
+  const handle = requestAnimationFrame(() => resume(Effect.void))
+  return Effect.sync(() => cancelAnimationFrame(handle))
+})
 
 /**
  * Says when a list's loaded edge comes within `prefetchScreens` of its scroll box: an observer on a sentinel drawn at that
@@ -27,22 +34,24 @@ const attached = (node: Element) => (node.isConnected ? Effect.void : Effect.cal
  */
 export const ReachEdge = Mount.makeStream('ReachEdge', { args: { edge: Schema.Literals(['start', 'end']) } }, (node: Element, { edge }) =>
   Stream.callback<void>(queue =>
-    Effect.acquireRelease(
-      // A mount runs as its node is drawn, maybe before it joins the page: its scroll box has no computed style until then.
-      attached(node).pipe(
-        Effect.map(() => {
-          const ahead = `${prefetchScreens * 100}%`
-          const observer = new IntersectionObserver(
-            entries => {
-              if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
-            },
-            { root: scrollBox(node), rootMargin: edge === 'end' ? `0px 0px ${ahead} 0px` : `${ahead} 0px 0px 0px` },
-          )
-          observer.observe(node)
-          return observer
-        }),
+    drawn.pipe(
+      Effect.andThen(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const ahead = `${prefetchScreens * 100}%`
+            const observer = new IntersectionObserver(
+              entries => {
+                if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
+              },
+              { root: scrollBox(node), rootMargin: edge === 'end' ? `0px 0px ${ahead} 0px` : `${ahead} 0px 0px 0px` },
+            )
+            observer.observe(node)
+            return observer
+          }),
+          observer => Effect.sync(() => observer.disconnect()),
+        ),
       ),
-      observer => Effect.sync(() => observer.disconnect()),
-    ).pipe(Effect.andThen(Effect.never)),
+      Effect.andThen(Effect.never),
+    ),
   ),
 )

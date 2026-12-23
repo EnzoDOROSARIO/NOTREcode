@@ -36,6 +36,8 @@ const rangeTolerance = 0.08
 const lengthTolerance = 2
 /** How far the range the thread opens with may sit from its true range, as a share: the reservation is an estimate. */
 const openingTolerance = 0.06
+/** Where a reader left mid-thread has their message, in px from the pane's top. */
+const middleOffset = 120
 
 const human = { id: 'local', kind: 'human', installation: null } as const
 const agent = { id: 'agent', kind: 'agent', installation: null } as const
@@ -77,6 +79,12 @@ const exported = (now: number) => {
 
 const Imported = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 
+/**
+ * How long a page may take to land. The drag starts as the first rows are drawn, while the page still loads the rest of
+ * itself: on a loaded host the request was seen leaving 9 s after the scroll and answered within 40 ms.
+ */
+const landingWait = 40_000
+
 /** One reading of the scroll box: what the browser needs to draw the thumb, and the rows drawn so far. */
 interface Reading {
   readonly scrollHeight: number
@@ -93,40 +101,223 @@ interface Reading {
  */
 const dragThumbUp = (page: Page) =>
   Effect.promise(() =>
-    page.evaluate(async hold => {
-      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
-      const messages = document.getElementById('messages')
-      if (scroller === null || messages === null) return null
-      const read = () => ({
-        scrollHeight: scroller.scrollHeight,
-        clientHeight: scroller.clientHeight,
-        scrollTop: scroller.scrollTop,
-        users: messages.querySelectorAll('[data-turn="user"]').length,
-        reservation: Math.round(document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect().height ?? 0),
-      })
-      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-      const settled = async () => {
-        let last = -1
-        for (let attempt = 0; attempt < 60; attempt += 1) {
-          await frame()
-          if (scroller.scrollHeight === last) return
-          last = scroller.scrollHeight
+    page.evaluate(
+      async ({ hold, wait }) => {
+        const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+        const messages = document.getElementById('messages')
+        if (scroller === null || messages === null) return null
+        const read = () => ({
+          scrollHeight: scroller.scrollHeight,
+          clientHeight: scroller.clientHeight,
+          scrollTop: scroller.scrollTop,
+          users: messages.querySelectorAll('[data-turn="user"]').length,
+          reservation: Math.round(document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect().height ?? 0),
+        })
+        const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        const settled = async () => {
+          let last = -1
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            await frame()
+            if (scroller.scrollHeight === last) return
+            last = scroller.scrollHeight
+          }
         }
-      }
-      const held = read()
-      const landings: Array<{ before: typeof held; after: typeof held; held: number }> = []
-      let previous = held
-      for (let step = 0; step < 30; step += 1) {
-        scroller.scrollTop = -(hold * (scroller.scrollHeight - scroller.clientHeight))
-        await settled()
-        const now = read()
-        if (now.users !== previous.users) landings.push({ before: previous, after: now, held: -previous.scrollTop })
-        previous = now
-        if (document.getElementById('timeline-earlier') === null) break
-      }
-      return { opened: held, landings, final: previous }
-    }, hold),
+        const oldest = () => messages.querySelector('[data-turn="user"]')?.id
+        /** Waits for the page the reader is owed: the oldest loaded row is less than the read-ahead's two screens above them. */
+        const landed = async (before: string | undefined) => {
+          const from = performance.now()
+          while (performance.now() - from < wait) {
+            const earlier = document.getElementById('timeline-earlier')
+            if (earlier === null || earlier.getBoundingClientRect().top < scroller.getBoundingClientRect().top - 2 * scroller.clientHeight) return
+            await frame()
+            if (oldest() !== before) return
+          }
+          throw new Error('the page above the reader never landed')
+        }
+        const held = read()
+        const landings: Array<{ before: typeof held; after: typeof held; held: number }> = []
+        let previous = held
+        for (let step = 0; step < 30; step += 1) {
+          const before = oldest()
+          scroller.scrollTop = -(hold * (scroller.scrollHeight - scroller.clientHeight))
+          await landed(before)
+          await settled()
+          const now = read()
+          if (now.users !== previous.users) landings.push({ before: previous, after: now, held: -previous.scrollTop })
+          previous = now
+          if (document.getElementById('timeline-earlier') === null) break
+        }
+        return { opened: held, landings, final: previous }
+      },
+      { hold, wait: landingWait },
+    ),
   )
+
+/**
+ * Enters the space of the pages not loaded, waits for the page that lands there, then jumps to the very top in one step.
+ * The landing put the reader below that space without a scroll. Answers whether the next page came.
+ */
+const jumpBackIn = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(async wait => {
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const reserve = document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')
+      if (scroller === null || reserve === null) return 'nothing to read'
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      const oldest = () => document.querySelector('#messages [data-turn="user"]')?.id
+      const older = async (than: string | undefined) => {
+        for (const from = performance.now(); performance.now() - from < wait;) {
+          await frame()
+          if (oldest() !== than) return true
+        }
+        return false
+      }
+      const first = oldest()
+      // Half a screen of the empty space in view.
+      scroller.scrollTop += reserve.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - scroller.clientHeight / 2
+      if (!(await older(first))) return 'no page in the empty space'
+      // The landing is drawn and measured: the reader is below the space again.
+      await frame()
+      await frame()
+      if (reserve.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top) return 'still in the empty space'
+      const second = oldest()
+      scroller.scrollTop = -(scroller.scrollHeight - scroller.clientHeight)
+      return (await older(second)) ? 'read' : 'no page after the jump'
+    }, landingWait),
+  )
+
+/**
+ * Makes every drawn row taller after the space above was measured, as rows whose text or styles come late do, and waits
+ * for that space to follow. Answers how many times taller the rows and the space became.
+ */
+const rowsGrewLate = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(async () => {
+      const reserve = document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')
+      const column = reserve?.parentElement
+      if (!reserve || !column) return { rows: 0, space: 0 }
+      const read = () => {
+        const space = reserve.getBoundingClientRect().height
+        return { rows: column.getBoundingClientRect().height - space, space }
+      }
+      const before = read()
+      const style = document.createElement('style')
+      style.textContent = '#messages [data-turn] { padding-bottom: 150px }'
+      document.head.append(style)
+      const grown = () => {
+        const now = read()
+        return { rows: now.rows / before.rows, space: now.space / before.space }
+      }
+      let last = grown()
+      for (let frame = 0; frame < 60 && Math.abs(last.rows - last.space) > last.rows * 0.06; frame += 1) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        last = grown()
+      }
+      style.remove()
+      return last
+    }),
+  )
+
+/** Waits until the space of the pages not loaded is measured, a frame after the first rows are drawn. */
+const reserved = (page: Page) =>
+  Effect.promise(() =>
+    page.waitForFunction(() => (document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect().height ?? 0) > 0, undefined, {
+      timeout: 5_000,
+    }),
+  )
+
+/**
+ * Watches that space get its first height, from before the page draws it: the height it joins the page with, and how far
+ * the rows on screen moved between the last frame without a height and the second frame with one.
+ */
+const watchFirstSpace = (page: Page) =>
+  Effect.promise(() =>
+    page.addInitScript(() => {
+      const space = () => document.querySelector('[data-part="timeline-history-reserve"]')
+      const joined = new MutationObserver(() => {
+        const reserve = space()
+        if (reserve === null) return
+        joined.disconnect()
+        document.documentElement.dataset.firstSpace = String(reserve.getBoundingClientRect().height)
+      })
+      joined.observe(document, { childList: true, subtree: true })
+      const rows = () => {
+        const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+        const tops = new Map<string, number>()
+        if (pane === undefined) return tops
+        for (const row of document.querySelectorAll('#messages [data-message-id]')) {
+          const box = row.getBoundingClientRect()
+          if (box.bottom > pane.top && box.top < pane.bottom) tops.set(row.getAttribute('data-message-id') ?? '', box.top)
+        }
+        return tops
+      }
+      let before = new Map<string, number>()
+      let measured = 0
+      const frame = () => {
+        const reserve = space()
+        if (reserve !== null && reserve.getBoundingClientRect().height > 0) measured += 1
+        else before = rows()
+        if (measured < 2) return void requestAnimationFrame(frame)
+        const after = rows()
+        const moves = [...before].map(([id, top]) => Math.abs((after.get(id) ?? Number.POSITIVE_INFINITY) - top))
+        document.documentElement.dataset.firstMove = moves.length === 0 ? 'no row on screen' : String(Math.round(Math.max(...moves)))
+      }
+      requestAnimationFrame(frame)
+    }),
+  )
+
+/** What `watchFirstSpace` saw on this load of the page, once it saw it all. */
+const firstSpace = (page: Page) =>
+  Effect.promise(async () => {
+    await page.waitForFunction(() => document.documentElement.dataset.firstMove !== undefined, undefined, { timeout: 5_000 })
+    return page.evaluate(() => ({ height: document.documentElement.dataset.firstSpace, moved: document.documentElement.dataset.firstMove }))
+  })
+
+/** Leaves the reader at a message in the middle of the newest page, as a reload keeps their place; answers its id. */
+const leaveInTheMiddle = (page: Page, thread: string) =>
+  Effect.promise(() =>
+    page.evaluate(
+      ({ threadId, offset }) => {
+        const messageId = [...document.querySelectorAll('#messages [data-message-id]')].at(-30)?.getAttribute('data-message-id') ?? null
+        const place = { top: -1_000, messageId, offset }
+        sessionStorage.setItem('notrecode.thread-reload-scroll', JSON.stringify({ threadId, place, savedAt: performance.timeOrigin + performance.now() }))
+        return messageId ?? ''
+      },
+      { threadId: thread, offset: middleOffset },
+    ),
+  )
+
+/** Where a message's top sits in the pane, in px from the pane's top. */
+const offsetOf = (page: Page, messageId: string) =>
+  Effect.promise(() =>
+    page.evaluate(id => {
+      const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect().top ?? Number.NaN
+      return (document.querySelector(`#messages [data-message-id="${id}"]`)?.getBoundingClientRect().top ?? Number.NaN) - pane
+    }, messageId),
+  )
+
+/** Holds back the thread's messages until `release`, as a slow page does: the shell is drawn first, its rows later. */
+const holdsMessages = (page: Page) =>
+  Effect.promise(async () => {
+    const held: Array<() => void> = []
+    let holding = true
+    await page.routeWebSocket(
+      () => true,
+      ws => {
+        const server = ws.connectToServer()
+        if (ws.protocols().includes('vite-hmr')) return
+        ws.onMessage(message => server.send(message))
+        server.onMessage(message => {
+          if (holding && String(message).includes('"_tag":"Snapshot"')) held.push(() => ws.send(message))
+          else ws.send(message)
+        })
+      },
+    )
+    return () => {
+      holding = false
+      for (const send of held.splice(0)) send()
+    }
+  })
 
 /** Where the scrollbar draws the thumb, in px from the track's top (0 = the thread's first message). */
 const thumbTop = (reading: Reading, distance: number) => {
@@ -150,9 +341,13 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
           )
           for (const viewport of viewports) {
             const page = yield* open(viewport)
+            yield* watchFirstSpace(page)
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
             yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
 
+            yield* reserved(page)
+            // No height of its own before it is measured, and the first one moves nothing at the newest message.
+            assert.deepStrictEqual(yield* firstSpace(page), { height: '0', moved: '0' }, 'the space above appears without moving the newest message')
             const report = yield* dragThumbUp(page)
             assert.notStrictEqual(report, null, 'the timeline drew its scroll box')
             if (report === null) return
@@ -163,7 +358,11 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
             // The whole complaint: a page landing pushes the thumb back under the drag. Measured 248 px on the first page.
             for (const [index, landing] of landings.entries()) {
               const backward = thumbTop(landing.after, landing.held) - thumbTop(landing.before, landing.held)
-              assert.isBelow(backward, backwardTolerance, `page ${String(index + 1)} pushed the thumb back ${backward.toFixed(1)} px`)
+              assert.isBelow(
+                backward,
+                backwardTolerance,
+                `page ${String(index + 1)} pushed the thumb back ${backward.toFixed(1)} px: ${JSON.stringify(landing)}`,
+              )
               const lengthChange = Math.abs(thumbLength(landing.after) - thumbLength(landing.before))
               assert.isBelow(lengthChange, lengthTolerance, `page ${String(index + 1)} changed the thumb's length by ${lengthChange.toFixed(1)} px`)
               const growth = landing.after.scrollHeight - landing.before.scrollHeight
@@ -177,8 +376,42 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
 
             yield* paths.shoot(page, `timeline/scroll-range-${viewport.name}.png`)
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
+
+            // A page that landed takes the reader out of the empty space with no scroll; a jump back into it still reads on.
+            const middle = yield* leaveInTheMiddle(page, imported.id)
+            yield* Effect.promise(() => page.reload())
+            yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
+            yield* reserved(page)
+            // Opened in the middle of the thread: the message under the reader's eye keeps its place too.
+            assert.deepStrictEqual(yield* firstSpace(page), { height: '0', moved: '0' }, 'the space above appears without moving the message being read')
+            assert.closeTo(yield* offsetOf(page, middle), middleOffset, 1, 'the reader is back at their message')
+            // Rows that take their height late: the space above follows them before any page lands.
+            const grown = yield* rowsGrewLate(page)
+            assert.isAbove(grown.rows, 1.5, 'the drawn rows grew')
+            assert.closeTo(grown.space, grown.rows, grown.rows * openingTolerance, 'the space above follows the rows')
+            assert.strictEqual(yield* jumpBackIn(page), 'read')
             yield* Effect.promise(() => page.close())
           }
+
+          // A slow phone was seen drawing the wide layout first after a reload: the pane that read the saved place left
+          // before the rows arrived, and the next one opened at the newest message.
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
+          yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
+          const middle = yield* leaveInTheMiddle(page, imported.id)
+          const release = yield* holdsMessages(page)
+          yield* Effect.promise(async () => {
+            await page.reload()
+            const first = await page.waitForSelector('[id^="thread-scroll"]', { state: 'attached' })
+            await page.waitForFunction(() => sessionStorage.getItem('notrecode.thread-reload-scroll') === null)
+            assert.strictEqual(await page.locator('#messages [data-message-id]').count(), 0, 'no row is drawn yet')
+            await page.setViewportSize({ width: 390, height: 844 })
+            await page.waitForFunction(pane => !pane.isConnected && document.querySelector('[id^="thread-scroll"]') !== null, first)
+            release()
+          })
+          yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
+          yield* reserved(page)
+          assert.closeTo(yield* offsetOf(page, middle), middleOffset, 1, 'the place outlives a pane replaced before its rows arrived')
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, then imports a 400-message thread through the CLI for each
       // viewport, which drags its scrollbar to the top page by page.

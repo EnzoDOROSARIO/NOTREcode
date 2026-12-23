@@ -422,9 +422,11 @@ const FollowTail = Mount.makeStream(
         if (element === null) return Stream.empty
         // A pane the reader scrolled before this mount stays where they put it.
         const now = yield* Clock.currentTimeMillis
-        const saved =
-          ReloadScroll.take({ threadId, now }) ??
-          (!read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null))
+        const reloaded = ReloadScroll.take({ threadId, now })
+        // The entry is gone once read, and a page still loading can swap its layout and draw another pane before the
+        // rows arrive: that pane finds the place here.
+        if (reloaded !== null) rememberReading(threadId, reloaded)
+        const saved = reloaded ?? (!read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null))
         if (saved === null) element.scrollTop = 0
         return yield* landOnSince(element, saved).pipe(
           Effect.map(setup =>
