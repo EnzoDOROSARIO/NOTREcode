@@ -69,6 +69,8 @@ describe('day in the life', () => {
             { match: coordinator, toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Write a haiku about goodbye', title: 'haiku' }] } }] },
             { match: coordinator, text: ['Asked a helper for the haiku.'] },
             { match: 'haiku about goodbye', text: ['Goodbye replaces hello / one word in a quiet file / the diff says the rest'] },
+            // Delegation asks a judge whether the subagent did its task (`delegation.handbackAdvice`, on by default).
+            { match: 'Did this subagent finish', text: ['{"verdict":"pass","reason":"the answer holds the haiku"}'] },
             { match: coordinator, text: ['The helper wrote the haiku.'] },
             { match: coordinator, text: ['Ready for review.'] },
             { match: coordinator, text: ['The pull request was merged; nothing left to do.'] },
@@ -183,7 +185,7 @@ describe('day in the life', () => {
         assert.isBelow(delivered.status, 300, `delivery answered ${delivered.status}`)
         assert.isTrue(yield* waitForAgentText(client, thread, 'The pull request was merged'))
 
-        // 9. The budget alert: seven model calls of twelve crossed the 50 % alert once, into the inbox.
+        // 9. The budget alert: nine model calls of twelve crossed the 50 % alert once, into the inbox.
         const inbox = JSON.stringify(yield* notreJson('inbox', '--all'))
         assert.include(inbox, 'model-calls')
 
@@ -200,7 +202,7 @@ describe('day in the life', () => {
         assert.include(exported, 'secret:ME')
         assert.notInclude(exported, token)
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Bundling (~1.5 s), `notre serve`, ~25 CLI processes, seven scripted model calls, two JJ workspace operations.
+    // Bundling (~1.5 s), `notre serve`, ~25 CLI processes, nine scripted model calls, two JJ workspace operations.
     120_000,
   )
 })
