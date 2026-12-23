@@ -1045,12 +1045,31 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 # web scene "in no declaration of packages/ui-scenes/index.json", a generated index regen rewrites): derived_fix
 # regenerates, then checks features again. A features red with every generator green still refuses.
 derived_owned() { lander derived-owned "$G"; } # the only red steps are the ones derived_fix owns → 0
-derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three
-  local t; t=$(date +%s)
+# The commit is code nobody typechecked when it changes a .ts file (2026-12-23, 3195: regen added one line to
+# plugin-islands.gen.ts, TS2322 in view-tables.ts, and the gate pushed it red because its typecheck had passed on the
+# tree before). The typecheck then runs again on the committed tree, beside the other checks; the result cache serves
+# every unit that reads none of those files. A commit of only json, md or map files reruns nothing.
+derived_typecheck() { # derived_typecheck <commit before the repair> → starts the rerun when the repair changed a .ts file
+  local code; rm -f "$G/typecheck.derived"
+  code=$(git diff --name-only --no-renames "$1" HEAD -- '*.ts' '*.tsx' '*.mts' '*.cts') || code="(git diff failed)"
+  [ -n "$code" ] || return 0
+  cp "$G/typecheck.secs" "$G/typecheck.before.secs" 2>/dev/null; printf '%s\n' "$code" >"$G/typecheck.derived"
+  g typecheck cached typecheck node --run typecheck
+}
+derived_typecheck_end() { # after its wait: a run the host killed gets its one retry; the note says what it cost
+  [ -f "$G/typecheck.derived" ] || return 0
+  [ "$(cat "$G/typecheck.rc" 2>/dev/null)" != 0 ] && host_death typecheck && host_retry typecheck
+  local again; again=$(cat "$G/typecheck.secs" 2>/dev/null || echo 0)
+  DERIVEDNOTE="$DERIVEDNOTE; typecheck ran again in ${again}s, the regenerated $(head -3 "$G/typecheck.derived" | paste -sd, -) is code"
+  echo $((again + $(cat "$G/typecheck.before.secs" 2>/dev/null || echo 0))) >"$G/typecheck.secs"
+}
+derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three and the types
+  local t before; t=$(date +%s); before=$(git rev-parse HEAD)
   ( timeout 900 node --run regen >"$G/derived-regen.log" 2>&1
     timeout 600 node verification/src/scratch/main.ts map --fix >"$G/derived-map.log" 2>&1
     timeout 600 node --run fmt >"$G/derived-fmt.log" 2>&1 ) || true
   DERIVEDNOTE=$(lander derived-commit "$t")
+  derived_typecheck "$before"
   g fmt cached fmt-check node --run fmt:check
   g regen cached regen-check node --run regen -- --check
   g map node verification/src/scratch/main.ts map --check
@@ -1063,6 +1082,7 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
     failing_ids "$G/tests-derived.log" >"$G/tests.failing"
   fi
   wait
+  derived_typecheck_end
 }
 
 # A child the kernel killed is the host's failure, not the line's (2026-12-10): the OOM killer takes tsrs or a vitest
