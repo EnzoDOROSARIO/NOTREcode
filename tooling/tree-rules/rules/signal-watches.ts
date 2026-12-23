@@ -9,6 +9,7 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     annotationsWatch: 'state',
     commentsWatch: 'state',
     delegationSubagentsWatch: 'state',
+    draftsKeptWatch: 'state',
     draftsWatch: 'state',
     dropWatch: 'state',
     fleetWatch: 'state',
