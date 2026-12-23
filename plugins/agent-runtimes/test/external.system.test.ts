@@ -746,14 +746,16 @@ describe.concurrent('external agent runtimes', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('only once')
-            const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', runId: 'run-external-claim' })
-            assert.deepStrictEqual(first, { runId: 'run-external-claim', started: true, state: 'queued' })
+            // The first call answers only once its row is written (d1b8fb3c), so it runs beside the second one while held.
+            const starting = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId, agent: 'claude-code', runId: 'run-external-claim' }))
             // The turn is claimed and its runs.start is held: no row exists for the journal to find.
             assert.strictEqual(yield* Deferred.await(entered), 'run-external-claim')
             // Reading the journal alone would claim a second turn here and spend the prompt on a second CLI.
             const joined = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
             assert.deepStrictEqual(joined, { runId: 'run-external-claim', started: false, state: 'queued' })
             yield* Deferred.succeed(release, undefined)
+            const first = yield* Fiber.join(starting)
+            assert.deepStrictEqual(first, { runId: 'run-external-claim', started: true, state: 'queued' })
             const completed = yield* kernel.stream(runsWatch, { runId: first.runId }).pipe(
               Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
               Stream.runHead,
