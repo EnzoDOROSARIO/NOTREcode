@@ -981,7 +981,13 @@ export const threadsTurns = defineOperation({
   exposure: ['default'],
   description:
     'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, when they sent it, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies, so a rail over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
-  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }) }),
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
+    from: Schema.optionalKey(Seq).annotate({
+      description:
+        'Only the turns whose message has this seq or a later one. Messages are only ever added, so a reader that holds the turns passes the seq of its newest one and reads that turn and what came after; omitted reads every turn.',
+    }),
+  }),
   output: Schema.Struct({ thread: Schema.String, turns: Schema.Array(TurnSummary) }),
   error: ReadError,
 })

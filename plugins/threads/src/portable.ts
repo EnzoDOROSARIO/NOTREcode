@@ -1387,7 +1387,7 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               yield* store.getThread(input.thread)
-              const turns = yield* store.listTurns({ thread: input.thread })
+              const turns = yield* store.listTurns(input)
 
               return { thread: input.thread, turns }
             }),

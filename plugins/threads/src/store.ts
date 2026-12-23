@@ -251,8 +251,7 @@ const TurnRow = Schema.Struct({
   at: Schema.Number,
   label: Schema.NullOr(Schema.String),
   preview: Schema.NullOr(Schema.String),
-  tools: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String)))),
-  failed: Schema.Number,
+  calls: Schema.fromJsonString(Schema.Struct({ tools: Schema.Array(Schema.NullOr(Schema.String)), failed: Schema.Number })),
 })
 
 /** A turn's title: the person's words in one line, clipped where the rail stops reading. */
@@ -279,7 +278,7 @@ const turnState = (tools: ReadonlyArray<string>): TurnState => {
 }
 
 const toTurn = (row: typeof TurnRow.Type): TurnSummary => {
-  const tools = (row.tools ?? []).flatMap(tool => (tool === null ? [] : [tool]))
+  const tools = row.calls.tools.flatMap(tool => (tool === null ? [] : [tool]))
   const label = oneLine(row.label)
   return {
     id: row.id,
@@ -288,7 +287,7 @@ const toTurn = (row: typeof TurnRow.Type): TurnSummary => {
     label: label === '' ? 'User message' : clipped(label, maxLabel),
     preview: clipped(oneLine(row.preview), maxPreview),
     state: turnState(tools),
-    failed: row.failed !== 0,
+    failed: row.calls.failed !== 0,
     question: tools.some(tool => questionTools.has(tool)),
   }
 }
@@ -1059,47 +1058,37 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
      * messages reads a few hundred short rows instead of every page; the tool names a turn's answer called are grouped
      * here and worded in `toTurn`, since the rail already words them (`Edited files`, `Ran commands`, …).
      *
-     * The `LIKE` skips parsing the JSON of the messages that name no tool: a turn's own words still come from `json_each`,
-     * but only on the person's messages, and an answer's preview only on the message that first text sits in.
+     * No message body goes through a temporary table or a sort: SQLite keeps 2 MB of those in memory and writes the rest to
+     * disk while the whole server waits, and a thread's bodies are its size (2026-12-23: 98 MB in one thread, 317 MB written
+     * by each read). Only `asked`'s ids are held; each body is parsed where it is read, and the finished rows
+     * are put in order here. The `LIKE`s skip parsing the JSON of the messages that carry no words or name no tool.
      */
-    listTurns: (input: { readonly thread: string }): Effect.Effect<ReadonlyArray<TurnSummary>, ThreadsStorageFailure> =>
-      sql`WITH ranked AS (
-            SELECT seq, at, id, parts,
-              json_extract(author, '$.kind') = 'human' AS human,
-              SUM(CASE WHEN json_extract(author, '$.kind') = 'human' THEN 1 ELSE 0 END) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) AS turn
-            FROM messages WHERE thread_id = ${input.thread}
-          ), asked AS (
-            SELECT turn, seq, at, id,
-              replace(replace((SELECT group_concat(json_extract(part.value, '$.text'), ' ')
-                FROM json_each(ranked.parts) part WHERE json_extract(part.value, '$._tag') = 'Text'), char(10), ' '), char(9), ' ') AS label
-            FROM ranked WHERE human
-          ), said AS (
-            SELECT ranked.turn AS turn, ranked.seq AS seq, part.key AS place, json_extract(part.value, '$.text') AS text
-            FROM ranked, json_each(ranked.parts) part
-            WHERE ranked.human = 0 AND ranked.parts LIKE '%"Text"%' AND json_extract(part.value, '$._tag') = 'Text'
-          ), answering AS (
-            SELECT turn, text FROM (
-              SELECT turn, text, ROW_NUMBER() OVER (PARTITION BY turn ORDER BY seq, place) AS first
-              FROM said
-            ) WHERE first = 1
-          ), calls AS (
-            SELECT ranked.turn AS turn,
-              json_group_array(DISTINCT CASE WHEN json_extract(part.value, '$._tag') = 'ToolCall' THEN json_extract(part.value, '$.tool') END) AS tools,
-              MAX(CASE WHEN json_extract(part.value, '$._tag') = 'ToolResult' AND json_extract(part.value, '$.isError') THEN 1 ELSE 0 END) AS failed
-            FROM ranked, json_each(ranked.parts) part
-            WHERE ranked.human = 0 AND ranked.parts LIKE '%"Tool%'
-              AND json_extract(part.value, '$._tag') IN ('ToolCall', 'ToolResult')
-            GROUP BY ranked.turn
+    listTurns: (input: { readonly thread: string; readonly from?: number | undefined }): Effect.Effect<ReadonlyArray<TurnSummary>, ThreadsStorageFailure> =>
+      sql`WITH asked AS (
+            SELECT id, seq, at, LEAD(seq, 1, ${Number.MAX_SAFE_INTEGER}) OVER (ORDER BY seq) AS until
+            FROM messages WHERE thread_id = ${input.thread} AND seq >= ${input.from ?? 0} AND json_extract(author, '$.kind') = 'human'
           )
-          SELECT asked.id AS id, asked.seq AS seq, asked.at AS at, asked.label AS label,
-            answering.text AS preview, calls.tools AS tools, COALESCE(calls.failed, 0) AS failed
-          FROM asked
-          LEFT JOIN answering ON answering.turn = asked.turn
-          LEFT JOIN calls ON calls.turn = asked.turn
-          ORDER BY asked.seq`.pipe(
+          SELECT asked.id AS id, asked.seq AS seq, asked.at AS at,
+            (SELECT replace(replace(group_concat(json_extract(part.value, '$.text'), ' '), char(10), ' '), char(9), ' ')
+              FROM messages m, json_each(m.parts) part
+              WHERE m.thread_id = ${input.thread} AND m.seq = asked.seq AND json_extract(part.value, '$._tag') = 'Text') AS label,
+            (SELECT json_extract(part.value, '$.text') FROM messages m, json_each(m.parts) part
+              WHERE m.thread_id = ${input.thread} AND json_extract(part.value, '$._tag') = 'Text' AND m.seq = (
+                SELECT said.seq FROM messages said
+                WHERE said.thread_id = ${input.thread} AND said.seq > asked.seq AND said.seq < asked.until AND said.parts LIKE '%"Text"%'
+                  AND EXISTS (SELECT 1 FROM json_each(said.parts) words WHERE json_extract(words.value, '$._tag') = 'Text')
+                ORDER BY said.seq LIMIT 1)
+              ORDER BY part.key LIMIT 1) AS preview,
+            (SELECT json_object(
+                'tools', json_group_array(DISTINCT CASE WHEN json_extract(part.value, '$._tag') = 'ToolCall' THEN json_extract(part.value, '$.tool') END),
+                'failed', COALESCE(MAX(json_extract(part.value, '$._tag') = 'ToolResult' AND json_extract(part.value, '$.isError')), 0))
+              FROM messages m, json_each(m.parts) part
+              WHERE m.thread_id = ${input.thread} AND m.seq > asked.seq AND m.seq < asked.until AND m.parts LIKE '%"Tool%'
+                AND json_extract(part.value, '$._tag') IN ('ToolCall', 'ToolResult')) AS calls
+          FROM asked`.pipe(
         Effect.flatMap(decodeTurns),
         Effect.mapError(storageFailure),
-        Effect.map(rows => rows.map(toTurn)),
+        Effect.map(rows => rows.map(toTurn).sort((a, b) => a.seq - b.seq)),
       ),
   }
 }

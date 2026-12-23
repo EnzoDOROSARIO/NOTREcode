@@ -593,6 +593,8 @@ export const ThreadViewModel = Schema.Struct({
   turns: Schema.Array(TurnSummary),
   /** The thread and newest seq the turns were read for: a newer message reads them again, without a reload. */
   turnsFor: Schema.String,
+  /** The turns read on its way (`LoadTurns`' `asked`), `''` when none: one at a time, and only its answer is taken. */
+  turnsReading: Schema.String,
   /**
    * The seq the messages after the loaded window are read from (`messages.list` `asc`), once a press on the rail's oldest
    * turns showed a page that is not the newest (`Back to the newest message` reads the newest page again); null while the
@@ -714,7 +716,14 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     next: Schema.NullOr(Schema.Number),
   },
   /** The whole thread's turns (`threads.turns`), one light row each: what the rail draws. */
-  ReceivedTurns: { threadId: Schema.String, asked: Schema.String, turns: Schema.Array(TurnSummary) },
+  ReceivedTurns: {
+    threadId: Schema.String,
+    asked: Schema.String,
+    /** The seq the read started from: the held turns before it stay. */
+    from: Schema.Number,
+    /** Null when the read failed: the turns held stay. */
+    turns: Schema.NullOr(Schema.Array(TurnSummary)),
+  },
   /**
    * The page of messages ending at `seq`: a turn pressed on the rail that the page did not hold. It replaces the loaded
    * window, so the reader lands on that turn instead of drawing every row between it and the newest message.
@@ -1073,16 +1082,19 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
  * without a message body. A rail built from this covers the thread's first turn while the page holds only its newest page,
  * which a rail built from the loaded messages could not (`turn-rail-component.ts`).
  */
-class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', { args: { threadId: Schema.String, asked: Schema.String }, success: ThreadViewMessage }) {
+class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', {
+  args: { threadId: Schema.String, asked: Schema.String, from: Schema.Number },
+  success: ThreadViewMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, asked: key }) =>
-        client.invoke(threadsTurns, { thread: threadId }).pipe(
-          Effect.map(answer => ThreadViewMessage.ReceivedTurns({ threadId, asked: key, turns: [...answer.turns] })),
+      return ({ threadId, asked: key, from }) =>
+        client.invoke(threadsTurns, { thread: threadId, from }).pipe(
+          Effect.map(answer => ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: [...answer.turns] })),
           // A rail that cannot read its turns draws no marks; the thread itself reads and answers as before.
-          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, turns: [] }))),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: null }))),
         )
     }),
   )
@@ -2628,16 +2640,23 @@ const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage
 
 /**
  * Reads the thread's turns again when the thread or its newest message moved since the last read: a turn that arrives
- * while the page is open appears on the rail without a reload (`threads.turns` is one light read, so a delta asks for it).
- * `turnsFor` is set with the ask, so two messages arriving together read once.
+ * while the page is open appears on the rail without a reload. Only the newest turn can still change, so the read starts
+ * there (`from`); every message of a running agent asks, and the whole list is the size of the thread to read. One read at
+ * a time: the messages that arrive meanwhile are read together once it answers.
  */
 const withTurns = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
   if (model.threadId === '' || model.replay) return step
   const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
   const key = `${model.threadId}:${String(newest)}`
-  if (key === model.turnsFor) return step
-  return { ...step, model: { ...model, turnsFor: key }, commands: [...step.commands, LoadTurns.make({ threadId: model.threadId, asked: key })] }
+  if (key === model.turnsFor || model.turnsReading !== '') return step
+  const from = model.turns.at(-1)?.seq ?? 0
+  const asked = `${key}:${String(from)}`
+  return {
+    ...step,
+    model: { ...model, turnsFor: key, turnsReading: asked },
+    commands: [...step.commands, LoadTurns.make({ threadId: model.threadId, asked, from })],
+  }
 }
 
 const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
@@ -3343,7 +3362,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return model.replay || ids.length === 0 ? only(model) : { model, commands: [ResolveNames.make({ ids })] }
     },
     // The whole thread's turns, for the rail: one light row each, however few of them the page holds.
-    ReceivedTurns: (message): ThreadViewStep => (message.threadId !== model.threadId ? only(model) : only({ ...model, turns: message.turns })),
+    ReceivedTurns: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.asked !== model.turnsReading) return only(model)
+      const { from, turns } = message
+      const held = turns === null ? model.turns : [...model.turns.filter(turn => turn.seq < from), ...turns]
+      return withTurns(only({ ...model, turnsReading: '', turns: held }))
+    },
     /**
      * A turn pressed on the rail: the row scrolled to and washed when the page holds it, else the messages around it read
      * first (`LoadTurnPage`), one read however far back the turn sits.
@@ -4063,6 +4087,7 @@ const emptyModel: ThreadViewModel = {
   earlier: null,
   turns: [],
   turnsFor: '',
+  turnsReading: '',
   later: null,
   since: 0,
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },

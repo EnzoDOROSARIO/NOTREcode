@@ -1,6 +1,6 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, MessagesEvent } from '@notrecode/threads/contracts'
+import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { timelinePage } from '@notrecode/threads/timeline'
@@ -437,6 +437,55 @@ describe('thread view messages', () => {
 
 const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
 
+describe('thread view turns', () => {
+  const turn = (seq: number, preview = ''): TurnSummary => ({
+    id: `m${seq}`,
+    seq,
+    at: seq,
+    label: `#${seq}`,
+    preview,
+    state: 'answered',
+    failed: false,
+    question: false,
+  })
+  const arrives = (model: ThreadViewModel, seq: number) => ThreadViewPart.update(model, received({ _tag: 'Delta', message: message(seq), cursor: seq }))
+  const asks = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'LoadTurns').map(argsOf)
+  const answers = (model: ThreadViewModel, from: number, turns: ReadonlyArray<TurnSummary> | null) =>
+    ThreadViewPart.update(model, { _tag: 'ReceivedTurns', threadId: 't1', asked: model.turnsReading, from, turns: turns === null ? null : [...turns] })
+
+  // 2026-12-23: each message of a running agent read the whole list again, several reads at once, and stopped the server.
+  it('reads the whole list once, then only from its newest turn, one read at a time', () => {
+    const first = arrives(threadViewInitial('t1', 'Fix login'), 1)
+    assert.deepStrictEqual(asks(first), [{ threadId: 't1', asked: 't1:1:0', from: 0 }])
+    const second = arrives(first.model, 2)
+    const third = arrives(second.model, 3)
+    assert.deepStrictEqual([asks(second), asks(third)], [[], []], 'a read is on its way')
+
+    const answered = answers(third.model, 0, [turn(1)])
+    assert.deepStrictEqual(asks(answered), [{ threadId: 't1', asked: 't1:3:1', from: 1 }], 'the two that arrived meanwhile are read together')
+    const settled = answers(answered.model, 1, [turn(1, 'its answer'), turn(3)])
+    assert.deepStrictEqual(asks(settled), [])
+    assert.deepStrictEqual(settled.model.turns, [turn(1, 'its answer'), turn(3)])
+
+    const fourth = arrives(settled.model, 4)
+    assert.deepStrictEqual(asks(fourth), [{ threadId: 't1', asked: 't1:4:3', from: 3 }])
+    const kept = answers(fourth.model, 3, [turn(3, 'answered too')])
+    assert.deepStrictEqual(kept.model.turns, [turn(1, 'its answer'), turn(3, 'answered too')], 'the turns before the read stay')
+  })
+
+  it('keeps its turns when a read fails, and takes no answer it did not ask for', () => {
+    const read = answers(arrives(threadViewInitial('t1', 'Fix login'), 1).model, 0, [turn(1)])
+    const failed = answers(arrives(read.model, 2).model, 1, null)
+    assert.deepStrictEqual(failed.model.turns, [turn(1)])
+    assert.deepStrictEqual(asks(arrives(failed.model, 3)), [{ threadId: 't1', asked: 't1:3:1', from: 1 }], 'the next message asks again')
+
+    // The thread opened again while the last mount's partial read was on its way: those rows are not the whole list.
+    const reopened = arrives(threadViewInitial('t1', 'Fix login'), 3)
+    const stale = send(reopened.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: 't1:3:1', from: 1, turns: [turn(3)] })
+    assert.deepStrictEqual([stale.model.turns, stale.model.turnsReading], [[], 't1:3:0'])
+  })
+})
+
 describe('thread view author names', () => {
   it('asks `participants.resolve` once per nameless author and labels the message with the name it answered', () => {
     const model = threadViewInitial('t1', 'Fix login')
@@ -448,8 +497,9 @@ describe('thread view author names', () => {
       _tag: 'ReceivedNames',
       profiles: [{ participant: 'guest:inv_abc:1', name: 'Bea', kind: 'human', initials: 'B', color: 'cobalt' }],
     })
+    const railed = send(named.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: named.model.turnsReading, from: 0, turns: [] })
     // A second snapshot from the same author asks for nothing: the name is known.
-    const again = ThreadViewPart.update(named.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }))
+    const again = ThreadViewPart.update(railed.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }))
     assert.deepStrictEqual(
       again.commands.map(command => command.name),
       // The rail's own read rides along: a new message may open a turn (`threads.turns`).

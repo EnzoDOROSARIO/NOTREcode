@@ -1,8 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect } from 'effect'
-import { messagesSend, threadsTurns } from '../src/contracts.ts'
+import { Effect, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type MessagePart, messagesSend, threadsTurns } from '../src/contracts.ts'
 import { agentRedactionPlugin, threadsPlugin } from '../src/index.ts'
 import { agent, alice, createThread, database, send, text } from './harness.ts'
 
@@ -99,6 +100,74 @@ describe('threads.turns', () => {
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text('only the agent spoke')] }).pipe(withInvocation(agent))
       const answer = yield* turns(kernel, thread.id)
       assert.deepStrictEqual(answer.turns, [], 'a thread whose turns a person never opened has no marks')
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-23: every message of a running agent makes an open page ask, and one read of the 62k-message orchestrator
+  // thread copied its 98 MB of bodies into a temporary table and a sort: 317 MB written, the server silent meanwhile.
+  it.live('never carries a message body through a temporary table or a sort of the whole thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes('json_group_array')) statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      yield* turns(kernel, thread.id).pipe(Effect.provideService(Tracer.Tracer, recording))
+      const [statement] = statements
+      assert.isString(statement)
+      const sql = yield* SqlClient.SqlClient
+      const plan = yield* sql.unsafe<{ readonly id: number; readonly parent: number; readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement}`,
+        Array.from({ length: (statement ?? '').split('?').length - 1 }, () => 1),
+      )
+      // A subquery run for one turn may sort that turn's few values; anything held for the thread as a whole may not.
+      const perTurn = (id: number): boolean => {
+        const step = plan.find(row => row.id === id)
+        return step !== undefined && (step.detail.startsWith('CORRELATED') || perTurn(step.parent))
+      }
+      const whole = plan.filter(step => /^(?:MATERIALIZE|USE TEMP B-TREE)/u.test(step.detail) && !perTurn(step.parent))
+      assert.deepStrictEqual(
+        whole.map(step => step.detail),
+        [],
+        plan.map(step => step.detail).join('\n'),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('reads from one turn on, that turn with what came after it, and the same rows as the whole read', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const answers = (...parts: ReadonlyArray<MessagePart>) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agent))
+      yield* send(kernel, thread.id, 'One')
+      yield* answers(text('Answer one'))
+      yield* send(kernel, thread.id, 'Two')
+      // Names `"Text"` in a tool's input and carries no words: the preview is the message after it.
+      yield* answers({ _tag: 'ToolCall', callId: 'c1', tool: 'fs.write', input: { kind: 'Text' } })
+      yield* answers(text('Answer two,'), text('its second part'))
+      yield* answers(text('A later answer'))
+      yield* send(kernel, thread.id, 'Three')
+
+      const whole = yield* turns(kernel, thread.id)
+      assert.deepStrictEqual(
+        whole.turns.map(turn => [turn.seq, turn.label, turn.preview, turn.state]),
+        [
+          [1, 'One', 'Answer one', 'answered'],
+          [3, 'Two', 'Answer two,', 'edited'],
+          [7, 'Three', '', 'answered'],
+        ],
+      )
+      const later = yield* kernel.invoke(threadsTurns, { thread: thread.id, from: 3 }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(later.turns, whole.turns.slice(1))
     }).pipe(Effect.provide(database)),
   )
 })
