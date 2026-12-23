@@ -1,28 +1,30 @@
+diff --git a/dist/source-scanner.js b/dist/source-scanner.js
+index 141a1606282..28773c5a304 100644
+--- a/dist/source-scanner.js
++++ b/dist/source-scanner.js
+@@ -1,5 +1,6 @@
+ import { toOxcNode } from "./oxc-node.js";
+ import { NodeKind } from "./ast-node-kind.js";
++import { markParsedProgram } from "./tw/program-index.js";
+ import { walk } from "./tw/literal.js";
+ import { SourceBindingKind, SourceBindings, SourceCallSiteKind, SourceHostUseKind } from "./source-bindings.js";
+ import { SOURCE_PROJECT_BINDINGS_SCHEMA, createSourceProjectBindingIndex } from "./source-project.js";
+@@ -177,6 +178,7 @@ function parseSourceProgram(document) {
+ 		sourceType,
+ 		lang: language === "javascript" || language === "jsx" ? "jsx" : language === "tsx" ? "tsx" : "ts"
+ 	});
++	markParsedProgram(toOxcNode(result.program));
+ 	if (sourceParseCache.size >= SOURCE_PARSE_CACHE_CAP) {
+ 		const oldest = sourceParseCache.keys().next().value;
+ 		if (oldest !== void 0) sourceParseCache.delete(oldest);
 diff --git a/dist/tw/literal.js b/dist/tw/literal.js
-index 0bf46b8f8f9..f24f9c312d9 100644
+index 0bf46b8f8f9..dbfe476b024 100644
 --- a/dist/tw/literal.js
 +++ b/dist/tw/literal.js
-@@ -1,7 +1,30 @@
+@@ -1,7 +1,13 @@
  import { ImportKindTag, NodeKind, PropertyKindTag, VariableDeclarationKindTag } from "../ast-node-kind.js";
++import { programIndex, walkTreeWithParent } from "./program-index.js";
  //#region src/tw/literal.ts
-+/**
-+* The typed nodes of a parsed program in depth-first order, with their parent and depth. One file's passes walk the same
-+* parsed program dozens of times, so the first walk of a program records the order and the later ones replay it.
-+*/
-+const programIndexes = /* @__PURE__ */ new WeakMap();
-+const programIndex = (node) => {
-+	if (node === null || typeof node !== "object" || node.type !== "Program") return void 0;
-+	const known = programIndexes.get(node);
-+	if (known !== void 0) return known;
-+	const index = { nodes: [], parents: [], depths: [] };
-+	walkTreeWithParent(node, (current, parent, ancestors) => {
-+		index.nodes.push(current);
-+		index.parents.push(parent);
-+		index.depths.push(ancestors.length);
-+	});
-+	programIndexes.set(node, index);
-+	return index;
-+};
  /** Depth-first walk over an oxc AST node, visiting every typed child once. */
  function walk(node, visit) {
 +	const index = programIndex(node);
@@ -33,21 +35,491 @@ index 0bf46b8f8f9..f24f9c312d9 100644
  	const stack = [node];
  	const visited = /* @__PURE__ */ new WeakSet();
  	while (stack.length > 0) {
-@@ -27,6 +50,17 @@ function walk(node, visit) {
+@@ -27,68 +33,14 @@ function walk(node, visit) {
  }
  /** Iterative depth-first AST walk for consumers that need parent context. */
  function walkWithParent(node, visit) {
+-	const frames = [{
+-		kind: "enter",
+-		node,
+-		parent: void 0,
+-		depth: 0
+-	}];
 +	const index = programIndex(node);
 +	if (index === void 0) return walkTreeWithParent(node, visit);
-+	const ancestors = [];
+ 	const ancestors = [];
+-	const visited = /* @__PURE__ */ new WeakSet();
+-	while (frames.length > 0) {
+-		const frame = frames.pop();
+-		if (frame.kind === "leave") {
+-			ancestors.length = frame.depth;
+-			continue;
+-		}
+-		const current = frame.node;
+-		if (Array.isArray(current)) {
+-			if (visited.has(current)) continue;
+-			visited.add(current);
+-			for (let index = current.length - 1; index >= 0; index--) frames.push({
+-				kind: "enter",
+-				node: current[index],
+-				parent: frame.parent,
+-				depth: frame.depth
+-			});
+-			continue;
+-		}
+-		if (current === null || typeof current !== "object") continue;
+-		if (visited.has(current)) continue;
+-		visited.add(current);
+-		const typed = current;
+-		if (typeof typed.type !== "string") {
+-			const entries = Object.entries(typed);
+-			for (let index = entries.length - 1; index >= 0; index--) {
+-				const entry = entries[index];
+-				if (entry === void 0 || entry[0] === "parent") continue;
+-				frames.push({
+-					kind: "enter",
+-					node: entry[1],
+-					parent: frame.parent,
+-					depth: frame.depth
+-				});
+-			}
+-			continue;
+-		}
+-		ancestors.length = frame.depth;
+-		visit(typed, frame.parent, ancestors);
+-		frames.push({
+-			kind: "leave",
+-			depth: frame.depth
+-		});
+-		ancestors.push(typed);
+-		const entries = Object.entries(typed);
+-		for (let index = entries.length - 1; index >= 0; index--) {
+-			const entry = entries[index];
+-			if (entry === void 0 || entry[0] === "parent" || entry[0] === "type") continue;
+-			frames.push({
+-				kind: "enter",
+-				node: entry[1],
+-				parent: typed,
+-				depth: frame.depth + 1
+-			});
+-		}
 +	for (let position = 0; position < index.nodes.length; position++) {
 +		const current = index.nodes[position];
 +		ancestors.length = index.depths[position];
 +		visit(current, index.parents[position], ancestors);
 +		ancestors.push(current);
+ 	}
+ }
+ /**
+diff --git a/dist/tw/program-index.js b/dist/tw/program-index.js
+new file mode 100644
+index 00000000000..bb281ebf358
+--- /dev/null
++++ b/dist/tw/program-index.js
+@@ -0,0 +1,142 @@
++import { NodeKind, VariableDeclarationKindTag } from "../ast-node-kind.js";
++//#region src/tw/program-index.ts
++/** Programs decoded from the parser's JSON: trees by construction, so indexing one needs no cycle guard. */
++const parsedPrograms = /* @__PURE__ */ new WeakSet();
++const markParsedProgram = (program) => {
++	parsedPrograms.add(program);
++};
++const isVarDeclaration = (node) => node.type === NodeKind.VariableDeclaration && node.kind === VariableDeclarationKindTag.Var;
++/** The order of `walkTreeWithParent` over a tree, without its cycle guard and its frame objects. */
++const indexParsedProgram = (program, index) => {
++	const pending = [program];
++	const pendingParents = [void 0];
++	const pendingDepths = [0];
++	while (pending.length > 0) {
++		const current = pending.pop();
++		let parent = pendingParents.pop();
++		let depth = pendingDepths.pop();
++		const first = pending.length;
++		if (Array.isArray(current)) {
++			for (const child of current) if (child !== null && typeof child === "object") pending.push(child);
++		} else {
++			const node = current;
++			if (typeof node.type === "string") {
++				index.nodes.push(node);
++				index.parents.push(parent);
++				index.depths.push(depth);
++				if (isVarDeclaration(node)) index.hasVar = true;
++				parent = node;
++				depth += 1;
++			}
++			for (const key in node) {
++				if (key === "parent") continue;
++				const child = node[key];
++				if (child !== null && typeof child === "object") pending.push(child);
++			}
++		}
++		for (let low = first, high = pending.length - 1; low < high; low++, high--) {
++			const swapped = pending[low];
++			pending[low] = pending[high];
++			pending[high] = swapped;
++		}
++		for (let position = first; position < pending.length; position++) {
++			pendingParents.push(parent);
++			pendingDepths.push(depth);
++		}
++	}
++};
++const programIndexes = /* @__PURE__ */ new WeakMap();
++/**
++* The passes over one file walk the same parsed program dozens of times, so the first walk records the order and the
++* later ones replay it. Passes only read the tree: a program must not be mutated once it has been walked.
++*/
++const programIndex = (node) => {
++	if (node === null || typeof node !== "object") return void 0;
++	if (node.type !== NodeKind.Program) return void 0;
++	const known = programIndexes.get(node);
++	if (known !== void 0) return known;
++	const index = {
++		nodes: [],
++		parents: [],
++		depths: [],
++		hasVar: false
++	};
++	if (parsedPrograms.has(node)) indexParsedProgram(node, index);
++	else walkTreeWithParent(node, (current, parent, ancestors) => {
++		index.nodes.push(current);
++		index.parents.push(parent);
++		index.depths.push(ancestors.length);
++		if (isVarDeclaration(current)) index.hasVar = true;
++	});
++	programIndexes.set(node, index);
++	return index;
++};
++/** False only when `node` is a program without a single `var` declaration. */
++const mayDeclareVar = (node) => programIndex(node)?.hasVar ?? true;
++function walkTreeWithParent(node, visit) {
++	const frames = [{
++		kind: "enter",
++		node,
++		parent: void 0,
++		depth: 0
++	}];
++	const ancestors = [];
++	const visited = /* @__PURE__ */ new WeakSet();
++	while (frames.length > 0) {
++		const frame = frames.pop();
++		if (frame.kind === "leave") {
++			ancestors.length = frame.depth;
++			continue;
++		}
++		const current = frame.node;
++		if (Array.isArray(current)) {
++			if (visited.has(current)) continue;
++			visited.add(current);
++			for (let index = current.length - 1; index >= 0; index--) frames.push({
++				kind: "enter",
++				node: current[index],
++				parent: frame.parent,
++				depth: frame.depth
++			});
++			continue;
++		}
++		if (current === null || typeof current !== "object") continue;
++		if (visited.has(current)) continue;
++		visited.add(current);
++		const typed = current;
++		if (typeof typed.type !== "string") {
++			const entries = Object.entries(typed);
++			for (let index = entries.length - 1; index >= 0; index--) {
++				const entry = entries[index];
++				if (entry === void 0 || entry[0] === "parent") continue;
++				frames.push({
++					kind: "enter",
++					node: entry[1],
++					parent: frame.parent,
++					depth: frame.depth
++				});
++			}
++			continue;
++		}
++		ancestors.length = frame.depth;
++		visit(typed, frame.parent, ancestors);
++		frames.push({
++			kind: "leave",
++			depth: frame.depth
++		});
++		ancestors.push(typed);
++		const entries = Object.entries(typed);
++		for (let index = entries.length - 1; index >= 0; index--) {
++			const entry = entries[index];
++			if (entry === void 0 || entry[0] === "parent" || entry[0] === "type") continue;
++			frames.push({
++				kind: "enter",
++				node: entry[1],
++				parent: typed,
++				depth: frame.depth + 1
++			});
++		}
 +	}
 +}
-+function walkTreeWithParent(node, visit) {
- 	const frames = [{
- 		kind: "enter",
- 		node,
++//#endregion
++export { markParsedProgram, mayDeclareVar, programIndex, walkTreeWithParent };
+diff --git a/dist/vite/css-artifact-extractor.js b/dist/vite/css-artifact-extractor.js
+index 384ac9cbba2..88949fd45a0 100644
+--- a/dist/vite/css-artifact-extractor.js
++++ b/dist/vite/css-artifact-extractor.js
+@@ -114,11 +114,11 @@ var DesignCssArtifactExtractor = class {
+ 		walkWithParent(parsed, (node, _parent, ancestors) => {
+ 			if (node.type !== NodeKind.CallExpression) return;
+ 			const call = node;
++			const kind = this.callKind(call.callee, names, reactStrictDom.cssNames);
++			if (kind === void 0) return;
+ 			const literalConstants = resolveLiteralScope(call, ancestors);
+ 			const binding = call.callee?.type === NodeKind.Identifier ? call.callee.name : call.callee?.object?.name;
+ 			if (binding !== void 0 && literalConstants.isShadowed(binding)) return;
+-			const kind = this.callKind(call.callee, names, reactStrictDom.cssNames);
+-			if (kind === void 0) return;
+ 			if (kind === "css.create") {
+ 				this.extractNamedStyles(sources, code, id, call, literalConstants, evaluateCall);
+ 				return;
+diff --git a/dist/vite/css-call-rewriter.js b/dist/vite/css-call-rewriter.js
+index 3fddd176b1f..02a162063e8 100644
+--- a/dist/vite/css-call-rewriter.js
++++ b/dist/vite/css-call-rewriter.js
+@@ -174,10 +174,11 @@ var StaticCssCallRewriter = class {
+ 			if (node.type !== NodeKind.CallExpression) return;
+ 			const call = node;
+ 			const binding = call.callee?.type === NodeKind.Identifier ? call.callee.name : call.callee?.object?.name;
++			const helperCall = staticHelperCalls.get(call.start);
++			if (helperCall === void 0 && (binding === void 0 || !names.has(binding))) return;
+ 			const literalConstants = resolveLiteralScope(call, ancestors);
+ 			if (binding !== void 0 && literalConstants.isShadowed(binding)) return;
+ 			if (consumedCallStarts.has(call.start)) return;
+-			const helperCall = staticHelperCalls.get(call.start);
+ 			if (helperCall !== void 0 && helperCall.end === call.end) {
+ 				try {
+ 					const style = resolveDesignStyle(helperCall.style, this.preset.tokens);
+diff --git a/dist/vite/css-core.js b/dist/vite/css-core.js
+index 7a36e6c4847..7e13c61593b 100644
+--- a/dist/vite/css-core.js
++++ b/dist/vite/css-core.js
+@@ -1,6 +1,5 @@
+ import { decorateCascadeRules, wrapCascadeLayer } from "../css/cascade.js";
+ import { SOURCE_SCANNER_SERVICE } from "../source-scanner.js";
+-import { createSourceWorkspace } from "../source-workspace.js";
+ import { CssSourceScannerService } from "./css-source-scanner.js";
+ import { DesignCssArtifactExtractor } from "./css-artifact-extractor.js";
+ import { YumCSSPatternAdapter } from "./css-pattern-adapter.js";
+@@ -12,7 +11,7 @@ import { createStylesheet } from "../css/create-stylesheet.js";
+ import { renderCriticalHtml } from "./critical-css.js";
+ import { checkYumCSSLibCompatibility } from "./lib-artifact.js";
+ import { CssModuleImports } from "./css-module-imports.js";
+-import { createCssSourceWorkspace } from "./css-source-workspace.js";
++import { createCssSourceTextWorkspace, createCssSourceWorkspace } from "./css-source-workspace.js";
+ import { resolve } from "node:path";
+ import { readFileSync, writeFileSync } from "node:fs";
+ //#region src/vite/css-core.ts
+@@ -130,7 +129,7 @@ function createCssExtractorPluginCore(preset, options = {}, externalArtifacts =
+ 		/(^|\/)dist(\/|$)/,
+ 		/\.git/
+ 	];
+-	const sourceWorkspace = createSourceWorkspace();
++	const sourceWorkspace = createCssSourceTextWorkspace();
+ 	const workspace = createCssSourceWorkspace({
+ 		include,
+ 		exclude,
+@@ -402,6 +401,16 @@ ${split.routes.get(route.name) ?? ""}`;
+ 		isScanned(file) {
+ 			return workspace.isScanned(file.split(/[?#]/u, 1)[0]);
+ 		},
++		prepare(file) {
++			if (!workspace.isScanned(file)) return;
++			const stored = workspace.entries().get(file);
++			try {
++				workspace.scan(file);
++			} catch {}
++			if (workspace.entries().get(file) === stored) return;
++			bodyCache = void 0;
++			splitCache = void 0;
++		},
+ 		invalidate(file) {
+ 			workspace.invalidate(file);
+ 			carriedVarKeys.delete(file);
+diff --git a/dist/vite/css-inline-analysis.js b/dist/vite/css-inline-analysis.js
+index db2b34a9036..114dd0c0c50 100644
+--- a/dist/vite/css-inline-analysis.js
++++ b/dist/vite/css-inline-analysis.js
+@@ -238,6 +238,7 @@ const containsCall = (node, names) => {
+ 	return found;
+ };
+ const findCssFallbackValueNames = (program, callNames) => {
++	if (callNames.size === 0) return /* @__PURE__ */ new Set();
+ 	const declarations = [];
+ 	const stack = [program];
+ 	while (stack.length > 0) {
+diff --git a/dist/vite/css-literal-scope.js b/dist/vite/css-literal-scope.js
+index 7154cb1b29c..8a24d6b2f8f 100644
+--- a/dist/vite/css-literal-scope.js
++++ b/dist/vite/css-literal-scope.js
+@@ -1,4 +1,5 @@
+ import { NodeKind, VariableDeclarationKindTag } from "../ast-node-kind.js";
++import { mayDeclareVar } from "../tw/program-index.js";
+ import { evalLiteral, walkWithParent } from "../tw/literal.js";
+ //#region src/vite/css-literal-scope.ts
+ const blockScopeDataCache = /* @__PURE__ */ new WeakMap();
+@@ -215,13 +216,14 @@ const applyBlockScope = (scope, block, useStart, evaluateCall) => {
+ 	if (block.type === NodeKind.SwitchStatement) return;
+ 	for (const declaration of data.declarations) applyVariableScope(scope, declaration, useStart, evaluateCall);
+ };
+-const functionScopeBindings = (functionNode) => {
++/** `root` is the outermost ancestor: a program without any `var` needs no search of the body. */
++const functionScopeBindings = (functionNode, root) => {
+ 	const cached = functionScopeBindingsCache.get(functionNode);
+ 	if (cached !== void 0) return cached;
+ 	const names = /* @__PURE__ */ new Set();
+ 	bindingNames(functionNode.id, names);
+ 	for (const parameter of functionNode.params ?? []) bindingNames(parameter, names);
+-	if (functionNode.body !== null && functionNode.body !== void 0) collectVarBindings(functionNode.body, names);
++	if (functionNode.body !== null && functionNode.body !== void 0 && mayDeclareVar(root)) collectVarBindings(functionNode.body, names);
+ 	functionScopeBindingsCache.set(functionNode, names);
+ 	return names;
+ };
+@@ -230,7 +232,7 @@ const applyForScope = (scope, node, useStart, evaluateCall) => {
+ 	if (declaration?.type === NodeKind.VariableDeclaration) applyVariableScope(scope, declaration, useStart, evaluateCall);
+ };
+ const bindingIsShadowedInAncestors = (name, ancestors) => ancestors.some((ancestor) => {
+-	if (isFunction(ancestor)) return functionScopeBindings(ancestor).has(name);
++	if (isFunction(ancestor)) return functionScopeBindings(ancestor, ancestors[0]).has(name);
+ 	if (ancestor.type === NodeKind.BlockStatement || ancestor.type === NodeKind.SwitchStatement || ancestor.type === NodeKind.StaticBlock) return blockScopeData(ancestor).bindings.has(name);
+ 	const names = /* @__PURE__ */ new Set();
+ 	if (ancestor.type === NodeKind.CatchClause) bindingNames(ancestor.param, names);
+@@ -240,8 +242,25 @@ const bindingIsShadowedInAncestors = (name, ancestors) => ancestors.some((ancest
+ 	}
+ 	return names.has(name);
+ });
+-const collectUnsafeObjectBindings = (program, styleNames, imports) => {
+-	const candidates = new Set(imports?.keys());
++const unsafeObjectBindingsCache = /* @__PURE__ */ new WeakMap();
++const sameNames = (left, right) => left.size === right.size && [...left].every((name) => right.has(name));
++/** The transform and the extraction of one file ask the same question of the same program. */
++const unsafeObjectBindings = (program, styleNames, imports) => {
++	const importNames = new Set(imports?.keys());
++	const known = unsafeObjectBindingsCache.get(program) ?? [];
++	const cached = known.find((entry) => sameNames(entry.styleNames, styleNames) && sameNames(entry.importNames, importNames));
++	if (cached !== void 0) return cached.unsafe;
++	const unsafe = collectUnsafeObjectBindings(program, styleNames, importNames);
++	known.push({
++		styleNames: new Set(styleNames),
++		importNames,
++		unsafe
++	});
++	unsafeObjectBindingsCache.set(program, known);
++	return unsafe;
++};
++const collectUnsafeObjectBindings = (program, styleNames, importNames) => {
++	const candidates = new Set(importNames);
+ 	const unsafe = /* @__PURE__ */ new Set();
+ 	const aliases = /* @__PURE__ */ new Map();
+ 	const markUnsafe = (name) => {
+@@ -297,6 +316,7 @@ const collectUnsafeObjectBindings = (program, styleNames, imports) => {
+ 		const initializer = unwrapExpression(variable.init);
+ 		if (initializer?.type === NodeKind.ObjectExpression || initializer?.type === NodeKind.ArrayExpression || initializer?.type === NodeKind.Identifier || initializer?.type === NodeKind.MemberExpression) candidates.add(name);
+ 	});
++	if (candidates.size === 0) return unsafe;
+ 	const rootName = (node) => {
+ 		let root = unwrapExpression(node);
+ 		while (root?.type === NodeKind.MemberExpression) root = unwrapExpression(root.object);
+@@ -396,7 +416,7 @@ const collectUnsafeObjectBindings = (program, styleNames, imports) => {
+ };
+ const collectCssModuleConstants = (program, evaluateCall, styleNames, imports) => {
+ 	const { constants: moduleConstants, initializers } = collectModuleConstants(program, evaluateCall);
+-	const unsafeObjects = new Set(collectUnsafeObjectBindings(program, styleNames, imports));
++	const unsafeObjects = new Set(unsafeObjectBindings(program, styleNames, imports));
+ 	if (unsafeObjects.size > 0 && initializers.size > 0) {
+ 		const known = new Set(moduleConstants.keys());
+ 		const dependents = /* @__PURE__ */ new Map();
+@@ -428,7 +448,7 @@ const createCssLiteralScopeResolver = (program, evaluateCall, styleNames = /* @_
+ 		const scope = new CssLiteralConstantScope(moduleConstants, useStart, unsafeObjects, imports);
+ 		for (const ancestor of ancestors) {
+ 			if (isFunction(ancestor)) {
+-				scope.pushLayer(functionScopeBindings(ancestor));
++				scope.pushLayer(functionScopeBindings(ancestor, ancestors[0]));
+ 				continue;
+ 			}
+ 			if (ancestor.type === NodeKind.BlockStatement || ancestor.type === NodeKind.SwitchStatement || ancestor.type === NodeKind.StaticBlock) {
+diff --git a/dist/vite/css-pattern-adapter.js b/dist/vite/css-pattern-adapter.js
+index 537dc85496b..39124b2082e 100644
+--- a/dist/vite/css-pattern-adapter.js
++++ b/dist/vite/css-pattern-adapter.js
+@@ -146,8 +146,6 @@ var YumCSSPatternAdapter = class {
+ 	}
+ 	extract(code, id, preset) {
+ 		const parsed = this.scanner.parse(code, id);
+-		const evaluateCall = createFirstThatWorksEvaluator(findFirstThatWorksBindings(parsed));
+-		const resolveLiteralScope = createCssLiteralScopeResolver(parsed, evaluateCall);
+ 		const imported = /* @__PURE__ */ new Map();
+ 		walk(parsed, (node) => {
+ 			if (node.type !== NodeKind.ImportDeclaration) return;
+@@ -159,6 +157,9 @@ var YumCSSPatternAdapter = class {
+ 				if (specifier.type === NodeKind.ImportSpecifier && original !== void 0 && local !== void 0 && this.canHandle(original)) imported.set(local, original);
+ 			}
+ 		});
++		if (imported.size === 0) return [];
++		const evaluateCall = createFirstThatWorksEvaluator(findFirstThatWorksBindings(parsed));
++		const resolveLiteralScope = createCssLiteralScopeResolver(parsed, evaluateCall);
+ 		const sources = [];
+ 		walkWithParent(parsed, (node, _parent, ancestors) => {
+ 			if (node.type !== NodeKind.JSXElement) return;
+diff --git a/dist/vite/css-source-workspace.js b/dist/vite/css-source-workspace.js
+index a05c4e6d27e..9c8060daee3 100644
+--- a/dist/vite/css-source-workspace.js
++++ b/dist/vite/css-source-workspace.js
+@@ -1,12 +1,29 @@
++import { SOURCE_SCANNER_SERVICE } from "../source-scanner.js";
+ import { createSourceWorkspace } from "../source-workspace.js";
+ //#region src/vite/css-source-workspace.ts
++/**
++* The sheet reads only a file's text and time, and the extractor parses it on its own. A workspace caches per scanner,
++* so these empty scans never reach a consumer that reads `scan`.
++*/
++const SOURCE_TEXT_SCANNER = {
++	...SOURCE_SCANNER_SERVICE,
++	scan: (document) => ({
++		document,
++		language: SOURCE_SCANNER_SERVICE.languageForFile(document.file),
++		excluded: [],
++		diagnostics: [],
++		isExcluded: () => false
++	})
++};
++/** Source discovery and reads for the generated stylesheet, without the language scan. */
++const createCssSourceTextWorkspace = () => createSourceWorkspace({ scanner: SOURCE_TEXT_SCANNER });
+ var NodeCssSourceWorkspace = class {
+ 	cache = /* @__PURE__ */ new Map();
+ 	options;
+ 	sourceWorkspace;
+ 	constructor(options) {
+ 		this.options = options;
+-		this.sourceWorkspace = options.sourceWorkspace ?? createSourceWorkspace();
++		this.sourceWorkspace = options.sourceWorkspace ?? createCssSourceTextWorkspace();
+ 	}
+ 	isScanned(file) {
+ 		return this.options.include.some((pattern) => pattern.test(file)) && !this.options.exclude.some((pattern) => pattern.test(file));
+@@ -55,4 +72,4 @@ var NodeCssSourceWorkspace = class {
+ };
+ const createCssSourceWorkspace = (options) => new NodeCssSourceWorkspace(options);
+ //#endregion
+-export { createCssSourceWorkspace };
++export { createCssSourceTextWorkspace, createCssSourceWorkspace };
+diff --git a/dist/vite/css.js b/dist/vite/css.js
+index f2596186653..9c44d400ff2 100644
+--- a/dist/vite/css.js
++++ b/dist/vite/css.js
+@@ -243,6 +243,12 @@ function yumcssExtractVite(input, options = {}) {
+ 				throw new Error(`yumcss: ${missingMessages.length} css.class call site(s) cannot be extracted and will render unstyled:\n${missingMessages.map((message) => `  ${message}`).join("\n")}\nUse a literal object or an unmodified const from a relative import, or set onMissingExtraction: "warn" / "off".`);
+ 			};
+ 			if (id.includes("node_modules")) return core.transform(code, id);
++			if (resolvedConfig?.command === "build") {
++				const result = finish(core.transform(code, id, warn));
++				const file = withoutQuery(id);
++				if (!isSsrBuild && isAbsolute(file)) core.prepare(resolve(file));
++				return result;
++			}
+ 			const kinds = findCssFactoryKinds(code, id);
+ 			const normalizedId = normalizeFilePath(id);
+ 			if (kinds.size === 0) compositionModules.delete(normalizedId);

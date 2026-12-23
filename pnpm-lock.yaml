@@ -289,7 +289,7 @@ catalogs:
 patchedDependencies:
   '@effect/sql-sqlite-node@4.2.1': 600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7
   '@effect/ui': 85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619
-  yumcss@0.2.3: 9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052
+  yumcss@0.2.3: ef8267e4a1efd7033d2a858896c06a957107a06cf419ede64427cd60c25df561
 
 importers:
 
@@ -1252,7 +1252,7 @@ importers:
         version: 4.2.1
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=ef8267e4a1efd7033d2a858896c06a957107a06cf419ede64427cd60c25df561)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/ui-devtools':
         specifier: 'catalog:'
@@ -1549,7 +1549,7 @@ importers:
     dependencies:
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=ef8267e4a1efd7033d2a858896c06a957107a06cf419ede64427cd60c25df561)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -5354,7 +5354,7 @@ importers:
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=ef8267e4a1efd7033d2a858896c06a957107a06cf419ede64427cd60c25df561)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/doctor:
     dependencies:
@@ -8913,7 +8913,7 @@ importers:
         version: 21.0.4
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=ef8267e4a1efd7033d2a858896c06a957107a06cf419ede64427cd60c25df561)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/secret-sharing:
     dependencies:
@@ -22668,7 +22668,7 @@ snapshots:
       cookie: 1.1.1
       youch-core: 0.3.3
 
-  yumcss@0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  yumcss@0.2.3(patch_hash=ef8267e4a1efd7033d2a858896c06a957107a06cf419ede64427cd60c25df561)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       csstype: 3.2.3
     optionalDependencies:
