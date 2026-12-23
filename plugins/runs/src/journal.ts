@@ -214,6 +214,13 @@ export const migrations: ReadonlyArray<Migration> = [
         sql`UPDATE runs SET last_activity_at = updated_at WHERE rowid > ${after} AND rowid <= ${upTo}`.pipe(Effect.asVoid),
       ),
   }),
+  {
+    // The newest runs of the whole installation (`runs.list` naming no thread) and the runs one process drives
+    // (`runs.driving`): each read and sorted every run ever kept to answer a page of them.
+    // migration-guard-allow: reading these columns of the 13,500 runs of a busy installation takes 29 ms (2026-12-23), so each build holds the lock that long
+    id: '017-runs-newest-and-driven',
+    run: statements('CREATE INDEX runs_newest ON runs (updated_at DESC, run_id)', 'CREATE INDEX runs_driven ON runs (owner, run_id) WHERE owner IS NOT NULL'),
+  },
 ]
 
 const RunRow = Schema.Struct({
