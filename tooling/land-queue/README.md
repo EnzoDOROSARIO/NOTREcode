@@ -36,7 +36,7 @@ verdict or sat in its own wait.
    The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
    still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
    cannot take the first batch at all, or when it loses its lease to another consumer.
-3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default: every queued line)
+3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `batch=` lines (`LANDQ_BATCH` overrides it; default: every queued line)
    and up to `LANDQ_BATCH_SECONDS` of predicted gate time (default 900 s, 0 turns the cap off), without waiting to fill
    it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
    clone and proves it can push (`git push --dry-run` through its own ssh alias). A candidate it skips is named in the
@@ -186,6 +186,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still
    due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
    nothing starts it.
+   `main_check_leads=` names who hears of a red: `thread:<id>` is mailed through `notre`, any other name through `dshx`.
    `test/main-system.system.test.ts` proves it, and `test/main-check.system.test.ts` the loud warning a missing baseline prints.
    `post_merge=` (default `shadow`, `off`/`shadow`/`revert`) is X1's scoped post-merge backstop
    (`plugins/integration-queue/src/post-merge.ts` and the single moved-check plan `src/post-merge-plan.ts`). The consumer
@@ -204,7 +205,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_CONFIG`                 | the queue config, default `landq.conf` beside `landq.sh`                                       |
 | `NOTRECODE_FLEET_DIR`          | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                                        |
 | `LANDQ_DIR`                    | the queue's state; default `<fleet>/landq`                                                     |
-| `LANDQ_BATCH`                  | lines per batch, default every queued line; 1 lands one line at a time                         |
+| `LANDQ_BATCH`                  | lines per batch, over landq.conf's `batch=`; default every queued line; 1 lands one at a time  |
 | `LANDQ_BATCH_SECONDS`          | predicted gate seconds one batch may add up to, default 900                                    |
 | `LANDQ_LANDERS`                | overrides the host lines (tests); its hosts use the two variables below                        |
 | `LANDQ_LANDER_CONFIG`          | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER`                       |
@@ -426,7 +427,7 @@ CPU for the unit shard, not gate wall time.
 `tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the
 files an earlier gate of the line saw red run whatever the wall. The system files the line itself changed come next, then
 every other reached file, each group packed longest first over `LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL`
-(300 s). What does not fit goes to main-system: a reached file is named in the gate note, a changed one as
+(300 s). What does not fit waits for the run after the push (next section): a reached file is named in the gate note, a changed one as
 `untested N system file(s) this line changed`. A file costs its slowest of the last three runs the lander's book
 (`$HOME/fleet/system-durations.tsv`) keeps, times `LAND_SYSTEM_CONTENTION` (1.4: the unit and static steps share the
 host); a file the book never timed costs the book's 75th percentile, and a moved file keeps its old path's price.
@@ -439,9 +440,26 @@ cut the gate.
 
 The step runs its floor (always files, earlier reds, the changed files the plan kept) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
 `LAND_GATE_DEADLINE`, 300 s) after the step started, or when the queue writes `landq.deadline`, the rest is stopped and
-the gate lands with `untested N system file(s)`, which main-system runs. A red floor still refuses. 2026-12-18, PR #36:
+the gate lands with `untested N system file(s)`, which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
+
+## The system files a gate left out run right after its push
+
+A gate writes every system file it did not run, with the lines it gated, to `system-deferred/<gated sha>` beside the
+lander's known reds. A gate that reuses an earlier green system step carries that step's list over.
+
+After a push the consumer starts `main-check.ts --deferred-system` (`landq.sh deferred-system`), and starts it again
+every 60 s while a list waits. It reads the lists of every lander, keeps those whose sha is on main, and runs each file
+once on main's tip: files interrupted least often first, then the ones a line changed itself. It uses one lander at a
+time, only one that gates nothing, never one named by `never=` or `spare=`, and at low priority in its own worktree.
+
+A gate that starts stops the run; the finished files count and the rest moves to a free lander or waits. A list nobody
+can take is named in `deferred-system.log`, never dropped. A red file runs a second time: red twice is reported to
+`main_check_leads=` against the landings that left it out, red once is logged as flaky. The run after the push does not
+revert anything.
+
+`test/deferred-system.system.test.ts` proves it with two fake landers.
 
 ## The unit floor starts with the files most likely red
 

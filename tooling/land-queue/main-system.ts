@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { QueueConfRules } from './conf.ts'
+import { LeadNotice } from './lead-notice.ts'
 
 /**
  * `node tooling/land-queue/main-system.ts`: the nightly SYSTEM project on main. Once a night (cron on the queue host) it
@@ -347,10 +348,9 @@ const program = Effect.gen(function* () {
       const message = `main-system: NEW system red on main ${sha.slice(0, 12)} (system project, fleet: ${stateTotal === '' ? '?' : stateTotal} shards):
 ${newLines.slice(0, 15).join('\n')}
 Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${runLog}`
-      for (const lead of leads.split(/\s+/u).filter(word => word !== '')) {
-        const sent = yield* exec('dshx', ['comm', 'send', '--quiet', '--principal', 'main-system', lead, message], {
-          cwd: fleetPath,
-        })
+      for (const lead of LeadNotice.leads(leads)) {
+        const [command, commandArgs] = LeadNotice.command({ lead, principal: 'main-system', message })
+        const sent = yield* exec(command, commandArgs, { cwd: fleetPath })
         if (sent.code !== 0) yield* Console.log(`LEAD_NOTICE_FAILED ${lead}`)
       }
       if (notify !== '') {

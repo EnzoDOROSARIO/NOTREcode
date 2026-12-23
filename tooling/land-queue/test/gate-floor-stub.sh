@@ -80,18 +80,18 @@ set_case() { echo "$1" >"$T/install-sleep"; echo "$2" >"$T/static-sleep"; echo "
 echo "$SEL" >"$T/selection"
 
 # 1. A floor slower than the deadline: it runs to the end, only the rest of the selection is cut.
-set_case 0 0 4 30
+set_case 0 0 4 300
 LAND_GATE_DEADLINE=2 run_gate
 check "the floor (tree guard + the line's test file) ran to completion past the deadline" '[ -s "$T/floor-seen" ]'
 check "the floor run held the guard and the line's test file, not the rest" 'grep -q "guard.test.ts" "$T/vitest-runs" && grep "guard.test.ts" "$T/vitest-runs" | grep -q "changed.test.ts" && ! grep "guard.test.ts" "$T/vitest-runs" | grep -q "extra1.test.ts"'
 check "the gate lands on the floor with the rest named untested" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 2 "'
 check "the tests step reports its seconds instead of an empty field" 'echo "$GATETIME" | grep -qE " tests [0-9]+ "'
-check "the cut came long before the slow rest would have ended" '[ "$ELAPSED" -lt 20 ]'
+check "the cut came long before the slow rest would have ended" '[ "$ELAPSED" -lt 100 ]'
 
 # 2. The deadline clock starts with the test step: a slow install no longer eats the tests' time.
-set_case 5 0 1 1
-LAND_GATE_DEADLINE=4 run_gate
-check "a 5 s install and a 2 s test step stay inside a 4 s test deadline: nothing is untested" '[ "$GATERV" = 0 ] && ! echo "$GATETIME" | grep -q "untested"'
+set_case 12 0 1 1
+LAND_GATE_DEADLINE=10 run_gate
+check "a 12 s install and a 2 s test step stay inside a 10 s test deadline: nothing is untested" '[ "$GATERV" = 0 ] && ! echo "$GATETIME" | grep -q "untested"'
 check "the whole selection ran" 'grep -q "extra1.test.ts" "$T/vitest-runs"'
 
 # 3. Static steps slower than the deadline do not cut a test step that started with them and is still in its floor.

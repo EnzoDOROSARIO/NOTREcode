@@ -107,6 +107,19 @@ export class BaseStatusRules {
   }
 }
 
+export class DeferredSystemRules {
+  /**
+   * The system files gates left out (`main-check.ts --deferred-system`): due while the queue host still holds a list or an
+   * unanswered start, every `retry` seconds, because a free lander is found only by looking again. A push starts one at
+   * once, without this. `names` is `<fleet>/main-check/system-deferred/`: a list per commit sha, `.pending` a start.
+   */
+  static due(input: { readonly names: ReadonlyArray<string>; readonly last: number; readonly now: number; readonly retry: number }) {
+    if (!input.names.some(name => name === '.pending' || /^[0-9a-f]{40}$/u.test(name))) return false
+
+    return input.now - input.last >= input.retry
+  }
+}
+
 export class MainSystemRules {
   /**
    * The nightly SYSTEM baseline's next run (2026-12-14): `main_system_workers` is the opt-in, and nothing else started
@@ -685,11 +698,20 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** A hook in the background, from the fleet folder, its output appended to its own log: the landing never waits on it. */
   const background = (command: string, logName: string) => backgroundHook({ fleet: config.fleet, command, logName })
 
+  /** The system files the gates left out: once a push may have put their commit on main, then on each due tick. */
+  const lastDeferredSystem = yield* Ref.make(0)
+  const startDeferredSystem = Effect.gen(function* () {
+    if (Option.isNone(config.mainCheck)) return
+    yield* Ref.set(lastDeferredSystem, yield* seconds)
+    yield* background(`${HookRules.command(config.mainCheck.value)} --deferred-system`, 'deferred-system.log')
+  })
+
   /** The post-record steps: hooks after a push, the lander's reds, flakes and gate records here, then the mirror. */
   const afterRecord = (lander: string, gateOutput: string) =>
     Effect.gen(function* () {
       const pushed = gateOutput.includes(' PUSHED ')
       if (pushed && Option.isSome(config.mainCheck)) yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
+      if (pushed) yield* startDeferredSystem
       if (pushed && Option.isSome(config.retakeMain)) yield* background(config.retakeMain.value, 'retake-main.log')
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_KNOWN_REDS')), path.join(config.fleet, 'known-reds.txt'))
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_FLAKES')), path.join(config.fleet, 'flakes.txt'))
@@ -941,6 +963,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     yield* Ref.set(lastBaseStatus, { sha, at: now })
     yield* background(`bash ${quoted(config.launcher.value)} base-status`, 'base-status.log')
   }).pipe(Effect.ignore)
+  const deferredSystemTick = Effect.gen(function* () {
+    const names = yield* fs.readDirectory(path.join(config.fleet, 'main-check', 'system-deferred')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    if (DeferredSystemRules.due({ names, last: yield* Ref.get(lastDeferredSystem), now: yield* seconds, retry: 60 })) yield* startDeferredSystem
+  }).pipe(Effect.ignore)
   const tick = Effect.gen(function* () {
     yield* importReds
     if (Option.isSome(config.mainCheck)) {
@@ -952,6 +978,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     }
     yield* systemBaseline
     yield* baseStatusTick
+    yield* deferredSystemTick
     yield* postMergeTick
   })
 

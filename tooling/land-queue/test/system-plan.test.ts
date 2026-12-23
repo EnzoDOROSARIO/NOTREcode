@@ -48,7 +48,7 @@ const always = ['apps/cli/test/bundle-pty.system.test.ts', 'apps/cli/test/bundle
 const settings = { always, own: [], durations: recorded, wallSeconds: 300, lanes: 4, maxFileSeconds: 120, unknownSeconds: 60, contention: 1 }
 
 describe('system plan', () => {
-  it('fits the l-hot-default selection inside the wall on four lanes and leaves the slow files to main-system', () => {
+  it('fits the l-hot-default selection inside the wall on four lanes and leaves the slow files to the deferred run', () => {
     const files = [...recorded.keys()]
     const total = files.reduce((sum, file) => sum + (recorded.get(file)?.[0] ?? 0), 0) / 1000
     assert.isAbove(total, 1600, 'the selection that timed out: over 1600 s of file time')
@@ -62,8 +62,8 @@ describe('system plan', () => {
       'apps/web/test/served-hot-reload-plugins.system.test.ts',
       'verification/test/scratch-remote.system.test.ts',
     ])
-    assert.sameMembers([...result.run, ...result.deferred.map(file => file.file)], files, 'every file runs here or on main-system')
-    assert.include(SystemPlan.note(result), 'to main-system, slow: ')
+    assert.sameMembers([...result.run, ...result.deferred.map(file => file.file)], files, 'every file runs here or in the deferred run')
+    assert.include(SystemPlan.note(result), 'left for the deferred run after the push, slow: ')
   })
 
   it("runs the always files whatever the wall, then packs the line's own files before any reached one and names the rest", () => {
@@ -98,6 +98,7 @@ describe('system plan', () => {
       { file: 'own-mid.system.test.ts', seconds: 150, why: 'over-wall', own: true },
       { file: 'reached.system.test.ts', seconds: 50, why: 'over-wall', own: false },
     ])
+    assert.strictEqual(SystemPlan.deferredList(tight), 'own\town-mid.system.test.ts\nreached\treached.system.test.ts\n')
     assert.match(SystemPlan.untested(tight), /^untested 1 system file\(s\) .*: own-mid\.system\.test\.ts$/)
     assert.strictEqual(SystemPlan.untested(fitting), '')
     const none = plan(0)

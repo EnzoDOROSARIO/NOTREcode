@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
-import { BaseStatusRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
+import { BaseStatusRules, DeferredSystemRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
@@ -76,6 +76,23 @@ describe('fleet launcher config', () => {
     assert.strictEqual(config.limits.batchSeconds, 900)
     const capped = configOf(conf, { LANDQ_BATCH: '4', LANDQ_LANE_SCAN: '16' })
     assert.deepStrictEqual([capped.limits.batch, capped.limits.laneScan], [4, 16])
+  })
+
+  it('reads the lines per batch from batch= in landq.conf, LANDQ_BATCH first, and ignores a value that is no count', () => {
+    const batch = (line: string, env: Readonly<Record<string, string>> = {}) => configOf(`${conf}\n${line}`, env).limits.batch
+    assert.deepStrictEqual(
+      [batch('batch=4'), batch('batch=4', { LANDQ_BATCH: '2' }), batch('batch='), batch('batch=0'), batch('batch=many')],
+      [4, 2, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
+    )
+  })
+
+  it('starts the deferred system run while a list or an unanswered start waits, once per retry', () => {
+    const due = (names: ReadonlyArray<string>, last = 0) => DeferredSystemRules.due({ names, last, now: 1000, retry: 60 })
+    const list = 'a'.repeat(40)
+    assert.deepStrictEqual(
+      [due([]), due(['unlanded', 'reds.txt', '.lock', '.paused']), due([list]), due(['.pending']), due([list], 941), due([list], 940)],
+      [false, false, true, true, false, true],
+    )
   })
 
   it('reads the hold on a red main from hold_on_red, and no longer from LANDQ_HOLD_ON_RED', () => {

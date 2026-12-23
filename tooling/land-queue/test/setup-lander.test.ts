@@ -189,6 +189,8 @@ describe('setup-lander', () => {
           'shadow',
           '--post-merge',
           'revert',
+          '--batch',
+          '4',
           '--queue-file',
           path.join(dir, 'land-queue.txt'),
           '--host',
@@ -224,6 +226,7 @@ describe('setup-lander', () => {
         assert.strictEqual(yield* shellValue(conf, 'origin'), 'git@example.invalid:org/repo.git')
         assert.strictEqual(yield* shellValue(conf, 'hold_on_red'), 'shadow')
         assert.strictEqual(yield* shellValue(conf, 'post_merge'), 'revert')
+        assert.strictEqual(yield* shellValue(conf, 'batch'), '4')
         assert.strictEqual(yield* shellValue(conf, 'queue'), path.join(dir, 'land-queue.txt'))
       }),
     ),

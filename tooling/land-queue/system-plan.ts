@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 
 /**
  * The gate's system step plan (plan item 51): which of the system files a stack reaches run in its gate and which go to
- * the main-system run after the push (fix forward, as Chromium's CQ leaves its slow suites to the post-submit bots). The
+ * the deferred run after the push (fix forward, as Chromium's CQ leaves its slow suites to the post-submit bots). The
  * always files run whatever the wall. The line's own changed system files come next and the other reached files last, each
  * group packed longest first onto the least loaded of `lanes` vitest workers while each lane stays inside `wallSeconds`
  * (2026-12-23, line 3151: 70 own files ran 662 s with no wall and the queue cut the gate). A reached file over
@@ -109,7 +109,15 @@ export class SystemPlan {
     const own = plan.deferred.filter(entry => entry.own)
     if (own.length === 0) return ''
 
-    return `untested ${String(own.length)} system file(s) this line changed, over the wall (LAND_SYSTEM_WALL), main-system owns them: ${own.map(entry => entry.file).join(', ')}`
+    return `untested ${String(own.length)} system file(s) this line changed, over the wall (LAND_SYSTEM_WALL), listed for the deferred run after the push: ${own.map(entry => entry.file).join(', ')}`
+  }
+
+  /** What `land-git.sh` keeps for the run after the push (`system-deferred.ts`): the line's own files first. */
+  static deferredList(plan: Plan) {
+    return plan.deferred
+      .toSorted((a, b) => Number(b.own) - Number(a.own))
+      .map(entry => `${entry.own ? 'own' : 'reached'}\t${entry.file}\n`)
+      .join('')
   }
 
   /** `file` as the repository names it: vitest reports a real path, and a lander's checkout can sit behind a symlink. */
@@ -152,7 +160,7 @@ export class SystemPlan {
         .join(', ')
     const parts = [named('slow') === '' ? '' : `slow: ${named('slow')}`, named('over-wall') === '' ? '' : `over the wall: ${named('over-wall')}`]
 
-    return `; system ${String(plan.run.length)} files in ~${String(plan.wallSeconds)} s, ${String(plan.deferred.length)} to main-system, ${parts.filter(part => part !== '').join('; ')}`
+    return `; system ${String(plan.run.length)} files in ~${String(plan.wallSeconds)} s, ${String(plan.deferred.length)} left for the deferred run after the push, ${parts.filter(part => part !== '').join('; ')}`
   }
 
   static readDurations(text: string) {

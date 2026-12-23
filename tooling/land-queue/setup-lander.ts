@@ -20,7 +20,7 @@ import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
  *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]]
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
  *     [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
- *     [--queue-file <land-queue.txt>]
+ *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
  *     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
  */
 
@@ -130,6 +130,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'origin', flag: 'origin' },
   { key: 'hold_on_red', flag: 'hold-on-red' },
   { key: 'post_merge', flag: 'post-merge' },
+  { key: 'batch', flag: 'batch' },
   { key: 'queue', flag: 'queue-file' },
 ]
 

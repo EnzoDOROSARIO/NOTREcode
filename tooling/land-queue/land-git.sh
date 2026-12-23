@@ -881,7 +881,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The system step's own deadline (2026-12-18, PR #36: the step had none, so a plan that ran long lost the whole gate to
   # the queue's 600 s kill, three gates per chunk): its floor (the always files and the line's own system files) runs to
   # completion, and the rest of its plan is stopped LAND_SYSTEM_DEADLINE seconds after the step started, goes to
-  # main-system and is named `untested N system file(s)`, as the unit step's rest goes to main-check.
+  # the deferred run after the push (deferred_system_files) and is named `untested N system file(s)`.
   SYSTEM_DEADLINE=${LAND_SYSTEM_DEADLINE:-$DEADLINE}
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit.ts/rerun-alone.ts/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
@@ -1060,7 +1060,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   PRIOR_RED=""
   if regate_on; then
     local b t files said prior_note=""
-    for b in ${LAND_REGATE_DROP:-}; do regate clear --branch "$b" >/dev/null 2>&1; done
+    for b in ${LAND_REGATE_DROP:-}; do regate clear --branch "$b" >/dev/null 2>&1; rm -f "$(deferred_kept "$b")"; done
     for b in "${MEMBERS[@]}"; do
       files=$(regate failing --branch "$b" 2>"$G/regate-failing.err") || files=""
       for t in $files; do [ -f "$t" ] && PRIOR_RED="$PRIOR_RED $t"; done
@@ -1095,8 +1095,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and the
   # line's own changed files, then the rest packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,
   # each priced at its slowest kept run times LAND_SYSTEM_CONTENTION (2026-12-18, PR #36: 300 s planned ran 432 s beside
-  # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to main-system after the push and is named
-  # in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
+  # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to the deferred run after the push
+  # (deferred_system_files) and is named in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
   # on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
   # The line's own system files: the ones the stack changed, not the ones it only reaches through an import. The planner
@@ -1108,16 +1108,16 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   local prior_system=""
   for t in ${PRIOR_RED:-}; do case $t in *.system.test.ts) prior_system="$prior_system $t" ;; esac; done
   SYSTEM_OWN="$SYSTEM_OWN$prior_system"
-  rm -f "$G/system.floor.files" "$G/system.own-untested"
+  rm -f "$G/system.floor.files" "$G/system.own-untested" "$G/system.deferred.plan"
   SYSTEM_BOOK=${LAND_SYSTEM_BOOK:-$HOME/fleet/system-durations.tsv}
   if ! regate_runs system; then regate_reuse system
   elif [ "$GATE_SYSTEM_ALWAYS" = 0 ] && [ -z "$SYSTEM_REACHED" ]; then step_skip system
   else
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
       --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" \
-      --base "$BASE" --prior "$prior_system" --floor "$G/system.floor.files" --untested "$G/system.own-untested" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
+      --base "$BASE" --prior "$prior_system" --floor "$G/system.floor.files" --untested "$G/system.own-untested" --deferred "$G/system.deferred.plan" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
       -- $SYSTEM_REACHED 2>"$G/system.plan-err") && { [ -n "$SYSTEM_RUN" ] || [ -f "$G/system.floor.files" ]; } \
-      || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; rm -f "$G/system.floor.files" "$G/system.own-untested"; : >"$G/system.plan-note"; }
+      || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; rm -f "$G/system.floor.files" "$G/system.own-untested" "$G/system.deferred.plan"; : >"$G/system.plan-note"; }
     [ -s "$G/system.own-untested" ] && UNTESTEDNOTE="$UNTESTEDNOTE; $(cat "$G/system.own-untested")"
     gm system system_tests
   fi
@@ -1156,13 +1156,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   TRIAGE_SKIP=$(triage_skip_step)
   [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests
   # The deadline stopped the system plan's rest after a green floor. As for the unit rest, a file that finished red before
-  # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish are main-system's. The floor
+  # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish go to the deferred run. The floor
   # ran first into the same system.log, so the log holds both.
   if [ -f "$G/system.untested" ]; then
     local scut; scut=$(lander deadline-cut "$G" system "$G/system.log" 2>"$G/system.cut.err") || scut=""
     [ -n "$scut" ] || scut="0 $(grep -c . "$G/system.extra.files" 2>/dev/null || echo '?')"
     echo "${scut%% *}" >"$G/system.rc"; echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.secs"
-    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), main-system owns them"
+    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push"
   fi
   [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
@@ -1224,10 +1224,32 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   return 0
 }
 
+# The system files a gate leaves out (planned out, or cut at the deadline) run on main right after its push: main-check
+# --deferred-system collects `system-deferred/<sha>` from every lander. One `branch<TAB><name>` line per member, then
+# `own|cut|reached<TAB><file>`. A regate that reuses a green system step never plans, so a refused line's list is kept
+# beside it until the line lands.
+deferred_kept() { echo "$STATE/system-deferred/refused/${1//\//-}"; }
+deferred_system_files() { # deferred_system_files → the lines of this gate's list, own first
+  if [ -f "$G/system.reused" ]; then cat "$(deferred_kept "${MEMBERS[0]}")" 2>/dev/null; return 0; fi
+  {
+    cat "$G/system.deferred.plan" 2>/dev/null
+    if [ -f "$G/system.untested" ]; then
+      ran_files "$G/system.log" >"$G/system.ran" 2>/dev/null || : >"$G/system.ran"
+      tr ' ' '\n' <"$G/system.extra.files" 2>/dev/null | awk -v ran="$G/system.ran" 'BEGIN { while ((getline f < ran) > 0) done[f] = 1 } NF && !($0 in done) { print "cut\t" $0 }'
+    fi
+  } | awk '{ line[NR] = $0 } END { n = split("own cut reached", kinds, " "); for (k = 1; k <= n; k++) for (i = 1; i <= NR; i++) { split(line[i], c, "\t"); if (c[1] == kinds[k]) print line[i] } }'
+}
+keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.deferred there; a write that fails is said, never a refusal
+  local target=$1 b; shift
+  [ -s "$G/system.deferred" ] || { rm -f "$target"; return 0; }
+  mkdir -p "${target%/*}" && { for b in "$@"; do printf 'branch\t%s\n' "$b"; done; cat "$G/system.deferred"; } >"$target.tmp" && mv "$target.tmp" "$target" \
+    || echo "land-git: WARNING $target not written: $(wc -l <"$G/system.deferred" | tr -d ' ') system file(s) this gate left out will not run after the push"
+}
+
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing system.deferred reds.main main-record.txt tests.host shards.out'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
@@ -1338,6 +1360,7 @@ land() { # land <branch>...
   stage "$@"
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates; then
+    deferred_system_files >"$G/system.deferred"
     keep_gate_logs ready >/dev/null
     sha=$(git rev-parse HEAD)
     PRECHECKNOTE=""
@@ -1354,6 +1377,8 @@ land() { # land <branch>...
     # next two lines were refused for main's reds).
     { printf 'main %s %s\n' "$sha" "$(date '+%F %T')"
       { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
+    keep_deferred "$STATE/system-deferred/$sha" "${MEMBERS[@]}"
+    for b in "${MEMBERS[@]}"; do rm -f "$(deferred_kept "$b")"; done
     echo "LANDED ${LANDQ_TOKEN:-direct} $sha"; LANDED_SHA=$sha
     fi
     gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}${LOCKNOTE:-}" >"$G/gate.out" 2>&1
@@ -1370,6 +1395,8 @@ land() { # land <branch>...
     return
   fi
   if [ ${#MEMBERS[@]} = 1 ]; then
+    deferred_system_files >"$G/system.deferred"
+    keep_deferred "$(deferred_kept "${MEMBERS[0]}")"
     regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
       --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
     A=$(keep_gate_logs refused)
