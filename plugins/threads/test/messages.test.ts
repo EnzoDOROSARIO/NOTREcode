@@ -1,6 +1,8 @@
+import { EventBus, EventBuses } from '@notrecode/events-bus'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Fiber } from 'effect'
 import { type MessagesEvent, messagesList, messagesSend, presenceGet, threadsCreate } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -239,6 +241,33 @@ describe('messages', () => {
       const mine = yield* send(local, thread.id, 'local')
       assert.deepStrictEqual(yield* watch.next, { _tag: 'Delta', message: missed, cursor: 1 })
       assert.deepStrictEqual(yield* watch.next, { _tag: 'Delta', message: mine, cursor: 2 })
+    }),
+  )
+
+  // Owner 2026-12-23: two servers read one CLI session and each stored its lines: 2,943 messages in six days, twice.
+  it.live('two servers sending what one line said store it once, announce it once and get the same message', () =>
+    Effect.gen(function* () {
+      const [here, there] = yield* twoConnections
+      const bus = yield* EventBuses.inProcess()
+      const local = yield* makeKernel([threadsPlugin]).pipe(Effect.provideService(EventBus, bus), Effect.provideContext(here))
+      const remote = yield* makeKernelWithBus([threadsPlugin]).pipe(Effect.provideContext(there))
+      const thread = yield* createThread(local)
+      const other = yield* createThread(local, { title: 'Another' })
+      const line = (server: typeof local, value: string, as: Invocation, to = thread.id) =>
+        server.invoke(messagesSend, { thread: to, parts: [{ _tag: 'Text', text: value }], once: 'session-a:1.0/parts' }).pipe(withInvocation(as))
+      const [first, second] = yield* Effect.all([line(local, 'answer', alice), line(remote, 'answer', bob)], { concurrency: 2 })
+      assert.strictEqual(second.id, first.id)
+      assert.strictEqual(second.correlationId, first.correlationId, 'the second reader sees whose message it is')
+      assert.strictEqual((yield* line(remote, 'answer', bob)).id, first.id)
+
+      const announced = yield* bus.head
+      yield* line(local, 'answer', alice)
+      assert.strictEqual(yield* bus.head, announced, 'the repeat was not announced')
+      yield* send(local, thread.id, 'next')
+      assert.isAbove(yield* bus.head, announced, 'a new message is')
+
+      assert.notStrictEqual((yield* line(local, 'answer', alice, other.id)).id, first.id, 'each thread keeps its own')
+      assert.lengthOf((yield* local.invoke(messagesList, { thread: thread.id })).messages, 2)
     }),
   )
 

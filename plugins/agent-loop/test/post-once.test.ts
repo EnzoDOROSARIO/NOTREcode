@@ -38,4 +38,19 @@ describe('postOnce', () => {
       )
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('a message another run made of the same line is answered with theirs, and nothing is posted', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Two readers' }).pipe(withInvocation(alice))
+      const post = (key: string, once: string) =>
+        postOnce({ threadId: thread.id, parts: [text(once)], key, once, as: claude }).pipe(Effect.provideService(Kernel, kernel))
+      const theirs = yield* post('run-1:7.0/1', 'session-a:7.0/parts')
+      const mine = yield* post('run-2:7.0/1', 'session-a:7.0/parts')
+      assert.deepStrictEqual([mine.id, mine.correlationId], [theirs.id, 'run-1:7.0/1'])
+      yield* post('run-2:8.0/1', 'session-a:8.0/parts')
+      const page = yield* kernel.invoke(messagesList, { thread: thread.id })
+      assert.deepStrictEqual(bodies(page.messages), ['session-a:7.0/parts', 'session-a:8.0/parts'])
+    }).pipe(Effect.provide(database)),
+  )
 })

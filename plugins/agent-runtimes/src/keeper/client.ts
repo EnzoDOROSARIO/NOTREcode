@@ -129,16 +129,22 @@ const neverListened = (options: { readonly exit: ChildProcessSpawner.ExitStatus;
   return failed(`it exited with code ${String(code)}`, 'Retry the run. If it happens again, check the installation with `notre doctor`.')
 }
 
-/** A keeper the record names, when its process still runs: the one a previous server left for this run. */
-const find = Effect.fn('keeper find')(function* (options: { readonly home: string; readonly runId: string }) {
+/** The record of a run's keeper, alive or not: one that died leaves its own beside its spool, which names whose lines those are. */
+const recorded = Effect.fn('keeper record read')(function* (options: { readonly home: string; readonly runId: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const host = yield* Host
-  const text = yield* fs.readFileString(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option)
 
-  const record = Option.flatMap(text, decodeKeeperRecord)
+  return Option.flatMap(yield* fs.readFileString(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option), decodeKeeperRecord)
+})
+
+/** A keeper the record names, when its process still runs: the one a previous server left for this run. */
+const find = Effect.fn('keeper find')(function* (options: { readonly home: string; readonly runId: string }) {
+  const host = yield* Host
+  const record = yield* recorded(options)
   if (Option.isNone(record)) return Option.none<KeeperRecord>()
-  return (yield* host.isAlive(record.value.pid)) ? record : Option.none<KeeperRecord>()
+  const alive = yield* host.isAlive(record.value.pid)
+
+  return alive ? record : Option.none<KeeperRecord>()
 })
 
 /**
@@ -506,4 +512,19 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
   )
 })
 
-export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf, reportOf, endLogOf, pruneEndLogs } as const
+export const KeeperClient = {
+  start,
+  recorded,
+  find,
+  attach,
+  stop,
+  finish,
+  reap,
+  readSpool,
+  readSpoolFile,
+  recordOf,
+  spoolOf,
+  reportOf,
+  endLogOf,
+  pruneEndLogs,
+} as const

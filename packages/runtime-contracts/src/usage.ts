@@ -71,6 +71,8 @@ export const UsageRecordInput = Schema.Struct({
   ttftMs: Schema.optionalKey(Count),
   /** The finish reason (`stop`, `tool-calls`, `length`) or the failure's reason (`rate-limited`). */
   reason: Schema.optionalKey(Schema.String),
+  /** Names the spend itself, for a recorder that may read one report twice (two readers of a session): a name already recorded adds nothing. */
+  once: Schema.optionalKey(Schema.String.annotate({ description: 'Names this spend: a second record with the same name adds nothing.' })),
 })
 export type UsageRecordInput = typeof UsageRecordInput.Type
 
@@ -106,6 +108,8 @@ export const UsageEntry = Schema.Struct({
    * plan reads a round's tokens by its turn run; a call outside a run carries its caller's correlation.
    */
   run: Schema.optionalKey(Schema.String),
+  /** The spend was recorded before under the same `once`: nothing was added now, and whoever totals `usage.record` leaves it out. */
+  repeated: Schema.optionalKey(Schema.Literal(true)),
 })
 export type UsageEntry = typeof UsageEntry.Type
 

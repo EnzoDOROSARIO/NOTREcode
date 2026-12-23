@@ -873,6 +873,12 @@ export const messagesSend = defineOperation({
           "Ids of the caller's own draft annotations this message carries as quotes, as the composer lists them. A draft not listed is never attached; an id that is not one of the caller's drafts is ignored.",
       }),
     ),
+    once: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)).annotate({
+        description:
+          'Names what this message was made from, such as one line of a CLI session: the thread stores one message per value, for good, and a later send with it answers the stored message.',
+      }),
+    ),
     idempotencyKey: idempotencyKeyField,
   }),
   output: Message,

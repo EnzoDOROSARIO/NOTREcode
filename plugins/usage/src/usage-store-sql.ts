@@ -125,6 +125,11 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`UPDATE usage_entries SET model = 'claude-opus-5-5' WHERE provider = 'claude-code' AND model = 'opus'`
     }),
   },
+  {
+    // A table of its own: a unique column on `usage_entries` would rewrite or index a table that holds every call.
+    id: '014_usage_once',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE TABLE usage_once (once TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID`)),
+  },
 ]
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
@@ -396,6 +401,13 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           SELECT start, metric, MAX(CASE WHEN rank = (count * 50 + 99) / 100 THEN value END) AS "p50",
             MAX(CASE WHEN rank = (count * 90 + 99) / 100 THEN value END) AS "p90"
           FROM ranked GROUP BY start, metric`.pipe(Effect.flatMap(decodeLatencies))
+    const insertEntry = (entry: UsageEntry) =>
+      sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
+          purpose, outcome, duration_ms, ttft_ms, reason, at, run_id)
+        VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
+          ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
+          ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null})`
+
     return {
       dashboard: read => Effect.all({ slots: findSlots(read), latencies: findLatencies(read) }, { concurrency: 1 }).pipe(Effect.mapError(toStoreError)),
       requests: query =>
@@ -413,12 +425,17 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           Effect.map(rows => rows[0] ?? { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }),
           Effect.mapError(toStoreError),
         ),
-      append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
-            purpose, outcome, duration_ms, ttft_ms, reason, at, run_id)
-          VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
-            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
-            ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
+      append: (entry, once) =>
+        once === undefined
+          ? insertEntry(entry).pipe(Effect.as(true), Effect.mapError(toStoreError))
+          : Effect.gen(function* () {
+              // Write first: the transaction holds the lock before it reads, so a second process sees the name.
+              const named = yield* sql`INSERT INTO usage_once (once) VALUES (${once}) ON CONFLICT DO NOTHING RETURNING 1`
+              if (named.length === 0) return false
+              yield* insertEntry(entry)
+
+              return true
+            }).pipe(sql.withTransaction, Effect.mapError(toStoreError)),
       importEntries: input =>
         Effect.gen(function* () {
           const known = yield* sql<{ readonly source_id: string }>`SELECT source_id FROM usage_entries WHERE source = ${input.source} AND source_id IS NOT NULL`

@@ -55,6 +55,16 @@
           "test": "keeps usage across store rebuilds on the same database and migrates once"
         },
         {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-once.test.ts",
+          "test": "is counted once by its name and said to be a repeat; a spend without a name always counts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-once.test.ts",
+          "test": "is counted once by two servers on one database file"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/usage/artifacts/desktop-01-overview.png",
           "phone": "plugins/usage/artifacts/phone-01-overview.png"

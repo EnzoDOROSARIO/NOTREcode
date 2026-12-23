@@ -1,5 +1,6 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { interruptPartKind, type Message, messagesList, ModelChanges, type ModelRef, Quotes } from '@notrecode/threads/contracts'
+import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Effect, Option, Schema } from 'effect'
 import { sessionMarkerKind, sessionSpentKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
@@ -423,7 +424,7 @@ export class ExternalThreadHistory {
 
   /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
   static readonly pending = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    messages.filter(
+    withoutRepeats(messages).filter(
       message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent) && !isSteered(message),
     )
 
@@ -508,7 +509,7 @@ export class ExternalThreadHistory {
     const own = participantIdOf(input.agent)
     // The agent's own answers count wherever they sit: an answer is stamped with the prompt its turn read, so it can follow
     // input the frontier has not reached.
-    const earlier = messages.filter(message => message.seq <= input.after || message.author.id === own)
+    const earlier = withoutRepeats(messages).filter(message => message.seq <= input.after || message.author.id === own)
     const answers = earlier.filter(message => message.author.id === own && !isNoticeOnly(message))
     if (answers.length === 0) return null
     const calls = earlier.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolCall' ? [{ part, seq: message.seq }] : [])))

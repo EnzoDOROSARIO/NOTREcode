@@ -1035,16 +1035,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /**
      * Posts one message of the turn. `key` makes it once: a keeper line applied again after a crash, before the keeper
      * received its acknowledgement, finds the message it already posted under that key instead of posting it twice.
+     * `once` makes it once for every reader of the session: a wake and a live turn, or two servers, read the same line.
+     * Answers whether another run posted it first.
      */
-    const post = (parts: ReadonlyArray<MessagePart>, key?: string) => {
+    const post = (parts: ReadonlyArray<MessagePart>, key?: string, once?: string) => {
       const [first, ...rest] = parts
-      if (first === undefined) return Effect.void
+      if (first === undefined) return Effect.succeed(false)
       const nonEmpty: [MessagePart, ...Array<MessagePart>] = [first, ...rest]
       if (key !== undefined)
-        return Effect.asVoid(
-          postOnce({ threadId: input.threadId, parts: nonEmpty, key: `${runId}:${key}`, as }).pipe(withInvocation(as), Effect.provideService(Kernel, kernel)),
+        return postOnce({ threadId: input.threadId, parts: nonEmpty, key: `${runId}:${key}`, once, as }).pipe(
+          withInvocation(as),
+          Effect.provideService(Kernel, kernel),
+          Effect.map(posted => posted.correlationId !== `${runId}:${key}`),
         )
-      return Effect.asVoid(kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(withInvocation(as)))
+      return Effect.as(kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(withInvocation(as)), false)
     }
 
     /**
@@ -1058,14 +1062,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
      * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice. `key` names the line under a
      * keeper, and each message it posts is keyed from it (`<line>/<n>`), so the line is applied once even across a crash.
+     * `position` names it for every reader of the session: what another run posted and counted from it is left at that.
      */
-    const applyEvents = (events: ReadonlyArray<ExternalEvent>, live: boolean, key?: string) =>
+    const applyEvents = (events: ReadonlyArray<ExternalEvent>, live: boolean, key?: string, position?: string) =>
       Effect.gen(function* () {
         const effect = <E, R>(each: Effect.Effect<void, E, R>) => (live ? each : Effect.void)
         let posted = 0
-        const postKeyed = (parts: ReadonlyArray<MessagePart>) => {
+        let usages = 0
+        // `kind` tells apart the messages of one line by what they are, not by their count: a marker is posted only by a
+        // reader that did not know it yet.
+        const postKeyed = (parts: ReadonlyArray<MessagePart>, kind: string) => {
           posted += 1
-          return post(parts, key === undefined ? undefined : `${key}/${String(posted)}`)
+          return post(parts, key === undefined ? undefined : `${key}/${String(posted)}`, position === undefined ? undefined : `${position}/${kind}`)
         }
         const parts: Array<MessagePart> = []
         if (!live) yield* Ref.set(spanTiming, { started: null, firstPartAt: null })
@@ -1079,7 +1087,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* Ref.set(sessionId, event.sessionId)
             const told = yield* Ref.get(sessionInstructions)
             if (event.sessionId !== previous || !told.marked || account !== (yield* Ref.get(markedAccount)))
-              yield* effect(postKeyed([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, account, told.state) }]))
+              yield* effect(
+                Effect.asVoid(
+                  postKeyed(
+                    [{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, account, told.state) }],
+                    // What the session was told is this reader's own knowledge: a marker that says more is kept beside.
+                    `session/${account ?? ''}/${
+                      told.state === null
+                        ? ''
+                        : Object.values(told.state.told)
+                            .map(hash => hash.slice(0, 12))
+                            .join('+')
+                    }`,
+                  ),
+                ),
+              )
             yield* Ref.set(markedAccount, account)
             yield* Ref.set(sessionInstructions, { ...told, marked: true })
             continue
@@ -1151,18 +1173,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // The session's new total rides beside its marker, so the next turn resuming it records only its own spend.
             if ((event.ledger === 'session' || warmProcess) && current !== null)
               yield* effect(
-                postKeyed([
-                  {
-                    _tag: 'Extension',
-                    kind: sessionSpentKind,
-                    data: {
-                      agent: input.agent,
-                      sessionId: current,
-                      spent: totals,
-                    },
-                  },
-                ]),
+                Effect.asVoid(
+                  postKeyed(
+                    [{ _tag: 'Extension', kind: sessionSpentKind, data: { agent: input.agent, sessionId: current, spent: totals } }],
+                    `spent/${String(usages)}`,
+                  ),
+                ),
               )
+            usages += 1
             if ((spent.inputTokens === 0 && spent.outputTokens === 0 && spent.costMicros === 0) || !live) continue
             const account = yield* Ref.get(currentAccount)
             const now = yield* Clock.currentTimeMillis
@@ -1181,6 +1199,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 costMicros: spent.costMicros,
                 measured: true,
                 purpose: 'agent',
+                // Another reader of the session may have recorded this line's spend already.
+                ...(position === undefined ? {} : { once: `${position}/usage/${String(usages)}` }),
                 ...(timing.started === null ? {} : { durationMs: Math.max(0, now - timing.started) }),
                 ...(timing.started === null || timing.firstPartAt === null ? {} : { ttftMs: Math.max(0, timing.firstPartAt - timing.started) }),
               })
@@ -1265,7 +1285,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
-        yield* effect(postKeyed(parts))
+        yield* effect(Effect.asVoid(postKeyed(parts, 'parts')))
         let mirroredPosts = 0
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const [threadId, own] of mirrored) {
@@ -1275,17 +1295,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const send =
             key === undefined
               ? kernel.invoke(messagesSend, { thread: threadId, parts: [first, ...rest] }).pipe(withInvocation(as))
-              : postOnce({ threadId, parts: [first, ...rest], key: `${runId}:${key}/subagent/${String(mirroredPosts)}`, as }).pipe(
-                  withInvocation(as),
-                  Effect.provideService(Kernel, kernel),
-                )
+              : postOnce({
+                  threadId,
+                  parts: [first, ...rest],
+                  key: `${runId}:${key}/subagent/${String(mirroredPosts)}`,
+                  once: position === undefined ? undefined : `${position}/subagent`,
+                  as,
+                }).pipe(withInvocation(as), Effect.provideService(Kernel, kernel))
           yield* send.pipe(
             Effect.asVoid,
             Effect.catchCause(cause => Effect.logWarning('a subagent step could not reach its own thread', { cause })),
           )
         }
       })
-    const onEvents = (events: ReadonlyArray<ExternalEvent>, key?: string) => applyEvents(events, true, key)
+    const onEvents = (events: ReadonlyArray<ExternalEvent>, key?: string, position?: string) => applyEvents(events, true, key, position)
     const onReplayed = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, false)
 
     /**

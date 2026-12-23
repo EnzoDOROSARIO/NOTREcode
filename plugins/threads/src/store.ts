@@ -194,6 +194,16 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX threads_by_creator ON threads (json_extract(created_by, '$.id'), json_extract(created_by, '$.installation'))`),
     ),
   },
+  {
+    // What a message was made from (`messages.send` `once`): two readers of one CLI session, in one process or in two,
+    // store what they both read a single time. A table of its own: an index on `messages` would read all of it at a boot.
+    id: '017-message-once',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE message_once (thread_id TEXT NOT NULL, once TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (thread_id, once)) WITHOUT ROWID`,
+      ),
+    ),
+  },
 ]
 
 /**
@@ -892,11 +902,22 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     /**
      * Assigns the next per-thread seq in the same statement as the insert, so two writers can never share one.
      * `committed` runs once the outermost transaction commits, even when the writer is interrupted right then.
+     * A draft whose `once` the thread already holds stores nothing, announces nothing and answers that message: the
+     * write transaction is taken before the look-up, so two processes cannot both miss it. Null for a message sent on its own.
      */
-    appendMessage: (draft: NewMessage, committed: (appended: { readonly message: Message; readonly thread: Thread }) => Effect.Effect<void>) =>
+    appendMessage: (
+      draft: NewMessage & { readonly once: string | null },
+      committed: (appended: { readonly message: Message; readonly thread: Thread }) => Effect.Effect<void>,
+    ) =>
       Effect.gen(function* () {
         const current = yield* getThread(draft.thread)
         if (current.archivedAt !== null) return yield* threadArchived(draft.thread)
+        if (draft.once !== null) {
+          const [stored] = yield* messages(
+            sql`SELECT ${messageFields} FROM messages WHERE id = (SELECT message_id FROM message_once WHERE thread_id = ${draft.thread} AND once = ${draft.once})`,
+          )
+          if (stored) return stored
+        }
         const parts = yield* encodeParts(draft.parts)
         const author = yield* encodeParticipant(draft.author)
         const onBehalfOf = draft.onBehalfOf === null ? null : yield* encodeParticipant(draft.onBehalfOf)
@@ -909,6 +930,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         )
         const thread = yield* updateThread(draft.thread, sql`UPDATE threads SET updated_at = ${draft.at} WHERE id = ${draft.thread} RETURNING ${threadFields}`)
         if (!inserted) return yield* Effect.die('INSERT … RETURNING returned no row')
+        if (draft.once !== null)
+          yield* sql`INSERT INTO message_once (thread_id, once, message_id) VALUES (${draft.thread}, ${draft.once}, ${draft.id})
+            ON CONFLICT (thread_id, once) DO UPDATE SET message_id = excluded.message_id`
         yield* indexEntries(entriesOfMessage({ ...draft, parts: inserted.parts }))
         yield* sql.afterCommit(committed({ message: inserted, thread }))
 
@@ -1034,6 +1058,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* sql`DELETE FROM thread_search_entries WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_links WHERE thread_id = ${thread} OR parent_thread = ${thread}`
         yield* sql`DELETE FROM messages WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM message_once WHERE thread_id = ${thread}`
         yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
         yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
         yield* sql`DELETE FROM threads WHERE id = ${thread}`

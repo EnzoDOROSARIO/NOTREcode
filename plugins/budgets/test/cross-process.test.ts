@@ -132,4 +132,16 @@ describe('budgets across two kernels on one SQLite file', () => {
     // Two kernels boot and migrate the same SQLite file: above the 10 s budget only on a loaded machine.
     20_000,
   )
+
+  it.live('leaves out a spend `usage.record` answered as a repeat', () =>
+    Effect.gen(function* () {
+      const kernel = yield* kernelOn(':memory:', [{ id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 9 }])
+      yield* kernel.invoke(usageRecord, { ...oneCall, once: 'line-1' })
+      yield* kernel.invoke(usageRecord, { ...oneCall, once: 'line-1' })
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(budgetsStatus, {})).map(status => status.spent),
+        [1],
+      )
+    }).pipe(Effect.scoped),
+  )
 })

@@ -386,9 +386,9 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
               }
               const recorded: UsageEntry =
                 thread === undefined ? { ...entry, run: invocation.correlationId } : { ...entry, thread, run: invocation.correlationId }
-              yield* store.append(recorded)
+              const added = yield* store.append(recorded, input.once)
 
-              return recorded
+              return added ? recorded : { ...recorded, repeated: true as const }
             }),
         }),
         contribute(usageReport).impl({ name: 'store', run: query => store.report(query) }),

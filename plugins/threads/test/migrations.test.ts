@@ -76,6 +76,7 @@ describe('threads migrations', () => {
           '014-thread-search-backfill',
           '015-thread-cold-messages',
           '016-threads-by-creator',
+          '017-message-once',
         ],
       )
     }).pipe(Effect.provide(database)),

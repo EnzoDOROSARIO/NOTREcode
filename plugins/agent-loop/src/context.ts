@@ -4,6 +4,7 @@ import { processState } from '@notrecode/kernel/process-state'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
 import { type Message, messagesList, PromptRead } from '@notrecode/threads/contracts'
+import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Option } from 'effect'
 import type { AgentContext } from './context-contracts.ts'
@@ -190,7 +191,7 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
    */
   readonly forModel?: boolean
 }) {
-  const raw = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
+  const raw = withoutRepeats(input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true))))
   // Only an unread goal round prompt is dropped when its goal left active; rounds the agent already answered stay history.
   const own = raw.findLast(message => message.author.kind === 'agent' && message.author.id === input.agent.participantId)?.seq ?? 0
   const liveUnread = new Set((yield* liveGoalRounds(raw.filter(message => message.seq > own))).map(message => message.id))

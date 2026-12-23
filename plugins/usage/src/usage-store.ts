@@ -24,7 +24,8 @@ export interface UsageTimingSums {
 }
 
 export interface UsageStoreShape {
-  readonly append: (entry: UsageEntry) => Effect.Effect<void, UsageStoreError>
+  /** Stores one call and answers true, or stores nothing and answers false when `once` names a spend already stored. */
+  readonly append: (entry: UsageEntry, once?: string) => Effect.Effect<boolean, UsageStoreError>
   readonly report: (query: UsageQuery) => Effect.Effect<UsageReport, UsageStoreError>
   /** One thread's calls, oldest first, the newest `limit` of them. */
   readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
@@ -202,8 +203,15 @@ const timingOf = (entries: ReadonlyArray<UsageEntry>): UsageTimingSums => {
 export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, () => {
   const entries: Array<UsageEntry> = []
   const imported = new Map<string, Set<string>>()
+  const named = new Set<string>()
   return {
-    append: entry => Effect.sync(() => void entries.push(entry)),
+    append: (entry, once) =>
+      Effect.sync(() => {
+        if (once !== undefined && named.has(once)) return false
+        if (once !== undefined) named.add(once)
+        entries.push(entry)
+        return true
+      }),
     importEntries: input =>
       Effect.sync(() => {
         const known = imported.get(input.source) ?? new Set<string>()

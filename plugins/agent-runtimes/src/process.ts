@@ -423,8 +423,10 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   /**
    * The events of one CLI line. `key` names that line for good under a keeper (`<seq>.<part>`): a line applied again after
    * a crash, before its acknowledgement reached the keeper, carries the same key, so its effects can be made once.
+   * `position` names it for every reader: the keeper that printed it and its place there, whichever turn, wake or process
+   * reads it. Absent when the keeper that printed the line is not known.
    */
-  readonly onEvents: (events: ReadonlyArray<ExternalEvent>, key?: string) => Effect.Effect<void, E>
+  readonly onEvents: (events: ReadonlyArray<ExternalEvent>, key?: string, position?: string) => Effect.Effect<void, E>
   /** Events of lines an earlier server already handled (a re-attached keeper): rebuild the turn's state, repeat no effect. */
   readonly onReplayed?: ((events: ReadonlyArray<ExternalEvent>) => Effect.Effect<void, E>) | undefined
   readonly keeper?: KeeperOptions | undefined
@@ -618,14 +620,14 @@ export const runExternalProcess = <E>(
        * `backfill`: a warm session's line no turn read (printed between two of its turns): only what its subagents did is
        * applied, posted to their own threads as the turn reading it would have; the rest belonged to a turn already over.
        */
-      const handleLine = (line: string, replay = false, key?: string, backfill = false) =>
+      const handleLine = (line: string, replay = false, key?: string, backfill = false, position?: string) =>
         Effect.gen(function* () {
           if (backfill) {
             const subagents = Option.match(request.protocol.parseLine(line), {
               onNone: () => [],
               onSome: events => events.filter(event => event._tag === 'Subagent'),
             })
-            if (subagents.length > 0) yield* request.onEvents(subagents, key)
+            if (subagents.length > 0) yield* request.onEvents(subagents, key, position)
             return
           }
           if (prompt !== undefined) {
@@ -690,7 +692,7 @@ export const runExternalProcess = <E>(
           yield* Ref.update(seen, count => count + 1)
           cliSession = readable.findLast(event => event._tag === 'Session')?.sessionId ?? cliSession
           if (closing !== undefined && readable.some(event => event._tag === closing)) yield* Ref.set(answered, true)
-          if (!replay) return yield* request.onEvents(readable, key)
+          if (!replay) return yield* request.onEvents(readable, key, position)
           if (request.onReplayed !== undefined) yield* request.onReplayed(readable)
         })
       /** Text without notification escapes; a sequence split across chunks is held until it completes. */
@@ -790,6 +792,8 @@ export const runExternalProcess = <E>(
       const scanner = makeOscScanner()
       /** A session resumed after its keeper died numbers its lines from 1 again: its keys must not meet the dead keeper's. */
       let linePrefix = ''
+      /** The keeper whose lines this turn reads, by its id and its own token: one started again under the same id is another. */
+      let printedBy: string | undefined
       const keptLine = (line: { readonly seq: number; readonly text: string; readonly replay: boolean }, backfill = false) =>
         Effect.gen(function* () {
           const scanned = scanner.push(`${line.text}\n`)
@@ -797,7 +801,10 @@ export const runExternalProcess = <E>(
           if (!line.replay && !backfill && scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
           const parts = scanned.text.split('\n').slice(0, -1)
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-          for (const [index, part] of parts.entries()) yield* handleLine(part, line.replay, `${linePrefix}${String(line.seq)}.${String(index)}`, backfill)
+          for (const [index, part] of parts.entries()) {
+            const at = `${String(line.seq)}.${String(index)}`
+            yield* handleLine(part, line.replay, `${linePrefix}${at}`, backfill, printedBy === undefined ? undefined : `${printedBy}:${at}`)
+          }
         })
       /**
        * A keeper that is gone left its spool: apply what no server acknowledged (each line once, by its key) and settle on
@@ -879,6 +886,7 @@ export const runExternalProcess = <E>(
             yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
           }
           const warm = replaced ? Option.none<KeeperRecord>() : found
+          if (Option.isSome(warm)) printedBy = `${keeperId}:${warm.value.token}`
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
             return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }
@@ -896,6 +904,8 @@ export const runExternalProcess = <E>(
             // A line may ask the person: no other turn of the thread waits for that.
             yield* started
             const spool = yield* KeeperClient.readSpool({ home: keeper.home, runId: resume.keeperId })
+            const left = yield* KeeperClient.recorded({ home: keeper.home, runId: resume.keeperId })
+            if (Option.isSome(left)) printedBy = `${resume.keeperId}:${left.value.token}`
             const spooledLines = Option.match(spool, { onNone: () => [], onSome: each => each.lines.filter(line => line.seq > resume.after) })
             let answeredAll = false
             // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
@@ -1004,6 +1014,7 @@ export const runExternalProcess = <E>(
               cleanup: [...keeper.cleanup],
               account: keeper.account,
             }))
+          printedBy = `${keeperId}:${record.token}`
           // A turn on a session already running reads it from the last line a turn of this server read: what the session's
           // subagents printed in between reaches their threads (incident 2026-12-14, sub-thread 1ce3d28e).
           const unread =

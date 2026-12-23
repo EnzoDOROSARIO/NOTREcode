@@ -46,6 +46,16 @@ describe('the continuation brief of a fresh CLI session', () => {
     ]),
   ]
 
+  // Owner 2026-12-23: two readers of one session stored its lines twice, and the brief has room for few answers.
+  it('recalls an answer two runs stored once', () => {
+    const answer = 'Both background tasks are done and the report is written.'
+    const stored = ['wake-s-3392', 'wake-s-3380'].map((run, index) => ({
+      ...message(7 + index, claude, [{ _tag: 'Text', text: answer }]),
+      correlationId: `${run}:3404.0/1`,
+    }))
+    assert.strictEqual((brief([...thread, ...stored], 8) ?? '').split(answer).length - 1, 1)
+  })
+
   it('recalls the plan, the requests with their quotes, the answers and the calls that never got a result', () => {
     const text = brief(thread, 5) ?? ''
     assert.isTrue(text.startsWith('<conversation-context source="notrecode">'))

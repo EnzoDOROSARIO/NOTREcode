@@ -179,6 +179,21 @@
           "test": "reads \"Sam · with Lee and you\" over theirs and \"with Lee\" over mine, with the faces after the names"
         },
         {
+          "kind": "unit",
+          "file": "plugins/threads/test/messages.test.ts",
+          "test": "two servers sending what one line said store it once, announce it once and get the same message"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/message-repeats.test.ts",
+          "test": "is left out the second time, call, answer and text, and the first stays"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/message-repeats.test.ts",
+          "test": "is drawn once, with the answer only the other run stored"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/threads/artifacts/threads-messages.txt"
         },

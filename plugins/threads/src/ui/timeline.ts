@@ -13,6 +13,7 @@ import {
   remoteStallPartKind,
 } from '../contracts.ts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
+import { withoutRepeats } from '../message-repeats.ts'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
 import { MailTexts } from './mail-text.ts'
 import { Option, Schema } from 'effect'
@@ -457,7 +458,20 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   // 2026-12-12 N8: a settled subagent row read `Not run`): an answer posted without its call stands in for the run's call
   // of that id. One posted with its call stays that step's, as the native loop reuses a provider's call ids across steps.
   const runResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
-  const resultOf = (key: string, callId: string, runId: string) => stepResults.get(key) ?? (runId === '' ? undefined : runResults.get(`${runId}:${callId}`))
+  // A line two runs stored is drawn once, in the run that stored it first; the answer may be in the other run alone.
+  const messages = withoutRepeats(input.messages)
+  const repeatedCalls = new Set<string>()
+  // Most threads hold no such line and get their own list back: they pay no second look at it.
+  if (messages !== input.messages) {
+    const drawnOnce = new Set(messages)
+    for (const message of input.messages) {
+      if (drawnOnce.has(message)) continue
+      for (const part of message.parts) if (part._tag === 'ToolCall') repeatedCalls.add(part.callId)
+    }
+  }
+  const repeatedResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  const resultOf = (key: string, callId: string, runId: string) =>
+    stepResults.get(key) ?? (runId === '' ? undefined : (runResults.get(`${runId}:${callId}`) ?? repeatedResults.get(callId)))
   // A stopped run's last call that answered with an error was killed by the stop (Claude Code reports it as a failure).
   const lastCallOfRun = new Map<string, string>()
   for (const message of input.messages) {
@@ -467,6 +481,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       if (part._tag === 'ToolResult') {
         const result = { output: part.output, isError: part.isError }
         stepResults.set(callKey(stamp, part.callId), result)
+        if (repeatedCalls.has(part.callId)) repeatedResults.set(part.callId, result)
         if (stamp !== undefined && !called.has(part.callId)) runResults.set(`${stamp.runId}:${part.callId}`, result)
       }
       if (part._tag === 'ToolCall' && stamp !== undefined) lastCallOfRun.set(stamp.runId, callKey(stamp, part.callId))
@@ -517,7 +532,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const sending = input.sending
   const sentKey = sending === undefined ? '' : `sent:${sending.after}`
   let echoed = false
-  for (const message of input.messages) {
+  for (const message of messages) {
     const isHuman = message.author.kind === 'human'
     const stamp = isHuman ? undefined : stampOf(message)
     const runId = stamp?.runId ?? ''

@@ -32,6 +32,7 @@
 //                         writes to `<file>.seen` whether that tool still ran when it started
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
+// FAKE_WARM_REPORT_USAGE=1 a background task's report carries its own `model_usage_since_last_result` too, as claude's does
 // FAKE_WARM_TOTALS=<file> keeps that ledger here: a `--resume`d CLI goes on from it, as claude restores a session's totals.
 //                         A message containing REFUSED is refused for quota in a profile named `spent`, its spend counted
 //
@@ -232,7 +233,17 @@ const reportLater = async (task, asks) => {
   }
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })
-  write({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', result: 'done', session_id: session })
+  write({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    terminal_reason: 'completed',
+    result: 'done',
+    session_id: session,
+    ...(process.env.FAKE_WARM_REPORT_USAGE === undefined
+      ? {}
+      : { model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } } }),
+  })
 }
 
 const interrupt = request => {

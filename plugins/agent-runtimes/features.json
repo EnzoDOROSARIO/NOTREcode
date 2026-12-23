@@ -38,6 +38,16 @@
           "kind": "system",
           "file": "plugins/agent-runtimes/test/keeper-mcp.system.test.ts",
           "test": "calls wait for the next server, a write in flight happens once, and a session born in between has its tools"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/one-line-once.system.test.ts",
+          "test": "two background tasks report to a reader in each server: every line and answer is stored once"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/one-line-once.system.test.ts",
+          "test": "a report that names what it spent since the last one is counted once, whichever server read it"
         }
       ]
     },

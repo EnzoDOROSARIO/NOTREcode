@@ -1110,7 +1110,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
             name: 'lease',
             map: entry =>
               Effect.flatMap(Effect.service(CurrentLease), slot =>
-                slot === undefined
+                slot === undefined || entry.repeated === true
                   ? Effect.succeed(entry)
                   : Effect.as(slot.record({ tokens: entry.inputTokens + entry.outputTokens, costMicros: entry.costMicros, measured: entry.measured }), entry),
               ),

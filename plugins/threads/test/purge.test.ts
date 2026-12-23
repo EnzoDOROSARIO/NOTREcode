@@ -4,7 +4,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { messagesList, threadsArchive, threadsGet, threadsLink, threadsPurge, threadsPurgeable, threadsSearch, threadsUnarchive } from '../src/contracts.ts'
+import {
+  messagesList,
+  messagesSend,
+  threadsArchive,
+  threadsGet,
+  threadsLink,
+  threadsPurge,
+  threadsPurgeable,
+  threadsSearch,
+  threadsUnarchive,
+} from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { createThread, database, send } from './harness.ts'
 
@@ -14,6 +24,7 @@ describe('threads.purgeable and threads.purge', () => {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const old = yield* createThread(kernel, { title: 'Old branch' })
       yield* send(kernel, old.id, 'purge-me-marker')
+      yield* kernel.invoke(messagesSend, { thread: old.id, parts: [{ _tag: 'Text', text: 'a line' }], once: 'session:1.0/parts' })
       const live = yield* createThread(kernel, { title: 'Live branch' })
       yield* send(kernel, live.id, 'keep-me-marker')
 
@@ -28,7 +39,7 @@ describe('threads.purgeable and threads.purge', () => {
       const preview = yield* kernel.invoke(threadsPurgeable, {})
       assert.deepStrictEqual(
         preview.threads.map(entry => [entry.thread.id, entry.messages]),
-        [[old.id, 1]],
+        [[old.id, 2]],
       )
       assert.isFalse(preview.more)
       assert.deepStrictEqual((yield* kernel.invoke(threadsPurgeable, { olderThanDays: 60 })).threads, [], 'younger than asked: nothing to purge')
@@ -45,6 +56,7 @@ describe('threads.purgeable and threads.purge', () => {
       assert.deepStrictEqual((yield* kernel.invoke(threadsSearch, { query: 'purge-me-marker' })).hits, [], 'its search entries go too')
       const sql = yield* SqlClient.SqlClient
       assert.deepStrictEqual(yield* sql`SELECT entry_id FROM threads_search_fts WHERE thread_id = ${old.id}`, [], 'the FTS mirror keeps nothing either')
+      assert.deepStrictEqual(yield* sql`SELECT once FROM message_once WHERE thread_id = ${old.id}`, [], 'nor does what its messages were made from')
       assert.deepStrictEqual(
         (yield* kernel.invoke(messagesList, { thread: live.id })).messages.map(message => message.parts),
         [[{ _tag: 'Text', text: 'keep-me-marker' }]],

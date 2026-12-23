@@ -1324,6 +1324,7 @@ export const makePortableThreadsPlugin = (
                 onBehalfOf: onBehalfOf === undefined ? null : toRef(onBehalfOf),
                 chain: onBehalfOf === undefined ? null : delegationChain(onBehalfOf).map(toRef),
                 correlationId: invocation.correlationId,
+                once: input.once ?? null,
                 at: yield* Clock.currentTimeMillis,
               }
 

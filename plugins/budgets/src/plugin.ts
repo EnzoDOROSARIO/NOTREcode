@@ -154,13 +154,15 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           contribute(usageRecord).finalize({
             name: 'spend',
             map: entry =>
-              Effect.as(
-                engine.recordSpend(entry).pipe(
-                  Effect.andThen(drawnChanged),
-                  Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause)),
-                ),
-                entry,
-              ),
+              entry.repeated === true
+                ? Effect.succeed(entry)
+                : Effect.as(
+                    engine.recordSpend(entry).pipe(
+                      Effect.andThen(drawnChanged),
+                      Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause)),
+                    ),
+                    entry,
+                  ),
           }),
         ].map(whenLoaded),
         contributeEach({
