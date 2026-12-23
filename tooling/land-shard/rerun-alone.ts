@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, Fiber, FileSystem, Stdio } from 'effect'
+import { GateClock } from './gate-clock.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan } from './shard-plan.ts'
@@ -25,6 +26,11 @@ import { ShardPlan } from './shard-plan.ts'
  * tests step ended or ran no shard (a file of the `:`-separated `$RERUN_SHARDS_OVER` exists). A host whose shard failed,
  * or ran no test within `$RERUN_SHARDS_WAIT` seconds (120), is no try.
  *
+ * `--main <tree> <out-log> <file>...` is main-check's one rerun of the unit files that timed out: one try
+ * (`RERUN_TRIES`), on the quietest host, this one included. A host with no landing gate goes before one with a gate, then
+ * the lower load1 / cores. It uses the folder of main's own shards (`shard-main-check`), Vitest without its shortcuts as
+ * they do, and gives way to a gate like them (gate-clock.sh): a gate that starts meanwhile holds the next file.
+ *
  * Prints one line, `RERAN <host>[,<host>]` (`RERAN none (<why>)` when no host completed a run). Exit 0: every file passed
  * on some try; 1: a test failed on every try; 75: no host completed a run (`<out-log>` then names no test, so the caller
  * keeps every failure).
@@ -42,9 +48,16 @@ const configKeys = [
   'RERUN_DIR',
 ]
 
-const usage = 'usage: rerun-alone.ts <tree> <out-log> <file>...'
+const usage = 'usage: rerun-alone.ts [--main] <tree> <out-log> <file>...'
 
-const loadCommand = 'echo $(cut -d" " -f1 /proc/loadavg) $(awk "/MemAvailable/{print int(\\$2/1048576)}" /proc/meminfo)'
+/** `load1 free-GB gate` on Linux and macOS; a Mac says no free memory it can count on, so it never skips itself for it. */
+const probeCommand = (lock: string) =>
+  [
+    `l=$(cut -d" " -f1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg | awk '{print $2}')`,
+    `m=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)`,
+    `g=0; kill -0 "$(cat ${lock}/pid 2>/dev/null)" 2>/dev/null && g=1`,
+    `echo $l $m $g`,
+  ].join('; ')
 
 const failingFiles = (text: string): ReadonlyArray<string> =>
   ShardPlan.stripAnsi(text)
@@ -65,7 +78,9 @@ const joinNote = (note: string, part: string) => [note, part].filter(text => tex
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const args = yield* (yield* Stdio.Stdio).args
+  const given = yield* (yield* Stdio.Stdio).args
+  const main = given[0] === '--main'
+  const args = main ? given.slice(1) : given
   const treeArg = args[0]
   const out = args[1]
   if (treeArg === undefined || out === undefined) {
@@ -93,7 +108,7 @@ const program = Effect.gen(function* () {
   const remoteRoot = values['SHARD_REMOTE_ROOT'] || values['LANDER_SHARD_REMOTE_ROOT'] || ''
   const remotePath = values['SHARD_REMOTE_PATH'] || values['LANDER_SHARD_REMOTE_PATH'] || ''
   const remoteTmp = values['SHARD_REMOTE_TMP'] || values['LANDER_SHARD_REMOTE_TMP'] || ''
-  const dir = values['RERUN_DIR'] || (remoteRoot === '' ? '' : `${remoteRoot}/shard-lander`)
+  const dir = values['RERUN_DIR'] || (remoteRoot === '' ? '' : `${remoteRoot}/${main ? 'shard-main-check' : 'shard-lander'}`)
   const hostsText = hostsFile === '' ? '' : yield* readText(hostsFile)
   const remoteHosts = hostsText.split('\n').some(line => {
     const fields = line.trim().split(/\s+/u).filter(Boolean)
@@ -113,12 +128,13 @@ const program = Effect.gen(function* () {
     return yield* new ToolExit({ code: 75 })
   }
 
-  const shards = yield* envString('RERUN_SHARDS', '')
+  const shards = main ? '' : yield* envString('RERUN_SHARDS', '')
   const shardsOver = yield* envString('RERUN_SHARDS_OVER', '')
   const shardsUntil = (yield* Clock.currentTimeMillis) + Number(yield* envString('RERUN_SHARDS_WAIT', '120')) * 1000
-  const triesLimit = Number(yield* envString('RERUN_TRIES', '2'))
+  const triesLimit = Number(yield* envString('RERUN_TRIES', main ? '1' : '2'))
   const timeoutSeconds = Number(yield* envString('RERUN_TIMEOUT', '900'))
   const hasTimeout = yield* Runner.detectTimeout
+  const landLock = yield* envString('SHARD_LAND_LOCK', '/tmp/land-git.lock')
   const tree = yield* fs
     .realPath(treeArg)
     .pipe(
@@ -145,22 +161,28 @@ const program = Effect.gen(function* () {
     readonly target: string
     readonly port: string
     readonly score: number
+    /** 1 while a landing gate holds the host. */
+    readonly gate: number
   }
   const table = hostsText
     .split('\n')
     .map(line => line.trim().split(/\s+/u))
     .filter(fields => fields.length > 1 && !(fields[0] ?? '').startsWith('#'))
     .map(fields => ({ name: fields[0] ?? '', target: fields[1] ?? '', port: fields[2] ?? '', cores: Number(fields[3] ?? '1') || 1 }))
-  const locals: ReadonlyArray<Host> = table.filter(host => host.target === 'local').map(host => ({ ...host, score: 0 }))
+  const locals: ReadonlyArray<Host> = table.filter(host => host.target === 'local').map(host => ({ ...host, score: 0, gate: 0 }))
 
   const probe = (host: (typeof table)[number]) =>
-    Runner.capture({ command: 'ssh', args: rsshArgs(host.target, host.port, loadCommand) }).pipe(
+    Runner.capture(
+      host.target === 'local'
+        ? { command: 'bash', args: ['-c', probeCommand(landLock)] }
+        : { command: 'ssh', args: rsshArgs(host.target, host.port, probeCommand(landLock)) },
+    ).pipe(
       Effect.map(({ stdout }) => {
-        const [load = '', memory = '0'] = stdout.trim().split(/\s+/u)
+        const [load = '', memory = '0', gate = '0'] = stdout.trim().split(/\s+/u)
         if (load === '') return { host: undefined, skip: `skip ${host.name} unreachable` }
         if (Number(memory) < 2) return { host: undefined, skip: `skip ${host.name} mem-${memory}G` }
 
-        return { host: { ...host, score: Number(load) / host.cores }, skip: undefined }
+        return { host: { ...host, score: Number(load) / host.cores, gate: main ? Number(gate) : 0 }, skip: undefined }
       }),
     )
 
@@ -224,41 +246,72 @@ const program = Effect.gen(function* () {
       return 75
     })
 
+  const mainEnv = { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false', ...GateClock.yieldEnv(landLock) }
+  const mainVitest = (script: string) => [
+    ...GateClock.argv({ script, lock: landLock, seconds: timeoutSeconds }),
+    'pnpm',
+    'exec',
+    'vitest',
+    'run',
+    '--project',
+    'unit',
+    '--maxWorkers=1',
+  ]
+  const runMain = (host: Host, log: string, runFiles: ReadonlyArray<string>) => {
+    const [command = '', ...clocked] = mainVitest(GateClock.localScript)
+    if (host.target === 'local') return Runner.toFile({ command, args: [...clocked, ...runFiles], cwd: tree, env: mainEnv, file: log })
+    const env = Object.entries(mainEnv).map(([name, value]) => `${name}=${value}`)
+
+    return Runner.toFile({
+      command: 'ssh',
+      args: rsshArgs(
+        host.target,
+        host.port,
+        Runner.withClient(`${rpath}; cd ${dir} && ${[...env, ...mainVitest(GateClock.treeScript), ...runFiles].join(' ')}`),
+      ),
+      file: log,
+    })
+  }
+
   const runOn = (host: Host, log: string, runFiles: ReadonlyArray<string>) =>
-    host.target === 'local'
-      ? Runner.toFile({
-          command: 'pnpm',
-          args: ['exec', 'vitest', 'run', '--maxWorkers=1', ...runFiles],
-          cwd: tree,
-          timeout: { seconds: timeoutSeconds, available: hasTimeout },
-          file: log,
-        })
-      : Runner.toFile({
-          command: 'ssh',
-          args: rsshArgs(
-            host.target,
-            host.port,
-            Runner.withClient(`${rpath}; cd ${dir} && timeout ${String(timeoutSeconds)} pnpm exec vitest run --maxWorkers=1 ${runFiles.join(' ')}`),
-          ),
-          file: log,
-        })
+    main
+      ? runMain(host, log, runFiles)
+      : host.target === 'local'
+        ? Runner.toFile({
+            command: 'pnpm',
+            args: ['exec', 'vitest', 'run', '--maxWorkers=1', ...runFiles],
+            cwd: tree,
+            timeout: { seconds: timeoutSeconds, available: hasTimeout },
+            file: log,
+          })
+        : Runner.toFile({
+            command: 'ssh',
+            args: rsshArgs(
+              host.target,
+              host.port,
+              Runner.withClient(`${rpath}; cd ${dir} && timeout ${String(timeoutSeconds)} pnpm exec vitest run --maxWorkers=1 ${runFiles.join(' ')}`),
+            ),
+            file: log,
+          })
 
   /** The remote hosts, least loaded first, and what preparing the first one answered. */
   const elsewhere = yield* Effect.forkChild(
     Effect.gen(function* () {
       const probes = yield* Effect.forEach(
-        table.filter(host => host.target !== 'local'),
+        table.filter(host => main || host.target !== 'local'),
         probe,
         { concurrency: 'unbounded' },
       )
-      const ranked = probes.flatMap(({ host }) => (host === undefined ? [] : [host])).toSorted((a, b) => a.score - b.score || a.name.localeCompare(b.name))
+      const ranked = probes
+        .flatMap(({ host }) => (host === undefined ? [] : [host]))
+        .toSorted((a, b) => a.gate - b.gate || a.score - b.score || a.name.localeCompare(b.name))
       const first = shards === '' ? 'free' : yield* awaitShard(ranked)
       const best = typeof first === 'string' ? ranked[0] : first
 
       return {
         ranked: best === undefined ? ranked : [best, ...ranked.filter(host => host !== best)],
         skipped: probes.flatMap(({ skip }) => (skip === undefined ? [] : [skip])).join(';'),
-        prepared: best === undefined ? 75 : yield* prepare(best),
+        prepared: best === undefined ? 75 : best.target === 'local' ? 0 : yield* prepare(best),
       }
     }),
   )
@@ -292,12 +345,12 @@ const program = Effect.gen(function* () {
   })
 
   let done = false
-  for (const host of locals) if (!done && reran.length < triesLimit) done = yield* attempt(host, 0)
+  if (!main) for (const host of locals) if (!done && reran.length < triesLimit) done = yield* attempt(host, 0)
   if (done || reran.length >= triesLimit) yield* Fiber.interrupt(elsewhere)
   else {
     const { ranked, skipped, prepared } = yield* Fiber.join(elsewhere)
     note = joinNote(note, skipped)
-    for (const [place, host] of [...ranked, ...locals, ...ranked].entries()) {
+    for (const [place, host] of (main ? ranked : [...ranked, ...locals, ...ranked]).entries()) {
       if (done || reran.length >= triesLimit) break
       const ready = host.target === 'local' ? 0 : place === 0 ? prepared : yield* prepare(host)
       done = yield* attempt(host, ready)

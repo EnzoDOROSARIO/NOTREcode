@@ -32,7 +32,8 @@ import { mergeRecordCaches } from './shard-record.ts'
  *
  * A record run gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no
  * new test file and goes on when the gate ends (tooling/vitest/yield-to-gate.ts). That wait does not count against
- * SHARD_TIMEOUT (gate-clock.sh), and shards.note says it per host: `m1 2w 1800f i0s 17m02s (gates 4m10s)`.
+ * SHARD_TIMEOUT (gate-clock.sh), and shards.note says it per host: `m1 2w 1800f i0s 17m02s (gates 4m10s)`. The split
+ * reads each host's own times (`host-durations.json` beside SHARD_DURATIONS, written by every record run).
  *
  * Ported from `shard-unit.sh`: same config keys, host table, queue files, log/note formats and exit codes.
  */
@@ -429,6 +430,7 @@ const program = Effect.gen(function* () {
 
   const listText = yield* readText(listFile)
   const durationsText = yield* readText(durations)
+  const hostDurations = path.join(path.dirname(durations), 'host-durations.json')
   const filesEnv = yield* envString('SHARD_FILES')
   let picked: ReadonlyArray<string> | undefined
   if (filesEnv !== '') {
@@ -772,13 +774,17 @@ const program = Effect.gen(function* () {
       yield* writeText(`${log}.secs`, `${String(installed - started)} ${String(finished - installed)}\n`)
       yield* makeDir(`${log}.cache`)
       yield* writeText(`${log}.cache/speed`, `${speeds[h] ?? ''}\n`)
+      yield* writeText(`${log}.cache/host`, `${h}\n`)
+      yield* writeText(`${log}.cache/files`, yield* readText(listPath))
     })
 
   const joinFibers = (fibers: ReadonlyArray<Fiber.Fiber<void, never>>) =>
     Effect.forEach(fibers, fiber => Fiber.join(fiber), { concurrency: 'unbounded', discard: true })
 
   if (record) {
-    const planFor = (names: ReadonlyArray<string>) => ShardPlan.planStatic({ listText, durationsText, hostsText: hostLines(names), tree, only, picked })
+    const hostDurationsText = yield* readText(hostDurations)
+    const planFor = (names: ReadonlyArray<string>) =>
+      ShardPlan.planStatic({ listText, durationsText, hostDurationsText, hostsText: hostLines(names), tree, only, picked })
     yield* writeText(path.join(out, 'plan.txt'), '')
     const base = planFor(active)
     if (Option.isNone(base)) {
@@ -892,7 +898,7 @@ const program = Effect.gen(function* () {
     const noteLine = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}`.replace(/;$/u, '')
     yield* writeText(path.join(out, 'shards.note'), `${noteLine}\n`)
     if (record && rc !== 75) {
-      yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`) })
+      yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations })
     }
     yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)
     if (rc !== 0) return yield* new ToolExit({ code: rc })

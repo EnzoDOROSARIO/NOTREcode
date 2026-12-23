@@ -13,7 +13,7 @@ S=$(mktemp -d "${TMPDIR:-/tmp}/rerun-alone.XXXXXX"); trap 'rm -rf "$S"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
-mkdir -p "$S/bin" "$S/hosts" "$S/tree"
+mkdir -p "$S/bin" "$S/hosts" "$S/tree/tooling/land-shard" && cp "$HERE/gate-clock.sh" "$S/tree/tooling/land-shard/"
 export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_REMOTE_ROOT=fleet/ci
 
 cat >"$S/bin/ssh" <<'EOF'
@@ -21,7 +21,7 @@ cat >"$S/bin/ssh" <<'EOF'
 while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; esac; done
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
-case "$*" in *loadavg*) echo "$(cat "$home/load") 20"; exit 0 ;; esac
+case "$*" in *loadavg*) echo "$(cat "$home/load") 20 $(cat "$home/gate" 2>/dev/null || echo 0)"; exit 0 ;; esac
 # Its own process group (set -m), as on a real host: killing the client's group reaches nothing over there.
 cd "$home" && set -m && { FAKE_HOST=$(cat "$home/name") HOME=$home bash -c "$*" & } && wait $!
 EOF
@@ -40,6 +40,7 @@ host=${FAKE_HOST:-local}
 files=()
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }; for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+echo "$host ${NOTRECODE_YIELD_TO_GATE:-no} ${VITEST_FS_MODULE_CACHE:-on} $*" >>"$FAKE_ROOT/calls.how"
 [ -e "$FAKE_ROOT/runs-forever-$host" ] && { echo $$ >"$FAKE_ROOT/forever.pid"; while :; do sleep 0.2; done; }
 reds=()
 for f in "${files[@]}"; do
@@ -140,6 +141,21 @@ until_ok 20 '[ -s "$S/kids" ]'; kill -KILL "$client"
 kids_left() { local p n=0; while read -r p; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done <"$S/kids"; echo "$n"; }
 check "none of a run's 60 children outlives the client" '[ "$(grep -c . "$S/kids")" = 60 ] && until_ok 5 "[ \"\$(kids_left)\" = 0 ]"'
 xargs kill -TERM <"$S/kids" 2>/dev/null
+
+# 4d. main-check's rerun of a time limit (--main): one try on the quietest host. A gate here and one on build-box, the
+# least loaded, leave wsl-box; it gives way to a gate and runs without Vitest's shortcuts, as main's shards do.
+mkdir -p "$S/lock"; echo $$ >"$S/lock/pid"; echo 1 >"$S/hosts/me@build-box/gate"
+again() { : >"$S/calls"; : >"$S/calls.how"; out=$(SHARD_LAND_LOCK=$S/lock node "$RA" --main "$S/tree" "$1" "${@:2}"); rc=$?; }
+: >"$S/rules"; again "$S/m1.log" a.test.ts b.test.ts
+check "--main: the host with no gate runs it, whatever the load" '[ "$rc" = 0 ] && [ "$out" = "RERAN wsl-box" ] && [ "$(cat "$S/calls")" = "wsl-box a.test.ts b.test.ts" ]'
+check "--main: alone, giving way to a gate, without Vitest's shortcuts" 'grep -qx "wsl-box $S/lock false exec vitest run --project unit --maxWorkers=1 a.test.ts b.test.ts" "$S/calls.how"'
+echo "wsl-box a.test.ts" >"$S/rules"; again "$S/m2.log" a.test.ts
+check "--main: red again is red, with no second host asked" '[ "$rc" = 1 ] && [ "$out" = "RERAN wsl-box" ] && [ "$(wc -l <"$S/calls")" -eq 1 ] && grep -q "FAIL  |unit| a.test.ts" "$S/m2.log"'
+touch "$S/dies-wsl-box"; : >"$S/rules"; again "$S/m3.log" a.test.ts; rm "$S/dies-wsl-box"
+check "--main: a host that dies is no try, the next one runs it" '[ "$rc" = 0 ] && echo "$out" | grep -q "^RERAN .*(wsl-box gave no summary"'
+rm "$S/lock/pid" "$S/hosts/me@build-box/gate"
+SHARD_HOSTS_FILE=$S/hosts-local.tsv again "$S/m4.log" a.test.ts
+check "--main: this host counts as one of them" '[ "$rc" = 0 ] && [ "$out" = "RERAN m1" ] && grep -q "^local $S/lock false " "$S/calls.how"'
 
 # 5. The lander's triage: a flake passes, a real red refuses, and both say where they reran.
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

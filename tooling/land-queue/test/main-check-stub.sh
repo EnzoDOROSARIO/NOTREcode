@@ -50,13 +50,28 @@ if (hold) {
   while (!fs.existsSync(`${hold}.release`) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
 }
 fs.mkdirSync(out, { recursive: true })
-fs.writeFileSync(out + '/tests.log', ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n')
+if (process.env.STUB_UNIT_RUNS) fs.appendFileSync(process.env.STUB_UNIT_RUNS, fs.readFileSync('.git-head', 'utf8'))
+// STUB_UNIT_LOG=<file>: the run's Vitest log.
+const log = process.env.STUB_UNIT_LOG
+fs.writeFileSync(out + '/tests.log', log ? fs.readFileSync(log, 'utf8') : ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n')
+fs.writeFileSync(out + '/host-durations.json', '{"projects":{}}')
 fs.writeFileSync(out + '/shards.note', 'shard 1 done\n')
 fs.writeFileSync(out + '/dependencies.json', '{}')
 fs.writeFileSync(out + '/results.json', '{}')
 if (process.env.FAKE_SHARD_SECONDS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SHARD_SECONDS) * 1000)
 process.exitCode = Number(process.env.FAKE_SHARD_RC ?? 0)
 JS
+# The rerun of the time limits: it keeps what it was asked and what had been told by then, and answers STUB_RERUN_LOG.
+cat >"$T/src/tooling/land-shard/rerun-alone.ts" <<'JS'
+import fs from 'node:fs'
+const [main, , out, ...files] = process.argv.slice(2)
+fs.appendFileSync(process.env.STUB_RERUNS, `${main} ${files.join(' ')}\n`)
+fs.writeFileSync(`${process.env.STUB_RERUNS}.told`, fs.existsSync(process.env.STUB_NOTIFY) ? fs.readFileSync(process.env.STUB_NOTIFY) : '')
+fs.writeFileSync(out, process.env.STUB_RERUN_LOG ? fs.readFileSync(process.env.STUB_RERUN_LOG) : ' Test Files  1 passed (1)\n')
+console.log('RERAN quiet-box')
+process.exitCode = Number(process.env.STUB_RERUN_RC ?? 0)
+JS
+mkdir -p "$T/src/x" && : >"$T/src/x/a.test.ts" && : >"$T/src/x/b.test.ts"
 cp "$SETUPDIR/land-git.sh" "$SETUPDIR/give-way.sh" "$T/src/tooling/land-queue/"
 git -C "$T/src" add -A && git -C "$T/src" commit -q -m one && git -C "$T/src" push -q "$T/origin.git" main
 MAIN=$(git -C "$T/src" rev-parse HEAD)
@@ -166,7 +181,9 @@ REAL_NODE=$(command -v node)
 cat >"$L/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
-  -e | tooling/land-shard/shard-unit.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
+  tooling/land-shard/shard-unit.ts) git rev-parse HEAD >.git-head; exec $REAL_NODE "\$@" ;;
+  plugins/integration-queue/src/lander-main.ts) case "\$2" in failing-ids | timed-out-ids) shift; exec $REAL_NODE "$SETUPDIR/../../plugins/integration-queue/src/lander-main.ts" "\$@" ;; esac ;;
+  -e | tooling/land-shard/rerun-alone.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
   tooling/land-queue/static-diff-main.ts)
     step=""; prev=""
     for a in "\$@"; do [ "\$prev" = --step ] && step=\$a; prev=\$a; done
@@ -281,6 +298,66 @@ chmod +x "$L/bin/pnpm"
 advance retry; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
 check "a retry after main moved checks the new tip, not the old sha" 'grep -q "main-check ${NEW} (attempt 1)" "$T/out3" && grep -q "main moved on to ${MOVED:0:12}" "$T/out3" && grep -q "main-check ${MOVED} (attempt 2)" "$T/out3" && grep -q "^main $MOVED " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MOVED" ]'
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
+
+# --- One main-check at a time, and never for a commit main has left (2026-12-23: its load beside the gates).
+export STUB_UNIT_RUNS=$T/unit-runs STUB_RERUNS=$T/reruns STUB_NOTIFY=$T/main-red.log
+rm -f "$T/moved"
+cat >"$L/bin/pnpm" <<EOF
+#!/usr/bin/env bash
+[ -e "$T/moved" ] && exit 0
+: >"$T/moved"; git -C "$T/src" commit -q --allow-empty -m "moved during the install" && git -C "$T/src" push -q "$T/origin.git" main
+EOF
+advance skipped; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
+check "main moved while the tree installed: the old commit starts no test, the newest one is checked" 'grep -q "main-check ${NEW:0:12}: skipped, main moved on to ${MOVED:0:12} before a test started" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$MOVED" ] && grep -q "main-check ${MOVED:0:12}: 0 red" "$T/out3" && [ "$(cat "$MCD/last-sha")" = "$MOVED" ] && [ ! -e "$MARK" ]'
+check "each host's own times are installed beside the test map" '[ -s "$L/test-map/host-durations.json" ]'
+printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"
+mkdir -p "$MCD/.lock"; echo $$ >"$MCD/.lock/pid"
+advance twice; rm -f "$T/calls3" "$STUB_UNIT_RUNS"; run3 landq3.conf
+check "a second start while one lives does nothing but leave its mark" '[ ! -s "$T/calls3" ] && [ -e "$MCD/.pending" ] && [ "$(cat "$MCD/.lock/pid")" = $$ ]'
+echo "$dead" >"$MCD/.lock/pid"; mkdir -p "$L/out.lock"; echo $$ >"$L/out.lock/pid"; run3 landq3.conf
+check "a dead start's lock is cleared; a run still going on the lander is left alone, with no pause" '[ ! -e "$MCD/.lock" ] && grep -q "NOT STARTED, another main-check still runs on lander-alias (pid $$" "$T/out3" && [ ! -e "$STUB_UNIT_RUNS" ] && [ "$(cat "$L/out.lock/pid")" = $$ ] && [ ! -e "$MARK" ]'
+echo "$dead" >"$L/out.lock/pid"; run3 landq3.conf
+check "a dead run's lock on the lander is cleared, and the commit is checked" 'grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$NEW" ] && [ ! -e "$L/out.lock" ]'
+
+# --- main_check_hold_until holds the full run only (nights when each run is out of date before it ends).
+LAST=$(cat "$MCD/last-sha"); cp "$T/landq3.conf" "$T/landq-held.conf"; echo "main_check_hold_until=2999-01-01T07:00" >>"$T/landq-held.conf"
+advance held1; H1=$NEW; rm -f "$STUB_UNIT_RUNS" "$T/calls3"; run3 landq-held.conf
+check "held: no run starts, nothing reaches the lander, the log says until when and which commit waits" '[ ! -e "$STUB_UNIT_RUNS" ] && [ ! -s "$T/calls3" ] && grep -q "held until 2999-01-01 07:00:00 .*; 1 commit(s) unchecked: ${H1:0:12}$" "$T/out3" && [ "$(cat "$MCD/last-sha")" = "$LAST" ]'
+run3 landq-held.conf
+check "the next tick at the same commit says nothing more" '! grep -q "held until" "$T/out3" && [ ! -e "$STUB_UNIT_RUNS" ]'
+advance held2; H2=$NEW; run3 landq-held.conf
+check "a push meanwhile: both commits are named" 'grep -q "; 2 commit(s) unchecked: ${H2:0:12} ${H1:0:12}$" "$T/out3"'
+advance held3; sed -i.bak 's/^main_check_hold_until=.*/main_check_hold_until=2020-01-01T07:00/' "$T/landq-held.conf"; run3 landq-held.conf
+check "past the time: the newest main alone is checked" 'grep -q "the hold is over" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$NEW" ] && [ "$(cat "$MCD/last-sha")" = "$NEW" ]'
+sed -i.bak 's/^main_check_hold_until=.*/main_check_hold_until=tomorrow/' "$T/landq-held.conf"
+advance held4; rm -f "$STUB_UNIT_RUNS"; run3 landq-held.conf
+check "a value that is no time warns and holds nothing" 'grep -q "WARNING main-check: main_check_hold_until=.tomorrow. .* nothing is held" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$NEW" ]'
+
+# --- A red that is only a time limit gets one rerun, alone, before anyone is told.
+echo "main_check_notify=$STUB_NOTIFY" >>"$T/landq3.conf"
+reds() { # reds <file> <id>=<late|wrong>...: a Vitest log with those failures
+  local file=$1; shift
+  { echo "⎯⎯⎯ Failed Tests $# ⎯⎯⎯"
+    for r in "$@"; do echo " FAIL  unit  ${r%=*}"; case $r in *=late) echo 'TestTimeoutError: Test timed out in 10000ms.' ;; *) echo 'AssertionError: expected 1 to be 2' ;; esac; echo; done
+    echo " Test Files  1 failed (1)"; echo "      Tests  $# failed ($#)"; } >"$file"
+}
+export STUB_UNIT_LOG=$T/unit.log FAKE_SHARD_RC=1
+reds "$STUB_UNIT_LOG" 'x/a.test.ts > adds=wrong' 'x/b.test.ts > waits=late'
+advance late; run3 landq3.conf
+check "the rerun gets the timed-out file only, once" '[ "$(cat "$STUB_RERUNS")" = "--main x/b.test.ts" ]'
+check "a failed assertion is told at once, before the rerun" 'grep -q "MAIN-RED x/a.test.ts > adds after ${NEW:0:12}" "$STUB_RERUNS.told"'
+check "green alone: one line in the log, no alarm, no known red; the assertion stays red" 'grep -q "main-check ${NEW:0:12}: time limit, green alone (RERAN quiet-box): x/b.test.ts > waits" "$T/out3" && ! grep -q "x/b.test.ts" "$STUB_NOTIFY" && ! grep -q "x/b.test.ts" "$L/known-reds.txt" && grep -qx "red x/a.test.ts > adds" "$L/known-reds.txt" && [ "$(cat "$MCD/reds-$NEW.txt")" = "x/a.test.ts > adds" ] && [ -s "$MCD/rerun-$NEW.log" ]'
+reds "$T/rerun.log" 'x/b.test.ts > waits=late'; export STUB_RERUN_LOG=$T/rerun.log STUB_RERUN_RC=1
+advance again; : >"$STUB_RERUNS"; run3 landq3.conf
+check "red again alone: MAIN-RED, a known red, and both runs in the log" 'grep -q "MAIN-RED x/b.test.ts > waits after ${NEW:0:12}" "$STUB_NOTIFY" && grep -qx "red x/b.test.ts > waits" "$L/known-reds.txt" && grep -q "time limit, red again alone (RERAN quiet-box): x/b.test.ts > waits" "$T/out3" && grep -q "2 red, 1 new" "$T/out3"'
+advance known; : >"$STUB_RERUNS"; run3 landq3.conf
+check "a time limit that was red before is no new red: no rerun, no second alarm" '[ ! -s "$STUB_RERUNS" ] && [ "$(grep -c "x/b.test.ts" "$STUB_NOTIFY")" = 1 ]'
+reds "$STUB_UNIT_LOG" 'x/b.test.ts > waits=late' 'x/b.test.ts > waits more=late'; export STUB_RERUN_RC=75
+advance nohost; run3 landq3.conf
+check "no host could rerun it: it stays red and is told" 'grep -q "NOT RERUN, stays red" "$T/out3" && grep -q "MAIN-RED x/b.test.ts > waits more after ${NEW:0:12}" "$STUB_NOTIFY"'
+reds "$STUB_UNIT_LOG" 'x/a.test.ts > waits=late'; reds "$T/rerun.log" 'x/a.test.ts=wrong' 'x/a.test.ts > other=wrong'; export STUB_RERUN_RC=1
+advance suite; run3 landq3.conf
+check "a rerun whose file fails as a whole clears no test in it, and what it finds is told too" 'grep -q "MAIN-RED x/a.test.ts > waits after ${NEW:0:12}" "$STUB_NOTIFY" && grep -q "MAIN-RED x/a.test.ts > other after ${NEW:0:12}" "$STUB_NOTIFY"'
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"

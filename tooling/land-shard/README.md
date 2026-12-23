@@ -64,6 +64,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    file; the files already running end, and the share goes on after the gate
    ([yield-to-gate.ts](../vitest/yield-to-gate.ts), a Vitest setup file, so no test's own limit counts the wait).
    `gate-clock.sh` leaves that time out of `SHARD_TIMEOUT`, and the note says it: `m1 2w 1800f i0s 17m02s (gates 4m10s)`.
+   The split gives out the longest files first, each priced by the host that would run it: its own recorded time there
+   (`host-durations.json`, written by every record run and kept beside the test map), else its time on another host by the
+   median ratio of the files both ran (20 at least), else the reference duration by the table's speed.
    A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
    not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
    on a host that completed its own, never again on itself.
@@ -103,6 +106,8 @@ the previous version beside it as `<script>.bak-shard`.
 |                 | It passes its last complete record's age (`--record-age`): under `SHARD_RECORD_FRESH_MINUTES` (60 min) no landing      |
 |                 | host joins; older or unknown, the reserve joins even while it lands. An INCOMPLETE run installs nothing and pauses     |
 |                 | new runs for `MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES` (30 min), whatever the sha; `MAIN_CHECK_IGNORE_PAUSE=1` runs now.   |
+|                 | One at a time, for main's newest commit only, and a new time-limit red is rerun alone first                            |
+|                 | ([land-queue](../land-queue/README.md)).                                                                               |
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture
 stamp count as generated in a batch (take the incoming side, regenerate once): every line regenerates
@@ -137,6 +142,10 @@ p90 to arrive, before a run of 4 s. A host that gives no vitest summary does not
 every failure stands (exit 75). The VERDICT says where: `tests: FLAKY n passed alone on m1 (…)` or
 `… first new: <id>; reran alone on m1,cachyos`.
 The system gate still reruns on the lander (its bundle tests need the lander's build).
+
+`--main` in front is main-check's one rerun of the files whose new reds are only time limits: one try, on the quietest
+host, this one included (no landing gate first, then load1 / cores), in main's own shard folder, giving way to gates as
+main's shards do.
 
 `test/rerun-alone-stub.sh [<land-git.sh>]` drives the script and the lander's own `triage` with stub `ssh`, `rsync` and
 `pnpm`.

@@ -17,7 +17,8 @@ import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
  *
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
  *     [--delete-landed <file> [--delete-landed-jj <jj checkout>]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
- *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]]
+ *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]
+ *     [--main-check-hold-until <ISO time>]]
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
  *     [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
  *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
@@ -123,6 +124,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'main_check_reserve', flag: 'main-check-reserve' },
   { key: 'main_check_leads', flag: 'main-check-leads' },
   { key: 'main_check_notify', flag: 'main-check-notify' },
+  { key: 'main_check_hold_until', flag: 'main-check-hold-until' },
   { key: 'main_system_workers', flag: 'main-system-workers' },
   { key: 'retake_main', flag: 'retake-main' },
   { key: 'stats_cmd', flag: 'stats-cmd' },

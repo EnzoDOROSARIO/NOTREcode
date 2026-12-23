@@ -52,16 +52,42 @@ const ranFile = /^ +(?:✓|❯|×) +(?:\|?[a-z]+\|? +)?([^ ]+\.test\.[cm]?[jt]sx
  * FAIL line too keeps the count even while hiding a red past it, so more ` Test Files ` lines after the first summary
  * than headers fall back as well (7623e181). Too many reds refuse a line a person reads again; too few land a red.
  */
-const failingIds = (log: string) => {
+const failureLines = (log: string) => {
   const lines = plainLines(log)
   const counted = lines.reduce((total, line) => total + Number(summaryStart.exec(line)?.[1] ?? 0), 0)
   const headers = lines.filter(line => summaryStart.test(line)).length
   const firstSummary = lines.findIndex(line => summaryStart.test(line))
   const closes = firstSummary === -1 ? 0 : lines.slice(firstSummary).filter(line => summaryEnd.test(line)).length
   const named = summaryLines(log).filter(line => line.startsWith(' FAIL '))
-  const source = named.length < counted || closes > headers ? lines : named
 
-  return sortedUnique(source.flatMap(failingId))
+  return named.length < counted || closes > headers ? lines : summaryLines(log)
+}
+
+const failingIds = (log: string) => sortedUnique(failureLines(log).flatMap(failingId))
+
+/** Vitest's own words for a test or a hook that ran out of time, and nothing an assertion says. */
+const timeoutError = /^(?:\w*Error: )?(?:Test|Hook) timed out in \d+ms/u
+
+/**
+ * The failing ids whose every failure is a time limit: a loaded host alone gives those. Vitest prints one or more FAIL
+ * lines, then their error; an id with one other error anywhere, or with no error read, is not one of them.
+ */
+const timedOutIds = (log: string) => {
+  const late = new Set<string>()
+  const other = new Set<string>()
+  let block: Array<string> = []
+  for (const line of failureLines(log)) {
+    if (line.startsWith(' FAIL ')) {
+      block.push(...failingId(line))
+      continue
+    }
+    if (block.length === 0 || line.trim() === '') continue
+    for (const id of block) (timeoutError.test(line) ? late : other).add(id)
+    block = []
+  }
+  for (const id of block) other.add(id)
+
+  return sortedUnique([...late].filter(id => !other.has(id)))
 }
 
 /** A file's line in vitest's per-file report: its state symbol (`❯` a red suite, `×` a red task), project badge, path. */
@@ -124,6 +150,7 @@ const cutSummary = (ids: ReadonlyArray<string>) =>
 
 export const LanderTestLog = {
   failingIds,
+  timedOutIds,
   finishedRedIds,
   cutSummary,
   ranFiles: (log: string) => sortedUnique(plainLines(log).flatMap(line => ranFile.exec(line)?.[1] ?? [])),

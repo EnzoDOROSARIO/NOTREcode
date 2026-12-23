@@ -169,6 +169,17 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
    A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
+   It competes with nothing. Its shards start no new test file while a landing gate holds their host, and go on when the
+   gate ends. One main-check runs at a time: `<fleet>/main-check/.lock` and `<main_check_out>.lock` on the lander hold the
+   runner's pid, and a dead one is cleared. A commit main has left by the time its tree is installed is skipped for the
+   newest one. A new red that is only a time limit (`Test timed out` / `Hook timed out`, `lander-main.ts timed-out-ids`)
+   is rerun once, alone, on the quieter host before anyone is told: red again, or no host for it, is `MAIN-RED` like any
+   red; green is one line in `<fleet>/main-check.log`. The rerun's output is `<fleet>/main-check/rerun-<sha>.log`.
+   `main_check_hold_until=<ISO time>` in `landq.conf` (`--main-check-hold-until`; `2026-12-24T07:00` is the queue host's
+   clock) holds this full run only: the system files and the static steps after a push go on. The log says `held until …`
+   with the commits left unchecked, once per new commit; the consumer's first tick after that time checks the newest main.
+   The key is read before each run, so it needs no restart, and one already going ends. A value that is no time holds
+   nothing and warns. `MAIN_CHECK_IGNORE_PAUSE=1` runs now.
    `test/main-check.system.test.ts` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
    `main-system.ts` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
    runs `node --run test:remote -- system --shards auto --state <fleet>/main-system/partial.txt` on main's tip from its

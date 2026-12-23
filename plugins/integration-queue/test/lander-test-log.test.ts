@@ -54,6 +54,34 @@ const lander = (input: { readonly args: ReadonlyArray<string>; readonly cwd?: st
   }).pipe(Effect.scoped)
 
 describe('the lander reads a vitest log', () => {
+  it('a time limit is told apart from a red that is one anywhere else too', () => {
+    const file = 'tooling/x/test/slow.test.ts'
+    const log = [
+      '⎯⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯',
+      failLine('tooling/x/test/hook.test.ts'),
+      `${esc}[31m${esc}[1mHookTimeoutError${esc}[22m: Hook timed out in 2000ms.${esc}[39m`,
+      '',
+      '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯',
+      failLine(`${file} > late`),
+      failLine(`${file} > late too`),
+      'TestTimeoutError: Test timed out in 10000ms.',
+      'If this is a long-running test, pass a timeout value as the last argument.',
+      '',
+      failLine(`${file} > wrong`),
+      "AssertionError: expected 'Test timed out in 5ms' to be 'x'",
+      '',
+      failLine(`${file} > late, then wrong`),
+      'Error: Test timed out in 10000ms.',
+      failLine(`${file} > late, then wrong`),
+      'AssertionError: expected 1 to be 2',
+      '',
+      failLine(`${file} > cut off`),
+      ' Test Files  2 failed (2)',
+    ].join('\n')
+    assert.deepStrictEqual(LanderTestLog.timedOutIds(log), ['tooling/x/test/hook.test.ts', `${file} > late`, `${file} > late too`])
+    assert.strictEqual(LanderTestLog.failingIds(log).length, 6)
+  })
+
   it('names each failing test id once, sorted, and nothing that is not a test file', () => {
     assert.deepStrictEqual(LanderTestLog.failingIds(gateLog), [
       'plugins/y/test/y.system.test.tsx',
