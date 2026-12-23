@@ -401,7 +401,8 @@ const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
-const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number, lost: Schema.Number, unsafe: Schema.Number })))
+const EventKeyRow = Schema.Struct({ seq: Schema.Number, at: Schema.Number, key: Schema.NullOr(Schema.String) })
+const decodeEventKeys = Schema.decodeUnknownEffect(Schema.Array(EventKeyRow))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -469,6 +470,12 @@ export interface Snapshot {
 
 /** The runs a timer looks after: every run of the home, or only those a command beside a live server created. */
 type Among = ReadonlyArray<string> | undefined
+
+/** What the journal remembers of one run's events: where each key is, and the last event read. */
+interface EventKeys {
+  last: typeof EventKeyRow.Type | null
+  readonly seqs: Map<string, Array<number>>
+}
 
 /**
  * The durable journal on the `SqlClient` in context: runs (lifecycle snapshot, pin, claim epoch), committed activities,
@@ -555,19 +562,67 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       Effect.tap(() => listeners.onEvent),
     )
 
+  /** The runs whose event keys stay in memory, the last asked last. */
+  const keptRuns = 64
+  const eventKeys = new Map<string, EventKeys>()
+
+  /**
+   * Where the run's progress reports and activity starts are, by key. Every tool call asks, and reading all the run's
+   * events for each made a long turn pay more for every next call: only the events since the last ask are read, whoever
+   * wrote them. The last one read is read again: a rollback gives its number to another event, and then all are read.
+   */
+  const keysOf = (runId: string): Effect.Effect<EventKeys, unknown> =>
+    Effect.gen(function* () {
+      const known = eventKeys.get(runId) ?? { last: null, seqs: new Map<string, Array<number>>() }
+      const last = known.last
+      const rows = yield* decodeEventKeys(
+        yield* sql`SELECT seq, at, CASE json_extract(body, '$._tag')
+            WHEN 'Progress' THEN 'progress:' || json_extract(body, '$.phase') || ':' || json_extract(body, '$.key')
+            WHEN 'Activity' THEN CASE json_extract(body, '$.status')
+              WHEN 'started' THEN CASE json_extract(body, '$.repeatable') WHEN 1 THEN 'start-repeatable:' ELSE 'start:' END || json_extract(body, '$.idempotencyKey')
+              WHEN 'failed' THEN 'failed:' || json_extract(body, '$.idempotencyKey') END
+          END AS key FROM run_events WHERE run_id = ${runId} AND seq >= ${last?.seq ?? 0} ORDER BY seq`,
+      )
+      if (last !== null && (rows[0]?.seq !== last.seq || rows[0].at !== last.at || rows[0].key !== last.key)) {
+        eventKeys.delete(runId)
+        return yield* keysOf(runId)
+      }
+      for (const row of rows) {
+        // Two calls of one run read side by side: the first to answer has already added these.
+        if (known.last !== null && row.seq <= known.last.seq) continue
+        known.last = row
+        if (row.key === null) continue
+        const seqs = known.seqs.get(row.key)
+        if (seqs === undefined) known.seqs.set(row.key, [row.seq])
+        else seqs.push(row.seq)
+      }
+      eventKeys.delete(runId)
+      eventKeys.set(runId, known)
+      for (const oldest of eventKeys.keys()) {
+        if (eventKeys.size <= keptRuns) break
+        eventKeys.delete(oldest)
+      }
+
+      return known
+    })
+
   return {
     appendProgress: (runId: string, epoch: number, event: Extract<RunEventBody, { readonly _tag: 'Progress' }>) =>
       query('appendProgress')(
         Effect.gen(function* () {
           const at = yield* now
           const text = yield* encodeBody(event)
+          const keys = yield* keysOf(runId)
+          // The events with this key, and any written since the keys were read.
+          const candidates = sql`(SELECT at, body FROM run_events WHERE ${sql.in('seq', keys.seqs.get(`progress:${event.phase}:${event.key}`) ?? [])}
+              UNION ALL SELECT at, body FROM run_events WHERE run_id = ${runId} AND seq > ${keys.last?.seq ?? 0})`
           // A drive that re-reads a CLI's lines reports the calls it already reported: the same event is recorded once.
           const rows =
             yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running'
-              AND NOT EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = ${runId} AND e.body = ${text}) RETURNING seq`
+              AND NOT EXISTS (SELECT 1 FROM ${candidates} WHERE body = ${text}) RETURNING seq`
           if (rows.length === 0) return
-          yield* sql`UPDATE runs SET last_activity_at = ${at} WHERE run_id = ${runId} AND NOT EXISTS (SELECT 1 FROM run_events
-              WHERE run_id = ${runId} AND at < ${at} AND json_extract(body, '$._tag') = 'Progress' AND json_extract(body, '$.key') = ${event.key}
+          yield* sql`UPDATE runs SET last_activity_at = ${at} WHERE run_id = ${runId} AND NOT EXISTS (SELECT 1 FROM ${candidates}
+              WHERE at < ${at} AND json_extract(body, '$._tag') = 'Progress' AND json_extract(body, '$.key') = ${event.key}
                 AND json_extract(body, '$.phase') = ${event.phase})`
           yield* listeners.onEvent
         }),
@@ -787,21 +842,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      */
     activityStarts: (options: { readonly runId: string; readonly idempotencyKey: string; readonly repeatable: boolean }) =>
       query('activityStarts')(
-        Effect.map(
-          Effect.flatMap(
-            sql`WITH attempts AS (
-                  SELECT seq, json_extract(body, '$.status') AS status, COALESCE(json_extract(body, '$.repeatable'), 0) AS repeatable
-                  FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
-                  AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}
-                ), ended AS (SELECT COALESCE(MAX(seq), 0) AS seq FROM attempts WHERE status = 'failed')
-                SELECT COUNT(*) AS starts,
-                  COUNT(*) FILTER (WHERE attempts.seq > ended.seq) AS lost,
-                  COUNT(*) FILTER (WHERE attempts.seq > ended.seq AND NOT attempts.repeatable) AS unsafe
-                FROM attempts, ended WHERE attempts.status = 'started'`,
-            decodeStarts,
-          ),
-          ([row]) => ({ starts: row.starts, cutOff: row.lost > 0 && !(options.repeatable && row.unsafe === 0) }),
-        ),
+        Effect.map(keysOf(options.runId), keys => {
+          const of = (kind: string) => keys.seqs.get(`${kind}:${options.idempotencyKey}`) ?? []
+          const [safe, unsafe, failed] = [of('start-repeatable'), of('start'), of('failed').at(-1) ?? 0]
+          const lost = (seqs: ReadonlyArray<number>) => (seqs.at(-1) ?? 0) > failed
+          return { starts: safe.length + unsafe.length, cutOff: lost(unsafe) || (lost(safe) && !options.repeatable) }
+        }),
       ),
 
     /** Remembers a handover: the process that takes this run over spends no redrive on it unless it got nowhere. */
