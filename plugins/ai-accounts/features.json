@@ -561,7 +561,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/ai-accounts/test/accounts-panel.system.test.ts",
+          "file": "plugins/ai-accounts/test/accounts-panel-list.system.test.ts",
           "test": "on a phone the panel lists the accounts, a press shows that account, Back returns to the list"
         },
         {
