@@ -6,6 +6,7 @@
 # Each case is one whole gate, so the test runs the eight side by side. One process answers a stub's lander calls
 # (warm-lander.sh); case 3 starts Node for each triage call.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 CASES=" ${*:2} "; [ "$CASES" = "  " ] && CASES=" 1 2 3 4 5 6 7 8 "
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,6 +39,7 @@ const wait = setInterval(() => {
   fs.writeFileSync(`${out}/tests.log`, ' ✓ |unit| extra1.test.ts (1 test) 3ms\n ✓ |unit| extra2.test.ts (1 test) 3ms\n Test Files  2 passed (2)\n')
 }, 50)
 EOF
+fake_guards guard.test.ts
 git add -A && git commit -qm base
 git clone -q --bare "$W" "$T/origin.git" && git remote add origin "$T/origin.git" && git fetch -q origin || exit 1
 warm_lander_start "$T/lander" || exit 1
@@ -46,7 +48,6 @@ warm_lander_start "$T/lander" || exit 1
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin"
-printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 MAIN=$(git rev-parse HEAD)
 fake_command "$T/bin" node <<EOF
 case "\$1" in

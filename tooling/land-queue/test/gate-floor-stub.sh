@@ -8,6 +8,7 @@
 # unit_tests against a fake checkout, selector, cache and vitest. Pass a path to check an older lander: against the
 # pre-floor script the first cases fail.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
@@ -21,13 +22,13 @@ git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 for f in guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts; do echo "// $f" >"$f"; done
+fake_guards guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
-printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 # The selector names the guard, the line's test file and two other readers; the cache serves nothing; static steps pass.
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
@@ -121,13 +122,13 @@ LAND_GATE_DEADLINE=2 run_gate
 check "a red floor refuses the gate at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
 
 # 6. A test step that ran nothing is never READY: the queue requeues it.
-# (an empty selection on a lander with no tree-guards.txt either)
-echo '{"_tag":"Selected","files":[]}' >"$T/selection"; : >"$T/x/map/tree-guards.txt"
+# (an empty selection on a lander with no tree guard either)
+echo '{"_tag":"Selected","files":[]}' >"$T/selection"; fake_guards
 set_case 0 0 0 0
 LAND_GATE_DEADLINE=2 run_gate
 check "a gate whose test step ran zero files is not READY" '[ "$GATERV" != 0 ]'
 check "it says tests did not run and fails as the host, so the queue requeues it" '[ "$GATEFAIL" = host ] && echo "$GATELINE" | grep -q "tests did not run"'
-echo "$SEL" >"$T/selection"; printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
+echo "$SEL" >"$T/selection"; fake_guards guard.test.ts
 
 # 7. 2026-12-23: the files most likely red run in front of the floor. With no gate on record the order is today's.
 rm -rf "$T/x/logs"/*

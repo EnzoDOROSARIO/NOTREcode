@@ -105,14 +105,8 @@ const decodeResults = Schema.decodeUnknownOption(Schema.fromJsonString(ResultsRe
 const decodeDependencies = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
 const decodeTraces = Schema.decodeUnknownOption(Schema.fromJsonString(TraceRecord))
 
-const lines = (text: string) =>
-  Array.filter(
-    text.split('\n').map(line => line.trim()),
-    line => line !== '',
-  )
-
 /**
- * The lander's test map folder (`results.json`, `dependencies.json`, `reads.json`, `tree-guards.txt`) as a
+ * The lander's test map folder (`results.json`, `dependencies.json`, `reads.json`) as a
  * `BaseRecord`. A part that is missing or does not decode is empty, which answers `unknown` (a rerun), never a wrong
  * answer.
  */
@@ -120,7 +114,7 @@ export const readBaseRecord = Effect.fn('base-reds read')(function* (input: {
   readonly mapDir: string
   readonly position: BaseRecord['position']
   readonly changed: ReadonlyArray<string>
-  /** Guard files beyond main-check's `tree-guards.txt`: the gated tree's own list. */
+  /** The gated tree's own guards among the files. */
   readonly treeGuards: ReadonlyArray<string>
 }) {
   const fs = yield* FileSystem.FileSystem
@@ -129,7 +123,6 @@ export const readBaseRecord = Effect.fn('base-reds read')(function* (input: {
   const results = Option.flatMap(Option.flatMap(yield* read('results.json'), decodeResults), record => Option.fromUndefinedOr(record.projects['unit']))
   const dependencies = Option.flatMap(yield* read('dependencies.json'), decodeDependencies)
   const traces = Option.flatMap(yield* read('reads.json'), decodeTraces)
-  const guards = Option.map(yield* read('tree-guards.txt'), lines)
 
   return {
     position: input.position,
@@ -141,7 +134,7 @@ export const readBaseRecord = Effect.fn('base-reds read')(function* (input: {
       onNone: () => new Map<string, FileInputs>(),
       onSome: ([record, trace]) => inputsOf(record, trace),
     }),
-    treeGuards: new Set([...input.treeGuards, ...Option.getOrElse(guards, () => [])]),
+    treeGuards: new Set(input.treeGuards),
   } satisfies BaseRecord
 })
 

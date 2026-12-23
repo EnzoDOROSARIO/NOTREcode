@@ -420,7 +420,7 @@ FULL_BUDGET=${LAND_FULL_BUDGET:-180}; FULL_MAX=${LAND_FULL_MAX:-60}
 UNKNOWN_FILE_COST=${LAND_UNKNOWN_FILE_COST:-25}
 budget_full() {
   [ "$FULL_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
-  ask tests budget-full "$LANDER_TEST_MAP/results.json" "$G" "$LANDER_TEST_MAP/tree-guards.txt" "$FULL_BUDGET" "$FULL_MAX" \
+  ask tests budget-full "$LANDER_TEST_MAP/results.json" "$G" "$G/guards.txt" "$FULL_BUDGET" "$FULL_MAX" \
     "$FILE_OVERHEAD" "$UNKNOWN_FILE_COST" "$(echo $TESTS)" "$@"
 }
 # full_budget_note: the deferred count of a whole-project gate, in the words the budgeted selection uses.
@@ -431,17 +431,22 @@ served() { # served <count>: every file a plan asked for has a pass; the gate pa
   echo "${1:-1}" >"$G/tests.ran"
 }
 
-# The floor (2026-12-13): the tree guards (main-check's tree-guards.txt and the gated tree's own list) and the line's own
+# The floor (2026-12-13): the tree guards and the line's own
 # test files run first and always to completion; LAND_GATE_DEADLINE cuts only the rest of the selection (`untested N`).
 # Before, the deadline ended the whole test step: a batch of 6 landed on cachyos at load ~30 with zero tests run and turned
 # main red on apps/cli/test/core-commands.test.ts, which a 2-min gate had caught a minute earlier.
-tree_guards() { # tree_guards <file>...: main-check's list, and the files among these the gated tree's own list names
-  cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null
-  [ -f plugins/project-checks/src/tree-guards.ts ] \
-    && node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null
+# The guards are the gated tree's own list. A host's copy beside it, of 2026-12-06 and written by nothing since, kept seven
+# files in every floor that the list had dropped (2026-12-23: 50 of the floor's 116 recorded seconds). A dropped file
+# still runs when a change reaches it, and on main after the push.
+tree_guards() { # tree_guards → $G/guards.txt, one per line; red when the list does not load, never a floor without its guards
+  : >"$G/guards.txt"
+  # Only a stub's tree has no list on either side; a line that deletes or moves it fails the import below.
+  [ -f plugins/project-checks/src/tree-guards.ts ] || git cat-file -e origin/main:plugins/project-checks/src/tree-guards.ts 2>/dev/null || return 0
+  node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' $(unit_files) >"$G/guards.txt" 2>"$G/guards.err"
 }
+unit_files() { git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$'; }
 floor_split() { # floor_split <file>... → $G/floor.files (the floor among them) and $G/extra.files (the rest), one per line
-  ask tests floor-split "$G" "$(tree_guards "$@")" "$(echo $TESTS)" "$@"
+  ask tests floor-split "$G" "$(cat "$G/guards.txt")" "$(echo $TESTS)" "$@"
   red_first
 }
 # red_first (2026-12-23): the LAND_RED_FIRST_FILES (24, 0 is off) files most likely red join the floor, right after what
@@ -509,8 +514,8 @@ floor_early() {
   rm -f "$G/floor.early.rc" "$G/floor.done" "$G/tests.floor.rc" "$G/tests.extra.start" "$G/tests.ran" "$G/floor.late.log"
   : >"$G/floor.early"; : >"$G/floor.log"
   [ "${LAND_FLOOR_EARLY:-1}" = 1 ] && [ "${REGATE_MODE:-full}" = full ] || return 0
-  known=$(git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$')
-  guards=$(tree_guards $known | grep -Fx -f <(printf '%s\n' "$known"))
+  known=$(unit_files)
+  guards=$(grep -Fx -f <(printf '%s\n' "$known") "$G/guards.txt")
   [ -n "$guards" ] || return 0
   files=$({ printf '%s\n' "$guards"; printf '%s\n' $TESTS | grep -Fx -f <(printf '%s\n' "$known"); } | sort -u)
   if [ "$TEST_BUDGET" != off ]; then
@@ -587,7 +592,9 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
   rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json; [ -f "$COVERAGE" ] && cp "$COVERAGE" node_modules/.vitest/coverage.json
   record_copy
-  : >"$G/phases.tsv"; phase start; floor_early
+  : >"$G/phases.tsv"; phase start
+  tree_guards || { { echo "plugins/project-checks/src/tree-guards.ts does not load, so no tree guard can run:"; cat "$G/guards.err"; } | tee "$G/tests.log" >&2; return 1; }
+  floor_early
   local budget=() selector=(node)
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
@@ -608,9 +615,9 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"; phase selected
   local regate=(${PRIOR_RED:-})
-  # A tree without checks.select's tree guards (main before they landed) takes the copy main-check keeps beside the map;
+  # A selection that names no tree guards gets the tree's own list;
   # the unit files the line's previous refusal saw fail run whatever the fix selects. lander-main writes select.note.
-  if files=$(lander select-files "$G" "$FILE_MAX" "$LANDER_TEST_MAP/tree-guards.txt" ${regate[@]+"${regate[@]}"}); then
+  if files=$(lander select-files "$G" "$FILE_MAX" "$G/guards.txt" ${regate[@]+"${regate[@]}"}); then
     files=$(echo $files)
     SELECTNOTE=$(cat "$G/select.note")
     [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; floor_alone; return; }
@@ -668,7 +675,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # adds the tree guards and the line's own tests here, or a guard no change touched never runs (2026-12-14: l-registries
   # landed a system test with no boot freeze while select.note said the tree guards always run; the plan named a few
   # changed files, none of them a guard, so `system-boots` never ran).
-  misses=$(echo $misses $TESTS $(while read -r guard; do [ -f "$guard" ] && echo "$guard"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null) | tr ' ' '\n' | awk 'NF' | sort -u | tr '\n' ' ')
+  misses=$(echo $misses $TESTS $(cat "$G/guards.txt") | tr ' ' '\n' | awk 'NF' | sort -u | tr '\n' ' ')
   misses=$(echo $misses)
   if [ -n "$misses" ]; then
     misses=$(drop_slow $misses | tr '\n' ' '); misses=$(echo $misses)
@@ -695,7 +702,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # adds the tree guards and the line's own tests here, after the budgets so neither can defer or drop them, or a guard
   # no change touched never runs (2026-12-14: l-registries landed a system test with no boot freeze while select.note said
   # the tree guards always run; the plan named a few changed files, none of them a guard, so `system-boots` never ran).
-  misses=$(echo $misses $TESTS $(while read -r guard; do [ -f "$guard" ] && echo "$guard"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null) | tr ' ' '\n' | awk 'NF' | sort -u | tr '\n' ' ')
+  misses=$(echo $misses $TESTS $(cat "$G/guards.txt") | tr ' ' '\n' | awk 'NF' | sort -u | tr '\n' ' ')
   misses=$(echo $misses)
   echo $misses | tr ' ' '\n' >"$G/selected.files"
   SELECTNOTE="bounded, unsharded ($MAX_WORKERS workers): selection refused ($reason)$fullnote$(slownote)$budgetnote"; echo "$SELECTNOTE" >"$G/select.note"
@@ -1679,7 +1686,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

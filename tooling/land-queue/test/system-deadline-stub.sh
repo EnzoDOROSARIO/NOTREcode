@@ -6,6 +6,7 @@
 # started, named `untested N system file(s)` and listed for the deferred run after the push. Runs the real gates() against a fake checkout, selector and
 # vitest. Pass a path to check an older lander: against the script before the deadline the first case fails.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
@@ -19,6 +20,7 @@ git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line apps/cli/test
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 for f in guard.test.ts reached.system.test.ts apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smoke.system.test.ts; do echo "// $f" >"$f"; done
+fake_guards guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 BASE_SHA=$(git rev-parse HEAD)
 echo '// own' >own.system.test.ts && git add -A && git commit -qm line
@@ -27,7 +29,6 @@ node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --w
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
-printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 # The planner is absent (the whole selection runs: the always files and every reached file) until $T/planner exists, then
 # the real one answers; static steps pass.
 cat >"$T/bin/node" <<EOF

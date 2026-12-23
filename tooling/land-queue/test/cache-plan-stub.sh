@@ -7,6 +7,7 @@
 # project's own list, bounds it with budget_full (≤LAND_FULL_BUDGET recorded seconds, ≤LAND_FULL_MAX files), runs it
 # unsharded here, and notes the rest as untested for main-check. Pass a path to check an older lander.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
@@ -32,7 +33,6 @@ mkdir -p "$G" "$T/x" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
 # The record names both unit files at 5 s, so the bounded list the fallback takes is those two (an absent record would be
 # the other case: the line's own files and the guards only, nothing to run here).
 printf '%s' '{"projects":{"unit":{"files":{"packages/a.test.ts":{"duration":5000},"test/b.test.ts":{"duration":5000}}}}}' >"$T/x/map/results.json"
-: >"$T/x/map/tree-guards.txt"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 # A selector that cannot narrow the stack: the full branch. Everything else is the real node (the list mapping, the
@@ -100,12 +100,12 @@ check "the note says there was no file list" 'echo "$GATENOTE" | grep -q "no fil
 echo 'export const guard = 1' >test/guard.test.ts
 echo 'export const changed = 1' >test/changed.test.ts
 printf '%s' '{"projects":{"unit":{"files":{"test/guard.test.ts":{"duration":5000},"test/changed.test.ts":{"duration":5000}}}}}' >"$T/x/map/results.json"
-printf '%s\n' test/guard.test.ts >"$T/x/map/tree-guards.txt"
+fake_guards test/guard.test.ts
+git add test/guard.test.ts # the gated tree's list is asked about tracked files
 rm -rf "$G"/* "$T/shard-arg" "$T/shard-list" "$T/vitest-args"; PLANNED_BODY='printf "%s\n" test/changed.test.ts' run_gate
 check "a guard the cache plan never names still joins the bounded list" 'grep -qx "test/guard.test.ts" "$G/selected.files"'
 check "a guard the cache plan never names still runs" 'grep -q "test/guard.test.ts" "$T/vitest-args"'
 check "the file the plan named runs too" 'grep -q "test/changed.test.ts" "$T/vitest-args"'
-: >"$T/x/map/tree-guards.txt"
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- note"; cat "$G/select.note"; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -7,6 +7,7 @@
 # unit_tests, triage and known_reds against a fake checkout, selector and vitest. Pass a path to check an older lander:
 # against the pre-fix script case 1 fails.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
@@ -20,13 +21,13 @@ git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 for f in guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts; do echo "// $f" >"$f"; done
+fake_guards guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin"
-printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 MAIN=$(git rev-parse HEAD)
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
@@ -36,7 +37,7 @@ case "\$1" in
   --run) exit 0 ;;
   verification/src/scratch/main.ts) exit 0 ;;
   *verdict-notes.ts) exit 0 ;;
-  *slow-rerun.ts) sleep 30; exit 1 ;;
+  *slow-rerun.ts) sleep 30; : >"$T/slow-rerun.ended"; exit 1 ;;
 esac
 exec "$REAL_NODE" "\$@"
 EOF
@@ -85,8 +86,8 @@ check "a new red in the floor refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEF
 # outliving the queue's budget kill, and its red stays red, untriaged (orchestrator, 2026-12-22).
 : >"$T/slow-rerun.ts"; rm -f "$G/tests.rerunwhere"  # the watcher below waits for this gate's rerun, not case 3's
 ( for _ in $(seq 60); do [ -f "$G/tests.rerunwhere" ] && break; sleep 0.5; done; sleep 2; : >"$G/landq.deadline" ) &
-t0=$(date +%s); LAND_RERUN_ALONE=$T/slow-rerun.ts run_gate extra1.test.ts; elapsed=$(( $(date +%s) - t0 ))
-check "a rerun alone the queue's deadline overtakes stops, well before its own 30 s" '[ "$elapsed" -lt 20 ]'
+LAND_RERUN_ALONE=$T/slow-rerun.ts run_gate extra1.test.ts
+check "a rerun alone the queue's deadline overtakes stops before its own end" '[ ! -e "$T/slow-rerun.ended" ]'
 check "its red stays red and untriaged: refused at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ] && [ -f "$G/tests.untriaged" ] && [ -f "$G/tests.rerunwhere" ]'
 
 [ "$fail" -gt 0 ] && { echo "--- out"; tail -40 "$T/out"; echo "--- runs"; cat "$T/vitest-runs" 2>/dev/null; }

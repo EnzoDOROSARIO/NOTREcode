@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@notrecode/inbox/contracts'
 import { pushPublicKey } from '@notrecode/inbox/web-push'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
@@ -19,6 +19,20 @@ const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effec
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+
+/**
+ * The first full boot imports every built-in's modules: measured 2026-12-23 at 0.8 s on an idle Mac and 1.0 to 3.6 s when
+ * m1 reran the file alone, against 0.1 s for the next one. Beside a gate's typecheck it is the case that failed: 3 of 6
+ * gates ran this file twice. Booted here, under a limit of its own; every test keeps its 10 s.
+ */
+beforeAll(
+  () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off' }, use: Effect.void })
+    }).pipe(Effect.scoped, Effect.provide(platform), Effect.runPromise),
+  60_000,
+)
 
 const NoConfig = Schema.Struct({})
 

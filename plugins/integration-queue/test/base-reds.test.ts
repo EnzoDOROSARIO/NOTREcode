@@ -101,7 +101,6 @@ describe('base reds', () => {
       const path = yield* Path.Path
       const map = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-base-reds-map-' })
       const write = (name: string, text: string) => fs.writeFileString(path.join(map, name), text)
-      yield* write('tree-guards.txt', `${guard}\n`)
       yield* write('results.json', JSON.stringify({ complete: false, projects: { unit: { files: { [unit]: { duration: 1 } } } } }))
       yield* write(
         'dependencies.json',
@@ -170,7 +169,6 @@ describe('base reds', () => {
       yield* write('apps/cli/src/commands/extra.ts', 'export const extra = 1\n')
       yield* commit('a direct push the guard reads')
       yield* write('map/sha', `${recorded}\n`)
-      yield* write('map/tree-guards.txt', `${guard}\n`)
       yield* write('map/results.json', JSON.stringify({ projects: { unit: { files: { [guard]: { duration: 1 }, [unit]: { duration: 1 } } } } }))
       yield* write(
         'map/dependencies.json',

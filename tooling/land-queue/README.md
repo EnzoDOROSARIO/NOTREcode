@@ -459,6 +459,9 @@ slowest step. The selection and the cache plan read a copy of the record (`node_
 `LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
 that a red in any part refuses.
 
+The guards of a gate are the gated tree's own list (`plugins/project-checks/src/tree-guards.ts`), read once into
+`<gate>/guards.txt`. A list that does not load refuses the line. No host keeps a copy.
+
 ## A red is rerun on main and alone at the same time
 
 After the steps, `triage` asks two questions about a red main-check's record and `flakes.txt` do not answer: does main have

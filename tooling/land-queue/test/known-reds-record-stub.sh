@@ -6,6 +6,7 @@
 # saw, or one a landing touched since that sha, still runs in the worktree. Runs the real `known_reds` against a fake
 # checkout and a fake pnpm. Pass a path to check an older lander: against the pre-record script the first cases fail.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REPO=$(cd "$SETUPDIR/../.." && pwd)
@@ -19,6 +20,7 @@ git init -q -b main "$W" && cd "$W" || exit 1
 printf 'base\n' >f-green.test.ts && printf 'base\n' >f-red.test.ts && printf 'base\n' >f-touched.test.ts && printf 'base\n' >f-guard.test.ts && printf 'base\n' >README
 # record_answer runs plugins/integration-queue's base-reds from the staged tree: link the real plugin (its node_modules).
 mkdir -p plugins && ln -s "$REPO/plugins/integration-queue" plugins/integration-queue
+fake_guards f-guard.test.ts
 git add -A && git commit -qm 'recorded run' && git remote add origin "$T/origin.git" && git push -q origin main
 RECORD=$(git rev-parse HEAD)
 # A later main: a landing touched f-touched.test.ts, so the recorded answer for that one file is stale, and a direct push
@@ -42,7 +44,6 @@ EOF
 cat >"$T/x/map/reads.json" <<'EOF'
 {"version":1,"files":{"f-green.test.ts":{"read":[],"listed":[],"probed":[]},"f-red.test.ts":{"read":[],"listed":[],"probed":[]},"f-touched.test.ts":{"read":[],"listed":[],"probed":[]},"f-guard.test.ts":{"read":[],"listed":[],"probed":[]}}}
 EOF
-printf 'f-guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 # The carried list: rows from an older main, one per file, so a green file's row has to go and a red file's has to stay.
 known_reds_file() { printf 'main %s 2026-12-08 10:00:00\nchecked *\nred f-green.test.ts > old green test\nred f-red.test.ts > red test\n' "$RECORD" >"$T/x/known-reds.txt"; }
 cat >"$T/bin/pnpm" <<EOF

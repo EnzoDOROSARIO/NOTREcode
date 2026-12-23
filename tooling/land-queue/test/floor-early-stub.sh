@@ -11,6 +11,7 @@ LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 export REAL_NODE; REAL_NODE=$(command -v node)
 . "$SETUPDIR/test/warm-lander.sh"
+. "$SETUPDIR/test/fake-guards.sh"
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
@@ -20,7 +21,7 @@ export W=$T/work G=$T/gates
 git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line tooling/cache
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
-for f in guard changed slow extra1 extra2; do echo "// $f" >"$f.test.ts"; done
+for f in guard old changed slow extra1 extra2; do echo "// $f" >"$f.test.ts"; done
 echo '//' >own.system.test.ts
 # A module with two names, the tests that read one of them, and the line's own test, which reads the other.
 printf 'export const one = 1\nexport const two = 2\n' >lib.ts
@@ -38,6 +39,7 @@ fs.writeFileSync(out + '/tests.log', files.map(file => ' ✓ ' + file + ' (1 tes
 fs.writeFileSync(out + '/shards.note', 'stub\n')
 process.exit(fs.existsSync("$T/red-shard") ? 1 : 0)
 EOF
+fake_guards guard.test.ts removed.test.ts
 git add -A && git commit -qm base
 # The fake origin is a copy of the scratch repository, so nothing here pushes a branch.
 git clone -q --bare "$W" "$T/origin.git" && git remote add origin "$T/origin.git" && git fetch -q origin || exit 1
@@ -47,7 +49,8 @@ warm_lander_start "$T/lander" || exit 1
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
-printf 'guard.test.ts\nremoved.test.ts\n' >"$T/x/map/tree-guards.txt"
+# What an old host still holds: nothing reads it.
+echo old.test.ts >"$T/x/map/tree-guards.txt"
 # Over the 60 s a gate shards at, and slow.test.ts over the per-file cap.
 printf '%s' '{"projects":{"unit":{"files":{"extra1.test.ts":{"duration":5000000},"extra2.test.ts":{"duration":5000000},"slow.test.ts":{"duration":200000}}}}}' >"$T/x/map/results.json"
 # The bound is for a lander that never gives the signal, not a time to beat.
@@ -155,6 +158,19 @@ touch "$T/floor-writes"; run guard.test.ts changed.test.ts extra1.test.ts; rm "$
 check "the selection reads the whole record after the floor wrote its own" '[ -e "$T/floor-wrote" ] && [ "$(cat "$T/selection-read")" = "$(printf "whole-record\nwhole-reads")" ]'
 check "so does the cache plan" '[ "$(cat "$T/plan-read")" = whole-record ]'
 check "the floor's own record stays where Vitest keeps it" 'grep -qx floor-only node_modules/.vitest/vitest/*/dependencies.json'
+fi
+
+if want guards; then
+# A host's tree-guards.txt outlived the list it copied (2026-12-06 to 12-23) and kept dropped files in every floor.
+run changed.test.ts extra1.test.ts
+check "the floor is the tree's own guards and the line's own files, not a guard only the host's old copy names" '[ "$RC" = 0 ] && [ "$(tr "\n" " " <"$G/floor.early")" = "changed.test.ts guard.test.ts " ] && ! grep -q "old.test.ts" "$T/runs"'
+run old.test.ts changed.test.ts extra1.test.ts
+check "a file dropped from the list still runs once when the selection picks it, after the floor" '[ "$RC" = 0 ] && ! grep -q "old.test.ts" "$G/floor.early" && [ "$(cat "$T/shard-files" "$T/runs" | grep -c "old.test.ts")" = 1 ]'
+echo "throw new Error('broken list')" >plugins/project-checks/src/tree-guards.ts; run changed.test.ts extra1.test.ts
+check "a list that does not load refuses the line and says so, and nothing ran without its guards" 'red && grep -q "tree-guards.ts does not load" "$G/tests.log" && grep -q "broken list" "$G/tests.log" && [ ! -e "$T/runs" ]'
+rm plugins/project-checks/src/tree-guards.ts; run changed.test.ts extra1.test.ts
+check "a line that deletes the list is refused the same way" 'red && grep -q "tree-guards.ts does not load" "$G/tests.log" && [ ! -e "$T/runs" ]'
+fake_guards guard.test.ts removed.test.ts
 fi
 
 if want settings; then

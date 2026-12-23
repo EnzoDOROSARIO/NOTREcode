@@ -6,6 +6,7 @@
 # real `unit_tests` against a fake checkout, a fake selector and a fake cache. Pass a path to check an older lander:
 # against the pre-budget script the first cases fail.
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
@@ -19,6 +20,7 @@ git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/test-select tooling/cache
 printf "if (arg === '--budget') {}\n" >tooling/test-select/main.ts
 printf 'the tree guard\n' >tooling-guard.test.ts
+fake_guards tooling-guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
@@ -33,7 +35,6 @@ mkdir -p "$G" "$T/x/map" "$T/bin"
   printf '"changed.test.ts":{"duration":80000},"docs/test/catalog-projection.test.ts":{"duration":296000}'
   printf '}}}}\n'
 } >"$T/x/map/results.json"
-printf 'tooling-guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 # The selector refuses (a toolchain input), so the gate asks the shard or vitest for the whole project; the cache plan
