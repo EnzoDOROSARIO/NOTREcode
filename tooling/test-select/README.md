@@ -365,6 +365,10 @@ The `-traces` file answers what main-check's traced run leaves beside the record
 must not be trusted for, and `-web-build` the page-source rule above. Real processes, no mocks, because the contract is
 three of them: `jj`, the record file in the middle, and `vitest list` for the universe of test files.
 
+`plugins/project-checks/test/selection-scenarios.test.ts` scores the whole answer on small edits: selection, `--related`
+and budget in one go, on a checkout of 19 files. Each row names the tests its edit can turn red and the others that still
+run, so a selector change that misses a test or runs more of them has to edit a row.
+
 `tooling/test-select/test/run.system.test.ts` runs the entry itself in a scratch Git checkout: the entry is copied in (a
 symlink would resolve back to this checkout, and the answer would be about the wrong change) and resolves the packages
 it imports through this installation. It proves what only the entry can: an untracked file whose name contains a space is
