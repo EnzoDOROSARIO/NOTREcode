@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { callLander } from './call-program.ts'
+import { readyFolder, withoutMaintenance } from './ready-folder.ts'
 
 /**
  * A lander rebase that stops on routine conflicts resolves them exactly as land-line does (one-landing-path P16, the
@@ -28,47 +30,60 @@ const run = (input: { readonly args: ReadonlyArray<string>; readonly cwd: string
     return { stdout, code }
   })
 
-/** A repository on `main` with the four files a line conflicts on, and the commands a case runs in it. */
+const commit = Effect.fn('commit files')(function* (input: { readonly work: string; readonly files: Record<string, string>; readonly message: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* Effect.forEach(Object.entries(input.files), ([file, text]) =>
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(path.dirname(path.join(input.work, file)), { recursive: true })
+      yield* fs.writeFileString(path.join(input.work, file), text)
+    }),
+  )
+  yield* run({ args: ['git', 'add', '-A'], cwd: input.work })
+  yield* run({ args: ['git', 'commit', '-qm', input.message], cwd: input.work })
+})
+
+/** A repository on `main` with the four files a line conflicts on. */
+const copyBase = readyFolder(work =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    yield* run({ args: ['git', 'init', '-q', '-b', 'main'], cwd: work })
+    yield* withoutMaintenance(path.join(work, '.git', 'config'))
+    yield* commit({
+      work,
+      files: {
+        [budget]: 'export const cap = 1\n',
+        'plans/notes.md': '# Notes\n\n- one\n',
+        'src/x.ts': 'export const x = 1\n',
+        'pnpm-lock.yaml': 'effect: 4.1.7\n',
+      },
+      message: 'base',
+    })
+  }).pipe(Effect.scoped),
+)
+
+/** A copy of the base, and the commands a case runs in it. */
 const conflictRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-rebase-' })
-  const repo = path.join(import.meta.dirname, '..', '..', '..')
-  const classify = path.join(repo, 'tooling', 'land-line', 'classify.ts')
-  const mergeTool = path.join(repo, 'tooling', 'land-line', 'merge-tool.ts')
+  yield* copyBase(work)
+  const landLine = path.join(import.meta.dirname, '..', '..', '..', 'tooling', 'land-line')
   const git = (...args: ReadonlyArray<string>) => run({ args: ['git', ...args], cwd: work })
-  const commit = (files: Record<string, string>, message: string) =>
-    Effect.gen(function* () {
-      yield* Effect.forEach(Object.entries(files), ([file, text]) =>
-        Effect.gen(function* () {
-          yield* fs.makeDirectory(path.dirname(path.join(work, file)), { recursive: true })
-          yield* fs.writeFileString(path.join(work, file), text)
-        }),
-      )
-      yield* git('add', '-A')
-      yield* git('commit', '-qm', message)
-    })
-
-  yield* git('init', '-q', '-b', 'main')
-  yield* commit(
-    { [budget]: 'export const cap = 1\n', 'plans/notes.md': '# Notes\n\n- one\n', 'src/x.ts': 'export const x = 1\n', 'pnpm-lock.yaml': 'effect: 4.1.7\n' },
-    'base',
-  )
 
   return {
     read: (file: string) => fs.readFileString(path.join(work, file)),
-    lander: run({
-      args: ['node', path.join(repo, 'plugins', 'integration-queue', 'src', 'lander-main.ts'), 'rebase-resolve', classify, mergeTool, budget],
-      cwd: work,
-    }),
+    lander: callLander(['rebase-resolve', path.join(landLine, 'classify.ts'), path.join(landLine, 'merge-tool.ts'), budget], { cwd: work }).pipe(
+      Effect.map(({ stdout, code }) => ({ stdout, code })),
+    ),
     unmerged: git('diff', '--name-only', '--diff-filter=U').pipe(Effect.map(result => result.stdout.trim())),
     /** Both sides change the base, and the line's rebase on main stops on the conflict. */
     stopRebase: (sides: { readonly line: Record<string, string>; readonly main: Record<string, string> }) =>
       Effect.gen(function* () {
         yield* git('checkout', '-q', '-b', 'line')
-        yield* commit(sides.line, 'line')
+        yield* commit({ work, files: sides.line, message: 'line' })
         yield* git('checkout', '-q', 'main')
-        yield* commit(sides.main, 'main')
+        yield* commit({ work, files: sides.main, message: 'main' })
         yield* git('checkout', '-q', 'line')
         assert.notStrictEqual((yield* git('rebase', '-q', 'main')).code, 0)
       }),

@@ -1,23 +1,65 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Cause, ConfigProvider, Console, Effect, Layer, Path, Runtime, Stdio, Stream } from 'effect'
+import { Cause, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Path, Runtime, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { program as landerProgram } from '../src/lander-main.ts'
 
 interface CallOptions {
   readonly args: ReadonlyArray<string>
   readonly env?: Record<string, string>
-  /** Where the processes it starts begin when they name no folder. A relative path it reads itself is still this process's. */
+  /** The folder the program runs in: what it reads by a relative path and the processes it starts begin there. */
   readonly cwd?: string
 }
 
-const spawnIn = (cwd: string) =>
-  Layer.effect(
-    ChildProcessSpawner.ChildProcessSpawner,
-    Effect.map(ChildProcessSpawner.ChildProcessSpawner, spawner =>
-      ChildProcessSpawner.make(command =>
-        spawner.spawn(command._tag === 'StandardCommand' && command.options.cwd === undefined ? ChildProcess.setCwd(command, cwd) : command),
-      ),
-    ),
+/** This process has one folder for all its tests, so the services a program resolves a relative path with start from `cwd` instead. */
+const servicesIn = (cwd: string) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const files = yield* FileSystem.FileSystem
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const at = (file: string) => path.resolve(cwd, file)
+
+      return Context.make(Path.Path, {
+        ...path,
+        resolve: (...segments) => path.resolve(cwd, ...segments),
+        relative: (from, to) => path.relative(at(from), at(to)),
+      }).pipe(
+        Context.add(
+          FileSystem.FileSystem,
+          // `FileSystem.make` derives the rest (`exists`, `readFileString`, `stream`...) from these.
+          FileSystem.make({
+            ...files,
+            access: (file, options) => files.access(at(file), options),
+            copy: (from, to, options) => files.copy(at(from), at(to), options),
+            copyFile: (from, to) => files.copyFile(at(from), at(to)),
+            chmod: (file, mode) => files.chmod(at(file), mode),
+            chown: (file, uid, gid) => files.chown(at(file), uid, gid),
+            link: (from, to) => files.link(at(from), at(to)),
+            lstat: file => files.lstat(at(file)),
+            makeDirectory: (file, options) => files.makeDirectory(at(file), options),
+            open: (file, options) => files.open(at(file), options),
+            readDirectory: (file, options) => files.readDirectory(at(file), options),
+            readDirectoryEntries: file => files.readDirectoryEntries(at(file)),
+            readFile: file => files.readFile(at(file)),
+            readLink: file => files.readLink(at(file)),
+            realPath: file => files.realPath(at(file)),
+            remove: (file, options) => files.remove(at(file), options),
+            rename: (from, to) => files.rename(at(from), at(to)),
+            stat: file => files.stat(at(file)),
+            symlink: (from, to) => files.symlink(from, at(to)),
+            truncate: (file, length) => files.truncate(at(file), length),
+            utimes: (file, atime, mtime) => files.utimes(at(file), atime, mtime),
+            writeFile: (file, data, options) => files.writeFile(at(file), data, options),
+          }),
+        ),
+        Context.add(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(command =>
+            spawner.spawn(command._tag === 'StandardCommand' ? ChildProcess.setCwd(command, at(command.options.cwd ?? '.')) : command),
+          ),
+        ),
+      )
+    }),
   )
 
 /**
@@ -35,7 +77,7 @@ const callProgram = Effect.fnUntraced(function* (program: Effect.Effect<unknown,
       said.stderr += `${parts.join(' ')}\n`
     },
   })
-  const services = options.cwd === undefined ? NodeServices.layer : Layer.provideMerge(spawnIn(options.cwd), NodeServices.layer)
+  const services = options.cwd === undefined ? NodeServices.layer : Layer.provideMerge(servicesIn(options.cwd), NodeServices.layer)
   const exit = yield* program.pipe(
     // What `NodeRuntime.runMain` does with a failure.
     Effect.tapCause(cause => (Runtime.getErrorReported(Cause.squash(cause)) ? Effect.logError(cause) : Effect.void)),
@@ -49,14 +91,10 @@ const callProgram = Effect.fnUntraced(function* (program: Effect.Effect<unknown,
   return { ...said, code }
 })
 
-/**
- * `node lander-main.ts <args>` without the Node start, for a test that asks it several times. A command that looks for
- * files relative to its folder needs `startLander`: `clean-checkout`, `record-answer`, `rebase-resolve`, `select-files`, and
- * those that keep only the reds whose test file exists (`failing-ids`, `triage-rerun`, `kr-reds`, `kr-for-main`, `kr-rerun`).
- */
+/** `node lander-main.ts <args>` without the Node start. `cwd` names the folder of a command that looks for files relative to its own. */
 export const callLander = (args: ReadonlyArray<string>, options: Omit<CallOptions, 'args'> = {}) => callProgram(landerProgram, { ...options, args })
 
-/** `node lander-main.ts <args>` as land-git.sh runs it. */
+/** `node lander-main.ts <args>` as land-git.sh runs it: one case is enough to prove that the command file starts. */
 export const startLander = Effect.fn(function* (args: ReadonlyArray<string>, options: { readonly cwd: string }) {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

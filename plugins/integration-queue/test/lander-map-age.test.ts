@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderMapAge } from '../src/lander-map-age.ts'
-import { callLander, startLander } from './call-program.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * The verdict names a test map main-check stopped refreshing (one-landing-path P16, `map_age_note` in land-git.sh):
@@ -78,7 +78,7 @@ describe('LanderMapAge', () => {
       yield* fs.writeFileString(path.join(map, 'sha'), `${record}\n`)
       assert.deepStrictEqual(yield* lander('20'), { stdout: '', code: 0 })
       const date = (yield* run('git', ['log', '-1', '--format=%cs', record], work)).stdout.trim()
-      assert.deepStrictEqual(yield* startLander(['map-age-note', work, map, '2'], { cwd: root }), {
+      assert.deepStrictEqual(yield* callLander(['map-age-note', work, map, '2'], { cwd: root }), {
         stderr: '',
         stdout: `; test map 3 commits behind main (${record.slice(0, 12)}, ${date}): main-check is not refreshing it\n`,
         code: 0,

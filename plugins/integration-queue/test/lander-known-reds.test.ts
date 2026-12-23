@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { LanderKnownReds } from '../src/lander-known-reds.ts'
-import { callLander, startLander } from './call-program.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * The lander's known reds (one-landing-path P16, `kr_drop_passed` and `kr_reds` in land-git.sh): failing unit test ids
@@ -130,7 +130,7 @@ describe('the lander keeps its known reds', () => {
 
         yield* fs.makeDirectory(path.join(root, 'tooling/a/test'), { recursive: true })
         yield* fs.writeFileString(path.join(root, 'tooling/a/test/a.test.ts'), '')
-        assert.deepStrictEqual(yield* startLander(['kr-reds', kr], { cwd: root }), {
+        assert.deepStrictEqual(yield* callLander(['kr-reds', kr], { cwd: root }), {
           stdout: 'tooling/a/test/a.test.ts > a > still red\n',
           stderr: '',
           code: 0,
@@ -142,7 +142,7 @@ describe('the lander keeps its known reds', () => {
         yield* fs.writeFileString(kr, knownReds)
         assert.deepStrictEqual(yield* callLander(['kr-for-main', kr, '1111111', 'now']), { stdout: '', stderr: '', code: 0 })
         assert.strictEqual(yield* fs.readFileString(kr), knownReds)
-        assert.deepStrictEqual(yield* startLander(['kr-for-main', kr, '2222222', '2026-12-18 10:00:00'], { cwd: root }), { stdout: '', stderr: '', code: 0 })
+        assert.deepStrictEqual(yield* callLander(['kr-for-main', kr, '2222222', '2026-12-18 10:00:00'], { cwd: root }), { stdout: '', stderr: '', code: 0 })
         assert.strictEqual(
           yield* fs.readFileString(kr),
           'main 2222222 2026-12-18 10:00:00\nred tooling/a/test/a.test.ts > a > still red\nred tooling/a/test/a.test.ts > a > fixed\nred tooling/a/test/a.test.ts > a > still red\n',
@@ -173,7 +173,7 @@ describe('the lander keeps its known reds', () => {
           rerun,
           ' ×  system  apps/web/test/w.system.test.ts (1 test | 1 failed) 9ms\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  system  apps/web/test/w.system.test.ts > w\n Test Files  1 failed (1)\n',
         )
-        assert.deepStrictEqual(yield* startLander(['kr-rerun', kr, rerun, 'apps/web/test/w.system.test.ts'], { cwd: root }), {
+        assert.deepStrictEqual(yield* callLander(['kr-rerun', kr, rerun, 'apps/web/test/w.system.test.ts'], { cwd: root }), {
           stdout: '',
           stderr: '',
           code: 0,

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderChangeIds } from '../src/lander-change-ids.ts'
-import { callLander, startLander } from './call-program.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * `git rebase` writes new commits without jj's `change-id` header, so a landed rewrite came back to every workspace as a
@@ -73,7 +73,7 @@ describe('LanderChangeIds', () => {
       const main = yield* commit('m.txt', 'main moved')
       yield* git('update-ref', 'refs/remotes/origin/main', main)
       yield* git('cherry-pick', first, second)
-      const carried = yield* startLander(['carry-change-ids', main, second], { cwd: work })
+      const carried = yield* callLander(['carry-change-ids', main, second], { cwd: work })
       assert.strictEqual(carried.code, 0)
       const tip = carried.stdout.trim()
       assert.strictEqual(LanderChangeIds.of((yield* run({ args: ['git', 'cat-file', 'commit', tip], cwd: work })).stdout), 'bbbbbbbb')

@@ -3,38 +3,63 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
 import { launchConsumer, makeConsumerCheckout } from '../src/landing-checkout.ts'
+import { readyFolder, withoutMaintenance } from './ready-folder.ts'
 
-/** A bare origin, a git clone that pushes main, and the consumer's checkouts: a jj workspace and a plain git one. */
+const run = Effect.fn('scratch run')(function* (command: string, args: ReadonlyArray<string>, cwd: string) {
+  const ran = yield* captureProcess({ command, args, cwd, timeout: '30 seconds', maxBytes: 64 * 1024 })
+  if (ran.exitCode !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${ran.stderr}`))
+
+  return ran.stdout.trim()
+})
+
+/** Commits one file in the clone of `directory` and pushes it to its origin's main. */
+const pushFile = Effect.fn('scratch push')(function* (input: { readonly directory: string; readonly text: string; readonly file: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const work = path.join(input.directory, 'work')
+  yield* fs.makeDirectory(path.dirname(path.join(work, input.file)), { recursive: true })
+  yield* fs.writeFileString(path.join(work, input.file), input.text)
+  yield* run('git', ['add', '-A'], work)
+  yield* run('git', ['-c', 'user.name=Scratch', '-c', 'user.email=scratch@example.invalid', 'commit', '-q', '-m', input.text.trim()], work)
+  yield* run('git', ['push', '-q', 'origin', 'HEAD:refs/heads/main'], work)
+
+  return yield* run('git', ['rev-parse', 'HEAD'], work)
+})
+
+/** A bare origin and a git clone that pushed one commit to its main. */
+const copyOrigin = readyFolder(directory =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const origin = path.join(directory, 'origin.git')
+    const work = path.join(directory, 'work')
+    yield* run('git', ['init', '-q', '--bare', '-b', 'main', origin], directory)
+    yield* run('git', ['init', '-q', '-b', 'main', work], directory)
+    yield* run('git', ['remote', 'add', 'origin', origin], work)
+    yield* withoutMaintenance(path.join(origin, 'config'))
+    yield* withoutMaintenance(path.join(work, '.git', 'config'))
+    yield* pushFile({ directory, text: 'v1\n', file: 'code.ts' })
+  }),
+)
+
+/** A copy of them; each case adds the consumer's checkout, a jj workspace or a plain git one. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-checkout-' })
+  yield* copyOrigin(directory)
   const config = path.join(directory, 'jj-config.toml')
   yield* fs.writeFileString(config, '')
   // The module under test spawns jj with this process's environment: a scratch identity, never the user's config.
   vi.stubEnv('JJ_CONFIG', config).stubEnv('JJ_USER', 'Scratch').stubEnv('JJ_EMAIL', 'scratch@example.invalid')
-  const run = Effect.fn('scratch run')(function* (command: string, args: ReadonlyArray<string>, cwd = directory) {
-    const ran = yield* captureProcess({ command, args, cwd, timeout: '30 seconds', maxBytes: 64 * 1024 })
-    if (ran.exitCode !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${ran.stderr}`))
 
-    return ran.stdout.trim()
-  })
-  const work = path.join(directory, 'work')
-  const push = Effect.fn('scratch push')(function* (text: string, file = 'code.ts') {
-    yield* fs.makeDirectory(path.dirname(path.join(work, file)), { recursive: true })
-    yield* fs.writeFileString(path.join(work, file), text)
-    yield* run('git', ['-C', work, 'add', '-A'])
-    yield* run('git', ['-C', work, '-c', 'user.name=Scratch', '-c', 'user.email=scratch@example.invalid', 'commit', '-q', '-m', text.trim()])
-    yield* run('git', ['-C', work, 'push', '-q', 'origin', 'HEAD:refs/heads/main'])
-
-    return yield* run('git', ['-C', work, 'rev-parse', 'HEAD'])
-  })
-  yield* run('git', ['init', '-q', '--bare', '-b', 'main', 'origin.git'])
-  yield* run('git', ['init', '-q', '-b', 'main', 'work'])
-  yield* run('git', ['-C', work, 'remote', 'add', 'origin', path.join(directory, 'origin.git')])
-  const first = yield* push('v1\n')
-
-  return { fs, path, directory, run, push, first }
+  return {
+    fs,
+    path,
+    directory,
+    run: (command: string, args: ReadonlyArray<string>, cwd = directory) => run(command, args, cwd),
+    push: (text: string, file = 'code.ts') => pushFile({ directory, text, file }),
+    first: yield* run('git', ['rev-parse', 'HEAD'], path.join(directory, 'work')),
+  }
 })
 
 // Test files share a worker: a later file must not find these paths, which are gone by then.

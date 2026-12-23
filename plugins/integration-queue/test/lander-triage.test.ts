@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { LanderTriage } from '../src/lander-triage.ts'
-import { callLander, startLander } from './call-program.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * The lander's triage of a red test gate (one-landing-path P16, `triage` in land-git.sh): a red already on main does not
@@ -198,7 +198,7 @@ describe('LanderTriage', () => {
         file('tests-rerun.log'),
         `⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  unit  ${real}\n FAIL  unit  stub/b.test.ts > it works\n Test Files  1 failed (1)\n`,
       )
-      assert.deepStrictEqual(yield* startLander(['triage-rerun', root, 'tests', '1'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
+      assert.deepStrictEqual(yield* callLander(['triage-rerun', root, 'tests', '1'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
       assert.strictEqual(yield* fs.readFileString(file('tests.rerun')), `${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.new')), `${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.flaky')), `${flake}\n`)
@@ -229,7 +229,7 @@ describe('LanderTriage', () => {
       const rerun = Effect.fnUntraced(function* (host: string) {
         yield* fs.writeFileString(file('tests.new'), `${real}\n${flake}\n`)
         yield* fs.writeFileString(second(host), ' ✓ |unit| apps/c.test.ts (1 test) 5ms\n Test Files  1 passed (1)\n')
-        assert.deepStrictEqual(yield* startLander(['triage-rerun', root, 'tests', '0'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
+        assert.deepStrictEqual(yield* callLander(['triage-rerun', root, 'tests', '0'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
         yield* fs.remove(second(host))
 
         return [yield* fs.readFileString(file('tests.hostred')), yield* fs.readFileString(file('tests.flaky'))]
@@ -272,7 +272,7 @@ describe('LanderTriage', () => {
         file('tests-rerun.log'),
         `⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  unit  ${flake}\n Test Files  1 failed\n FAIL  unit  ${real}\n Test Files  1 failed (1)\n`,
       )
-      assert.deepStrictEqual(yield* startLander(['triage-rerun', root, 'tests', '1'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
+      assert.deepStrictEqual(yield* callLander(['triage-rerun', root, 'tests', '1'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
       assert.strictEqual(yield* fs.readFileString(file('tests.rerun')), `${flake}\n${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.new')), `${flake}\n${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.flaky')), '')
