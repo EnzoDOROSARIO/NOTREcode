@@ -1,6 +1,6 @@
-import { Effect, FileSystem, Path } from 'effect'
+import { Array, Effect, FileSystem, Path } from 'effect'
 import { Tree } from '../composition/tree.ts'
-import type { TreeRule } from './rule.ts'
+import type { TreeFile, TreeRule } from './rule.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, systemBoots } from './rules/composition.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
@@ -8,6 +8,7 @@ import { edges, imports } from './rules/imports.ts'
 import { islandParams } from './rules/island-params.ts'
 import { migrations } from './rules/migrations.ts'
 import { notices } from './rules/notices.ts'
+import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
@@ -33,13 +34,33 @@ const rules: ReadonlyArray<TreeRule> = [
   hoverRules,
   migrations,
   notices,
+  oldProductName,
   ownerNames,
   paneRecipes,
   urlState,
 ]
 
-/** The directories the workspace keeps sources in. */
-const sourceRoots = ['apps', 'packages', 'plugins', 'packs', 'tooling', 'deploy', 'poc', 'docs', 'verification'] as const
+/**
+ * The dot directories that hold run-time state, by name or by path. The list is closed on purpose: a dot directory
+ * somebody adds to the repository is read until it is named here, never silently missed.
+ */
+const runtimeState: ReadonlySet<string> = new Set([
+  '.git',
+  '.jj',
+  '.tmp',
+  '.tmp-land-merge',
+  '.runtime',
+  '.turbo',
+  '.alchemy',
+  '.cache',
+  '.notrecode/burst',
+  '.notrecode/preflight',
+])
+
+const hidden = (directory: string) => !runtimeState.has(directory) && !runtimeState.has(directory.slice(directory.lastIndexOf('/') + 1))
+
+/** How many files' texts are held at once: a rule keeps a fact, never the text. */
+const batch = 512
 
 /** The tree one run read: every rule's facts, by path. */
 export interface TreeReading {
@@ -60,25 +81,25 @@ export interface TreeReading {
  */
 const read = Effect.fn('tree rules read')(function* (root: string, only: ReadonlyArray<TreeRule> = rules) {
   const keep = (path: string) => only.some(rule => rule.reads(path))
-  const unreadable: Array<string> = []
+  const unreadable: globalThis.Array<string> = []
   const unlisted = (directory: string) => void unreadable.push(directory)
-  const walked = yield* Effect.forEach(sourceRoots, directory => Tree.files({ root, directory, keep, unlisted }), { concurrency: 4 })
-  const files = walked.flat().toSorted()
+  const files = yield* Tree.files({ root, directory: '', keep, hidden, unlisted })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const texts = yield* Effect.forEach(files, file => Effect.option(fs.readFileString(path.join(root, file))), { concurrency: 16 })
   const facts = new Map(only.map(rule => [rule.id, new Map<string, unknown>()]))
-  for (const [index, name] of files.entries()) {
-    const text = texts[index]
-    if (text === undefined || text._tag === 'None') {
-      unreadable.push(name)
-      continue
-    }
-    const file = { path: name, text: text.value }
+  const judge = (file: TreeFile) => {
     for (const rule of only) {
       if (!rule.reads(file.path)) continue
       const fact = rule.scan(file)
       if (fact !== undefined) facts.get(rule.id)?.set(file.path, fact)
+    }
+  }
+  for (const names of Array.chunksOf(files, batch)) {
+    const texts = yield* Effect.forEach(names, name => Effect.option(fs.readFileString(path.join(root, name))), { concurrency: 16 })
+    for (const [index, name] of names.entries()) {
+      const text = texts[index]
+      if (text?._tag === 'Some') judge({ path: name, text: text.value })
+      else unreadable.push(name)
     }
   }
 

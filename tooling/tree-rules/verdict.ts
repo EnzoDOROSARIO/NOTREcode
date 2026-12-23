@@ -1,4 +1,5 @@
 import { Effect, type FileSystem, type Path } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { TreeRule } from './rule.ts'
 import type { TreeReading } from './tree.ts'
 
@@ -23,7 +24,9 @@ export interface Judged {
 export interface TreeVerdict {
   readonly id: string
   readonly title: string
-  readonly judge: (options: Judged) => Effect.Effect<ReadonlyArray<Finding>, unknown, FileSystem.FileSystem | Path.Path>
+  readonly judge: (
+    options: Judged,
+  ) => Effect.Effect<ReadonlyArray<Finding>, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>
 }
 
 /** A rule whose fact is already the offending lines (`file:line …`). */

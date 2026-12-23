@@ -52,7 +52,6 @@ export const treeGuards: ReadonlyArray<string> = [
   // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
   'plugins/project-checks/test/no-docs-research.test.ts',
   // The old product name stays only in the allowlisted historical files (2026-12-13, rename sweep).
-  'plugins/project-checks/test/no-old-product-name.test.ts',
   // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
   'plugins/fleet/test/test-disk-floor.test.ts',
   // A view's messages.watch asks for a tail (2026-12-18: the review card pinned a whole 25k-message thread, 74 MB).

@@ -21,7 +21,7 @@ class Sources extends Context.Service<Sources, { readonly root: string; readonly
   )
 }
 
-// reason: the layer reads and parses every source of the workspace (about 8 400 files) once, which a loaded host slows.
+// reason: the layer reads every text file of the repository (about 12 000) once and parses its sources, which a loaded host slows.
 layer(Sources.layer.pipe(Layer.provideMerge(NodeServices.layer)), { timeout: '180 seconds' })('the tree, read once', it => {
   for (const verdict of TreeVerdicts.all)
     it.effect(verdict.title, () =>

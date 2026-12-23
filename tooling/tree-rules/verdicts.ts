@@ -11,12 +11,14 @@ import { imports } from './rules/imports.ts'
 import { islandParams, sharedReaders } from './rules/island-params.ts'
 import { migrations } from './rules/migrations.ts'
 import { notices } from './rules/notices.ts'
+import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
 import { TreeRules } from './tree.ts'
 import { type Judged, lineVerdict, type Red, type TreeVerdict } from './verdict.ts'
+import { nameVerdict } from './name-verdict.ts'
 import { pageVerdicts } from './page-verdicts.ts'
 
 const readText = Effect.fn('tree verdict read')(function* (root: string, file: string) {
@@ -47,6 +49,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [hoverRules, 200],
   [migrations, 1000],
   [notices, 50],
+  [oldProductName, 8000],
   [ownerNames, 1000],
   [paneRecipes, 1],
   [urlState, 200],
@@ -198,6 +201,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   boundaries,
   heavy,
   ...pageVerdicts,
+  nameVerdict,
   ...CompositionGuards.all.map(frozen),
 ]
 
