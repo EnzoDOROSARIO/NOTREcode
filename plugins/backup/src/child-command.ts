@@ -41,11 +41,9 @@ const command = (input: {
   readonly entry: ChildEntry
 }): ChildCommand | undefined => {
   if (input.source !== undefined && input.sourceExists) return { execPath: input.execPath, args: [input.source] }
-  // A compiled binary embeds its modules: its argv[1] is a `$bunfs` path, so it is re-entered with the command alone.
-  if (input.script?.includes('/$bunfs/') === true) return { execPath: input.execPath, args: [input.entry.hidden] }
-  if (input.script?.endsWith('.mjs') === true) return { execPath: input.execPath, args: [input.script, input.entry.hidden] }
+  const [execPath, ...args] = OwnEntry.reenter({ execPath: input.execPath, script: input.script, args: [input.entry.hidden] }) ?? []
 
-  return undefined
+  return execPath === undefined ? undefined : { execPath, args }
 }
 
 /**

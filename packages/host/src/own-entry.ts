@@ -24,8 +24,26 @@ const of = Effect.fn('host own entry')(function* (script: string | undefined) {
   return (yield* fs.exists(own).pipe(Effect.orElseSucceed(() => false))) ? own : script
 })
 
-/** A bundle's entry under its own build's name: where it is, and which script a child is started from. */
+/**
+ * The command line that re-enters this build with `args`, for a child whose source file only a checkout has: a bundle runs
+ * its own script again (`script`, as `of` answers it), a compiled binary runs itself. `undefined` in a checkout, which has
+ * the source file to spawn instead.
+ */
+const reenter = (input: {
+  readonly execPath: string
+  readonly script: string | undefined
+  readonly args: ReadonlyArray<string>
+}): readonly [string, ...ReadonlyArray<string>] | undefined => {
+  // A compiled binary embeds its modules: its argv[1] is a `$bunfs` path, so it is re-entered with the arguments alone.
+  if (input.script?.includes('/$bunfs/') === true) return [input.execPath, ...input.args]
+  if (input.script?.endsWith('.mjs') === true) return [input.execPath, input.script, ...input.args]
+
+  return undefined
+}
+
+/** A bundle's entry under its own build's name: where it is, and how a child of the same build is started from it. */
 export class OwnEntry {
   static readonly fileName = fileName
   static readonly of = of
+  static readonly reenter = reenter
 }

@@ -100,12 +100,7 @@ const keeperCommand = Effect.gen(function* () {
   const source = yield* path.fromFileUrl(new URL('./keeper-main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, source.value]
 
-  const script = yield* OwnEntry.of(host.script)
-
-  if (script === undefined) return undefined
-  if (script.includes('/$bunfs/')) return [host.execPath, '__keeper']
-  if (script.endsWith('.mjs')) return [host.execPath, script, '__keeper']
-  return undefined
+  return OwnEntry.reenter({ execPath: host.execPath, script: yield* OwnEntry.of(host.script), args: ['__keeper'] })
 })
 
 const keeperFailure = (message: string) =>

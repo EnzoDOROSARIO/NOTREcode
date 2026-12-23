@@ -34,4 +34,12 @@ describe('the entry a running build re-enters', () => {
       assert.strictEqual(yield* OwnEntry.of(script), script, 'a bundle published without it')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it('starts a child through the bundle’s script, through a binary itself, and not at all from a checkout', () => {
+    const reenter = (script: string | undefined) => OwnEntry.reenter({ execPath: '/bin/node', script, args: ['worker', 'join'] })
+    assert.deepStrictEqual(reenter('/dist/notre.mjs'), ['/bin/node', '/dist/notre.mjs', 'worker', 'join'])
+    assert.deepStrictEqual(reenter('/$bunfs/root/notre'), ['/bin/node', 'worker', 'join'])
+    assert.isUndefined(reenter('/repo/apps/cli/src/main.ts'))
+    assert.isUndefined(reenter(undefined))
+  })
 })
