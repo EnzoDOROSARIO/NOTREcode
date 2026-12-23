@@ -1,11 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { composerValue, fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * DSH's slash menu, on the composer card: a draft that starts with `/` (or the card's `+`) lists This thread, Commands and
  * MCP servers (the `ComposerCommand`s plugins contribute) and the installation's skills (`skills.list`). A command runs; a
  * skill pick writes `/<name> `, which loads the skill into the turn (`plugins/agent-loop/test/slash-skill.test.ts`).
+ * Where the list sits on the card, and the browser's file picker, are `menu-boxes.system.test.ts`'s.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -25,7 +28,7 @@ describe('web: the slash menu', () => {
       "lists the skills a typed `/` names, DSH's sections in a thread, runs a command, and opens from the `+` with a filter",
       () =>
         Effect.gen(function* () {
-          const { open, home, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]))
+          const { open, home, pageErrors, paths } = yield* openLiveSession(JSON.stringify([{ text: ['Hello.'] }]))
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const folder = path.join(home, 'skills', 'release-notes')
@@ -36,18 +39,6 @@ describe('web: the slash menu', () => {
             yield* fill(page, '#message-draft', '/rel')
             yield* seeText(page, menu, 'release-notes')
             yield* seeText(page, menu, 'Write release notes by area.')
-            // The list sits on the card, as wide as it, and follows it while the page above settles.
-            yield* Effect.promise(() =>
-              page.waitForFunction(
-                selector => {
-                  const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
-                  const list = document.querySelector(selector)?.getBoundingClientRect()
-                  return card !== undefined && list !== undefined && Math.abs(card.width - list.width) <= 2 && Math.abs(list.bottom - card.top) <= 8
-                },
-                menu,
-                { timeout: 5_000 },
-              ),
-            )
             yield* paths.shoot(page, `web-thread-ux/slash-menu-${viewport.name}.png`)
             yield* press(page, '#message-draft', 'Enter')
             yield* Effect.promise(() =>
@@ -62,10 +53,9 @@ describe('web: the slash menu', () => {
             yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
             yield* seeText(page, `${menu} [data-active="true"]`, 'Model/model')
             yield* Effect.promise(() => page.keyboard.type('release'))
-            yield* Effect.promise(() =>
-              page.waitForFunction(selector => document.querySelectorAll(`${selector} [data-mention]`).length === 1, menu, { timeout: 5_000 }),
-            )
+            // The shipped skills whose description speaks of a release stay below it, so the first row is the claim.
             yield* seeText(page, `${menu} [data-active="true"]`, 'release-notes')
+            yield* Effect.promise(() => page.locator(`${menu} [data-mention]`, { hasText: '/file' }).waitFor({ state: 'detached', timeout: 5_000 }))
             yield* paths.shoot(page, `web-thread-ux/plus-menu-filtered-${viewport.name}.png`)
             yield* Effect.promise(() => page.keyboard.press('Enter'))
             yield* Effect.promise(() =>
@@ -92,18 +82,13 @@ describe('web: the slash menu', () => {
           yield* Effect.promise(() => page.locator('[data-context-island="plan"] [data-mode="plan"]').waitFor({ timeout: 10_000 }))
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), '')
 
-          // The `+` opens the same menu for no draft; File opens the file picker.
+          // The `+` opens the same menu for no draft.
           yield* Effect.promise(() => page.locator('[data-context-island="plus"] button').click())
           yield* seeText(page, menu, 'File/file')
           yield* paths.shoot(page, 'web-thread-ux/plus-menu-desktop.png')
-          const chooser = page.waitForEvent('filechooser', { timeout: 10_000 })
-          yield* Effect.promise(() => page.locator(`${menu} [data-mention="command"]`, { hasText: '/file' }).click())
-          yield* Effect.promise(() => chooser)
-          yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium at two viewports, then one scripted turn.
-      120_000,
+      liveTimeout,
     )
   })
 })

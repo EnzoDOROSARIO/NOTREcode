@@ -160,7 +160,6 @@
     "apps/web/test/side-chat.system.test.ts": 1,
     "apps/web/test/sidebar-top.system.test.ts": 1,
     "apps/web/test/since-line.system.test.ts": 1,
-    "apps/web/test/slash-skills.system.test.ts": 1,
     "apps/web/test/small-r13.system.test.ts": 3,
     "apps/web/test/spaces-coedit.system.test.ts": 1,
     "apps/web/test/spaces-media.system.test.ts": 1,
@@ -195,7 +194,6 @@
     "apps/web/test/traces-phone.system.test.ts": 1,
     "apps/web/test/traces.system.test.ts": 1,
     "apps/web/test/turn-rail.system.test.ts": 2,
-    "apps/web/test/url-restore.system.test.ts": 1,
     "apps/web/test/vcs-thread-folder.system.test.ts": 1,
     "apps/web/test/watchtower-panel.system.test.ts": 1,
     "apps/web/test/webmcp-strip-phone.system.test.ts": 1,
@@ -204,6 +202,7 @@
     "apps/web/test/workspaces-design.system.test.ts": 1,
     "apps/web/test/workstream-width.system.test.ts": 1,
     "apps/web/test/view-boxes.system.test.ts": 1,
-    "apps/web/test/card-boxes.system.test.ts": 1
+    "apps/web/test/card-boxes.system.test.ts": 1,
+    "apps/web/test/menu-boxes.system.test.ts": 1
   }
 }

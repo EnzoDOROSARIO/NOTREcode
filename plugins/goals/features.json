@@ -93,7 +93,7 @@
         {
           "kind": "system",
           "file": "plugins/goals/test/goals.system.test.ts",
-          "test": "the stack’s goal row shows the goal’s rounds and phase, edits its objective, reads a cut objective whole, asks before stopping it, and resumes it"
+          "test": "the stack’s goal row shows the goal’s rounds and phase, edits its objective, asks before stopping it, and resumes it"
         },
         {
           "kind": "screenshot",

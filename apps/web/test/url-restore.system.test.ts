@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openSettings, platform, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { listOption, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The address bar is the view: a reload restores the open thread, its panel and the Settings section, and Back/Forward
@@ -48,9 +50,16 @@ const restored = (page: Page) =>
     yield* threadReady(page)
   })
 
+/**
+ * The page's arrangement is stored: a page loaded before that opens the thread in a panel of its own, then moves to the
+ * stored one when it arrives, which is one more place for Back to walk.
+ */
+const saved = (page: Page) => seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
+
 /** Reloads the page and waits for the view to come back, then answers the URL it now holds. */
 const reload = (page: Page) =>
   Effect.gen(function* () {
+    yield* saved(page)
     yield* Effect.promise(() => page.reload())
     yield* restored(page)
     return yield* param(page, 'settings')
@@ -62,7 +71,7 @@ describe('the URL restores what it names', () => {
       'a reload restores the thread, its panel and the Settings section, and Back/Forward walk them',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           for (const viewport of variants) {
             const page = yield* open(viewport)
             yield* threadReady(page)
@@ -103,6 +112,7 @@ describe('the URL restores what it names', () => {
             yield* paths.shoot(page, `url-state-${viewport.name}-01-settings.png`)
 
             // A reload lands on the same view: the thread, a panel drawing it, and the Settings section.
+            yield* saved(page)
             yield* Effect.promise(() => page.reload())
             yield* restored(page)
             // The reload restored the thread: its row in the list and its own panel are in the page's text again. The
@@ -119,6 +129,8 @@ describe('the URL restores what it names', () => {
 
             // Back is the place before: the URL moves off that section, and reloading it opens the section it names.
             yield* Effect.promise(() => page.goBack())
+            // The page follows by itself, before any reload.
+            yield* seeAttached(page, '[role="dialog"] [data-settings-section="general"][aria-selected="true"]')
             assert.notStrictEqual(yield* param(page, 'settings'), 'plugin:models', 'Back moves the URL off the section')
             yield* paths.shoot(page, `url-state-${viewport.name}-03-back.png`)
             assert.strictEqual(yield* reload(page), 'general', 'Back left the section before, and it restores')
@@ -127,6 +139,7 @@ describe('the URL restores what it names', () => {
 
             // Forward returns to the section the page was on.
             yield* Effect.promise(() => page.goForward())
+            yield* seeAttached(page, '[role="dialog"] [data-settings-section="plugin:models"][aria-selected="true"]')
             assert.strictEqual(yield* reload(page), 'plugin:models', 'Forward returns to the section the page was on')
             assert.strictEqual(yield* settingsSection(page), 'plugin:models', 'the Forward URL opens the section')
             assert.strictEqual(yield* param(page, 'thread'), thread, 'the thread survives the forward step')
@@ -135,9 +148,7 @@ describe('the URL restores what it names', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev process and one Chromium for two viewports, each with a scripted turn and three reloads; the
-      // shared machine runs many agents at once.
-      240_000,
+      liveTimeout,
     )
   })
 })

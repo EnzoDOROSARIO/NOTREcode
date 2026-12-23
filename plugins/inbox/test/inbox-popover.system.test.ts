@@ -1,13 +1,25 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, pressKey, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  click,
+  fill,
+  liveTimeout,
+  openLiveSession,
+  platform,
+  press,
+  pressKey,
+  seeGone,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * The notification center (owner round 11; Linear's and Notion's inbox popovers): the rail foot's bell opens the inbox in
  * place, in three tabs (multiplayer M10: For you, Needs action, Agents), grouped by day, with Mark all read and "Open in
  * a tab" for the full panel; Escape and an outside press close it. A finished turn waits in Agents and counts in its tab
  * alone: the pill draws what waits on the person (`inbox.badge`, owner 2026-12-22), never the agents' runs. The phone's
- * menu row opens the same inbox as a bottom sheet.
+ * bottom bar opens the full page. Where the popover sits is `apps/web/test/menu-boxes.system.test.ts`'s.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
@@ -18,7 +30,7 @@ describe('web: the notification center', () => {
       'the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and stay off the pill, Open in a tab opens the panel; a phone gets a sheet',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]), {
+          const { open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]), {
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           const page = yield* open(desktop)
@@ -41,10 +53,6 @@ describe('web: the notification center', () => {
           yield* seeVisible(page, '[data-inbox-popover] [data-inbox-day="Today"]')
           const rows = yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-row]').count())
           assert.isAtLeast(rows, 2, 'each finished turn is a row')
-          // The popover sits beside the rail, inside the window.
-          const box = yield* Effect.promise(() => page.locator('[data-inbox-popover]').boundingBox())
-          assert.isAtLeast(box?.x ?? 0, 60, 'it opens beside the rail, not over it')
-          assert.isAtMost((box?.y ?? 0) + (box?.height ?? 0), 800, 'it stays inside the window')
           yield* paths.shoot(page, 'chrome/inbox-01-popover-desktop.png')
 
           yield* pressKey(page, 'Escape')
@@ -64,8 +72,7 @@ describe('web: the notification center', () => {
           yield* paths.shoot(small, 'chrome/inbox-01-popover-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, two scripted turns and two viewports.
-      150_000,
+      liveTimeout,
     )
   })
 })

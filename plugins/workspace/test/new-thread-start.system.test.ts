@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
-import { coldLoad, desktop, git, makeFolders, phone, placed, Threads, Workspaces } from './new-thread-folders.ts'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
+import { desktop, git, makeFolders, placed, Threads, Workspaces } from './new-thread-folders.ts'
 
 /**
  * Owner round 13 (R13-I): the new-thread page says where a thread will work, as t3code's run context and DSH's own
@@ -9,8 +9,12 @@ import { coldLoad, desktop, git, makeFolders, phone, placed, Threads, Workspaces
  * a branch) and the machine it runs on. Picking a git folder and New worktree, then sending, starts the thread in a
  * fresh worktree of that repository; the pick is remembered for the folder.
  *
- * Screenshots under `plugins/workspace/artifacts/` and `new-thread-r17/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * The phone's sheet and its row heights are `apps/web/test/menu-boxes.system.test.ts`'s.
+ *
+ * Screenshots under `plugins/workspace/artifacts/` and `new-thread-r17/` with `NOTRECODE_SCREENSHOTS=1`.
  */
+
+const StartOptions = Schema.Struct({ mode: Schema.String, base: Schema.NullOr(Schema.String) })
 
 describe('web: where a new thread works', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -21,15 +25,15 @@ describe('web: where a new thread works', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Working in the worktree.'] }]), {
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Working in the worktree.'] }]), {
             devArgs: ['--project', server],
             lastFolder: '',
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
-          const page = yield* session.openAt(desktop, '/?view=threads', coldLoad)
+          yield* session.invoke('projects.add', { path: project })
+          const page = yield* session.openAt(desktop, '/?view=threads')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
           // The empty page offers the three choices under the composer, and assumes no folder: not the server's own.
@@ -61,10 +65,10 @@ describe('web: where a new thread works', () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Working in the worktree.')
 
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
+          const threads = Schema.decodeUnknownSync(Threads)(yield* session.invoke('threads.list', {}))
           const thread = threads.threads.find(entry => entry.project === project)
           assert.isDefined(thread, 'the thread records the git folder')
-          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(yield* session.invoke('workspaces.list', {}))
           const workspace = workspaces.find(entry => entry.thread === thread?.id)
           assert.isDefined(workspace, 'the thread has its own workspace')
           assert.strictEqual(workspace?.project, project)
@@ -73,13 +77,12 @@ describe('web: where a new thread works', () => {
           assert.include(yield* git(project, ['worktree', 'list']), workspace?.path ?? '(none)', 'a fresh worktree of that repository')
 
           // The pick is remembered for the folder: a new thread there starts in a new worktree again.
-          const options = JSON.parse(yield* notreCli(session.home, ['workspaces', 'start-options', '--project', project, '--json']))
+          const options = Schema.decodeUnknownSync(StartOptions)(yield* session.invoke('workspaces.startOptions', { project }))
           assert.strictEqual(options.mode, 'workspace')
           assert.strictEqual(options.base, 'release')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, git worktree creation, a scripted turn and three CLI reads. Its first load waits out a cold dev server.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
@@ -89,15 +92,15 @@ describe('web: where a new thread works', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server, tree } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Working in the fix worktree.'] }]), {
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Working in the fix worktree.'] }]), {
             devArgs: ['--project', server],
             lastFolder: '',
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r17'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
-          const page = yield* session.openAt(desktop, '/?view=threads', coldLoad)
+          yield* session.invoke('projects.add', { path: project })
+          const page = yield* session.openAt(desktop, '/?view=threads')
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const row = '[data-part="start-bar-row"]'
           yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
@@ -137,32 +140,18 @@ describe('web: where a new thread works', () => {
           yield* fill(page, '#message-draft', 'Finish the fix')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Working in the fix worktree.')
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
+          const threads = Schema.decodeUnknownSync(Threads)(yield* session.invoke('threads.list', {}))
           assert.deepStrictEqual(
             threads.threads.map(entry => entry.project),
             [tree],
             'the thread works in the existing worktree',
           )
-          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* notreCli(session.home, ['workspaces', 'list', '--json'])))
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(yield* session.invoke('workspaces.list', {}))
           assert.deepStrictEqual(workspaces, [], 'no new worktree was made')
 
-          // The phone's sheet: the same groups, 44 px rows and scope buttons a thumb can hit.
-          const phonePage = yield* session.open(phone)
-          yield* Effect.promise(() => phonePage.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
-          // The phone keeps the folder chip in the start bar under the composer.
-          yield* Effect.promise(() => phonePage.locator(`${row} [data-project-chip]`).tap())
-          yield* Effect.promise(() => phonePage.locator(`[data-folder-option="pick:${project}"]`).tap())
-          yield* Effect.promise(() => phonePage.locator(`${row} button[data-start-where]`).tap())
-          yield* seeVisible(phonePage, `[data-where-option="workspace:${tree}"]`, 10_000)
-          const scope = yield* Effect.promise(() => phonePage.locator('[data-where-refs="remote"]').boundingBox())
-          assert.isAtLeast(scope?.height ?? 0, 40, 'the scope switch is thumb-sized')
-          const entry = yield* Effect.promise(() => phonePage.locator('[data-where-option="base:release"]').boundingBox())
-          assert.isAtLeast(entry?.height ?? 0, 44, 'a row is a 44 px target')
-          yield* session.paths.shoot(phonePage, 'new-thread-r17/phone-01-where-sheet.png')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium at two sizes, a scripted turn and four CLI calls. Its first load waits out a cold dev server.
-      180_000,
+      liveTimeout,
     )
   })
 })

@@ -1,18 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
-  // A phone has a finger, not a mouse: the row's unfold answers a finger's focus (`hover: none`), never a mouse press.
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
 /**
  * Per conversation (matched on its first message): the agent creates a goal and ends its turn; rounds 1–4 say the same
  * thing, so the goal pauses as stalled. The goals plugin's Ongoing Goal row above the composer (DSH's stack) edits the
- * objective in place (`goals.update`), shows a cut objective whole (hover on a wide screen, a tap on a phone), asks before it stops the goal (a Cancel keeps it), and once the person resumes it, round 5
- * completes it with evidence.
+ * objective in place (`goals.update`), asks before it stops the goal (a Cancel keeps it), and once the person resumes it, round 5
+ * completes it with evidence. A cut objective read whole (hover on a wide screen, a tap on a phone) and the 44 px targets
+ * are `apps/web/test/menu-boxes.system.test.ts`'s.
  */
 const script = JSON.stringify(
   viewports.flatMap(viewport => {
@@ -35,11 +35,11 @@ const long =
 describe('web: the goal row', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the stack’s goal row shows the goal’s rounds and phase, edits its objective, reads a cut objective whole, asks before stopping it, and resumes it',
+      'the stack’s goal row shows the goal’s rounds and phase, edits its objective, asks before stopping it, and resumes it',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openSession(script, {
+          const { paths, open, pageErrors } = yield* openLiveSession(script, {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(paths.artifacts, { recursive: true })))
@@ -62,34 +62,6 @@ describe('web: the goal row', () => {
             yield* fill(page, '[data-goal-part="field"]', long)
             yield* press(page, '[data-goal-part="field"]', 'Enter')
             yield* seeText(page, objective, long)
-            // Cut to one line, the objective still reads whole: a pointer's tip on a wide screen, a tap on a phone.
-            if (viewport.name === 'desktop') {
-              yield* Effect.promise(() => page.locator(objective).hover())
-              yield* seeText(page, '[data-shell-tip]', long)
-              yield* shoot('02-hover')
-              yield* Effect.promise(() => page.mouse.move(0, 0))
-            } else {
-              // A phone keeps every action the row offers, each a 44 px target.
-              for (const action of ['edit', 'stop', 'resume']) {
-                const target = yield* Effect.promise(() => page.locator(`[data-goal-action="${action}"]`).boundingBox())
-                assert.isAtLeast(target?.width ?? 0, 44, `${action} is a 44 px target on a phone`)
-                assert.isAtLeast(target?.height ?? 0, 44, `${action} is a 44 px target on a phone`)
-              }
-              const folded = yield* Effect.promise(() => page.locator(objective).evaluate(element => element.getBoundingClientRect().height))
-              // A phone cuts the objective to one line; a tap focuses it, which unfolds it in place and reads it whole.
-              const cut = yield* Effect.promise(() => page.locator(objective).evaluate(element => element.scrollWidth > element.clientWidth + 1))
-              assert.isTrue(cut, 'a phone cuts the objective to one line')
-              yield* Effect.promise(() => page.locator(objective).click())
-              const unfolded = yield* Effect.promise(() =>
-                page
-                  .locator(objective)
-                  .evaluate(element => ({ height: element.getBoundingClientRect().height, cut: element.scrollWidth > element.clientWidth + 1 })),
-              )
-              assert.isAbove(unfolded.height, folded, 'a tap unfolds the objective in place')
-              assert.isFalse(unfolded.cut, 'the tap reads the objective whole')
-              yield* shoot('02-tapped')
-              yield* Effect.promise(() => page.locator('#message-draft').focus())
-            }
             // The trash asks first; Cancel keeps the goal as it was.
             yield* Effect.promise(() => page.locator('[data-goal-action="stop"]').click())
             yield* seeText(page, '#page-dialog', 'Stop this goal?')
@@ -113,8 +85,7 @@ describe('web: the goal row', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of goal rounds and clicks.
-      90_000,
+      liveTimeout,
     )
   })
 })
