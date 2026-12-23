@@ -1147,7 +1147,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       FocusedPageSearch: (message): ShellStep => step(model, [FocusPageSearch.make({ selector: message.selector })]),
       LocatedUi: (message): ShellStep => step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })]),
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
-      ChangedUrl: (message): ShellStep => appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search)),
+      ChangedUrl: (message): ShellStep =>
+        appliedUrl({ ...model, followed: { search: message.search, step: model.followed.step + 1 } }, PageUrl.decode(message.search)),
       RequestedUrl: (message): ShellStep => (message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))),
       WebMcpPairRequested: (): ShellStep =>
         step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
@@ -1752,7 +1753,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       currentPanel: '',
       lastThreadPanel: readLastThreadPanel(),
       runFollow: {},
-      followedUrl: search,
+      followed: { search, step: 0 },
       history: [],
       historyMenu: false,
       installable: false,

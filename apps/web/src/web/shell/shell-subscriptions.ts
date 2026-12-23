@@ -72,8 +72,8 @@ const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effe
  *
  * A browser step the page has not followed yet writes nothing: the place the page shows is the one before, and writing
  * it would put that place over the entry the browser is on. Not followed yet means the address bar is not the URL the
- * page last followed (two quick Backs), or the page still shows the place it last wrote (the thread it lands on is still
- * loading into the panel).
+ * page last followed (two quick Backs, or Back and a quick Forward, which returns the address bar to the place last
+ * written), or the page still shows the place it last wrote (the thread it lands on is still loading into the panel).
  */
 const movedFrom = (place: Place, from: Place) =>
   place.thread !== from.thread || place.panel !== from.panel || place.view !== from.view || place.settings !== from.settings
@@ -97,15 +97,19 @@ export const makePlaceWriter = () => {
   const booted = PageUrl.read()
   let written: Place = { thread: booted.thread, panel: booted.panel, view: booted.view, settings: booted.settings }
   let wrote = false
+  let writtenStep = 0
   let stash: UrlStash = {}
-  return (state: Place, followedUrl: string, scope: PlaceScope = { owners: [], showing: [] }): void => {
+  return (state: Place, followed: ShellModel['followed'], scope: PlaceScope = { owners: [], showing: [] }): void => {
     const browserMoved = movedFrom(PageUrl.read(), written)
-    if (wrote && browserMoved && (!movedFrom(state, written) || followedUrl !== PageUrl.search())) return
+    if (wrote && browserMoved && (!movedFrom(state, written) || followed.search !== PageUrl.search())) return
+    // Back and a quick Forward: the page follows the first step while the address bar already names the second.
+    if (wrote && followed.step !== writtenStep && movedFrom(PageUrl.decode(followed.search), PageUrl.read())) return
     const threadMoved = state.thread !== written.thread
     const placeMoved = threadMoved || state.panel !== written.panel
     const settingsDropped = state.settings === '' && written.settings !== ''
     const mode = !wrote || browserMoved || !movedFrom(state, written) || (settingsDropped && !placeMoved) ? 'replace' : 'push'
     wrote = true
+    writtenStep = followed.step
     written = { thread: state.thread, panel: state.panel, view: state.view, settings: state.settings }
     const current = PageUrl.search()
     // A replay's playhead names a marker of the thread it was on: another thread starts live.
@@ -701,15 +705,28 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // The place the page shows is what a link carries; the layout has to have restored first.
       Subscription.make(
         'place-url',
-        [model.panels.restored, place.thread, place.panel, place.view, place.settings, model.followedUrl, ShellRead.showingOf(model).join(',')],
-        ([restored, thread, panel, view, settings, followedUrl, showing]) =>
+        [
+          model.panels.restored,
+          place.thread,
+          place.panel,
+          place.view,
+          place.settings,
+          model.followed.search,
+          model.followed.step,
+          ShellRead.showingOf(model).join(','),
+        ],
+        ([restored, thread, panel, view, settings, search, step, showing]) =>
           restored
             ? Stream.fromEffect(
                 Effect.sync(() => {
-                  write({ thread, panel, view, settings }, followedUrl, {
-                    owners: ShellRead.scopedOwners(options.registry),
-                    showing: showing === '' ? [] : showing.split(','),
-                  })
+                  write(
+                    { thread, panel, view, settings },
+                    { search, step },
+                    {
+                      owners: ShellRead.scopedOwners(options.registry),
+                      showing: showing === '' ? [] : showing.split(','),
+                    },
+                  )
                   // The entry the address bar took (or the URL a browser step landed on): the history list's next row.
                   return ShellMessage.VisitedPlace({ thread, panel, view, settings, search: PageUrl.search() })
                 }),

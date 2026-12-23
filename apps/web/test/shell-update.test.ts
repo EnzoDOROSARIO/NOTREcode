@@ -82,7 +82,7 @@ const harness = Effect.gen(function* () {
   const step = (model: ShellModel, message: ShellMessage) =>
     settle(model, message).pipe(
       Effect.tap(next =>
-        Effect.sync(() => write(ShellRead.placeOf(next), next.followedUrl, { owners: ShellRead.scopedOwners(registry), showing: ShellRead.showingOf(next) })),
+        Effect.sync(() => write(ShellRead.placeOf(next), next.followed, { owners: ShellRead.scopedOwners(registry), showing: ShellRead.showingOf(next) })),
       ),
     )
 
@@ -103,7 +103,7 @@ const harness = Effect.gen(function* () {
     Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))),
     Effect.flatMap(model => settle(model, ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['usage', 'tracing'] }))),
     Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))),
-    Effect.tap(model => Effect.sync(() => write(ShellRead.placeOf(model), model.followedUrl))),
+    Effect.tap(model => Effect.sync(() => write(ShellRead.placeOf(model), model.followed))),
   )
 
   const withThreadA = booted.pipe(
@@ -181,6 +181,43 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       const forward = yield* page.pressForward(followedA)
       assert.strictEqual(search(), b, 'Forward still reaches B')
       assert.strictEqual(shownThread(forward), 'tB')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('Back and a quick Forward: the page returns to the thread the browser is on, and Back still works', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const first = yield* page.withThreadA
+      const a = search()
+      const second = yield* page.openSecondThread(first)
+      const b = search()
+      const mark = entries()
+
+      // Forward lands before the page wrote the place Back showed: the address bar says B again, as if nobody had moved.
+      globalThis.history.back()
+      const landedOnA = search()
+      globalThis.history.forward()
+      assert.strictEqual(search(), b)
+      const followedA = yield* page.step(second, ShellMessage.ChangedUrl({ search: landedOnA }))
+      assert.strictEqual(search(), b, 'following Back does not write its place over the entry Forward reached')
+      assert.strictEqual(entries(), mark, 'nor as an entry of its own')
+      const followedB = yield* page.step(followedA, ShellMessage.ChangedUrl({ search: search() }))
+      assert.strictEqual(shownThread(followedB), 'tB')
+
+      const back = yield* page.pressBack(followedB)
+      assert.strictEqual(search(), a, 'Back still reaches A')
+      assert.strictEqual(shownThread(back), 'tA')
+      const opened = yield* page.step(back, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p5' }) }))
+      assert.strictEqual(shownPanel(opened)?.id, 'p5')
+      assert.include(search(), 'panel=p5', 'a move of the person after the walk is written as before')
+
+      // The same quick walk again, onto the address the page followed last: it is a new step all the same.
+      const usage = search()
+      globalThis.history.back()
+      globalThis.history.forward()
+      yield* page.step(opened, ShellMessage.ChangedUrl({ search: a }))
+      assert.strictEqual(search(), usage)
     }).pipe(Effect.scoped),
   )
 
@@ -554,17 +591,18 @@ describe('a view shown again reads what the address bar gets back', () => {
       const write = makePlaceWriter()
       const owners = ['discover', 'settings']
       const discover = { thread: '', panel: 'p1', view: 'discover', settings: '' }
-      write(discover, '', { owners, showing: ['discover'] })
-      write({ thread: 'tA', panel: 'p2', view: 'thread', settings: '' }, '', { owners, showing: [] })
+      const followed = { search: '', step: 0 }
+      write(discover, followed, { owners, showing: ['discover'] })
+      write({ thread: 'tA', panel: 'p2', view: 'thread', settings: '' }, followed, { owners, showing: [] })
       assert.notInclude(search(), 'p.discover.q=collaboration', 'a hidden view’s needle leaves the address bar')
       let heard = 0
       yield* Effect.forkScoped(Stream.runForEach(PageUrl.changes, () => Effect.sync(() => heard++)))
       yield* Effect.yieldNow
-      write(discover, '', { owners, showing: ['discover'] })
+      write(discover, followed, { owners, showing: ['discover'] })
       yield* Effect.yieldNow
       assert.include(search(), 'p.discover.q=collaboration&p.discover.layout=list')
       assert.strictEqual(heard, 1, 'the view that was drawn before the filters came back reads them now')
-      write(discover, '', { owners, showing: ['discover'] })
+      write(discover, followed, { owners, showing: ['discover'] })
       yield* Effect.yieldNow
       assert.strictEqual(heard, 1, 'a write that puts nothing back says nothing')
     }).pipe(Effect.scoped),

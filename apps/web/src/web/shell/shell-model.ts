@@ -253,8 +253,9 @@ export const ShellModel = Schema.Struct({
   /**
    * The address the page last followed (its boot URL, then each Back, Forward or pasted link): while the address bar
    * names another one, the browser stepped again and the page has not caught up, so its place is not written back.
+   * `step` counts the steps followed: Back can land on the same address twice.
    */
-  followedUrl: Schema.String,
+  followed: Schema.Struct({ search: Schema.String, step: Schema.Number }),
   /**
    * The places this page walked, newest first: what the chevron beside Back and Forward lists, in visit order. Every row
    * is one address bar entry the arrows step through, so a pick goes back to where the page was, not to a guess.
