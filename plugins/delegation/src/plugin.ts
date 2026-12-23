@@ -531,6 +531,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
         return Option.map(found, textOf)
       })
+      /** The newest `limit` children, oldest first: the end of `byParent` without reading the hundreds before it. */
+      const newestByParent = (input: { readonly parent: string; readonly limit: number }) =>
+        Effect.flatMap(
+          sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE parent_thread = ${input.parent} ORDER BY created_at DESC, rowid DESC LIMIT ${input.limit}`,
+          decodeFacts,
+        ).pipe(
+          Effect.mapError(storage('read delegations')),
+          Effect.map(rows => rows.toReversed()),
+        )
       const byChild = (child: string) =>
         Effect.map(
           Effect.flatMap(sql`SELECT * FROM delegations WHERE child_thread = ${child}`, decodeRows).pipe(Effect.mapError(storage('read delegations'))),
@@ -1406,9 +1415,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // A coordinator delegates hundreds of children over its life: their full tasks and results ran to 374K characters
           // in one answer (ae2be877, 87 children), past what an agent's tool result may hold.
           const limit = input.limit ?? defaultChildrenLimit
-          const all = yield* byParent(parentId)
           // The live ones are looked for among all of them: a child started long ago may be the one that is stuck.
-          const read = input.live === true ? all : all.slice(-limit)
+          const read = input.live === true ? yield* byParent(parentId) : yield* newestByParent({ parent: parentId, limit })
           const watched = yield* summariesOf(read.map(row => row.run_id))
           const placements = yield* placementsOf(read.map(row => row.child_thread))
           const now = yield* Clock.currentTimeMillis
@@ -1507,8 +1515,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const parentId = input.threadId ?? invocation.scope.thread
           if (parentId === undefined) return yield* new DelegationRefused({ message: 'delegation.activity needs a thread', hint: 'Pass threadId.' })
           const rows = yield* byParent(parentId)
+          // Most children ended long ago: one read says which runs still go, and only those are opened.
+          const states = yield* summariesOf(rows.map(row => row.run_id))
+          const going = rows.filter(row => {
+            const run = states.get(row.run_id)
+            return run !== undefined && !RunStates.isTerminal(run.state)
+          })
           const working = yield* Effect.forEach(
-            rows,
+            going,
             row =>
               Effect.gen(function* () {
                 const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
@@ -2366,16 +2380,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        */
       const callSubagents = (input: typeof delegationCallSubagents.input.Type) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
           const messages = yield* turnMessages(input.threadId, 0, 2)
-          const states = new Map(
-            yield* Effect.forEach(
-              CallSubagents.launchingRuns(messages),
-              runId => Effect.map(Effect.option(kernel.invoke(runsGet, { runId })), run => [runId, Option.map(run, found => found.state)] as const),
-              { concurrency: 4 },
-            ),
-          )
-          const stateOf = (runId: string) => Option.flatten(Option.fromNullishOr(states.get(runId)))
+          const states = yield* summariesOf(CallSubagents.launchingRuns(messages))
+          const stateOf = (runId: string) => Option.map(Option.fromNullishOr(states.get(runId)), run => run.state)
           const now = yield* Clock.currentTimeMillis
 
           return {
@@ -2946,7 +2953,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationSettled).impl({
           name: 'threads',
           run: settledSteps({
-            children: threadId => Effect.map(byParent(threadId), rows => rows.slice(-defaultChildrenLimit).map(followedChild)),
+            children: threadId => Effect.map(newestByParent({ parent: threadId, limit: defaultChildrenLimit }), rows => rows.map(followedChild)),
             pollEvery: '500 millis',
           }),
         }),

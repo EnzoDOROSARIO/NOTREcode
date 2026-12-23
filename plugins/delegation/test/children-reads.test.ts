@@ -7,15 +7,18 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
+import { runKind, runsGet, runsList, runsPlugin, RunStates } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlacementFacts } from '@notrecode/threads/facts'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { CallSubagents } from '../src/call-subagents.ts'
 import {
   agentChildren,
+  delegationActivity,
+  delegationCallSubagents,
   delegationChildThreads,
   delegationResolve,
   delegationRunning,
@@ -326,9 +329,15 @@ describe("reading a coordinator's children in batches", () => {
     withKernel(kernel =>
       Effect.gen(function* () {
         yield* seed({ children: 60, states: ['completed'], runs: 1 })
+        const sql = yield* SqlClient.SqlClient
+        const every = yield* sql<{ readonly child: string }>`SELECT child_thread AS child FROM delegations ORDER BY created_at, rowid`
         yield* Effect.forEach([1, 7, 59, 60, 500], limit =>
           Effect.gen(function* () {
             const described = yield* kernel.invoke(agentChildren, { threadId: parent, limit })
+            assert.deepStrictEqual(
+              described.map(child => child.threadId),
+              every.slice(-limit).map(row => row.child),
+            )
             const named = yield* kernel.invoke(delegationChildThreads, { threadId: parent, limit })
             assert.deepStrictEqual(
               named.threads,
@@ -337,6 +346,84 @@ describe("reading a coordinator's children in batches", () => {
           }),
         )
         assert.deepStrictEqual(yield* kernel.invoke(delegationChildThreads, { threadId: 'nobody', limit: 5 }), { threads: [] })
+      }),
+    ),
+  )
+
+  it.live('shows the same working children as opening the run of each one does, and opens only those', () =>
+    withKernel((kernel, calls) =>
+      Effect.gen(function* () {
+        yield* seed({ children: 60, states: anyEnd, runs: 6 })
+        const children = yield* kernel.invoke(agentChildren, { threadId: parent, limit: 60 })
+        const opened = yield* Effect.forEach(children, child =>
+          Effect.map(Effect.option(kernel.invoke(runsGet, { runId: child.runId })), run => ({ child, run: Option.getOrUndefined(run) })),
+        )
+        const expected = opened.flatMap(({ child, run }) =>
+          run === undefined || RunStates.isTerminal(run.state)
+            ? []
+            : [{ threadId: child.threadId, runId: child.runId, title: child.title, state: run.state, startedAt: run.createdAt }],
+        )
+        calls.length = 0
+        const working = yield* kernel.invoke(delegationActivity, { threadId: parent })
+        assert.deepStrictEqual(
+          working.map(({ threadId, runId, title, state, startedAt }) => ({ threadId, runId, title, state, startedAt })),
+          expected,
+        )
+        assert.isAbove(expected.length, 3, 'the case holds children at work')
+        assert.isBelow(expected.length, 30, 'and more that ended')
+        assert.strictEqual(calls.filter(call => call === 'runs.get').length, expected.length)
+      }),
+    ),
+  )
+
+  it.live('says where each subagent call stands as opening the run of each one does, in one read', () =>
+    withKernel((kernel, calls) =>
+      Effect.gen(function* () {
+        yield* seed({ children: 40, states: anyEnd, runs: 2 })
+        const sql = yield* SqlClient.SqlClient
+        const runs = yield* sql<{ readonly run_id: string }>`SELECT run_id FROM runs ORDER BY run_id LIMIT 30`
+        const lead = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+        yield* Effect.forEach([...runs.map(run => run.run_id), 'no-such-run'], (runId, index) =>
+          kernel
+            .invoke(messagesSend, {
+              thread: lead.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId, step: index, model: { provider: 'p', model: 'm' } } },
+                { _tag: 'ToolCall', callId: `call-${index}`, tool: 'Agent', input: { description: `Task ${index}`, run_in_background: index % 2 === 0 } },
+                {
+                  _tag: 'Extension',
+                  kind: 'agent.subagent',
+                  data: { parent: `call-${index}`, activity: { _tag: 'Started', name: null, task: null, model: null, background: index % 2 === 0 } },
+                },
+              ],
+            })
+            .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: 'lead' }))),
+        )
+        const messages = (yield* kernel.invoke(messagesList, { thread: lead.id, order: 'desc', limit: 500 })).messages
+        const states = new Map(
+          yield* Effect.forEach(CallSubagents.launchingRuns(messages), runId =>
+            Effect.map(Effect.option(kernel.invoke(runsGet, { runId })), run => [runId, Option.getOrUndefined(run)?.state] as const),
+          ),
+        )
+        const expected = CallSubagents.of({
+          messages,
+          settled: runId => {
+            const state = states.get(runId)
+            return state === undefined || RunStates.isTerminal(state)
+          },
+          stopped: runId => ['cancelled', 'failed'].includes(states.get(runId) ?? ''),
+          now: yield* Clock.currentTimeMillis,
+        })
+        calls.length = 0
+        const answer = yield* kernel.invoke(delegationCallSubagents, { threadId: lead.id })
+        // A call at work counts its time up to now: the two reads are a moment apart.
+        const settledFacts = (each: ReadonlyArray<(typeof expected)[number]>) => each.map(call => ({ ...call, durationMs: null, finishedAt: null }))
+        assert.deepStrictEqual(settledFacts(answer.calls), settledFacts(expected))
+        assert.strictEqual(expected.length, runs.length + 1)
+        assert.deepStrictEqual(
+          calls.filter(call => call !== 'message'),
+          ['runs.list'],
+        )
       }),
     ),
   )
