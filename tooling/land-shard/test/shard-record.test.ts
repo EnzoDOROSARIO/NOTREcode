@@ -34,13 +34,56 @@ describe('shard record merge', () => {
         previous,
         JSON.stringify({ version: 1, projects: { box: { files: { 'b.test.ts': { duration: 1100 }, 'gone.test.ts': { duration: 5 } } } } }),
       )
-      yield* mergeRecordCaches({ out, directories, previous })
+      yield* mergeRecordCaches({ out, directories, previous, reference: 'box' })
       const read = (name: string) => fs.readFileString(path.join(out, name)).pipe(Effect.map(text => JSON.parse(text)))
 
       assert.deepStrictEqual((yield* read('results.json')).projects.unit.files, { 'a.test.ts': { duration: 2000 }, 'b.test.ts': { duration: 1000 } })
       assert.deepStrictEqual((yield* read('host-durations.json')).projects, {
         box: { files: { 'b.test.ts': { duration: 1100 }, 'a.test.ts': { duration: 2000 } } },
         m1: { files: { 'a.test.ts': { duration: 9000 }, 'b.test.ts': { duration: 500 } } },
+      })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // 2026-12-23: the table gave emi the reference's speed where it was 2.4 times faster, and the record lost half its seconds.
+  it.effect('a file costs the same whichever host ran it: the speed is measured on its share of the run, not read from the table', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const out = yield* fs.makeTempDirectoryScoped()
+      const common = (ms: number) => Object.fromEntries(Array.from({ length: 20 }, (_, at) => [`${String(at)}.test.ts`, ms]))
+      const shard = Effect.fnUntraced(function* (host: string, table: string, files: globalThis.Record<string, number>) {
+        const directory = path.join(out, `${host}.cache`)
+        yield* fs.makeDirectory(directory)
+        yield* fs.writeFileString(path.join(directory, 'host'), `${host}\n`)
+        yield* fs.writeFileString(path.join(directory, 'speed'), `${table}\n`)
+        yield* fs.writeFileString(path.join(directory, 'results.json'), results(files))
+
+        return directory
+      })
+      const previous = path.join(out, 'previous.json')
+      const files = (durations: globalThis.Record<string, number>) => ({ files: Record.map(durations, duration => ({ duration })) })
+      yield* fs.writeFileString(
+        previous,
+        JSON.stringify({
+          version: 1,
+          projects: { slow: files({ ...common(3000), 'busy.test.ts': 100, 'moved.test.ts': 2900 }), fast: files({ ...common(1000), 'busy.test.ts': 400 }) },
+        }),
+      )
+      const directories = [
+        yield* shard('fast', '1', { ...common(1000), 'busy.test.ts': 4000 }),
+        // under 20 files in common with the reference: the table is all there is
+        yield* shard('new', '2', { 'moved.test.ts': 1500 }),
+      ]
+      const speeds = yield* mergeRecordCaches({ out, directories, previous, reference: 'slow' })
+      const recorded = JSON.parse(yield* fs.readFileString(path.join(out, 'results.json')))
+
+      assert.deepStrictEqual(speeds, { fast: 3, new: 2 })
+      assert.deepStrictEqual(recorded.projects.unit.files, {
+        ...files(common(3000)).files,
+        'moved.test.ts': { duration: 3000 },
+        // ten times slower on a busy host: held to 1.25 times what that host took before
+        'busy.test.ts': { duration: 1500 },
       })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

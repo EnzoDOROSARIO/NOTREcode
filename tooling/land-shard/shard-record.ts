@@ -1,16 +1,22 @@
 import { Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import { holdDurations, Results } from '../test-select/hold-durations.ts'
+import { HostSpeed } from './host-speed.ts'
 
 /**
  * `--record`'s merge of every shard's Vitest `dependencies.json`, `results.json`, read traces and coverage into the
- * files beside the merged answer: module lists re-interned, durations scaled by each host's speed so the plan keeps one
- * reference unit, traces keyed by test file and sorted, and each test file's coverage (tooling/vitest/trace-coverage.ts)
+ * files beside the merged answer: module lists re-interned, durations in the reference host's ms, traces keyed by test file and sorted, and each test file's coverage (tooling/vitest/trace-coverage.ts)
  * with every module record it shares with other files stored once (`coverage.json`, read by the selector's
  * `coverageOf`).
  *
  * `host-durations.json` keeps each host's own unscaled durations, for the split of the next run (`ShardPlan.planStatic`):
  * a file moves between hosts from run to run, so the earlier times (`previous`) stay for every file that still runs, and
- * a fresh one is held like the test map's (`holdDurations`).
+ * a fresh one is held to what the host took before (`holdDurations`).
+ *
+ * `results.json` is those held times by the host's measured speed: how many times longer the reference host, the table's
+ * first with speed 1, takes for the files of the host's share. Under 20 files the
+ * reference has run too, the table's speed counts. 2026-12-23:
+ * the table gave emi 1.0 where it is as fast as m1, so one run recorded 7,703 s of tests as 3,241 s: the next gates took
+ * twice the files and none was split over the hosts.
  */
 
 type FileResult = Results['projects'][string]['files'][string]
@@ -80,6 +86,8 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
   readonly directories: ReadonlyArray<string>
   /** The `host-durations.json` of the runs before; a missing file is a first run. */
   readonly previous: string
+  /** The host whose ms the recorded durations are in; undefined goes by the table's speeds. */
+  readonly reference: string | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -87,7 +95,7 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
   const decode = <A>(decoder: (text: string) => Option.Option<A>, file: string) => Effect.map(read(file), text => Option.flatMap(text, decoder))
 
   const projects: globalThis.Record<string, ProjectBuilder> = {}
-  const results: globalThis.Record<string, { readonly files: globalThis.Record<string, FileResult> }> = {}
+  const shares: Array<{ readonly host: string; readonly table: number; readonly project: string; readonly files: globalThis.Record<string, FileResult> }> = []
   const ranNow = new Set<string>()
   const byHost: globalThis.Record<string, { readonly files: globalThis.Record<string, FileResult> }> = {}
   const traced: globalThis.Record<
@@ -121,23 +129,19 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
         for (const [file, row] of Object.entries(project.files)) into.files[file] = remap({ project, into, row })
       }
     }
-    const speedText = Option.getOrElse(yield* read(path.join(directory, 'speed')), () => '1')
-    const speed = Number(speedText) || 1
+    const table = Number(Option.getOrElse(yield* read(path.join(directory, 'speed')), () => '1')) || 1
+    const host = Option.getOrElse(yield* read(path.join(directory, 'host')), () => '').trim()
     const ran = yield* decode(decodeResults, path.join(directory, 'results.json'))
     // Vitest keeps a file's last time on a host long after another host took the file over: only this run's share counts,
     // or a host's old time replaces the fresh one another host just measured.
     const share = Option.map(yield* read(path.join(directory, 'files')), text => new Set(text.split(/\s+/u).filter(Boolean)))
     const inShare = (file: string) => Option.isNone(share) || share.value.has(file)
     if (Option.isSome(ran)) {
-      for (const [name, project] of Object.entries(ran.value.projects)) {
-        const into: { readonly files: globalThis.Record<string, FileResult> } = results[name] ?? (results[name] = { files: {} })
-        for (const [file, row] of Object.entries(project.files)) {
-          if (!inShare(file)) continue
-          into.files[file] = { ...row, duration: row.duration * speed }
-          ranNow.add(file)
-        }
+      for (const [project, { files }] of Object.entries(ran.value.projects)) {
+        const mine = Record.filter(files, (_, file) => inShare(file))
+        shares.push({ host, table, project, files: mine })
+        for (const file of Object.keys(mine)) ranNow.add(file)
       }
-      const host = Option.getOrElse(yield* read(path.join(directory, 'host')), () => '').trim()
       const unit = ran.value.projects['unit']
       if (host !== '' && unit !== undefined) byHost[host] = { files: { ...byHost[host]?.files, ...unit.files } }
     }
@@ -179,17 +183,29 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
   yield* fs
     .writeFileString(path.join(input.out, 'dependencies.json'), JSON.stringify({ version: 2, projects: dependencyProjects }))
     .pipe(Effect.catchTag('PlatformError', () => Effect.void))
-  yield* fs
-    .writeFileString(path.join(input.out, 'results.json'), JSON.stringify({ version: 1, projects: results }))
-    .pipe(Effect.catchTag('PlatformError', () => Effect.void))
   const old = Option.getOrElse(yield* decode(decodeResults, input.previous), (): Results => ({ projects: {} }))
-  const held = holdDurations({ fresh: { projects: byHost }, old }).results.projects
+  const held = holdDurations({ fresh: { projects: byHost }, old }).projects
   const names = [...new Set([...Object.keys(old.projects), ...Object.keys(held)])]
   const hosts = Object.fromEntries(
     names.map(name => [name, { files: Record.filter({ ...old.projects[name]?.files, ...held[name]?.files }, (_, file) => ranNow.has(file)) }]),
   )
   yield* fs
     .writeFileString(path.join(input.out, 'host-durations.json'), JSON.stringify({ version: 1, projects: hosts }))
+    .pipe(Effect.catchTag('PlatformError', () => Effect.void))
+  const speeds: globalThis.Record<string, number> = {}
+  const results: globalThis.Record<string, { readonly files: globalThis.Record<string, FileResult> }> = {}
+  for (const { host, table, project, files } of shares) {
+    const own = project === 'unit' ? held[host]?.files : undefined
+    const times = Record.map(files, (row, file) => own?.[file] ?? row)
+    // Only what this run measured: a host's times of earlier runs were taken beside other work, at another pace.
+    const measured = input.reference === undefined ? undefined : HostSpeed.ratio({ from: times, to: hosts[input.reference]?.files })
+    const speed = host === input.reference ? 1 : (measured ?? table)
+    if (host !== '') speeds[host] = speed
+    const into = results[project] ?? (results[project] = { files: {} })
+    for (const [file, row] of Object.entries(times)) into.files[file] = { ...row, duration: row.duration * speed }
+  }
+  yield* fs
+    .writeFileString(path.join(input.out, 'results.json'), JSON.stringify({ version: 1, projects: results }))
     .pipe(Effect.catchTag('PlatformError', () => Effect.void))
   const keys = Object.keys(traced).sort()
   if (keys.length > 0) {
@@ -213,4 +229,6 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
       .writeFileString(path.join(input.out, 'coverage.json'), JSON.stringify({ version: 1, modules: records, files }))
       .pipe(Effect.catchTag('PlatformError', () => Effect.void))
   }
+
+  return speeds
 })

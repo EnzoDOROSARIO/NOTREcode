@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { Results } from '../test-select/hold-durations.ts'
+import { HostSpeed } from './host-speed.ts'
 
 /**
  * The pure planning and answer math of shard-unit.ts, kept separate from the fleet orchestration: the same list,
@@ -28,35 +28,18 @@ const durationTable = (text: string): Readonly<Record<string, { readonly duratio
   return Option.isSome(decoded) ? decoded.value.projects.unit.files : {}
 }
 
-/** `host-durations.json`: `results.json`'s shape with a host in the place of a project, in that host's own ms. */
-const decodeHostDurations = Schema.decodeUnknownOption(Schema.fromJsonString(Results))
-
-/** Two hosts are compared once this many files ran on both. */
-const minCommonFiles = 20
-
-const median = (values: ReadonlyArray<number>) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 1
-
 /**
  * What a file costs on a host: the time it took there, else its time on another host by the median ratio of the files
  * both ran, else the reference duration by the table's speed. 2026-12-23: the table gave m1 4.8 times cachyos's speed
  * where the 1120 files both had run said 2.4, so m1 got twice its share and ended 13 to 22 minutes after cachyos.
  */
 const hostCost = (input: { readonly text: string; readonly ms: (file: string) => number }) => {
-  const decoded = decodeHostDurations(input.text)
-  const hosts = Option.isSome(decoded) ? decoded.value.projects : {}
+  const hosts = HostSpeed.parse(input.text)
   const ratios = new Map<string, number | undefined>()
-  /** How many times longer `to` takes than `from`. */
   const ratio = (from: string, to: string) => {
     const key = `${from} ${to}`
-    if (ratios.has(key)) return ratios.get(key)
-    const there = hosts[to]?.files ?? {}
-    const both = Object.entries(hosts[from]?.files ?? {}).flatMap(([file, { duration }]) => {
-      const other = there[file]?.duration
-      return other !== undefined && other > 0 && duration > 0 ? [other / duration] : []
-    })
-    const value = both.length < minCommonFiles ? undefined : median(both)
-    ratios.set(key, value)
-    return value
+    if (!ratios.has(key)) ratios.set(key, HostSpeed.ratio({ from: hosts[from]?.files, to: hosts[to]?.files }))
+    return ratios.get(key)
   }
 
   const of = (file: string, host: { readonly name: string; readonly speed: number }) => {

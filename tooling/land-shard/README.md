@@ -71,8 +71,10 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    that skips without a command adds it there, and `setup-lander.ts` names the missing ones too.
 6. **Record.** With `--record`, the static split runs one Vitest per host with `--experimental.recordDependencies`
    (a batched run would have to merge the dependency record and the read traces after every batch); the per-host
-   `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, scaled by
-   each host's speed so the next plan keeps one unit. Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
+   `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, in the
+   ms of the reference host (the table's first with speed 1): each host's times by its speed measured on
+   its share of this run, or the table's speed when the reference has run fewer than 20 of those files. `shards.note` ends
+   with them (`recorded speeds emi 3.88, cachyos 1.00`). Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
    `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
    The run takes no shortcut a gate takes: each home migrates itself (`NOTRECODE_TEST_DATABASE_COPY=0`) and Vitest's module

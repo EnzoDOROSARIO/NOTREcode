@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { holdDurations } from '../hold-durations.ts'
+import { durationsLine, holdDurations } from '../hold-durations.ts'
 import { mergeRecord, mergeResults } from '../merge-record.ts'
 
 /**
@@ -107,33 +107,36 @@ describe('merge-record --newer, a fresh map over the lander map', () => {
   })
 })
 
+it('says what the files both records know cost before and now', () => {
+  const unit = (files: Record<string, { readonly duration: number }>) => ({ projects: { unit: { files } } })
+  const before = unit({ 'a.test.ts': { duration: 8000 }, 'b.test.ts': { duration: 2000 }, 'gone.test.ts': { duration: 5000 } })
+  const now = unit({ 'a.test.ts': { duration: 3000 }, 'b.test.ts': { duration: 1000 }, 'new.test.ts': { duration: 7000 } })
+  expect(durationsLine({ before, now })).toBe('durations of the files known before: 10 s before, 4 s now')
+})
+
 /** 2026-12-23: a full run beside other jobs recorded every file about 2.6 times too long, and each gate ran a third fewer files. */
 describe('holdDurations, the durations of a full run on a busy host', () => {
   type Files = Parameters<typeof holdDurations>[0]['old']['projects'][string]['files']
   const results = (files: Files) => ({ projects: { unit: { files } } })
   const hold = (fresh: Files, old: Files) => {
     const held = holdDurations({ fresh: results(fresh), old: results(old) })
-    return { files: held.results.projects['unit']?.files, line: held.line }
+    return { files: held.projects['unit']?.files }
   }
 
-  it('holds every file of a run 2.6 times too long to 1.25 times its old time, and says the host was overloaded', () => {
+  it('holds every file of a run 2.6 times too long to 1.25 times its old time', () => {
     const held = hold(
       { 'a.test.ts': { duration: 26_000 }, 'b.test.ts': { duration: 5200 } },
       { 'a.test.ts': { duration: 10_000 }, 'b.test.ts': { duration: 2000 } },
     )
     expect(held.files).toStrictEqual({ 'a.test.ts': { duration: 12_500 }, 'b.test.ts': { duration: 2500 } })
-    expect(held.line).toBe(
-      'durations of the files known before: 12 s before, 31 s measured, 15 s kept, 2 file(s) held back; the host was overloaded, so these times are not the tests getting slower',
-    )
   })
 
-  it('prices a single file that became five times slower right after eight full runs, and calls no host overloaded', () => {
+  it('prices a single file that became five times slower right after eight full runs', () => {
     const steady = { 'same.test.ts': { duration: 90_000 } }
     let recorded: Files = { ...steady, 'slower.test.ts': { duration: 1000 } }
     const seen: Array<number | undefined> = []
     for (let run = 0; run < 8; run += 1) {
       const held = hold({ ...steady, 'slower.test.ts': { duration: 5000 } }, recorded)
-      expect(held.line).not.toContain('overloaded')
       recorded = held.files ?? {}
       seen.push(recorded['slower.test.ts']?.duration)
     }

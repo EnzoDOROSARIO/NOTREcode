@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Option, Order, Path, Record, Runtime, Schema, Stdio } from 'effect'
-import { holdDurations, Results } from './hold-durations.ts'
+import { durationsLine, Results } from './hold-durations.ts'
 
 /**
  * `node tooling/test-select/merge-record.ts --into <map dir> --from <record dir>`: fold the unit rows a partial run
@@ -15,10 +15,9 @@ import { holdDurations, Results } from './hold-durations.ts'
  * `--newer` is the other direction, for main-check installing a fresh map over the lander's: `--into` is the fresh map,
  * `--from` the lander's, and only the rows the gates recorded after the fresh run started are kept (Vitest stamps each
  * row with its run's start, `at`). Those are files added since the fresh run's sha; an older row the fresh map lacks is
- * a file main no longer has, and goes with the old map. A file both maps know has its fresh duration held to
- * `HELD_GROWTH` times the lander's (`holdDurations`): the gate budget is spent in these seconds, and a run on a busy host
- * measures every file longer (2026-12-23: 34,242 s against 11,014 s for the same files, so a gate took 607 files where
- * it had taken 971).
+ * a file main no longer has, and goes with the old map. Its durations are taken as they are, because the record already
+ * holds them per host (`tooling/land-shard/shard-record.ts`): held again here, a map priced in a wrong unit would need
+ * many full runs to recover. One line says what the files both maps know cost before and now.
  */
 
 const Row = Schema.Struct({ at: Schema.optionalKey(Schema.Number), deps: Schema.Array(Schema.Number) })
@@ -122,11 +121,9 @@ const program = Effect.gen(function* () {
   const mapResults = path.join(into.value, 'results.json')
   const [was, ran] = [yield* read(decodeResults, mapResults), yield* read(decodeResults, path.join(from.value, 'results.json'))]
   if (Option.isSome(was) && Option.isSome(ran)) {
-    const held = newer ? Option.some(holdDurations({ fresh: was.value, old: ran.value })) : Option.none()
-    const base = Option.match(held, { onNone: () => was.value, onSome: ({ results }) => results })
-    if (Option.isSome(held) || Array.isReadonlyArrayNonEmpty(merged.taken))
-      yield* fs.writeFileString(mapResults, JSON.stringify(mergeResults({ into: base, from: ran.value, only: newer ? merged.taken : undefined })))
-    if (Option.isSome(held)) yield* Console.log(held.value.line)
+    if (Array.isReadonlyArrayNonEmpty(merged.taken))
+      yield* fs.writeFileString(mapResults, JSON.stringify(mergeResults({ into: was.value, from: ran.value, only: newer ? merged.taken : undefined })))
+    if (newer) yield* Console.log(durationsLine({ before: ran.value, now: was.value }))
   }
   yield* Console.log(
     `merge-record: ${String(merged.taken.length)} unit file row(s) the map lacked${Array.isReadonlyArrayNonEmpty(merged.taken) ? `: ${merged.taken.slice(0, 5).join(', ')}` : ''}`,

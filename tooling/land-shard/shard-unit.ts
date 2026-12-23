@@ -1001,14 +1001,18 @@ const program = Effect.gen(function* () {
       cut = ` TOTAL LIMIT ${secs(totalTimeout)} reached: ${String(planned.length - notRun.length)} of ${String(planned.length)} files ran;`
       rc = 77
     }
-    const noteLine =
-      `sharded ${secs((yield* nowSeconds) - start)}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}${skips}${HostCommands.note({ missing, hosts: running })}`.replace(
+    const elapsed = secs((yield* nowSeconds) - start)
+    const noteLine = (speeds: string) =>
+      `sharded ${elapsed}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}${speeds}${skips}${HostCommands.note({ missing, hosts: running })}`.replace(
         /;$/u,
         '',
       )
-    yield* writeText(path.join(out, 'shards.note'), `${noteLine}\n`)
+    yield* writeText(path.join(out, 'shards.note'), `${noteLine('')}\n`)
     if (rc !== 75 && rc !== 77) {
-      yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations })
+      const reference = entries.find(entry => Number(entry.speed) === 1)?.name
+      const recorded = yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations, reference })
+      const measured = Object.entries(recorded).map(([name, speed]) => `${name} ${speed.toFixed(2)}`)
+      yield* writeText(path.join(out, 'shards.note'), `${noteLine(`; recorded speeds ${measured.join(', ')}`)}\n`)
     }
     yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)
     if (rc !== 0) return yield* new ToolExit({ code: rc })
