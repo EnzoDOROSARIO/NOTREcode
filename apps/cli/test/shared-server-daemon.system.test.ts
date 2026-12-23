@@ -81,6 +81,40 @@ describe('notre server run: one daemon, one runtime per project', () => {
   )
 
   it.live(
+    'SIGTERM does not wait out the grace of a terminal that just left',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // A grace past the exit bound below: a stop that waits it out fails this case, however fast the machine is.
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...knobs(600_000), NOTRECODE_SHARED_SERVER_GRACE_MS: '600000' } })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const log = yield* daemonLog(daemon)
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        const project = yield* fs.realPath(dirs.project)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const client = yield* dial(ws(slot.file, project), token)
+            const attached = yield* client
+              .stream(serverSession, { cwd: project, project, env: { PATH: '/usr/bin' }, client: { pid: 1, build: 'test' } })
+              .pipe(Stream.take(1), Stream.runCollect)
+            assert.deepStrictEqual(
+              [...attached].map(event => event._tag),
+              ['Attached'],
+            )
+          }),
+        )
+        // `kill` answers once the process is gone, so the bound goes on it.
+        const stopped = yield* daemon.kill({ killSignal: 'SIGTERM' }).pipe(Effect.timeoutOption('15 seconds'))
+        assert.isTrue(Option.isSome(stopped), 'the daemon was still running 15 s after SIGTERM')
+        assert.strictEqual(yield* exitWithin(daemon, '1 seconds'), 0)
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    120_000,
+  )
+
+  it.live(
     'boots a project per attach (once under concurrent asks), isolates trust and config, unloads an idle project, refuses no-project requests, and exits when its last terminal leaves',
     () =>
       Effect.gen(function* () {
