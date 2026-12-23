@@ -151,17 +151,17 @@ const uiHostOperations = [uiContributions, uiOperations, uiStatusItems, uiContex
 const exposures = exposeTools({
   name: 'ui-host',
   entries: [
-    { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'], capabilities: [] } },
+    { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'] } },
     {
       _tag: 'Tool',
       operation: uiStatusItems.id,
-      cli: { path: ['ui', 'status-items'], capabilities: [] },
+      cli: { path: ['ui', 'status-items'] },
       render: { _tag: 'Text', lines: [{ each: '', lines: ['{text}'], empty: 'no status item has a text now' }] },
     },
     {
       _tag: 'Tool',
       operation: uiContextCards.id,
-      cli: { path: ['ui', 'context-cards'], capabilities: [] },
+      cli: { path: ['ui', 'context-cards'] },
       render: {
         _tag: 'Text',
         lines: [
