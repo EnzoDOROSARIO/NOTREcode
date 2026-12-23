@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
-import { BaseStatusRules, DeferredSystemRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
+import { connectionEnv } from '../src/landing-git-connection.ts'
+import { BaseStatusRules, capture, DeferredSystemRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { type Answering, answeredPrograms } from './answered-programs.ts'
@@ -304,6 +305,21 @@ describe('fleet launcher drift check and probe', () => {
           (yield* ledger.rows).map(row => row.detail),
           ['lander m1 skipped: unreachable'],
         )
+      }),
+    ),
+  )
+})
+
+describe('fleet launcher GitHub connection', () => {
+  const under = (env: Record<string, string>) => Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+
+  // The planted fault: the consumer inside `notre serve` has no landq.sh to export this, and opened one connection per question.
+  it.live('shares one connection between the gits it starts, unless an ssh command was chosen', () =>
+    run(
+      Effect.gen(function* () {
+        const started = yield* capture('git', ['-c', 'alias.ssh-command=!printenv GIT_SSH_COMMAND', 'ssh-command']).pipe(under({}))
+        assert.include(started.output, 'ControlMaster=auto')
+        assert.deepStrictEqual(yield* connectionEnv('git').pipe(under({ GIT_SSH_COMMAND: 'ssh -i mine' })), {})
       }),
     ),
   )

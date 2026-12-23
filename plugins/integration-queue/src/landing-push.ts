@@ -1,6 +1,7 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Order, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { StackText } from './lane-candidates.ts'
+import { connectionEnv } from './landing-git-connection.ts'
 import type { PushTurnPort } from './landing-ledger-shared.ts'
 
 /**
@@ -28,7 +29,7 @@ interface VerifyResult {
 const git = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { stdin: 'ignore' }))
+    const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { stdin: 'ignore', env: yield* connectionEnv('git'), extendEnv: true }))
     const [text, error, code] = yield* Effect.all(
       [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
       { concurrency: 'unbounded' },

@@ -269,7 +269,8 @@ binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read 
 hooks, mirror). Every `host` line is a candidate, in order; there is no last resort. The launcher also sets
 `GIT_SSH_COMMAND`, unless you set your own: every git the queue starts shares one GitHub connection
 (`~/.ssh/landq-*`), closed two minutes after its last use and dropped when it is silent for about 20 seconds. The
-consumer inside `notre serve` starts without the launcher and opens a connection per question.
+consumer inside `notre serve` starts without the launcher and shares the same connection
+(`src/landing-git-connection.ts`).
 
 A line that lost its push to the other lane pushes next (`src/next-push.ts`). The other lane keeps checking and holds
 its green line back until that line pushed or was refused, 15 minutes at most. A line moved to the front of the queue

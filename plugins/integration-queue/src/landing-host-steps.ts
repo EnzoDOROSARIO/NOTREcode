@@ -7,6 +7,7 @@ import { ChooseRules, choosePass, DownRules, SpareRules } from './landing-choose
 import type { QueueConfig } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
 import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
+import { connectionEnv } from './landing-git-connection.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { tellHostReds } from './landing-host-reds.ts'
 import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
@@ -43,7 +44,8 @@ const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 export const capture = (program: string, argv: ReadonlyArray<string>, env?: Record<string, string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make(program, [...argv], { stdin: 'ignore', env, extendEnv: true }))
+    const connection = yield* connectionEnv(program)
+    const handle = yield* spawner.spawn(ChildProcess.make(program, [...argv], { stdin: 'ignore', env: { ...connection, ...env }, extendEnv: true }))
     const [out, err, code] = yield* Effect.all(
       [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
       { concurrency: 'unbounded' },
@@ -76,7 +78,9 @@ export const unpushedBranches = Effect.fn('fleet queue unpushed branches')(funct
 export const output = (program: string, argv: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make(program, [...argv], { stdin: 'ignore', stderr: 'ignore' }))
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(program, [...argv], { stdin: 'ignore', stderr: 'ignore', env: yield* connectionEnv(program), extendEnv: true }),
+    )
 
     return (yield* Stream.mkString(Stream.decodeText(handle.stdout))).trim()
   }).pipe(
