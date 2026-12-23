@@ -101,9 +101,8 @@ const BackgroundHost = hostWith('ThreadPanelBackgroundHost', model => ({
   runControl: { ...model.runControl, runId: 'run-1', state: 'completed' },
   threadView: { ...model.threadView, runId: 'run-1', backgroundJobs: 2 },
 }))
-/** The same failed thread, replayed: the scrubber sits on an earlier point of its history. */
-const ReplayHost = hostWith('ThreadPanelReplayHost', model => {
-  const live = failed(model)
+/** The same thread, replayed: the scrubber sits on an earlier point of its history. */
+const replayedAt = (live: ThreadPanelModel): ThreadPanelModel => {
   return {
     ...live,
     threadView: {
@@ -122,6 +121,35 @@ const ReplayHost = hostWith('ThreadPanelReplayHost', model => {
         messages: [],
         follow: null,
       },
+    },
+  }
+}
+const ReplayHost = hostWith('ThreadPanelReplayHost', model => replayedAt(failed(model)))
+
+/** A run parked on a call that needs the person's approval. */
+const parked = (model: ThreadPanelModel): ThreadPanelModel => ({
+  ...model,
+  runControl: {
+    ...model.runControl,
+    runId: 'run-1',
+    state: 'waitingApproval',
+    pendingApproval: { key: 'approval:c-1', reason: 'codex wants to run shell — $ ls', request: { tool: 'shell', agent: 'codex', cwd: null, digest: 'd-1' } },
+  },
+  threadView: { ...model.threadView, runId: 'run-1', busy: true },
+})
+const ApprovalHost = hostWith('ThreadPanelApprovalHost', parked)
+const ReplayApprovalHost = hostWith('ThreadPanelReplayApprovalHost', model => replayedAt(parked(model)))
+const ReaderApprovalHost = hostWith('ThreadPanelReaderApprovalHost', model => {
+  const live = parked(model)
+  return { ...live, threadView: { ...live.threadView, rights: ['read'] } }
+})
+const BatchHost = hostWith('ThreadPanelBatchHost', model => {
+  const live = parked(model)
+  return {
+    ...live,
+    runControl: {
+      ...live.runControl,
+      question: { id: 'q-1', text: '3 questions', asker: 'codex', options: [], multiSelect: false, allowCustom: false, batch: { total: 3 } },
     },
   }
 })
@@ -143,9 +171,31 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     Effect.gen(function* () {
       const live = yield* mountWith(FailedHost, 'thread-panel-failed')
       yield* appeared(live, '[data-ui-item="core:run-control"] [data-run-control-island]')
+      assert.isNull(live.querySelector('[data-part="thread-request"]'), 'a failure waits for nobody: it stays with the messages')
       const replayed = yield* mountWith(ReplayHost, 'thread-panel-replay')
       yield* appeared(replayed, '[data-ui-item="core:timeline"]')
       assert.isNull(replayed.querySelector('[data-ui-item="core:run-control"] [data-run-control-island]'), 'no live run card in a replay')
+    }).pipe(Effect.scoped),
+  )
+
+  // RM-1 (plans/work/web-thread-ux.md): what the run is parked on stays in sight wherever the reader is.
+  it.effect('a request the run is parked on sits on the message box, for a person who may write and never in a replay', () =>
+    Effect.gen(function* () {
+      const up = '[data-ui-region="thread.composer"] [data-part="thread-request"] [data-run-control-island]'
+      const atEnd = '[data-ui-item="core:run-control"] [data-run-control-island]'
+      const live = yield* mountWith(ApprovalHost, 'thread-panel-approval')
+      yield* appeared(live, up)
+      assert.isNull(live.querySelector(atEnd), 'one card, not two')
+      assert.isFalse(live.querySelector('[data-part="thread-status"]')?.hasAttribute('data-open'), 'the folded bands do not hide it')
+      const reader = yield* mountWith(ReaderApprovalHost, 'thread-panel-approval-reader')
+      yield* appeared(reader, atEnd)
+      assert.isNull(reader.querySelector('[data-part="thread-request"]'), 'no message box to sit on')
+      const batch = yield* mountWith(BatchHost, 'thread-panel-batch')
+      yield* appeared(batch, atEnd)
+      assert.isNull(batch.querySelector('[data-part="thread-request"]'), 'the form of a batch is on the composer already')
+      const replayed = yield* mountWith(ReplayApprovalHost, 'thread-panel-approval-replay')
+      yield* appeared(replayed, '[data-ui-item="core:timeline"]')
+      assert.isNull(replayed.querySelector('[data-run-control-island]'))
     }).pipe(Effect.scoped),
   )
 
@@ -295,6 +345,7 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       assert.strictEqual(element.querySelector('[data-part="composer-card"]')?.getAttribute('data-quiet'), 'true')
       // Council round 11 (codex-ask20): the phone's context strip goes under the composer, so the card sits right on it.
       yield* appeared(element, '[data-part="context-strip-below"] [data-context-part="strip"]')
+      yield* appeared(element, '[data-part="thread-request"] [data-run-control-island]')
       assert.isNull(element.querySelector('[data-ui-item="core:context"] [data-context-part="strip"]'), 'no strip between the card and the composer')
     }).pipe(Effect.scoped),
   )

@@ -70,6 +70,29 @@ interface ActionsOptions<M> {
   readonly skip: M
 }
 
+/** On the composer a tall form scrolls inside its box: the row that sends the answer stays at the box's foot. */
+export const stickyActions = {
+  '[data-dock-approval] &': {
+    position: 'sticky',
+    // One pixel up, so the edge drawn under it (`boxShadow`) stays in the box while the card's own border is scrolled away;
+    // at the card's end the two lie on each other.
+    bottom: '1px',
+    zIndex: 1,
+    // Edge to edge over the card's padding, so no text shows beside or under the buttons.
+    marginInline: -1.5,
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    marginBottom: -1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    borderBottomLeftRadius: 'sm',
+    borderBottomRightRadius: 'sm',
+    backgroundColor: 'bg',
+    $raw: { boxShadow: '0 1px 0 var(--notre-color-border)' },
+  },
+} as const
+
 const styles = {
   area: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   /** The choices, one 32 px row each on a pointer (44 on touch), with no gap: a list, not separate buttons. */
@@ -82,6 +105,8 @@ const styles = {
     minHeight: '32px',
     // The ring starts on the question's text edge: the row reaches back over its own 8 px padding and hairline.
     marginInlineStart: '-9px',
+    // On the composer it reaches as far past the right edge.
+    '[data-dock-approval] &': { width: 'calc(100% + 18px)' },
     paddingInline: 1,
     paddingBlock: 0.5,
     textAlign: 'left',
@@ -157,7 +182,15 @@ const styles = {
     phone: { fontSize: 'field' },
   }),
   // Answer and Skip share one right-aligned line, 32 px on a pointer and 44 on touch.
-  actions: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, minHeight: '32px', phone: { minHeight: '44px' } }),
+  actions: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 1,
+    minHeight: '32px',
+    phone: { minHeight: '44px' },
+    ...stickyActions,
+  }),
   action: css.class({
     minHeight: '32px',
     minWidth: '28px',

@@ -78,7 +78,13 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
   title: Schema.NonEmptyString,
   icon: Schema.optionalKey(Schema.String),
   rank: Schema.optionalKey(Schema.Number),
-  query: Schema.Struct({ operation: Schema.NonEmptyString, input: Schema.optionalKey(JsonObject), watch: Schema.optionalKey(Schema.NonEmptyString) }),
+  /** `watchSnapshot: false` names a watch that opens with no event for the state now: its first event is a change already. */
+  query: Schema.Struct({
+    operation: Schema.NonEmptyString,
+    input: Schema.optionalKey(JsonObject),
+    watch: Schema.optionalKey(Schema.NonEmptyString),
+    watchSnapshot: Schema.optionalKey(Schema.Boolean),
+  }),
   has: Schema.optionalKey(Check),
   needs: Schema.optionalKey(Schema.Struct({ ...Check.fields, reason: Templates })),
   /**
@@ -543,6 +549,9 @@ const read = <E>(
     Effect.catchCause(() => Effect.succeed([])),
   )
 
+/** How many events a watch opens with before its first change: the state now, unless the query says it sends none. */
+const opening = (query: ContextCard['query']): number => (query.watchSnapshot === false ? 0 : 1)
+
 /**
  * Each card's declared watch, read with its query's input: the card's id once per event after the first; a watch that
  * fails ends quietly. A watch opens with the state now (`inbox.watch`'s snapshot, `annotations.watch`'s drafts), which
@@ -559,7 +568,7 @@ const changes = <E>(
       if (watch === undefined) return []
       return [
         stream(watch, input({ card, threadId, since: null })).pipe(
-          Stream.drop(1),
+          Stream.drop(opening(card.query)),
           Stream.map(() => ({ card: `${card.plugin}.${card.id}` })),
           Stream.catchCause(() => Stream.empty),
         ),
@@ -576,6 +585,7 @@ export class AnswerData {
   static readonly passes = passes
   static readonly filled = filled
   static readonly inputOf = inputOf
+  static readonly opening = opening
 }
 
 /** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */

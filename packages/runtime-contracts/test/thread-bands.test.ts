@@ -127,6 +127,9 @@ describe('ThreadBands.changes', () => {
       const watched = { ...goal, query: { ...goal.query, watch: 'demo.watch' } }
       const seen = yield* Stream.runCollect(ThreadBands.changes(() => Stream.make('now', 'changed'), [queue, watched], 't9'))
       assert.deepStrictEqual([...seen], [{ band: 'demo.goal' }])
+      const bare = { ...watched, query: { ...watched.query, watchSnapshot: false } }
+      const first = yield* Stream.runCollect(ThreadBands.changes(() => Stream.make('changed'), [bare], 't9'))
+      assert.deepStrictEqual([...first], [{ band: 'demo.goal' }], 'a watch that opens with no state: its first event is a change')
     }),
   )
 })

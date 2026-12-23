@@ -70,9 +70,9 @@ describe('a guest thread offers only what the person may do', () => {
           item => item.slot === 'thread.composer' && slotWhenHolds({ when: item.when, params: { threadId: 't1', reader } }),
         ),
       ).ordered.map(item => item.id)
-    assert.deepStrictEqual(composer('comment'), ['core:notices', 'core:composer', 'comments.bar'])
-    assert.deepStrictEqual(composer('view'), ['core:notices', 'core:composer', 'core:reader'])
-    assert.deepStrictEqual(composer(''), ['core:notices', 'core:composer', 'core:reader'])
+    assert.deepStrictEqual(composer('comment'), ['core:request', 'core:notices', 'core:composer', 'comments.bar'])
+    assert.deepStrictEqual(composer('view'), ['core:request', 'core:notices', 'core:composer', 'core:reader'])
+    assert.deepStrictEqual(composer(''), ['core:request', 'core:notices', 'core:composer', 'core:reader'])
   })
 
   // M8: the `@guest` ceiling never holds threads.create, so a guest's page offers no New thread, palette row or `+`.

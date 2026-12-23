@@ -33,7 +33,7 @@ const waitingQuestionOf = (options: { readonly answer: unknown; readonly reason:
   const found = Option.getOrUndefined(Schema.decodeUnknownOption(OpenQuestions)(options.answer))?.find(each => each.question === options.reason)
   if (found === undefined) return null
   const total = found.batch?.total ?? 1
-  // A batch is answered as one form in the timeline card: the run card only says how many wait and offers Skip all.
+  // A batch is answered as one form above the message box: the run card only says how many wait and offers Skip all.
   if (total > 1)
     return { id: found.id, text: `${total} questions`, asker: options.agent, options: [], multiSelect: false, allowCustom: false, batch: { total } }
   return {

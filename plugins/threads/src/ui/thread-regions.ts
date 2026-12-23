@@ -130,6 +130,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.body, 'core:onboarding', 200),
   coreItem(ThreadRegions.body, 'core:timeline', 300, threadOnly),
   coreItem(ThreadRegions.body, 'core:run-control', 400, threadOnly),
+  // The request the run is parked on (an approval, a question), whole, on the composer whatever the messages show.
+  coreItem(ThreadRegions.composer, 'core:request', 50, threadOnly),
   coreItem(ThreadRegions.composer, 'core:notices', 100),
   coreItem(ThreadRegions.composer, 'core:composer', 200),
   // A person who may not send reads one line in the card's place; a plugin may stand in for it (the Comment bar).

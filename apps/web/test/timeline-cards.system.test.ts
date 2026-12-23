@@ -63,7 +63,7 @@ const grant = (home: string, tools: ReadonlyArray<string>) =>
 const attribute = (page: Page, selector: string, name: string) => Effect.promise(() => page.locator(selector).first().getAttribute(name))
 
 /** One choice of the card, by its label: the button carries the label and its description as its text. */
-const choice = (page: Page, label: string) => Effect.promise(() => page.locator('[data-question] button', { hasText: label }).click())
+const choice = (page: Page, label: string) => Effect.promise(() => page.locator('[data-question="open"] button', { hasText: label }).click())
 
 /**
  * Waits until the card has drawn a choice pressed or not: the click's message reaches the view asynchronously and the
@@ -73,8 +73,8 @@ const drawn = (page: Page, label: string, pressed: boolean) =>
   Effect.promise(() =>
     page.waitForFunction(
       (want: { readonly label: string; readonly pressed: boolean }) => {
-        const button = [...document.querySelectorAll('[data-question] button')].find(each => (each.textContent ?? '').includes(want.label))
-        return button === undefined ? false : (button.getAttribute('aria-pressed') === 'true') === want.pressed
+        const button = [...document.querySelectorAll('[data-question="open"] button')].find(each => (each.textContent ?? '').includes(want.label))
+        return button === undefined ? false : (button.getAttribute('aria-checked') === 'true') === want.pressed
       },
       { label, pressed },
       { timeout: 15_000 },
@@ -82,14 +82,14 @@ const drawn = (page: Page, label: string, pressed: boolean) =>
   )
 
 /**
- * How a choice is drawn, pressed or not: the row carries `aria-pressed` and fills its mark (the ring or square before the
- * label) in the accent; an unpressed row's mark is a plain ring.
+ * How a choice is drawn, pressed or not: the row is a checkbox (`aria-checked`) and its mark, the square before the label,
+ * is checked with it; an unpressed row's mark is a plain square.
  */
 const look = (page: Page, label: string) =>
   Effect.promise(() =>
-    page.locator('[data-question] button', { hasText: label }).evaluate(element => ({
-      pressed: element.getAttribute('aria-pressed') === 'true',
-      accent: element.querySelector('[data-on="true"]') !== null,
+    page.locator('[data-question="open"] button', { hasText: label }).evaluate(element => ({
+      pressed: element.getAttribute('aria-checked') === 'true',
+      accent: element.querySelector('[data-checked]') !== null,
     })),
   )
 
@@ -191,12 +191,16 @@ describe('web: the ask-the-user card in the timeline', () => {
             yield* press(page, '#message-draft', 'Enter')
             // Bounded: a card that never appears must name its selector, not spend the test's budget.
             yield* seeVisible(page, '[data-question="open"]', 30_000)
-            yield* seeText(page, '[data-question]', asked)
+            yield* seeText(page, '[data-question="open"]', asked)
 
             // The preview is a sandboxed frame: scripts only, no same origin, no network, and the CSP rides in the document.
-            const frame = page.locator('[data-question] iframe')
-            yield* seeVisible(page, '[data-question] iframe', 15_000)
-            assert.strictEqual(yield* attribute(page, '[data-question] iframe', 'sandbox'), 'allow-scripts', 'the preview runs scripts in an opaque origin')
+            const frame = page.locator('[data-question="open"] iframe')
+            yield* seeVisible(page, '[data-question="open"] iframe', 15_000)
+            assert.strictEqual(
+              yield* attribute(page, '[data-question="open"] iframe', 'sandbox'),
+              'allow-scripts',
+              'the preview runs scripts in an opaque origin',
+            )
             const documentHtml = yield* Effect.promise(() => frame.evaluate(element => element.getAttribute('srcdoc') ?? ''))
             assert.include(documentHtml, "default-src 'none'", 'the preview document carries its own CSP')
             assert.include(documentHtml, 'eu-west', 'the preview is the HTML the call asked for')
@@ -212,7 +216,7 @@ describe('web: the ask-the-user card in the timeline', () => {
             )
 
             // A multi-select card is a group, so several choices are allowed at once.
-            yield* seeVisible(page, '[data-question] [role="group"]', 15_000)
+            yield* seeVisible(page, '[data-question="open"] [role="group"]', 15_000)
             // It toggles: one on, a second on too, then the second off again, each drawn pressed or not.
             const rest = { pressed: false, accent: false }
             assert.deepStrictEqual(yield* look(page, 'Staging'), rest, 'neither choice is pressed yet')
@@ -230,11 +234,31 @@ describe('web: the ask-the-user card in the timeline', () => {
             assert.deepStrictEqual(yield* look(page, 'Production'), rest, 'a pressed choice toggles off')
             assert.deepStrictEqual(yield* look(page, 'Staging'), { pressed: true, accent: true }, 'the first choice stays pressed')
             // Touch targets: every choice and both actions are at least 44 px tall.
-            const boxes = yield* heights(page, '[data-question] button')
+            const boxes = yield* heights(page, '[data-question="open"] button:not([data-question-fold])')
             assert.strictEqual(boxes.length, 4, 'two choices and the two actions')
             // A finger gets the 44 px target (AGENTS.md plugin rule 5); a pointer keeps DSH's 32 px density.
             const target = viewport.touch === true ? 44 : 32
             for (const height of boxes) assert.isAtLeast(height, target - 0.5, `every control is ${target} px tall, measured ${height}`)
+            // The answers stay at the foot of the composer's box however tall the form, and the fold shares the question's line.
+            const placed = yield* Effect.promise(() =>
+              page.evaluate(() => {
+                const at = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
+                const dock = document.querySelector('[data-part="composer-dock"]')
+                if (dock !== null) dock.scrollTop = 0
+                const box = dock?.getBoundingClientRect() ?? new DOMRect()
+                const words = at('[data-question="open"] [data-question-prompt]')
+                const fold = at('[data-question="open"] [data-question-fold]')
+                const sends = ['[data-question-submit]', '[data-question-skip]'].map(each => at(`[data-question="open"] ${each}`))
+                return {
+                  under: Math.max(...sends.map(each => each.bottom)) - box.bottom,
+                  drawn: Math.min(...sends.map(each => each.height)),
+                  apart: words.top - fold.bottom,
+                }
+              }),
+            )
+            assert.isAbove(placed.drawn, 0, 'both answers are drawn')
+            assert.isAtMost(placed.under, 0.5, 'no answer is cut off by the box on the composer')
+            assert.isBelow(placed.apart, 0, 'the fold sits on the question’s own line')
             // The typed answer sits in the card's own hairline at rest and darkens while it has the caret.
             const edges = () =>
               Effect.promise(() =>
@@ -243,18 +267,18 @@ describe('web: the ask-the-user card in the timeline', () => {
                     const element = document.querySelector(selector)
                     return element === null ? '' : getComputedStyle(element).borderTopColor
                   }
-                  return { card: color('[data-question]'), field: color('[data-question] textarea') }
+                  return { card: color('[data-question="open"]'), field: color('[data-question="open"] notre-composer-editor') }
                 }),
               )
             const atRest = yield* edges()
             assert.strictEqual(atRest.field, atRest.card, 'the field at rest draws the card hairline')
-            yield* fill(page, '[data-question] textarea', typed)
+            yield* fill(page, '[data-question="open"] notre-composer-editor', typed)
             yield* Effect.promise(() =>
               page
                 .waitForFunction(
                   () => {
-                    const card = document.querySelector('[data-question]')
-                    const field = document.querySelector('[data-question] textarea')
+                    const card = document.querySelector('[data-question="open"]')
+                    const field = document.querySelector('[data-question="open"] notre-composer-editor')
                     return card !== null && field !== null && getComputedStyle(field).borderTopColor !== getComputedStyle(card).borderTopColor
                   },
                   undefined,
@@ -270,7 +294,7 @@ describe('web: the ask-the-user card in the timeline', () => {
             yield* click(page, 'button', 'Answer')
             yield* seeAttached(page, '[data-question="answered"]')
             assert.include(
-              yield* text(page, '[data-question]'),
+              yield* text(page, '[data-question="answered"]'),
               `Answered: Staging, “${typed}”`,
               'the card answered with the chosen option and the typed answer together',
             )

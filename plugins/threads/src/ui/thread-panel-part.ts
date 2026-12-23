@@ -1432,6 +1432,9 @@ const styles = {
     // its question and its answers stay readable without scrolling the stack; so does a row a person unfolded, whose body
     // and the rows under it would otherwise scroll out of a fifth of the window.
     '&:has([data-dock-approval], [aria-expanded="true"])': { maxHeight: '40dvh' },
+    // A form's answers stay at the foot of this box: what takes the focus scrolls clear of them. A field scrolls to its
+    // caret, not to its edge, so this is the answers' 62 px and the field's own room under the line.
+    '&:has([data-dock-approval])': { scrollPaddingBottom: '80px' },
     // A phone keeps the context strip below the banner rows instead of letting it cover the last row.
     phone: { '&:has([data-part="context-strip"] button)': { maxHeight: '40dvh' } },
     overflowY: 'auto',
@@ -1443,6 +1446,16 @@ const styles = {
     rowGap: 0.75,
     '& [data-ui-item]:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
     '&:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
+  }),
+  /** The request the run is parked on: at most two fifths of the window, scrolling inside, so the messages stay in sight. */
+  request: css.class({
+    flex: 'none',
+    maxHeight: '40dvh',
+    marginBottom: 1,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    // The card spaces itself from the messages at their end; here the box does.
+    '& [id$="run-control"]': { marginBlock: 0 },
   }),
   // The bands that fold into the thread's one line (owner 2026-12-22). Folded, only a band waiting on an approval shows, in
   // the flow above the card. Open, they lie over the end of the messages, which do not move, above the thread's one line,
@@ -1815,6 +1828,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
         return Option.none()
       }),
     )
+  // One card, in one of two places: on the message box while the run rests on a request, else at the end of the messages.
+  const runCard = () =>
+    RunControlPart.view(h, model.runControl, {
+      call: pendingCall(model.threadView),
+      panel: inputs.panel,
+      mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
+      threadId: model.threadView.threadId,
+      wrap: message => inputs.wrap(fromRunControl(message)),
+    })
   // The new-thread page puts the composer first, so Tab reaches the draft before the first-run card (R13-N item 4); a
   // thread puts it after the timeline it answers, as Slack's and Linear's do, behind a skip link. Both are keyed, so the
   // first send moves the column instead of drawing it again, and the field keeps its focus (`composer-editor.ts`).
@@ -2001,6 +2023,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 ),
                           ),
                           inputs.region(ThreadRegions.composer, {
+                            'core:request': () =>
+                              requestOnComposer(model) ? h.div.class(styles.request).attr('data-part', 'thread-request').children(runCard()) : null,
                             'core:notices': () =>
                               ThreadViewPart.view(h, model.threadView, {
                                 part: 'notices',
@@ -2014,8 +2038,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   ? viewOnly(h)
                                   : null,
                             'core:composer': () =>
-                              fleetLink.of().links.down(model.threadView.fleetLink) ||
-                              (model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue'))
+                              !hasComposer(model)
                                 ? null
                                 : h.div
                                     .class(styles.card)
@@ -2176,16 +2199,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               }),
                             // The card is the run's state now (a failure and its Retry, an approval): a replay shows the thread
                             // at the scrubbed point, which the live state is not part of (owner 2026-12-11).
-                            'core:run-control': () =>
-                              scrub !== null
-                                ? null
-                                : RunControlPart.view(h, model.runControl, {
-                                    call: pendingCall(model.threadView),
-                                    panel: inputs.panel,
-                                    mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
-                                    threadId: model.threadView.threadId,
-                                    wrap: message => inputs.wrap(fromRunControl(message)),
-                                  }),
+                            'core:run-control': () => (scrub !== null || requestOnComposer(model) ? null : runCard()),
                           }),
                         ),
                     ),
@@ -2425,6 +2439,22 @@ const bottomStatus = (model: ThreadPanelModel): string => {
  */
 const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =>
   turns.map(turn => ({ elementId: scopedId(`msg-${turn.id}`), title: turn.label, preview: turn.preview, kind: RailTurns.kindOf(turn) }))
+
+/** The message box is drawn: the thread's machine answers and the person may write to the thread. */
+const hasComposer = ({ threadView }: ThreadPanelModel): boolean =>
+  !fleetLink.of().links.down(threadView.fleetLink) && (threadView.threadId === '' || ThreadAccess.may(threadView.rights, 'queue'))
+
+/**
+ * The run rests on a request the person answers here, so its card sits on the message box instead of at the end of the
+ * messages. Read from the run itself: no plugin can claim the place. A batch of questions has its form there already
+ * (agent-loop's `questions.dock`), so its card, only the count and Skip all, stays with the messages.
+ */
+const requestOnComposer = (model: ThreadPanelModel): boolean =>
+  model.runControl.state === 'waitingApproval' &&
+  model.runControl.pendingApproval !== null &&
+  model.runControl.question?.batch === undefined &&
+  model.threadView.scrub === null &&
+  hasComposer(model)
 
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)

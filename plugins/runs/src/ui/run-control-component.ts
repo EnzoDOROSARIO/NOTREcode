@@ -691,7 +691,7 @@ export const RunControl = RunControlDef.make({
     const agent = pending.request?.agent ?? null
     const account = pending.request?.account ?? null
     const whereText = [agent, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
-    // A batch is answered in its timeline card: this card keeps only the count and Skip all, never a second form.
+    // A batch is answered in its form above the message box: this card keeps only the count and Skip all, never a second form.
     const question = facts.asksQuestion && facts.question !== null && facts.question.batch === undefined ? facts.question : null
     const where =
       whereText === '' || facts.asksQuestion

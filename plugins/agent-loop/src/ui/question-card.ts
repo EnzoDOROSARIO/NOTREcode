@@ -7,10 +7,10 @@ import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
-import { Duration, Effect, Option, Result, Schema, Stream } from 'effect'
+import { Context, Duration, Effect, Option, Result, Schema, Stream } from 'effect'
 import { QuestionLine } from '../question-board.ts'
 import { Question, questionsAnswer, questionsBatch, questionsPending, questionsWatch } from '../question-contracts.ts'
-import { QuestionAnswer } from './question-answer.ts'
+import { QuestionAnswer, stickyActions } from './question-answer.ts'
 import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
 
 /**
@@ -19,13 +19,12 @@ import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
  * panel's open row draws (`QuestionAnswer.form`), so a question answers the same way in the timeline and in the panel.
  * The slot passes `{ threadId, callId }`.
  *
- * A thread has one form (t3code's composer queue of pending inputs, one panel in ask order): the newest card still
- * waiting gathers every question waiting on the person in its thread, the thread's own and those its subagents passed
- * up, oldest first; an older waiting card shows its questions as waiting in that form. Each card follows
- * `questions.watch`, so a later ask or an answer given elsewhere redraws it.
- *
- * The same island docks above the composer (`thread.composer.dock`, params `{ threadId }` with no call): the form there
- * holds what waits on the person that the thread's end does not already show (`dockHolds`).
+ * A question of a thread is answered in one place, off the timeline, which keeps one waiting line for it: the same island
+ * docks on the composer (`thread.composer.dock`, params `{ threadId }` with no call) and holds every question something is
+ * parked on, the thread's own and those its subagents passed up, oldest first as one form; `question-status.ts` puts it
+ * among the bands of Status for the questions nobody waits for (plans/work/web-thread-ux.md RM-1, RM-4). A card outside a
+ * thread has no composer above it and answers in place. Each card follows `questions.watch`, so a later ask or an answer
+ * given elsewhere redraws it.
  */
 
 const Draft = Schema.Struct({ selected: Schema.Array(Schema.String), custom: Schema.String })
@@ -53,24 +52,28 @@ const forgetDraft = (questionId: string) => {
   globalThis.localStorage?.removeItem(skipKey(questionId))
 }
 
+/** Where a card draws: under its `questions.ask` row, on the composer, or among the bands Status shows. */
+const Place = Schema.Literals(['timeline', 'composer', 'status'])
+
+/** Which questions a card with no call holds; `question-status.ts` provides the other one. */
+export const QuestionPlace = Context.Reference<'composer' | 'status'>('notrecode/agent-loop/QuestionPlace', { defaultValue: () => 'composer' })
+
 export const QuestionCardMessage = UiSchema.TaggedEnum({
-  /** The call's questions, and with them what waits on the person in its thread (`pending`) and that thread's id. */
+  /** The questions this card shows: its call's, or what its place above the composer holds; with the thread's id. */
   Loaded: {
     questions: Schema.Array(Question),
-    pending: Schema.optionalKey(Schema.Array(Question)),
     thread: Schema.optionalKey(Schema.String),
-    dock: Schema.optionalKey(Schema.Boolean),
+    place: Schema.optionalKey(Place),
   },
   Reloaded: {
     questions: Schema.Array(Question),
-    pending: Schema.optionalKey(Schema.Array(Question)),
     thread: Schema.optionalKey(Schema.String),
-    dock: Schema.optionalKey(Schema.Boolean),
+    place: Schema.optionalKey(Place),
     error: Schema.NullOr(Schema.String),
   },
   /** The call's questions as every view draws them now: the last read with each pressed answer on top. */
   WatchedBatch: { questions: Schema.Array(Question) },
-  /** What waits on the person in the card's thread, as every view draws it now. */
+  /** What waits on the person in the thread, as every view draws it now: a card above the composer takes its own. */
   WatchedPending: { pending: Schema.Array(Question) },
   Failed: { error: Schema.String },
   /** A question of this card's thread changed: read the form again. */
@@ -88,19 +91,22 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
 const waitsOnPerson = (question: Question) => question.status === 'open' && question.heldBy === undefined
 
 /**
- * The slot's call's questions in ask order, and, while one of them waits on the person, everything waiting on them in
- * the thread: a thread that cannot be read for it leaves the form to the call's own questions.
+ * Where a question waiting on the person is answered: on the composer while a run or a subagent is parked on it, in Status
+ * when its agent works on without the answer (`wait: false`). Null: the run's own card holds it (one question of a CLI
+ * turn; a batch needs the form), or it does not wait on them.
  */
-/**
- * What the dock above the composer holds: an ask that does not stop its agent (`wait: false`), whose card scrolls away
- * as the agent works on, and one a subagent passed up from another thread, which has no card here. A waiting ask of the
- * thread itself ends the timeline, its card and the run's card already sit above the composer.
- */
-export const dockHolds = (options: { readonly question: Question; readonly thread: string }) =>
-  waitsOnPerson(options.question) &&
-  (options.question.detached === true || (options.question.threadId !== null && options.question.threadId !== options.thread))
+export const answerPlace = (question: Question): 'composer' | 'status' | null => {
+  if (!waitsOnPerson(question)) return null
+  if (question.detached === true) return 'status'
+  return question.onRunCard === true && (question.batch?.total ?? 1) === 1 ? null : 'composer'
+}
 
-const readForm = Effect.fn('question form read')(function* (client: KernelClient['Service'], params: Readonly<Record<string, string>>) {
+/** The questions a card shows, read again: its call's, or what its place above the composer holds. */
+const readForm = Effect.fn('question form read')(function* (
+  client: KernelClient['Service'],
+  params: Readonly<Record<string, string>>,
+  place: 'composer' | 'status',
+) {
   const thread = params['threadId'] ?? ''
   if (params['callId'] === undefined) {
     // A new thread's draft has no thread yet; a read that fails leaves the dock empty rather than an error above the composer.
@@ -108,16 +114,11 @@ const readForm = Effect.fn('question form read')(function* (client: KernelClient
       thread === ''
         ? []
         : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
-    const docked = waiting.filter(question => dockHolds({ question, thread }))
-    return { questions: docked, pending: docked, thread, dock: true }
+    return { questions: waiting.filter(question => answerPlace(question) === place), thread, place }
   }
   const questions = yield* AnswerOverlay.drawnRead(client, questionsBatch, { threadId: thread, callId: params['callId'] ?? '' })
-  const pending =
-    thread === '' || !questions.some(waitsOnPerson)
-      ? []
-      : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
 
-  return { questions, pending, thread }
+  return { questions, thread }
 })
 
 /** A card's pressed answer: the card's own thread and call are where every view of it reads the question. */
@@ -129,15 +130,16 @@ const pressedOf = (options: { readonly params: Readonly<Record<string, string>>;
   custom: options.draft.custom.trim(),
 })
 
-/** The questions the slot's `questions.ask` call asked, with its thread's waiting form, read at mount and on each change. */
+/** The questions the slot's `questions.ask` call asked, or those its place holds, read at mount and on each change. */
 export class ReadQuestion extends Command.Service<ReadQuestion>()('question-card/Read', { args: {}, success: QuestionCardMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const client = yield* KernelClient
+      const place = yield* QuestionPlace
 
       return () =>
-        readForm(client, params).pipe(
+        readForm(client, params, place).pipe(
           Effect.match({
             onSuccess: form => QuestionCardMessage.Loaded(form),
             onFailure: error => QuestionCardMessage.Failed({ error: describeError(error) }),
@@ -194,6 +196,7 @@ export class AnswerQuestions extends Command.Service<AnswerQuestions>()('questio
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+      const place = yield* QuestionPlace
 
       return input =>
         Effect.gen(function* () {
@@ -211,9 +214,7 @@ export class AnswerQuestions extends Command.Service<AnswerQuestions>()('questio
           const failure = outcomes.find(outcome => Result.isFailure(outcome))
           // A partial submit (one entry already answered elsewhere) still reloads the whole form, so it settles on what the
           // store holds instead of leaving the person with stale open rows.
-          const reloaded = yield* readForm(client, params).pipe(
-            Effect.orElseSucceed(() => ({ questions: answered, pending: [], thread: params['threadId'] ?? '' })),
-          )
+          const reloaded = yield* readForm(client, params, place).pipe(Effect.orElseSucceed(() => ({ questions: answered, thread: params['threadId'] ?? '' })))
           const form = reloaded.questions.length > 0 ? reloaded : { ...reloaded, questions: answered }
           if (failure !== undefined && Result.isFailure(failure)) return QuestionCardMessage.Reloaded({ ...form, error: describeError(failure.failure) })
 
@@ -248,11 +249,26 @@ const styles = {
     paddingBlock: 1,
     paddingInline: 1.5,
     color: 'fg',
+    // The card's top edge stays while a tall form scrolls under it, as the answers do at its foot: it lies on the card's own
+    // border until that one scrolls away. Not the question itself: a long one would leave no room for its choices.
+    '&[data-dock-approval]::before': {
+      content: '""',
+      flex: 'none',
+      position: 'sticky',
+      top: '0px',
+      zIndex: 1,
+      height: '1px',
+      backgroundColor: 'border',
+      $raw: { marginTop: '-9px', marginInline: '-13px' },
+    },
     // A preview reads at a glance here and leaves the choices on screen; the timeline card draws it at full height.
     '& iframe': { height: '160px' },
   }),
   trail: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1 }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, minWidth: 0 }),
+  /** A question with no header: its own words share the fold's line, the first of them level with the arrow. */
+  leadHead: css.class({ alignItems: 'flex-start' }),
+  lead: css.class({ flex: 1, minWidth: 0, paddingTop: 0.5, phone: { paddingTop: 1.5 } }),
   foldedEyebrow: css.class({ flexWrap: 'nowrap', overflow: 'hidden', flex: 1 }),
   foldedLine: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'sm' }),
   fold: css.class({
@@ -284,6 +300,8 @@ const styles = {
   batchItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   skipped: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   footer: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', phone: { minHeight: '44px' } }),
+  /** The whole form's Submit stays in sight while its questions scroll under it on the composer. */
+  submit: css.class(stickyActions),
   alert: css.class({ margin: 0, color: 'danger', fontSize: 'sm' }),
   action: css.class({
     minHeight: '32px',
@@ -349,76 +367,47 @@ const mergedQuestions = (existing: ReadonlyArray<Question>, incoming: ReadonlyAr
 
 const draftOf = (model: { readonly drafts: Readonly<Record<string, Draft>> }, id: string): Draft => model.drafts[id] ?? EMPTY_DRAFT
 
-const batchOf = (question: Question) => question.batch?.id ?? question.id
+/** The questions this card's form answers, oldest ask first. The timeline card of a thread answers none (`answerPlace`). */
+const formOf = (model: { readonly questions: ReadonlyArray<Question>; readonly thread: string; readonly place: typeof Place.Type }) =>
+  model.place === 'timeline' && model.thread !== '' ? [] : model.questions.filter(question => answerPlace(question) !== null)
 
-/**
- * The questions this card's form answers, oldest ask first. The card whose call holds the newest question waiting on the
- * person gathers the whole thread's (`pending`); an older card answers nothing here, since a later card holds the form.
- */
-const formOf = (model: {
-  readonly questions: ReadonlyArray<Question>
-  readonly pending: ReadonlyArray<Question>
-  readonly thread: string
-  readonly dock: boolean
-}): ReadonlyArray<Question> => {
-  // A question the dock holds is answered only there; the timeline card keeps its one waiting line.
-  // A CLI question is answered on the run card when it is one question; a batch is answered here, inline, where its choices show.
-  const answersHere = (question: Question) =>
-    model.dock || ((question.onRunCard !== true || (question.batch?.total ?? 1) > 1) && (model.thread === '' || !dockHolds({ question, thread: model.thread })))
-  const own = model.questions.filter(question => waitsOnPerson(question) && answersHere(question))
-  if (own.length === 0) return []
-  const batches = new Set(model.questions.map(batchOf))
-  const pending = model.pending.filter(answersHere)
-  const newest = pending.at(-1)
-  if (newest === undefined) return own
-  if (!batches.has(batchOf(newest))) return []
-  const listed = new Set(pending.map(question => question.id))
-  return [...pending, ...own.filter(question => !listed.has(question.id))]
-}
-
-/** A question the form may hold: the call's own or one the thread gathered into it. */
-const findQuestion = (model: { readonly questions: ReadonlyArray<Question>; readonly pending: ReadonlyArray<Question> }, id: string) =>
-  model.questions.find(each => each.id === id) ?? model.pending.find(each => each.id === id)
+const findQuestion = (model: { readonly questions: ReadonlyArray<Question> }, id: string) => model.questions.find(each => each.id === id)
 
 const resolvedOf = (model: { readonly drafts: Readonly<Record<string, Draft>>; readonly skipped: Readonly<Record<string, boolean>> }, question: Question) =>
   model.skipped[question.id] === true || QuestionAnswer.ready(draftOf(model, question.id))
 
 const QuestionCardModel = Schema.Struct({
   questions: Schema.Array(Question),
-  /** What waits on the person in the card's thread, oldest ask first: the form the newest waiting card gathers. */
-  pending: Schema.Array(Question),
   thread: Schema.String,
   drafts: Schema.Record(Schema.String, Draft),
   skipped: Schema.Record(Schema.String, Schema.Boolean),
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
-  /** Drawn above the composer (no call): it holds only what waits, and folds to one line. */
-  dock: Schema.Boolean,
+  /** Above the composer (no call) it holds only what waits, and folds to one line. */
+  place: Place,
   folded: Schema.Boolean,
 })
 
 /**
- * The model after a read: the call's questions merged over what the card had, the thread's waiting form, and a draft
+ * The model after a read: the call's questions merged over what the card had, and a draft
  * (kept in the browser) for each question the form may answer; a settled question drops its draft.
  */
 const settledForm = (
   model: typeof QuestionCardModel.Type,
   loaded: {
     readonly questions: ReadonlyArray<Question>
-    readonly pending?: ReadonlyArray<Question>
     readonly thread?: string
-    readonly dock?: boolean
+    readonly place?: typeof Place.Type
     /** A guess (`watched`) settled them, not a read: a refused answer takes it back, so the drafts stay for a retry. */
     readonly guessed?: boolean
   },
 ) => {
-  const dock = loaded.dock ?? model.dock
-  // The dock drops an answered question: what it holds is only what still waits.
-  const questions = dock ? loaded.questions : mergedQuestions(model.questions, loaded.questions)
-  const pending = loaded.pending ?? []
+  const place = loaded.place ?? model.place
+  // A place above the composer drops an answered question: what it holds is only what still waits.
+  const questions = place === 'timeline' ? mergedQuestions(model.questions, loaded.questions) : loaded.questions
   const drafts: Record<string, Draft> = {}
   const skipped: Record<string, boolean> = {}
-  for (const question of [...questions, ...pending]) {
+  for (const question of questions) {
     if (question.status !== 'open') {
       if (loaded.guessed !== true) forgetDraft(question.id)
       if (loaded.guessed === true && model.drafts[question.id] !== undefined) drafts[question.id] = model.drafts[question.id] ?? EMPTY_DRAFT
@@ -428,25 +417,23 @@ const settledForm = (
     skipped[question.id] = model.skipped[question.id] ?? savedSkip(question.id)
   }
   const thread = loaded.thread ?? model.thread
-  return { questions, pending, thread, dock, drafts, skipped }
+  return { questions, thread, place, drafts, skipped }
 }
 
-/** The call's questions and the thread's waiting form as every view of them draws them: a pressed answer shows here at once. */
-const watchForm = ([thread, dock]: readonly [string, boolean]) =>
+/** The card's questions as every view of them draws them: a pressed answer shows here at once. */
+const watchForm = ([thread, place]: readonly [string, typeof Place.Type]) =>
   Stream.unwrap(
-    Effect.gen(function* () {
+    Effect.gen(function* (): Effect.fn.Return<Stream.Stream<typeof QuestionCardMessage.Type>, never, KernelClient | IslandParams> {
       const client = yield* KernelClient
-      const params = yield* IslandParams
-      const callId = params['callId']
-      const pending = AnswerOverlay.watched(client, questionsPending, { threadId: thread }).pipe(
-        Stream.map(each => QuestionCardMessage.WatchedPending({ pending: each })),
-      )
-      if (dock || callId === undefined) return pending
-      const batch = AnswerOverlay.watched(client, questionsBatch, { threadId: thread, callId }).pipe(
+      const callId = (yield* IslandParams)['callId']
+      if (place !== 'timeline' || callId === undefined)
+        return AnswerOverlay.watched(client, questionsPending, { threadId: thread }).pipe(
+          Stream.map(pending => QuestionCardMessage.WatchedPending({ pending })),
+        )
+
+      return AnswerOverlay.watched(client, questionsBatch, { threadId: thread, callId }).pipe(
         Stream.map(questions => QuestionCardMessage.WatchedBatch({ questions })),
       )
-
-      return Stream.merge(batch, pending)
     }),
   )
 
@@ -461,23 +448,21 @@ const watchThread = ([thread]: readonly [string]) =>
 const Def = Html.component({ name: 'QuestionCard', model: QuestionCardModel, message: QuestionCardMessage, events: IslandEvents })
 
 export const QuestionCardNoDeps = Def.make({
-  init: $ =>
-    $.set({ questions: [], pending: [], thread: '', drafts: {}, skipped: {}, busy: false, error: null, dock: false, folded: false }).run(ReadQuestion.make()),
+  init: $ => $.set({ questions: [], thread: '', drafts: {}, skipped: {}, busy: false, error: null, place: 'timeline', folded: false }).run(ReadQuestion.make()),
   subscriptions: $ => [
     $.model.thread !== '' &&
-      ($.model.dock || $.model.questions.some(question => question.status === 'open')) &&
+      ($.model.place !== 'timeline' || $.model.questions.some(question => question.status === 'open')) &&
       Subscription.make('questions', [$.model.thread] as const, watchThread),
-    $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.dock] as const, watchForm),
+    $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.place] as const, watchForm),
   ],
   update: {
     Loaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: null }),
     Reloaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: loaded.error }),
-    WatchedBatch: ($, { questions }) => ($.model.dock ? $ : $.evolve(settledForm($.model, { questions, pending: $.model.pending, guessed: true }))),
-    WatchedPending: ($, { pending }) => {
-      if (!$.model.dock) return $.evolve(settledForm($.model, { questions: $.model.questions, pending, guessed: true }))
-      const docked = pending.filter(question => dockHolds({ question, thread: $.model.thread }))
-      return $.evolve(settledForm($.model, { questions: docked, pending: docked, guessed: true }))
-    },
+    WatchedBatch: ($, { questions }) => ($.model.place === 'timeline' ? $.evolve(settledForm($.model, { questions, guessed: true })) : $),
+    WatchedPending: ($, { pending }) =>
+      $.model.place === 'timeline'
+        ? $
+        : $.evolve(settledForm($.model, { questions: pending.filter(question => answerPlace(question) === $.model.place), guessed: true })),
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
     // A submit in flight settles the form itself: a change it caused must not redraw the form under the person's press.
     Changed: $ => ($.model.busy ? $ : $.run(ReadQuestion.make())),
@@ -555,10 +540,11 @@ export const QuestionCardNoDeps = Def.make({
   view: (h, model) => {
     const alert = model.error === null ? [] : [h.p.attr('role', 'alert').class(styles.alert).children(model.error)]
     const questions = model.questions
-    const cardClass = model.dock ? classes(stackCard, styles.dock) : styles.card
-    // An open form in the dock asks for the room the stack gives a row waiting on a person.
-    const dockRoom = model.dock && !model.folded ? '' : undefined
-    if (model.dock && formOf(model).length === 0) return h.span.attr('data-question-dock', '').attr('hidden', '')
+    const docked = model.place !== 'timeline'
+    const cardClass = docked ? classes(stackCard, styles.dock) : styles.card
+    // An open form on the composer gets the room of a row waiting on a person, and stays while the bands are folded.
+    const dockRoom = model.place === 'composer' && !model.folded ? '' : undefined
+    if (docked && formOf(model).length === 0) return h.span.attr('data-question-dock', '').attr('hidden', '')
     // A call still streaming its input, or one that asked nothing, has no question: a card only draws a real one.
     if (questions.length === 0)
       return model.error === null
@@ -584,7 +570,7 @@ export const QuestionCardNoDeps = Def.make({
               .attr('data-question-origin', question.threadId ?? '')
               .children(`Subagent · ${question.threadTitle ?? question.threadId ?? ''}`),
           ]
-    /** The row above the prompt: where it came from and its header, then the form's `n / total` when it pages. */
+    /** The row above the prompt: where it came from and its header, then its place in a form of several ("1 of 3"). */
     const fold = () =>
       h.button
         .attr('type', 'button')
@@ -594,11 +580,19 @@ export const QuestionCardNoDeps = Def.make({
         .attr('aria-label', model.folded ? 'Show the question' : 'Fold the question')
         .on('click', () => QuestionCardMessage.Folded())
         .children(h.span.class(model.folded ? stackIcons.chevron : stackIcons.chevronUp).attr('aria-hidden', 'true'))
+    /** Nothing to say over the prompt: a row for the fold alone would be an empty line. */
+    const untitled = (question: Question) => docked && !model.folded && question.header === undefined && origin(question).length === 0
     const head = (question: Question, progress: string | null) => {
+      if (progress === null && untitled(question))
+        return [
+          h.div
+            .class(classes(styles.head, styles.leadHead))
+            .children(h.div.class(styles.lead).children(prompt(question)), h.span.class(styles.trail).children(fold())),
+        ]
       const eyebrow = [
         ...origin(question),
         ...(question.header === undefined ? [] : [h.span.class(styles.header).attr('data-question-header', '').children(question.header)]),
-        ...(model.dock && model.folded
+        ...(docked && model.folded
           ? [
               h.span
                 .class(styles.foldedLine)
@@ -607,17 +601,17 @@ export const QuestionCardNoDeps = Def.make({
             ]
           : []),
       ]
-      if (eyebrow.length === 0 && progress === null && !model.dock) return []
+      if (eyebrow.length === 0 && progress === null && !docked) return []
       return [
         h.div
           .class(styles.head)
           .children(
-            h.span.class(classes(styles.eyebrow, model.dock && model.folded && styles.foldedEyebrow)).children(...eyebrow),
+            h.span.class(classes(styles.eyebrow, docked && model.folded && styles.foldedEyebrow)).children(...eyebrow),
             h.span
               .class(styles.trail)
               .children(
                 ...(progress === null ? [] : [h.span.class(styles.progress).attr('data-question-progress', '').children(progress)]),
-                ...(model.dock ? [fold()] : []),
+                ...(docked ? [fold()] : []),
               ),
           ),
       ]
@@ -676,7 +670,7 @@ export const QuestionCardNoDeps = Def.make({
         .class(cardClass)
         .children(...settledView(questions), ...alert)
     }
-    if (model.dock && model.folded) {
+    if (docked && model.folded) {
       const active = open[0]
       if (active !== undefined)
         return h.section
@@ -703,7 +697,7 @@ export const QuestionCardNoDeps = Def.make({
         .class(cardClass)
         .children(
           ...head(question, null),
-          prompt(question),
+          ...(untitled(question) ? [] : [prompt(question)]),
           ...(question.preview === null ? [] : [QuestionAnswer.preview(h, { html: question.preview, label: 'Preview', choice: false })]),
           QuestionAnswer.form(h, {
             id: question.id,
@@ -724,7 +718,7 @@ export const QuestionCardNoDeps = Def.make({
         )
     }
     const allResolved = open.every(each => resolvedOf(model, each))
-    const batchItem = (each: Question) => {
+    const batchItem = (each: Question, index: number) => {
       const draft = draftOf(model, each.id)
       const skipped = model.skipped[each.id] === true
       return h.div
@@ -732,7 +726,7 @@ export const QuestionCardNoDeps = Def.make({
         .attr('data-question-item', each.id)
         .class(styles.batchItem)
         .children(
-          ...head(each, null),
+          ...head(each, `${String(index + 1)} of ${String(open.length)}`),
           prompt(each),
           ...(each.preview === null ? [] : [QuestionAnswer.preview(h, { html: each.preview, label: 'Preview', choice: false })]),
           ...(skipped
@@ -773,7 +767,7 @@ export const QuestionCardNoDeps = Def.make({
       .children(
         ...settledView(settled),
         ...open.map(batchItem),
-        h.div.class(styles.footer).children(
+        h.div.class(classes(styles.footer, styles.submit)).children(
           h.button
             .attr('type', 'button')
             .class(styles.primary)

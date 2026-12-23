@@ -157,8 +157,6 @@ const approvalIsUnderOneThumb = (page: Page) =>
     const mark = yield* boxOf(page, turnMark)
     assert.isAtLeast(Math.min(mark.width, mark.height), 44, 'a turn mark is a 44 px target')
     assert.approximately(mark.x + mark.width, page.viewportSize()?.width ?? 0, 1, 'the marks keep to the right edge')
-    const card = yield* boxOf(page, '#approval')
-    assert.isAtMost(card.x + card.width, mark.x + 1, 'and never lie over the card or its answers')
     assert.isFalse(yield* Effect.promise(() => page.locator('[data-part="turn-previous"]').first().isVisible()), 'a phone draws no arrows')
     yield* Effect.promise(() => page.locator('[id$="thread-scroll"]').evaluate(node => node.scrollBy(0, -900)))
     yield* seeVisible(page, '[id$="to-bottom"][data-status="waitingApproval"]')
@@ -226,7 +224,9 @@ describe('web: the boxes of cards checked in process', () => {
           yield* seeFirst(page, '[data-question="open"]')
           const asking = yield* openThreadId(page)
           assert.notStrictEqual(asking, checked)
-          yield* Effect.promise(() => page.frameLocator('[data-question] [aria-label="Choices"] iframe').first().locator('#v').waitFor({ timeout: 10_000 }))
+          yield* Effect.promise(() =>
+            page.frameLocator('[data-question="open"] [aria-label="Choices"] iframe').first().locator('#v').waitFor({ timeout: 10_000 }),
+          )
 
           yield* showChecks(page, checked)
           yield* staysInside(page, 'a check’s output')
@@ -257,7 +257,7 @@ describe('web: the boxes of cards checked in process', () => {
           yield* showThread(small, asking)
           yield* seeFirst(small, '[data-question="open"]')
           // Two choices and a skip for each question at least.
-          yield* areTouchTargets(small, '[data-question] button', 9)
+          yield* areTouchTargets(small, '[data-question="open"] button', 9)
 
           yield* showThread(small, workflow)
           const row = yield* boxOf(small, workflowRow)

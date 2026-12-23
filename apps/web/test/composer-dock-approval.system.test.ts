@@ -3,10 +3,9 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fill, notreCli, openSession, pageCaller, platform, press, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The stack above the composer scrolls inside a fifth of the window (owner round 17), but a row waiting on a person may
- * take up to two fifths, so its question stays readable without scrolling the stack (lead decision 2026-12-04). The row
- * here is a question the thread's own agent asks without waiting (`questions.ask`, `wait: false`): the dock holds it until
- * somebody answers, because its card in the messages scrolls away with the turn that goes on.
+ * The stack above the composer scrolls inside a fifth of the window (owner round 17), but a question the run waits on may
+ * take up to two fifths, so it stays readable without scrolling (lead decision 2026-12-04). It sits
+ * right over the message box: the thread's own agent asks it here (`questions.ask`), which parks its run.
  * Screenshots under `apps/web/artifacts/composer-dock/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
@@ -22,19 +21,19 @@ const script = JSON.stringify([
     toolCalls: [
       {
         name: 'questions_ask',
-        params: { questions: [{ question: 'Ship the release?', options: [{ label: 'Yes' }, { label: 'No' }], allowCustom: true }], wait: false },
+        params: { questions: [{ question: 'Ship the release?', options: [{ label: 'Yes' }, { label: 'No' }], allowCustom: true }] },
       },
     ],
   },
-  { match: prompt, text: ['I go on meanwhile.'] },
+  { match: prompt, text: ['Noted the answer.'] },
 ])
 
 const Created = Schema.Struct({ id: Schema.String })
 
-describe('web: the stack above the composer makes room for a row waiting on a person', () => {
+describe('web: the composer makes room for a request waiting on a person', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'an open question lifts the stack’s cap from 20 % to 40 % of the window',
+      'an open question takes up to 40 % of the window, not the stack’s 20 %',
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors, home } = yield* openSession(script)

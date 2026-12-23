@@ -235,8 +235,10 @@ describe('the question card', () => {
       const s = yield* loadedMany([first, second])
       s.expect(Locator.attr('data-question-batch'))
         .toExist()
-        .expect(Locator.attr('data-question-progress'))
-        .toBeAbsent()
+        .expect(Locator.inside(Locator.attr('data-question-item', 'q-1'), Locator.attr('data-question-progress')))
+        .toHaveText('1 of 2')
+        .expect(Locator.inside(Locator.attr('data-question-item', 'q-2'), Locator.attr('data-question-progress')))
+        .toHaveText('2 of 2')
         .expect(Locator.attr('data-question-next'))
         .toBeAbsent()
         .expect(Locator.attr('data-question-prompt', 'q-1'))
@@ -413,46 +415,16 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
-  it.effect('scene: the newest waiting card leaves a subagent’s question to the dock and answers its own', () =>
+  it.effect('scene: a thread’s timeline card says its question waits and leaves the form to the composer; one the parent agent holds says so', () =>
     Effect.gen(function* () {
-      const older = question({
-        id: 'q-sub',
-        threadId: 't-child',
-        relayThreadId: 't-1',
-        threadTitle: 'Migrate the schema',
-        question: 'Drop the column?',
-        options: [{ label: 'Drop' }, { label: 'Keep' }],
-        createdAt: 1_796_489_000_000,
-      })
-      const own = question({ id: 'q-own', question: 'Keep the old API?', options: [{ label: 'Yes' }, { label: 'No' }] })
-      const s = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene
-          .expectHas(ReadQuestion.make())
-          .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [older, own], thread: 't-1' }))
-          .expectMount(PluginComposer.Completion({})),
-      )
-      s.expect(Locator.attr('data-question-progress'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-question-origin'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-question-choice', 'Drop'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-question-choice', 'Yes'))
-        .toExist()
-    }),
-  )
-
-  it.effect('scene: an older waiting card leaves its question to the newer form; one the parent agent holds says so', () =>
-    Effect.gen(function* () {
-      const own = question({ id: 'q-old', header: 'Database', question: 'Which database?' })
-      const newer = question({ id: 'q-new', question: 'Tag it?', createdAt: 1_796_490_100_000 })
+      const own = question({ id: 'q-own', header: 'Database', question: 'Which database?' })
       const waiting = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [own, newer], thread: 't-1' })),
+        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], thread: 't-1' })),
       )
       waiting
         .expect(Locator.attr('data-question', 'waiting'))
         .toExist()
-        .expect(Locator.attr('data-question-waiting', 'q-old'))
+        .expect(Locator.attr('data-question-waiting', 'q-own'))
         .toHaveText('Database — Waiting')
         .expect(Locator.attr('data-question-answer'))
         .toBeAbsent()
@@ -461,11 +433,11 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
-  it.effect('scene: one CLI question parked on the run card leaves the timeline card waiting; a batch is answered inline in the timeline card', () =>
+  it.effect('scene: one CLI question parked on the run card leaves the timeline card waiting; a batch is one form on the composer', () =>
     Effect.gen(function* () {
       const parked = question({ id: 'q-run', header: 'Layout', question: 'Which layout?', onRunCard: true })
       const card = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [parked], pending: [parked], thread: 't-1' })),
+        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [parked], thread: 't-1' })),
       )
       card
         .expect(Locator.attr('data-question-waiting', 'q-run'))
@@ -492,7 +464,7 @@ describe('a question rendered rich, recommended and gathered', () => {
         composing(
           scene
             .expectHas(ReadQuestion.make())
-            .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [first, second], pending: [first, second], thread: 't-1' })),
+            .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [first, second], thread: 't-1', place: 'composer' })),
           [first, second],
         ),
       )

@@ -129,7 +129,7 @@ const read = <E>(
     ]
   }).pipe(Effect.catchCause(() => Effect.succeed([])))
 
-/** A band's id each time its watch reports a change; the first event is the state now, which the line has read. */
+/** A band's id each time its watch reports a change; an opening event for the state now, which the line has read, is left out. */
 const changes = <E>(
   stream: (operation: string, payload: Schema.Json) => Stream.Stream<unknown, E>,
   bands: ReadonlyArray<ThreadBand>,
@@ -141,7 +141,7 @@ const changes = <E>(
         ? []
         : [
             stream(band.query.watch, input(band, threadId)).pipe(
-              Stream.drop(1),
+              Stream.drop(AnswerData.opening(band.query)),
               Stream.map(() => ({ band: `${band.plugin}.${band.id}` })),
               Stream.catchCause(() => Stream.empty),
             ),

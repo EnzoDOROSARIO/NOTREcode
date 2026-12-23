@@ -134,8 +134,8 @@ export const questionTimelineCard = {
 } satisfies UiContribution
 
 /**
- * The thread's waiting questions above the composer, answered there (t3code's pending-input banner, dshfiles' form over
- * the composer): asks that let the agent work on and ones a subagent passed up. Closest to the composer under the queue.
+ * The questions a run or a subagent is parked on, whole on the composer in every mode (RM-1, plans/work/web-thread-ux.md;
+ * t3code's pending-input banner, dshfiles' form over the composer).
  */
 export const questionDockItem = {
   _tag: 'SlotItem',
@@ -147,6 +147,30 @@ export const questionDockItem = {
   when: [{ param: 'scope', not: 'draft' }],
   title: 'Questions',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
+} satisfies UiContribution
+
+/** The questions nobody waits for, answered in Status: the same form, among the bands that fold into the thread's one line. */
+export const questionStatusItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.dock',
+  id: 'questions.status',
+  rank: 450,
+  folds: true,
+  when: [{ param: 'scope', not: 'draft' }],
+  title: 'Questions to answer later',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-status' },
+} satisfies UiContribution
+
+/** What that row says while it is folded: a question is a named action the person has not taken (RM-4). */
+export const questionBand = {
+  _tag: 'ThreadBand',
+  plugin: 'agent-loop',
+  id: 'questions',
+  title: 'Questions',
+  rank: 50,
+  query: { operation: 'questions.pending', input: { threadId: '{threadId}' }, watch: 'questions.watch', watchSnapshot: false },
+  needs: [{ where: { field: 'detached', equals: true }, text: ['{count|plural:question|questions} to answer'] }],
 } satisfies UiContribution
 
 /**

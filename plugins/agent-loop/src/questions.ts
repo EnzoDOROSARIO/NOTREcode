@@ -19,7 +19,9 @@ import {
   askUserQuestionTimelineCard,
   askUserQuestionView,
   questionsCard,
+  questionBand,
   questionDockItem,
+  questionStatusItem,
   questionsPanel,
   questionTimelineCard,
 } from './ui-metadata.ts'
@@ -2009,7 +2011,17 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contributeUi({
       plugin: 'agent-loop',
       part: 'questions',
-      entries: [questionsPanel, questionsCard, askToolView, askUserQuestionView, questionTimelineCard, askUserQuestionTimelineCard, questionDockItem],
+      entries: [
+        questionsPanel,
+        questionsCard,
+        askToolView,
+        askUserQuestionView,
+        questionTimelineCard,
+        askUserQuestionTimelineCard,
+        questionDockItem,
+        questionStatusItem,
+        questionBand,
+      ],
     }),
     whenLoaded(exposures),
   ]

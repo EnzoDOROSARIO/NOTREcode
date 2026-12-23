@@ -22,7 +22,10 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 const prompt = 'Ask me before you ship'
 const asked = 'Ship the release?'
-const card = '[data-question]'
+/** The call's own card in the messages: that it waits, then what was answered. */
+const card = '#messages [data-question]'
+/** The form that answers it, on the message box. */
+const form = '[data-part="composer-dock"] [data-question="open"]'
 const script = JSON.stringify([
   {
     match: 'Ask me',
@@ -186,10 +189,10 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* fill(page, '#message-draft', prompt)
           yield* press(page, '#message-draft', 'Enter')
           // Bounded: a card that never appears must name its selector, not spend the test's whole budget.
-          yield* seeVisible(page, `${card}[data-question="open"]`, 30_000)
-          yield* seeText(page, card, asked)
+          yield* seeVisible(page, form, 30_000)
+          yield* seeText(page, form, asked)
           // Each choice's own preview draws in a sandboxed, no-network frame.
-          const previews = page.locator(`${card} [aria-label="Choices"] iframe`)
+          const previews = page.locator(`${form} [aria-label="Choices"] iframe`)
           assert.strictEqual(yield* Effect.promise(() => previews.count()), 2, 'one preview per option')
           for (let index = 0; index < 2; index += 1)
             assert.strictEqual(yield* Effect.promise(() => previews.nth(index).getAttribute('sandbox')), 'allow-scripts')
@@ -202,8 +205,8 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* Effect.promise(() => page.waitForURL(url => url.toString() !== asking, { timeout: 10_000 }))
           assert.notStrictEqual(page.url(), asking, 'the sidebar row moved the panel to the other thread')
           yield* rowOf(page, prompt)
-          yield* seeVisible(page, `${card}[data-question="open"]`, 30_000)
-          yield* seeText(page, card, asked)
+          yield* seeVisible(page, form, 30_000)
+          yield* seeText(page, form, asked)
 
           // The one answer, from the card the remount drew.
           yield* Effect.promise(() => page.locator('[data-question-choice="Yes"]').click())
@@ -256,15 +259,15 @@ describe('web: the question card after leaving the thread and coming back', () =
 
           const batch = yield* startTurn('ask batch')
           yield* show(first, batch.threadId)
-          yield* seeVisible(first, '[data-question="open"]', 45_000)
-          yield* seeText(first, '[data-question]', 'Which database?')
-          yield* seeText(first, '[data-question]', 'Which runtime?')
-          yield* seeText(first, '[data-question]', 'Which cache?')
+          yield* seeVisible(first, form, 45_000)
+          yield* seeText(first, form, 'Which database?')
+          yield* seeText(first, form, 'Which runtime?')
+          yield* seeText(first, form, 'Which cache?')
           yield* waitText(first, '[id^="approval-title"]', '3 questions')
           yield* waitText(first, '[id^="approval-declared-0"]', 'Skip all')
-          assert.strictEqual(yield* Effect.promise(() => first.locator('[data-question]').count()), 1, 'one inline card holds the batch')
+          assert.strictEqual(yield* Effect.promise(() => first.locator(form).count()), 1, 'one form holds the batch')
           assert.strictEqual(
-            yield* Effect.promise(() => first.locator('[data-question] [data-question-answer]').count()),
+            yield* Effect.promise(() => first.locator(`${form} [data-question-answer]`).count()),
             3,
             'all three questions render their choices and own-answer field in the one card',
           )
@@ -280,7 +283,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           )
           yield* Effect.promise(() => first.locator('[id^="approval-title"]').evaluate(element => element.scrollIntoView({ block: 'center' })))
           yield* shoot(first, 'batch-desktop-04-run-card.png')
-          yield* Effect.promise(() => first.locator('[data-question="open"]').evaluate(element => element.scrollIntoView({ block: 'start' })))
+          yield* Effect.promise(() => first.locator(form).evaluate(element => element.scrollIntoView({ block: 'start' })))
           yield* shoot(first, 'batch-desktop-01-open.png')
           const items = first.locator('[data-question-item]')
           yield* Effect.promise(() => items.nth(0).locator('[data-question-choice="SQLite"]').click())
@@ -321,12 +324,12 @@ describe('web: the question card after leaving the thread and coming back', () =
           const narrow = yield* open(phone, { navigationTimeout: 120_000 })
           const batchPhone = yield* startTurn('ask batch')
           yield* show(narrow, batchPhone.threadId)
-          yield* seeVisible(narrow, '[data-question="open"]', 45_000)
-          yield* seeText(narrow, '[data-question]', 'Which database?')
-          yield* seeText(narrow, '[data-question]', 'Which cache?')
+          yield* seeVisible(narrow, form, 45_000)
+          yield* seeText(narrow, form, 'Which database?')
+          yield* seeText(narrow, form, 'Which cache?')
           yield* waitText(narrow, '[id^="approval-title"]', '3 questions')
           yield* waitText(narrow, '[id^="approval-declared-0"]', 'Skip all')
-          yield* Effect.promise(() => narrow.locator('[data-question="open"]').evaluate(element => element.scrollIntoView({ block: 'start' })))
+          yield* Effect.promise(() => narrow.locator(form).evaluate(element => element.scrollIntoView({ block: 'start' })))
           yield* shoot(narrow, 'batch-phone-01-open.png')
           const phoneItems = narrow.locator('[data-question-item]')
           yield* Effect.promise(() => phoneItems.nth(0).locator('[data-question-choice="SQLite"]').click())

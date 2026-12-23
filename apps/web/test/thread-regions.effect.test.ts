@@ -25,7 +25,7 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
-  'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
+  'thread.composer': ['core:request', 'core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
@@ -45,7 +45,7 @@ const draftBody = ['core:landing', 'core:onboarding']
 /** One region's core items in the panel of `threadId`: `''` is a new thread's page. */
 const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => {
   if (threadId !== '') return regions[name]
-  return name === 'thread.body' ? draftBody : name === 'thread.composer.start' ? regions[name].filter(id => id !== 'core:status') : regions[name]
+  return name === 'thread.body' ? draftBody : regions[name].filter(id => id !== 'core:status' && id !== 'core:request')
 }
 
 /** One of the panel's regions, as this file names them. */
@@ -248,6 +248,8 @@ describe('the thread panel’s region items as data', () => {
       // The auto-retry chip sits between plan mode and the folder chip, closer to plan.
       ['thread.composer.start', [100, 200, 250, 300, 350]],
       ['thread.composer.dock', [100, 400, 500]],
+      // The request the run is parked on comes before everything else on the composer.
+      ['thread.composer', [50, 100, 200, 300]],
       // Replay sits between the run state and the trail.
       ['thread.header', [200, 300, 500, 600, 650, 660, 700]],
     ])
