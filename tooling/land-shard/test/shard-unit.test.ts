@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestSelectCore } from '@notrecode/project-checks/test-select'
 
 /**
- * `shard-unit.ts` against the fake fleet the shell stubs carry: the queue hands out chunks, a dead host's chunks are
+ * `shard-unit.ts` against the fake fleet the shell stubs carry: the queue hands out files, a dead host's files are
  * retried elsewhere, a selected list and an empty one behave, and a reserve host joins only under the minimum capacity.
  * The `--record` case runs one real local static shard through a fake pnpm and checks the merged record, scaled
  * durations, read traces and coverage.
@@ -168,7 +168,7 @@ describe('shard-unit', () => {
   /**
    * The two stub cases are a fleet of fake *Linux* hosts: the probe a shard host answers reads `/proc/loadavg`,
    * `/proc/meminfo` and `ps -eLo cls=`. Off Linux each fake host answers nothing, reads as unusable, and only the local
-   * host runs chunks, so the cases assert a fleet this machine cannot simulate. The `--record` case is local and runs
+   * host runs files, so the cases assert a fleet this machine cannot simulate. The `--record` case is local and runs
    * everywhere.
    */
   const notLinux = globalThis.process.platform !== 'linux'

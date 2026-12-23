@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # queue-stub.sh [<shard-unit.ts>]: drives the real shard-unit.ts against a fake fleet (stub `ssh`, `rsync`, `pnpm` and
-# `timeout`, so no test runs at all). The queue, not a per-host file list, hands out the chunks: every file runs once, the
-# longest file's chunk is named first, a host whose run leaves no Vitest summary stops claiming and another host runs its
-# chunk, a red file leaves the run at 1, an empty selection runs nothing, and a selected list is queued the same way.
+# `timeout`, so no test runs at all). Every host claims from one queue: every file runs once, a slow host leaves the file a
+# fast one finishes sooner, a file with host-bound tests runs where they run, a host whose run leaves no Vitest summary
+# stops claiming and another host runs its files, a red file leaves the run at 1, an empty selection runs nothing, and a
+# selected list is queued the same way.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SU=$(cd "$(dirname "${1:-$HERE/shard-unit.ts}")" && pwd)/$(basename "${1:-$HERE/shard-unit.ts}")
 S=$(mktemp -d "${TMPDIR:-/tmp}/shard-queue.XXXXXX"); trap 'if [ "${STUB_DEBUG:-0}" = 1 ]; then echo "kept $S" >&2; else rm -rf "$S"; fi' EXIT
+TIMEOUT=$(command -v timeout) # the real one: `$S/bin` puts a stub before it
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
@@ -14,11 +16,17 @@ unset FAKE_HOST
 # this fake fleet starts from none of them.
 unset $(compgen -v | grep -E '^(SHARD|LANDER)_')
 mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/emi@emi" "$S/hosts/me@cachyos"
-export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_CHUNK_SECONDS=20 SHARD_PNPM=$S/bin/pnpm PATH=$S/bin:$PATH
+export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_PNPM=$S/bin/pnpm PATH=$S/bin:$PATH
 
-# Durations: a is the longest, so it is its own chunk and is named chunk-0000, the first name the queue hands out.
-printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":40000},"b.test.ts":{"duration":9000},"c.test.ts":{"duration":9000},"d.test.ts":{"duration":9000},"e.test.ts":{"duration":9000},"f.test.ts":{"duration":5000}}}}}' >"$S/results.json"
-export FAKE_FILES="a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts"
+# What each file takes on each host: `a` 40 s here and 400 s on the others, `s` (its tests skip here) longest on cachyos.
+node -e '
+const times = { a: [40, 400, 400], b: [90, 100, 100], c: [90, 100, 100], d: [90, 100, 100], e: [90, 100, 100], f: [50, 50, 50], s: [1, 20, 30] }
+const files = at => Object.fromEntries(Object.entries(times).map(([name, on]) => [`${name}.test.ts`, { duration: on[at] * 1000 }]))
+const write = (file, projects) => require("fs").writeFileSync(`${process.argv[1]}/${file}`, JSON.stringify({ version: 1, projects }))
+write("results.json", { unit: { files: files(2) } })
+write("host-durations.json", { me: { files: files(0) }, emi: { files: files(1) }, cachyos: { files: files(2) } })' "$S"
+export FAKE_FILES="a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts s.test.ts"
+echo "it.skipIf(notLinux)('runs there', () => {})" >"$S/tree/s.test.ts"
 printf 'me local 22 10 4 4.8\nemi emi@emi 2222 16 2 1.2\ncachyos me@cachyos 22 12 2 1.0\n' >"$S/hosts.tsv"
 for h in emi@emi me@cachyos; do echo 1 >"$S/hosts/$h/load"; done
 echo emi >"$S/hosts/emi@emi/name"; echo cachyos >"$S/hosts/me@cachyos/name"
@@ -70,6 +78,7 @@ if [ -n "${FAKE_FLOOR:-}" ]; then
 fi
 : >"$FAKE_ROOT/ran-$host"
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
+rm "$FAKE_ROOT/drops-$host" 2>/dev/null && { echo "Killed"; exit 137; }
 red=0
 for f in "${files[@]}"; do
   if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " FAIL  |unit| $f > it works"; red=$((red + 1)); else echo " ✓ |unit| $f (1 test) 3ms"; fi
@@ -82,31 +91,40 @@ chmod +x "$S/bin/"*
 runs() { awk 'NF > 1 { for (i = 2; i <= NF; i++) print $i }' "$S/calls"; }
 run() { : >"$S/calls"; node "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
 
-# 1. Green fleet: every file once, the longest chunk named first, one log section per host.
+# 1. Green fleet: every file once, each where the plan puts it, one log section per host.
 out=$S/run1; run "$out"
 check "green: exit 0" '[ "$(cat "$out.rc")" = 0 ]'
 check "every file ran exactly once" '[ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" -eq 0 ]'
-check "all six files ran" '[ "$(runs | sort -u | wc -l)" -eq 6 ]'
-check "the plan packed 6 chunks of ~10s (each 9s file alone, a alone)" '[ "$(ls "$out/queue"/chunk-*.files | wc -l)" -eq 6 ]'
-check "the longest file's chunk is named first" '[ "$(cat "$out/queue/chunk-0000.files")" = "a.test.ts" ]'
+check "all seven files ran" '[ "$(runs | sort -u | wc -l)" -eq 7 ]'
+check "a host ten times slower leaves the long file to the fast one, though it asks first" 'grep -q "^local .*a.test.ts" "$S/calls"'
+check "a file with tests that skip here runs on the host where they run" 'grep -q "^cachyos .*s.test.ts" "$S/calls"'
 check "the answer log has one section per host that ran" '[ "$(grep -c "^=== shard" "$out/tests.log")" -ge 2 ]'
-check "the note names the queue, the ends and their spread" 'grep -q "queue 6 chunks" "$out/shards.note" && grep -q "ends .*spread" "$out/shards.note"'
-check "every chunk is marked done" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" -eq 6 ]'
+check "the note names the queue, the ends and their spread" 'grep -q "queue 7 files, longest 90s, rounds" "$out/shards.note" && grep -q "ends .*spread" "$out/shards.note"'
 
 # 2. A red file leaves the run at 1 and its FAIL line is in the merged log.
 printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run2; run "$out"
 check "red: exit 1" '[ "$(cat "$out.rc")" = 1 ]'
 check "the red file is in the merged log" 'grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
-check "every chunk still completed" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" -eq 6 ]'
+check "every file still ran once" '[ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]'
 : >"$S/rules"
 
-# 3. A host whose run dies leaves no summary: it stops claiming, another host runs its chunks, the run is green. Every
+# 3. A host whose run dies leaves no summary: it stops claiming, another host runs its files, the run is green. Every
 # other host waits for emi's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
 rm -f "$S/ran-emi"; touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
-check "dead run: exit 0 once another host ran the chunks" '[ "$(cat "$out.rc")" = 0 ]'
+check "dead run: exit 0 once another host ran the files" '[ "$(cat "$out.rc")" = 0 ]'
 check "the killed batch is named in the log" 'grep -q "=== batch 1 emi (did not complete)" "$out/emi.log"'
 check "a file the killed host ran went once more, on another host" '[ "$(sort "$S/calls" | awk "{print \$2}" | sort | uniq -d | wc -l)" -ge 1 ]'
-check "every chunk finished" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" -eq 6 ]'
+check "every file finished on a host that lived" '[ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort -u | wc -l)" -eq 7 ] && ! grep -q retried "$out/shards.note"'
+
+# 3a. The fast host dies: the plan forgets it, or its long file would wait for a host that never asks again.
+touch "$S/dies-local"; out=$S/run3a; : >"$S/calls"; "$TIMEOUT" 30 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc3a=$?; rm -f "$S/dies-local"
+check "the fast host died: the slow ones run its long file too, exit 0" '[ "$rc3a" = 0 ] && grep -v "^local " "$S/calls" | grep -q "a.test.ts"'
+
+# 3b. Every host drops its first batch: nobody claims any more, so the rest runs once more on a host that answers.
+for h in local emi cachyos; do touch "$S/drops-$h"; done; out=$S/run3b; run "$out"; rm -f "$S"/drops-*
+check "every host dropped: the rest is retried, exit 0, the note says so" '[ "$(cat "$out.rc")" = 0 ] && grep -q "retried 7 files on" "$out/shards.note" && grep -q "^=== retry .* 7 files" "$out/tests.log"'
+for h in local emi cachyos; do touch "$S/dies-$h"; done; out=$S/run3c; run "$out"; rm -f "$S"/dies-*
+check "no host ever completes: rc 75, never green" '[ "$(cat "$out.rc")" = 75 ] && [ "$(cat "$out/rc")" = 75 ]'
 
 # 4. The lander's selected list is queued the same way; an empty list runs nothing.
 printf 'a.test.ts\nc.test.ts\n' >"$S/selected.files"; : >"$S/calls"
@@ -119,7 +137,8 @@ check "empty selection: exit 0 and nothing to run" '[ "$rc5" = 0 ] && grep -q "n
 # 6. SHARD_LOCAL_AFTER: the gate's floor still runs on this host, so the other hosts start and this one waits for its answer.
 out=$S/run6; export FAKE_FLOOR=$S/floor.rc SHARD_LOCAL_AFTER=$S/floor.rc; run "$out"; unset FAKE_FLOOR SHARD_LOCAL_AFTER
 check "floor running: another host ran a batch, this one claimed nothing before the floor's answer" 'grep -qv "^local " "$S/calls" && [ ! -e "$S/local-early" ]'
-check "floor running: every file ran, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | grep -c .)" = 6 ]'
+check "floor running: every file ran, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | grep -c .)" = 7 ]'
+check "floor running: the end counts from the start of the shards, the wait for the floor included" 'grep -Eq "ends.* me 0m0[2-9]s" "$out/shards.note"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

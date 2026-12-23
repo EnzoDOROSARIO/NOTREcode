@@ -24,16 +24,20 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
    capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with emi down and cachyos loaded still
    completes; `test/reserve-stub.sh [<shard-unit.ts>]`).
-2. **One shared queue, longest first (2026-12-07).** `vitest list --filesOnly --project unit` names the files; each
-   file's duration comes from `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run, in reference-host
-   milliseconds; an unknown file counts as 3 s). The plan packs the files longest first into chunks of about
-   `SHARD_CHUNK_SECONDS` (20 s; `SHARD_CHUNK_MIN_SECONDS` 10). Chunks are only the claim unit: each host claims its
-   share of the next round under one `mkdir` lock, runs every claimed chunk in ONE `vitest run`, measures what it did
-   (reference seconds per wall second), and claims its share of the next round; a round is about 1/3 of the remaining
-   wall time (`SHARD_ROUNDS`). A host whose `speed` overstates it therefore takes less work, and one whose run leaves
-   no Vitest summary (OOM, ssh drop) stops claiming — its chunks are retried at the end on a host that finished its own.
-   The first design ran one Vitest per chunk: it measured 11m19s against 9m06s for the static split, because Vitest's
-   startup was paid per chunk and every chunk ended waiting for its longest file.
+2. **One shared queue, planned again at every claim (2026-12-23).** `vitest list --filesOnly --project unit` names the
+   files. Each file has its own time per host: the one recorded there (`host-durations.json`), else its time on another
+   host by the median ratio of the files both ran, else `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run,
+   in reference-host milliseconds; an unknown file counts as 3 s) by the table's speed. A free host plans every file left
+   over all hosts, longest first, each to the host that would end it earliest, counting when each host is free and what a
+   round costs there (1.5 s on this host, 12 s over ssh). It then runs the first part of its own share in ONE
+   `vitest run`, about half of the time left (`SHARD_ROUNDS`, 2), corrects its times by what the batch really took, and
+   plans again. So a slow host never takes a file that would end after a faster one could have run it, and gets nothing
+   when the selection is small. A host with no share asks again while files are left or a batch runs.
+   A file that calls `skipIf` or `runIf` is not moved because it is cheap somewhere: a host that skips its cases records
+   it as cheap. It goes to the host where it takes longest, while that host is present.
+   A host whose run leaves no Vitest summary (OOM, ssh drop) stops claiming and its files go back to the queue; when every
+   host dropped, each one that can start tries the rest once more. One Vitest per small chunk was the first design:
+   11m19s against 9m06s for the static split, because Vitest's startup was paid per chunk.
 3. **Trees.** The lander runs its shard in `<tree>`. A remote host gets the tree by `rsync` (no `node_modules`, no
    `.git`) into `<SHARD_REMOTE_ROOT>/shard-<tag>`, the queue beside it in
    `<SHARD_REMOTE_ROOT>/shard-<tag>.queue`, and installs from the lockfile against its own pnpm store
@@ -49,9 +53,10 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    before.
 5. **Answer.** `tests.log` holds every shard's output under `=== shard <host>` (`=== batch N <host>` inside), so the
    lander's triage (known reds per file, rerun alone, flakes) reads it unchanged. `rc` is 0 green, 1 a test failed, 75 a
-   chunk never completed (the lander turns 75 into `HOST_FAILED`, which requeues instead of refusing). `shards.note` is
+   file never completed (the lander turns 75 into `HOST_FAILED`, which requeues instead of refusing). `shards.note` is
    one line the lander prints in its VERDICT: `sharded 3m40s: m1 4w 803f i0s 2m31s; emi 8w 1189f i29s 3m38s;
-   ends m1 2m31s emi 3m38s spread 1m07s; queue 222 chunks of ~20s (2035 files, 5171s, longest 86s)`.
+   ends m1 2m31s emi 3m38s spread 1m07s; queue 2035 files, longest 86s, rounds m1 3 emi 2`.
+   The ends count from one common start, so a host that started late shows it.
 6. **Record.** With `--record`, the static split runs one Vitest per host with `--experimental.recordDependencies`
    (a batched run would have to merge the dependency record and the read traces after every batch); the per-host
    `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, scaled by

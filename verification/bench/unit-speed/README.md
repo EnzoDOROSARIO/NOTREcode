@@ -44,7 +44,9 @@ is the per-gate tail: about 10 s at p50 and half a minute at p90, times the line
 
 ## Fix 1: one shared work queue across the shard hosts, longest file first
 
-[`tooling/land-shard/shard-unit.ts`](../../../../tooling/land-shard/shard-unit.ts) (this folder is its record):
+[`tooling/land-shard/shard-unit.ts`](../../../../tooling/land-shard/shard-unit.ts) (this folder is its record).
+This is the queue as measured on 2026-12-07; since 2026-12-23 it hands out files, not chunks, each priced per host
+([how it splits](../../../../tooling/land-shard/README.md#how-it-splits)):
 
 1. The plan packs the files, longest first, into chunks of about 20 reference seconds. A chunk is only the claim unit.
 2. Each host ships the tree once, then claims its share of the next round under one `mkdir` lock: about 1/3 of the

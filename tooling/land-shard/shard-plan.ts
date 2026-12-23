@@ -3,8 +3,8 @@ import { Results } from '../test-select/hold-durations.ts'
 
 /**
  * The pure planning and answer math of shard-unit.ts, kept separate from the fleet orchestration: the same list,
- * durations, hosts and selected-file filter produce the same chunks, the same per-host static split and the same
- * Vitest-summary completeness answer the shell script's inline node programs produced.
+ * durations, hosts and selected-file filter give the same claims from the queue, the same per-host static split and the
+ * same Vitest-summary completeness answer.
  */
 
 const ListEntry = Schema.Struct({ file: Schema.String })
@@ -59,7 +59,7 @@ const hostCost = (input: { readonly text: string; readonly ms: (file: string) =>
     return value
   }
 
-  return (file: string, host: { readonly name: string; readonly speed: number }) => {
+  const of = (file: string, host: { readonly name: string; readonly speed: number }) => {
     const own = hosts[host.name]?.files[file]?.duration
     if (own !== undefined) return own
     for (const [other, { files }] of Object.entries(hosts)) {
@@ -70,7 +70,27 @@ const hostCost = (input: { readonly text: string; readonly ms: (file: string) =>
 
     return input.ms(file) / host.speed
   }
+
+  /** The host a file took longest on, for that host's pace; undefined while fewer than two hosts say. */
+  const longestOn = (file: string, on: ReadonlyArray<{ readonly name: string }>) => {
+    const times = on.flatMap(({ name }) => {
+      const ms = hosts[name]?.files[file]?.duration
+      return ms === undefined ? [] : [{ name, ms }]
+    })
+    const [first, ...others] = times
+    if (first === undefined || others.length === 0) return undefined
+
+    return others.reduce((most, next) => (next.ms > most.ms * (ratio(most.name, next.name) ?? 1) ? next : most), first).name
+  }
+
+  return { of, longestOn }
 }
+
+const relative = (tree: string, file: string) => (file.startsWith(`${tree}/`) ? file.slice(tree.length + 1) : file)
+
+/** The files `vitest list` named, by their path in the tree. */
+const listedFiles = (input: { readonly listText: string; readonly tree: string }) =>
+  Option.getOrElse(decodeList(input.listText), (): typeof List.Type => []).map(entry => relative(input.tree, entry.file))
 
 const selection = (input: {
   readonly listText: string
@@ -98,7 +118,7 @@ const selection = (input: {
   }
   const picked = input.picked === undefined ? undefined : new Set(input.picked)
   const files = decoded.value
-    .map(entry => (entry.file.startsWith(`${input.tree}/`) ? entry.file.slice(input.tree.length + 1) : entry.file))
+    .map(entry => relative(input.tree, entry.file))
     .filter(file => (only === undefined || only.test(file)) && (picked === undefined || picked.has(file)))
   const known = durationTable(input.durationsText)
   const ms = (file: string) => known[file]?.duration ?? defaultDurationMs
@@ -106,70 +126,135 @@ const selection = (input: {
   return { ok: true, files, known, ms }
 }
 
-interface QueueChunk {
-  readonly name: string
-  readonly files: ReadonlyArray<string>
-  readonly ms: number
-  readonly max: number
+/** A file to run and what it costs on each host, in ms there. */
+interface PricedFile {
+  readonly file: string
+  readonly on: ReadonlyMap<string, number>
+  /** The one host that runs all of it, for a file whose tests ask for a platform or a tool; every host when undefined. */
+  readonly home?: string | undefined
 }
 
+/**
+ * Longest first, each file to the host whose least busy worker finishes it earliest. `lanes` holds when each worker is
+ * free and is filled in place; the answer is each host's files with their start.
+ */
+const assign = (input: {
+  readonly files: ReadonlyArray<PricedFile>
+  readonly hosts: ReadonlyArray<{ readonly name: string; readonly lanes: Array<number> }>
+}) => {
+  const share = new Map(input.hosts.map(host => [host.name, new Array<{ readonly file: string; readonly start: number }>()]))
+  const longest = input.files
+    .map(entry => ({ ...entry, total: input.hosts.reduce((sum, host) => sum + (entry.on.get(host.name) ?? 0), 0) }))
+    .sort((a, b) => b.total - a.total)
+  for (const { file, on, home } of longest) {
+    const allowed = home !== undefined && share.has(home) ? input.hosts.filter(host => host.name === home) : input.hosts
+    let best: (typeof input.hosts)[number] | undefined
+    let bestEnd = Number.POSITIVE_INFINITY
+    let bestLane = 0
+    for (const host of allowed) {
+      const lane = host.lanes.indexOf(Math.min(...host.lanes))
+      const end = (host.lanes[lane] ?? 0) + (on.get(host.name) ?? 0)
+      if (end < bestEnd) {
+        best = host
+        bestEnd = end
+        bestLane = lane
+      }
+    }
+    if (best === undefined) continue
+    share.get(best.name)?.push({ file, start: best.lanes[bestLane] ?? 0 })
+    best.lanes[bestLane] = bestEnd
+  }
+
+  return share
+}
+
+const parseHosts = (text: string) =>
+  text
+    .split('\n')
+    .filter(line => line.trim() !== '')
+    .map(line => {
+      const [name = '', workers = '0', speed = '1'] = line.split(' ')
+      return { name, workers: Number(workers), speed: Number(speed) }
+    })
+
 interface QueuePlan {
-  readonly chunks: ReadonlyArray<QueueChunk>
-  readonly target: number
-  readonly total: number
-  readonly unique: number
+  readonly files: ReadonlyArray<PricedFile>
   readonly planLine: string
 }
 
-/** `plan_queue`: longest first into chunks of about the target, the longest chunk named first. */
+/**
+ * The gate's queue: every selected file once, priced per host. A file in `bound` has tests that skip where their platform
+ * or tool is missing, and a skipped test is cheap: priced like the others it would go where it proves nothing. Its home
+ * is the host where it took longest for that host's pace.
+ */
 const planQueue = (input: {
   readonly listText: string
   readonly durationsText: string
+  readonly hostDurationsText: string
   readonly hostsText: string
   readonly tree: string
-  readonly chunkSeconds: number
-  readonly chunkMinSeconds: number
   readonly only: string
   readonly picked: ReadonlyArray<string> | undefined
+  readonly bound: ReadonlySet<string>
 }): Option.Option<QueuePlan> => {
   const selected = selection(input)
   if (!selected.ok) return Option.none()
-  const hosts = input.hostsText
-    .trim()
-    .split('\n')
-    .filter(line => line !== '')
-    .map(line => line.split(' '))
-  const ms = selected.ms
-  const unique = [...new Set(selected.files)].sort((a, b) => ms(b) - ms(a))
-  const total = unique.reduce((sum, file) => sum + ms(file), 0)
-  const workers = hosts.reduce((sum, [, w]) => sum + Number(w ?? 0), 0)
-  const max = input.chunkSeconds * 1000
-  const min = input.chunkMinSeconds * 1000
-  const target = Math.max(min, Math.min(max, Math.round(total / (workers * 4))))
-  const chunks: Array<{ files: Array<string>; ms: number; left: number; max: number }> = []
-  for (const file of unique) {
-    const into = chunks.find(chunk => chunk.left >= ms(file))
-    if (into !== undefined) {
-      into.files.push(file)
-      into.ms += ms(file)
-      into.left -= ms(file)
-      into.max = Math.max(into.max, ms(file))
-    } else chunks.push({ files: [file], ms: ms(file), left: target - ms(file), max: ms(file) })
-  }
-  chunks.sort((a, b) => b.ms - a.ms)
-  const named: ReadonlyArray<QueueChunk> = chunks.map((chunk, index) => ({
-    name: `chunk-${String(index).padStart(4, '0')}`,
-    files: chunk.files,
-    ms: chunk.ms,
-    max: chunk.max,
+  const hosts = parseHosts(input.hostsText)
+  const cost = hostCost({ text: input.hostDurationsText, ms: selected.ms })
+  const files = [...new Set(selected.files)].map(file => ({
+    file,
+    on: new Map(hosts.map(host => [host.name, cost.of(file, host)])),
+    home: input.bound.has(file) ? cost.longestOn(file, hosts) : undefined,
   }))
-  const longest = named[0]
-  const planLine =
-    longest === undefined
-      ? 'queue 0 chunks (nothing to run)'
-      : `queue ${named.length} chunks of ~${Math.round(target / 1000)}s (${unique.length} files, ${Math.round(total / 1000)}s, longest ${Math.round(longest.ms / 1000)}s)`
+  const longest = Math.max(0, ...files.map(({ on }) => Math.min(...on.values())))
 
-  return Option.some({ chunks: named, target, total: Math.round(total), unique: unique.length, planLine })
+  return Option.some({ files, planLine: `queue ${String(files.length)} files, longest ${String(Math.round(longest / 1000))}s` })
+}
+
+interface QueueHost {
+  readonly name: string
+  readonly workers: number
+  /** ms until it can claim: 0 for one that is free, or that nobody knows more of. */
+  readonly freeIn: number
+  /** ms one round spends before and after its tests (Vitest's start, the trip there). */
+  readonly roundCost: number
+  /** How many times its recorded times its files take now. */
+  readonly load: number
+}
+
+/** A round shorter than this spends more on Vitest's start than it gains by planning again. */
+const roundMs = 10_000
+/** ... and so does one under this many times what a round costs on that host. */
+const roundCosts = 2.5
+
+/**
+ * What `host` runs next: every file left is planned over every host from when each is free, and the host takes the part of
+ * its own share that starts in the first `1/rounds` of it, or all of a short one. Nothing when the others finish
+ * everything left sooner without it.
+ */
+const claim = (input: {
+  readonly files: ReadonlyArray<PricedFile>
+  readonly hosts: ReadonlyArray<QueueHost>
+  readonly host: string
+  readonly rounds: number
+}) => {
+  const me = input.hosts.find(host => host.name === input.host)
+  if (me === undefined) return { files: new Array<string>(), ms: 0 }
+  const load = new Map(input.hosts.map(host => [host.name, host.load]))
+  const lanes = input.hosts.map(host => ({ name: host.name, lanes: Array<number>(host.workers).fill(host.freeIn + host.roundCost) }))
+  const files = input.files.map(entry => ({ ...entry, on: new Map([...entry.on].map(([name, ms]) => [name, ms * (load.get(name) ?? 1)])) }))
+  const mine = assign({ files, hosts: lanes }).get(me.name) ?? []
+  const begin = me.freeIn + me.roundCost
+  const span = Math.max(begin, ...(lanes.find(host => host.name === me.name)?.lanes ?? [])) - begin
+  const least = Math.max(roundMs, roundCosts * me.roundCost)
+  const until = span > 1.5 * least ? begin + Math.max(least, span / input.rounds) : Number.POSITIVE_INFINITY
+  const taken = mine.filter(({ start }) => start < until).map(({ file }) => file)
+  const alone = [{ name: me.name, lanes: Array<number>(me.workers).fill(0) }]
+  const wanted = new Set(taken)
+  assign({ files: files.filter(({ file }) => wanted.has(file)), hosts: alone })
+
+  /** `ms`: how long the tests of the claim take at the host's present load. */
+  return { files: taken, ms: Math.max(0, ...(alone[0]?.lanes ?? [])) }
 }
 
 export interface StaticPlan {
@@ -189,39 +274,18 @@ const planStatic = (input: {
 }): Option.Option<StaticPlan> => {
   const selected = selection(input)
   if (!selected.ok) return Option.none()
-  const hosts = input.hostsText
-    .split('\n')
-    .filter(line => line.trim() !== '')
-    .map(line => {
-      const [name = '', workers = '0', speed = '1'] = line.split(' ')
-      return { name, lanes: Array<number>(Number(workers)).fill(0), speed: Number(speed), files: new Array<string>() }
-    })
+  const hosts = parseHosts(input.hostsText)
   const cost = hostCost({ text: input.hostDurationsText, ms: selected.ms })
-  const longest = [...new Set(selected.files)]
-    .map(file => ({ file, on: new Map(hosts.map(host => [host, cost(file, host)])) }))
-    .map(entry => ({ ...entry, total: [...entry.on.values()].reduce((sum, ms) => sum + ms, 0) }))
-    .sort((a, b) => b.total - a.total)
-  for (const { file, on } of longest) {
-    let best: (typeof hosts)[number] | undefined
-    let bestEnd = Number.POSITIVE_INFINITY
-    let bestLane = 0
-    for (const host of hosts) {
-      const lane = host.lanes.indexOf(Math.min(...host.lanes))
-      const end = (host.lanes[lane] ?? 0) + (on.get(host) ?? 0)
-      if (end < bestEnd) {
-        best = host
-        bestEnd = end
-        bestLane = lane
-      }
-    }
-    if (best !== undefined) {
-      best.lanes[bestLane] = bestEnd
-      best.files.push(file)
-    }
-  }
+  const lanes = hosts.map(({ name, workers }) => ({ name, lanes: Array<number>(workers).fill(0) }))
+  const files = [...new Set(selected.files)].map(file => ({ file, on: new Map(hosts.map(host => [host.name, cost.of(file, host)])) }))
+  const share = assign({ files, hosts: lanes })
 
   return Option.some({
-    hosts: hosts.map(host => ({ name: host.name, files: host.files, seconds: Math.round(Math.max(0, ...host.lanes) / 1000) })),
+    hosts: lanes.map(host => ({
+      name: host.name,
+      files: (share.get(host.name) ?? []).map(({ file }) => file),
+      seconds: Math.round(Math.max(0, ...host.lanes) / 1000),
+    })),
   })
 }
 
@@ -285,4 +349,11 @@ const complete = (input: { readonly log: string; readonly expected: number }): b
   return count !== undefined && count >= input.expected
 }
 
-export const ShardPlan = { planQueue, planStatic, unfit, reserveSteps, retryHost, complete, stripAnsi, countNonEmptyLines }
+/**
+ * How many times its recorded times a host's files take now, from its last batch: a host busier than when it was recorded
+ * gets less of the next one. A batch of a few seconds says nothing, and it stays between half and 4 times.
+ */
+const measuredLoad = (input: { readonly load: number; readonly expectedMs: number; readonly tookMs: number }) =>
+  input.expectedMs < 3000 ? input.load : Math.min(4, Math.max(0.5, (input.load * input.tookMs) / input.expectedMs))
+
+export const ShardPlan = { planQueue, claim, measuredLoad, listedFiles, planStatic, unfit, reserveSteps, retryHost, complete, stripAnsi, countNonEmptyLines }

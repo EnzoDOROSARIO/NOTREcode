@@ -11,8 +11,8 @@ import { mergeRecordCaches } from './shard-record.ts'
  * `node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--record]` — the whole `unit` Vitest project
  * of one checkout split across the fleet hosts in parallel and merged into `<out-dir>`:
  *   tests.log      every shard's output, one `=== shard <host>` header each
- *   shards.note    one line: per host, workers, files, chunks, install and run seconds, the end times and their spread
- *   rc             0 green, 1 a test failed (every chunk complete), 75 a chunk never completed (host failure)
+ *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread
+ *   rc             0 green, 1 a test failed (every file ran), 75 a file never completed (host failure)
  *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
  *                  77 (--record) ended at SHARD_TOTAL_TIMEOUT: tests.log holds what ran, not-run.txt names the other files
  *
@@ -20,13 +20,13 @@ import { mergeRecordCaches } from './shard-record.ts'
  * run its own cannot be overtaken by a host whose PATH puts another one first (`tooling/land-shard/test/shard-unit.test.ts`
  * runs a fake one).
  *
- * `SHARD_LOCAL_AFTER` names a file: the local host claims its first chunk once it exists (the gate's floor still runs
+ * `SHARD_LOCAL_AFTER` names a file: the local host claims its first files once it exists (the gate's floor still runs
  * there), the other hosts start at once.
  *
- * One shared work queue: the plan packs files longest first into chunks; a host claims its share of the next round
- * under one `mkdir` lock, runs every claimed chunk in one Vitest invocation, measures what it actually did and claims
- * its share of the next round. A host whose batch leaves no Vitest summary stops claiming and the end pass retries
- * every chunk it held on another host. `--record` keeps one run per host (the static split) and merges every shard's
+ * One shared queue: a host that is free plans every file left over every host, from the time each file takes there and
+ * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
+ * (`ShardPlan.claim`). A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
+ * when no host is left each of them tries the rest once more. `--record` keeps one run per host (the static split) and merges every shard's
  * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
  * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
  * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
@@ -73,13 +73,6 @@ const secs = (seconds: number) => `${Math.floor(seconds / 60)}m${String(((second
 
 const formatTwo = (value: number) => value.toFixed(2)
 
-const roundPrintf0 = (value: number) => {
-  const rounded = Math.round(value)
-  return Math.abs(value - Math.trunc(value)) === 0.5 && Math.abs(rounded % 2) === 1 ? rounded - 1 : rounded
-}
-
-const awkNumber = (value: number) => String(Number(value.toPrecision(6)))
-
 const lastLine = (text: string) => {
   const trimmed = text.endsWith('\n') ? text.slice(0, -1) : text
   const at = trimmed.lastIndexOf('\n')
@@ -98,6 +91,29 @@ const compilePattern = (pattern: string) => {
 }
 
 const matches = (pattern: RegExp | undefined, value: string) => pattern !== undefined && pattern.test(value)
+
+/** What one round costs beside its tests, 13 gates of 2026-12-23: Vitest's start here; the two trips, the file list and its start there. */
+const localRoundMs = 1500
+const remoteRoundMs = 12_000
+
+/** Tests that skip without their platform or tool: such a file belongs on the host that runs them (`ShardPlan.planQueue`). */
+const hostBound = /\.(?:skipIf|runIf)\(/u
+
+type QueueFile = Parameters<typeof ShardPlan.claim>[0]['files'][number]
+
+interface QueueHostState {
+  readonly name: string
+  readonly workers: number
+  readonly roundCost: number
+  /** When its running batch should end, in ms since the epoch. */
+  freeAt: number
+  load: number
+  /** It failed to start or a batch left no summary: it claims nothing more. */
+  gone: boolean
+  files: number
+  rounds: number
+  times: { readonly install: number; readonly run: number; readonly end: number } | undefined
+}
 
 interface HostEntry {
   readonly name: string
@@ -165,13 +181,7 @@ const program = Effect.gen(function* () {
   const removePath = (file: string, recursive = true) => fs.remove(file, { recursive, force: true }).pipe(Effect.ignore)
   const makeDir = (dir: string) => fs.makeDirectory(dir, { recursive: true }).pipe(Effect.catchTag('PlatformError', () => Effect.void))
   const touch = (file: string) => writeText(file, '')
-  const listDir = (dir: string) => fs.readDirectory(dir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
   const nowSeconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
-  const makeLock = (lock: string) =>
-    fs.makeDirectory(lock).pipe(
-      Effect.as(true),
-      Effect.catchTag('PlatformError', () => Effect.succeed(false)),
-    )
 
   const { configWhy, values } = yield* loadLanderVars({ keys: configKeys })
   const hostsFile = values['SHARD_HOSTS_FILE'] || values['LANDER_SHARD_HOSTS'] || ''
@@ -219,10 +229,8 @@ const program = Effect.gen(function* () {
   const coverageFlags = coverage === '1' ? ['--isolate'] : []
   const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
-  const chunkSeconds = Number(yield* envString('SHARD_CHUNK_SECONDS', '20'))
-  const chunkMinSeconds = Number(yield* envString('SHARD_CHUNK_MIN_SECONDS', '10'))
-  const rounds = Number(yield* envString('SHARD_ROUNDS', '3'))
-  const chunkTimeout = Number(yield* envString('SHARD_CHUNK_TIMEOUT', '900'))
+  const rounds = Number(yield* envString('SHARD_ROUNDS', '2'))
+  const batchTimeout = Number(yield* envString('SHARD_BATCH_TIMEOUT', '900'))
   const only = yield* envString('SHARD_ONLY')
   const pnpm = yield* envString('SHARD_PNPM', 'pnpm')
   const excludePattern = compilePattern(yield* envString('SHARD_EXCLUDE'))
@@ -256,7 +264,7 @@ const program = Effect.gen(function* () {
   ]
 
   const localMaxWorkers = yield* envString('SHARD_LOCAL_MAX_WORKERS')
-  // The gate's floor runs on this host beside the shards: the local shard claims its first chunk once this file exists.
+  // The gate's floor runs on this host beside the shards: the local shard claims its first files once this file exists.
   const localAfter = yield* envString('SHARD_LOCAL_AFTER')
 
   const landingHere = Effect.gen(function* () {
@@ -449,11 +457,11 @@ const program = Effect.gen(function* () {
   }
   const start = yield* nowSeconds
 
-  const runChunk = (h: string, listPath: string, w: number, log: string) =>
+  const runBatch = (h: string, listPath: string, w: number, log: string) =>
     Effect.gen(function* () {
       const listContent = yield* readText(listPath)
       if (listContent === '') {
-        yield* writeText(log, 'shard-unit: an empty file list reached run_chunk (a missing list would run the whole project)\n')
+        yield* writeText(log, 'shard-unit: an empty file list reached runBatch (a missing list would run the whole project)\n')
         yield* writeText(`${log}.rc`, '75\n')
         return
       }
@@ -465,7 +473,7 @@ const program = Effect.gen(function* () {
           args: ['exec', 'vitest', 'run', '--project', 'unit', `--maxWorkers=${String(w)}`, ...(record ? ['--experimental.recordDependencies'] : []), ...files],
           cwd: tree,
           env: { NOTRECODE_TRACE_READS: trace },
-          timeout: { seconds: chunkTimeout, available: hasTimeout },
+          timeout: { seconds: batchTimeout, available: hasTimeout },
           file: log,
         })
       } else {
@@ -482,7 +490,7 @@ const program = Effect.gen(function* () {
         } else {
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = Runner.withClient(
-            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(chunkTimeout)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} $(cat ${remoteList})`,
+            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(batchTimeout)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
         }
@@ -550,81 +558,6 @@ const program = Effect.gen(function* () {
       return installCode === 0
     })
 
-  const setRate = (h: string, rate: string) =>
-    Effect.gen(function* () {
-      const lock = path.join(queue, '.lock')
-      let acquired = false
-      for (let waited = 0; waited <= 1200; waited++) {
-        if (yield* makeLock(lock)) {
-          acquired = true
-          break
-        }
-        if (waited === 1200) break
-        yield* Effect.sleep('50 millis')
-      }
-      if (!acquired) return
-      const ratesPath = path.join(queue, 'rates')
-      const current = yield* readText(ratesPath)
-      const kept = current.split('\n').filter(line => line !== '' && !line.startsWith(`${h} `))
-      kept.push(`${h} ${rate}`)
-      yield* writeText(ratesPath, `${kept.join('\n')}\n`)
-      yield* removePath(lock)
-    })
-
-  const claimRound = (h: string) =>
-    Effect.gen(function* () {
-      const lock = path.join(queue, '.lock')
-      let acquired = false
-      for (let waited = 0; waited <= 1200; waited++) {
-        if (yield* makeLock(lock)) {
-          acquired = true
-          break
-        }
-        if (waited === 1200) break
-        yield* Effect.sleep('50 millis')
-      }
-      if (!acquired) return { claimed: false, listFile: '', chunks: new Array<string>(), ms: 0 }
-      const listPath = path.join(out, `${h}.claim.files`)
-      const chunksPath = path.join(out, `${h}.claim.chunks`)
-      const remainingRaw = yield* readText(path.join(queue, 'remaining'))
-      const remaining = Number(remainingRaw.split('.')[0] ?? '0') || 0
-      const ratesText = yield* readText(path.join(queue, 'rates'))
-      let me = 0
-      let others = 0
-      for (const line of ratesText.split('\n')) {
-        if (line === '') continue
-        const parts = line.split(' ')
-        const rate = Number(parts[1] ?? '0') || 0
-        if (parts[0] === h) me = rate
-        else others += rate
-      }
-      const target = me + others <= 0 ? 0 : roundPrintf0((remaining * me) / (me + others) / rounds)
-      yield* writeText(listPath, '')
-      yield* writeText(chunksPath, '')
-      let claimedMs = 0
-      const claimed: Array<string> = []
-      const chunkNames = (yield* listDir(queue)).filter(name => name.startsWith('chunk-') && name.endsWith('.files')).sort()
-      for (const name of chunkNames) {
-        const base = name.slice(0, -'.files'.length)
-        const basePath = path.join(queue, base)
-        if (yield* exists(`${basePath}.done`)) continue
-        if (yield* exists(`${basePath}.claim`)) continue
-        if (!(yield* makeLock(`${basePath}.claim`))) continue
-        yield* writeText(`${basePath}.claim/host`, `${h}\n`)
-        yield* writeText(listPath, yield* readText(path.join(queue, name)), true)
-        yield* writeText(chunksPath, `${base}\n`, true)
-        claimed.push(base)
-        const meta = yield* readText(path.join(queue, `${base}.meta`))
-        claimedMs += Number(meta.split(' ')[1] ?? '0') || 0
-        if (claimedMs >= target) break
-      }
-      const left = Math.max(0, remaining - claimedMs)
-      yield* writeText(path.join(queue, 'remaining'), String(left))
-      yield* removePath(lock)
-
-      return { claimed: claimedMs > 0, listFile: listPath, chunks: claimed, ms: claimedMs }
-    })
-
   const waitForAny = (files: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       while (true) {
@@ -633,55 +566,87 @@ const program = Effect.gen(function* () {
       }
     })
 
-  const runHostQueue = (h: string, w: number, log: string) =>
+  // The queue. One process holds it and a claim never yields between reading and taking, so no lock is needed.
+  const left = new Map<string, QueueFile>()
+  const running = new Set<string>()
+  const queueHosts = new Map<string, QueueHostState>()
+  let red = false
+  const queueHost = (h: string) => {
+    const known = queueHosts.get(h)
+    if (known !== undefined) return known
+    const state: QueueHostState = {
+      name: h,
+      workers: workers[h] ?? 0,
+      roundCost: targets[h] === 'local' ? localRoundMs : remoteRoundMs,
+      freeAt: 0,
+      load: 1,
+      gone: false,
+      files: 0,
+      rounds: 0,
+      times: undefined,
+    }
+    queueHosts.set(h, state)
+
+    return state
+  }
+
+  const runHostQueue = (h: string, log: string) =>
     Effect.gen(function* () {
+      const state = queueHost(h)
       if (targets[h] === 'local' && localAfter !== '') yield* waitForAny([localAfter])
       const started = yield* nowSeconds
       yield* writeText(log, '')
       if (!(yield* shipAndInstall(h, log))) {
         yield* writeText(log, `shard-unit: shipping the tree to ${h} or installing there failed\n`, true)
-        yield* writeText(path.join(out, `${h}.counts`), '0 0 0 0\n')
         yield* writeText(path.join(out, `${h}.failed`), `${h}\n`)
+        state.gone = true
         return
       }
       const installed = yield* nowSeconds
-      yield* setRate(h, awkNumber(w * Number(speeds[h] ?? '1')))
+      let finished = installed
       let batch = 0
-      let filesCount = 0
-      let chunksCount = 0
-      while (true) {
-        const claimed = yield* claimRound(h)
-        if (!claimed.claimed) break
+      while (left.size > 0 || running.size > 0) {
+        const now = yield* Clock.currentTimeMillis
+        const claimed = ShardPlan.claim({
+          files: [...left.values()],
+          hosts: [...queueHosts.values()].filter(host => !host.gone).map(host => ({ ...host, freeIn: Math.max(0, host.freeAt - now) })),
+          host: h,
+          rounds,
+        })
+        if (claimed.files.length === 0) {
+          // The others finish what is left sooner, or run it now: ask again, for one that is late or drops.
+          yield* Effect.sleep('250 millis')
+          continue
+        }
+        const taken = claimed.files.flatMap(file => left.get(file) ?? [])
+        for (const { file } of taken) left.delete(file)
+        running.add(h)
+        state.freeAt = now + state.roundCost + claimed.ms
         batch += 1
-        const batchStart = yield* nowSeconds
+        const listPath = path.join(queue, `${h}-${String(batch)}.files`)
+        yield* writeText(listPath, `${claimed.files.join('\n')}\n`)
         const batchLog = `${log}.batch`
-        yield* runChunk(h, claimed.listFile, w, batchLog)
+        yield* runBatch(h, listPath, workers[h] ?? 0, batchLog)
         const rc = (yield* readText(`${batchLog}.rc`)).trim()
         const batchContent = yield* readText(batchLog)
-        const listContent = yield* readText(claimed.listFile)
-        const fileCount = ShardPlan.countNonEmptyLines(listContent)
-        if (ShardPlan.complete({ log: batchContent, expected: fileCount })) {
-          for (const name of claimed.chunks) {
-            yield* writeText(path.join(queue, `${name}.rc`), `${rc}\n`)
-            if (rc !== '0') yield* writeText(path.join(out, 'reds'), `${name}\n`, true)
-            yield* touch(path.join(queue, `${name}.done`))
-          }
-          yield* writeText(log, `=== batch ${String(batch)} ${h} ${String(fileCount)} files\n${batchContent}`, true)
-          filesCount += fileCount
-          chunksCount += claimed.chunks.length
-          const wall = Math.max(1, (yield* nowSeconds) - batchStart)
-          yield* setRate(h, formatTwo(claimed.ms / 1000 / wall))
-        } else {
-          for (const name of claimed.chunks) yield* removePath(path.join(queue, `${name}.claim`))
-          yield* writeText(log, `=== batch ${String(batch)} ${h} (did not complete)\n${batchContent}`, true)
+        const ended = yield* Clock.currentTimeMillis
+        const completed = ShardPlan.complete({ log: batchContent, expected: taken.length })
+        const header = completed ? `${String(taken.length)} files` : '(did not complete)'
+        yield* writeText(log, `=== batch ${String(batch)} ${h} ${header}\n${batchContent}`, true)
+        finished = Math.floor(ended / 1000)
+        running.delete(h)
+        if (!completed) {
+          for (const entry of taken) left.set(entry.file, entry)
+          state.gone = true
           break
         }
+        if (rc !== '0') red = true
+        state.files += taken.length
+        state.freeAt = ended
+        state.load = ShardPlan.measuredLoad({ load: state.load, expectedMs: claimed.ms, tookMs: ended - now - state.roundCost })
       }
-      const finished = yield* nowSeconds
-      yield* writeText(
-        path.join(out, `${h}.counts`),
-        `${String(chunksCount)} ${String(filesCount)} ${String(installed - started)} ${String(finished - installed)}\n`,
-      )
+      state.rounds = batch
+      state.times = { install: installed - started, run: finished - installed, end: finished - start }
     })
 
   const runStatic = (h: string, listPath: string, log: string, w: number) =>
@@ -934,15 +899,17 @@ const program = Effect.gen(function* () {
     return
   }
 
+  const listed = picked ?? ShardPlan.listedFiles({ listText, tree })
+  const bound = yield* Effect.filter(listed, file => Effect.map(readText(path.join(tree, file)), text => hostBound.test(text)), { concurrency: 32 })
   const plan = ShardPlan.planQueue({
     listText,
     durationsText,
+    hostDurationsText: yield* readText(hostDurations),
     hostsText: hostsActiveText,
     tree,
-    chunkSeconds,
-    chunkMinSeconds,
     only,
     picked,
+    bound: new Set(bound),
   })
   if (Option.isNone(plan)) {
     yield* writeText(path.join(out, 'plan.txt'), '')
@@ -952,27 +919,19 @@ const program = Effect.gen(function* () {
     return yield* new ToolExit({ code: 75 })
   }
   yield* writeText(path.join(out, 'plan.txt'), `${plan.value.planLine}\n`)
-  for (const chunk of plan.value.chunks) {
-    yield* writeText(path.join(queue, `${chunk.name}.files`), `${chunk.files.join('\n')}\n`)
-    yield* writeText(path.join(queue, `${chunk.name}.meta`), `${String(chunk.files.length)} ${String(Math.round(chunk.ms))} ${String(Math.round(chunk.max))}\n`)
-  }
-  yield* writeText(path.join(queue, 'remaining'), String(plan.value.total))
-  yield* writeText(path.join(queue, 'rates'), '')
-
-  const chunkFiles = (yield* listDir(queue)).filter(name => name.startsWith('chunk-') && name.endsWith('.files')).sort()
-  if (chunkFiles.length === 0) {
+  if (plan.value.files.length === 0) {
     yield* writeText(path.join(out, 'tests.log'), '')
     yield* writeText(path.join(out, 'shards.note'), 'sharded 0m00s: nothing to run\n')
     yield* writeText(path.join(out, 'rc'), '0\n')
 
     return
   }
-  let queuePlan = plan.value.planLine
-  yield* writeText(path.join(queue, 'rates'), active.map(h => `${h} ${awkNumber((workers[h] ?? 0) * Number(speeds[h] ?? '1'))}\n`).join(''))
+  for (const entry of plan.value.files) left.set(entry.file, entry)
+  for (const h of active) queueHost(h)
   const fibers: Array<Fiber.Fiber<void, never>> = []
   for (const h of active) {
     if (targets[h] === 'local') continue
-    fibers.push(yield* Effect.forkChild(runHostQueue(h, workers[h] ?? 0, path.join(out, `${h}.log`))))
+    fibers.push(yield* Effect.forkChild(runHostQueue(h, path.join(out, `${h}.log`))))
   }
   for (const h of active) {
     if (targets[h] === 'local') continue
@@ -980,80 +939,54 @@ const program = Effect.gen(function* () {
   }
   for (const h of active) {
     if (targets[h] !== 'local') continue
-    fibers.push(yield* Effect.forkChild(runHostQueue(h, workers[h] ?? 0, path.join(out, `${h}.log`))))
+    fibers.push(yield* Effect.forkChild(runHostQueue(h, path.join(out, `${h}.log`))))
   }
   yield* joinFibers(fibers)
 
+  // Only when every host dropped is something left here: each that could start tries the rest once more.
   let retried = ''
-  for (const name of chunkFiles) {
-    const base = name.slice(0, -'.files'.length)
-    const basePath = path.join(queue, base)
-    if (yield* exists(`${basePath}.done`)) continue
-    const listPath = path.join(queue, name)
-    for (const h of active) {
-      if (yield* exists(path.join(out, `${h}.failed`))) continue
-      if (!(yield* exists(path.join(out, `${h}.counts`)))) continue
-      const retryLog = path.join(out, `${h}-retry.log`)
-      yield* runChunk(h, listPath, workers[h] ?? 0, retryLog)
-      const retryContent = yield* readText(retryLog)
-      const expected = ShardPlan.countNonEmptyLines(yield* readText(listPath))
-      if (ShardPlan.complete({ log: retryContent, expected })) {
-        const rc2 = (yield* readText(`${retryLog}.rc`)).trim()
-        yield* writeText(`${basePath}.rc`, `${rc2}\n`)
-        if (rc2 !== '0') yield* writeText(path.join(out, 'reds'), `${basePath}\n`, true)
-        yield* touch(`${basePath}.done`)
-        yield* removePath(`${basePath}.claim`)
-        const firstTry = (yield* exists(`${basePath}.incomplete`)) ? (yield* readText(`${basePath}.incomplete`)).replace(/\n+$/u, '') : 'unknown'
-        yield* writeText(path.join(out, `${h}.log`), `=== chunk ${base} ${h} (retry, first try ${firstTry})\n${retryContent}`, true)
-        retried += ` ${base}@${h}`
-        break
-      }
-    }
-    if (!(yield* exists(`${basePath}.done`))) {
-      yield* writeText(`${out}/${basePath}.incomplete.final`, `${base} never completed\n`)
-    }
+  for (const h of active) {
+    if (left.size === 0) break
+    if (yield* exists(path.join(out, `${h}.failed`))) continue
+    const rest = [...left.keys()]
+    const listPath = path.join(queue, `${h}-retry.files`)
+    yield* writeText(listPath, `${rest.join('\n')}\n`)
+    const retryLog = path.join(out, `${h}-retry.log`)
+    yield* runBatch(h, listPath, workers[h] ?? 0, retryLog)
+    const retryContent = yield* readText(retryLog)
+    if (!ShardPlan.complete({ log: retryContent, expected: rest.length })) continue
+    if ((yield* readText(`${retryLog}.rc`)).trim() !== '0') red = true
+    left.clear()
+    yield* writeText(path.join(out, `${h}.log`), `=== retry ${h} ${String(rest.length)} files\n${retryContent}`, true)
+    retried = `; retried ${String(rest.length)} files on ${h}`
   }
-  if (retried !== '') queuePlan = `${queuePlan}; retried${retried}`
 
   let note = ''
-  let ends = ''
-  let maxEnd = 0
-  let minEnd = 99999
+  const ends: Array<number> = []
+  let endsNote = ''
+  let roundsNote = ''
   const finals: Array<string> = []
   for (const h of active) {
     const log = path.join(out, `${h}.log`)
     if (!(yield* exists(log))) yield* touch(log)
-    const countsPath = path.join(out, `${h}.counts`)
-    if (yield* exists(countsPath)) {
-      const parts = (yield* readText(countsPath)).trim().split(/\s+/u)
-      const files = Number(parts[1] ?? '0') || 0
-      const inst = Number(parts[2] ?? '0') || 0
-      const run = Number(parts[3] ?? '0') || 0
-      const total = inst + run
-      if (total > maxEnd) maxEnd = total
-      if (total < minEnd) minEnd = total
-      ends += ` ${h} ${secs(total)}`
-      note += ` ${h} ${String(workers[h] ?? 0)}w ${String(files)}f i${String(inst)}s ${secs(run)};`
-    } else {
-      note += ` ${h} ${String(workers[h] ?? 0)}w failed-install;`
+    const { times, files, rounds: ran } = queueHost(h)
+    if (times === undefined) note += ` ${h} ${String(workers[h] ?? 0)}w failed-install;`
+    else {
+      note += ` ${h} ${String(workers[h] ?? 0)}w ${String(files)}f i${String(times.install)}s ${secs(times.run)};`
+      roundsNote += ` ${h} ${String(ran)}`
+      if (files > 0) {
+        ends.push(times.end)
+        endsNote += ` ${h} ${secs(times.end)}`
+      }
     }
     finals.push(log)
   }
   let tests = ''
   for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
   yield* writeText(path.join(out, 'tests.log'), tests)
-  let rc = 0
-  for (const name of chunkFiles) {
-    const base = name.slice(0, -'.files'.length)
-    if (!(yield* exists(path.join(queue, `${base}.done`)))) {
-      rc = 75
-      break
-    }
-  }
-  if (rc === 0 && (yield* readText(path.join(out, 'reds'))) !== '') rc = 1
-  let spread = maxEnd - minEnd
-  if (minEnd === 99999) spread = 0
-  const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${ends} spread ${secs(spread)}; ${queuePlan}`
+  const rc = left.size > 0 ? 75 : red ? 1 : 0
+  const spread = ends.length === 0 ? 0 : Math.max(...ends) - Math.min(...ends)
+  const raw = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${endsNote} spread ${secs(spread)}; ${plan.value.planLine}, rounds${roundsNote}${retried}`
   yield* writeText(path.join(out, 'shards.note'), `${collapseNote(raw)}\n`)
   yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)
   if (rc !== 0) return yield* new ToolExit({ code: rc })
