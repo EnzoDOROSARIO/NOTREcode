@@ -48,6 +48,12 @@ const connection = () => connectionOf(declarations())
 // Pictures and videos a thread shows are fetched over HTTP from the server that stores them, never inlined as data.
 viewer.artifactBase = artifactBaseOf(declarations())
 
+/** Loads the page again on the server's build, the open thread's reading place kept. */
+const reloadPage = Effect.sync(() => {
+  ReloadMoment.saveBeforeReload()
+  globalThis.location.reload()
+})
+
 /** Through the relay with this browser's device credentials; a refused device reads that its access ended (`relay-kernel.ts`). */
 const relayConnection = async () => {
   const { Pairing } = await import('@notrecode/relay/pairing')
@@ -61,7 +67,7 @@ const relayConnection = async () => {
         ),
       // A guest phone opens on one of its threads (`?relay=1&thread=<id>`), which picks the guest's wording.
       refused: reason => Pairing.showRefused({ container, thread: pageThread, reason }),
-      reload: Effect.sync(() => globalThis.location.reload()),
+      reload: reloadPage,
       // M71: a phone still let in may have lost this thread while it reaches others; that thread's page shows instead.
       opened: client => Pairing.openedOn({ container, thread: pageThread, client }),
     }),
@@ -89,10 +95,7 @@ const mountServedShell = (options: ServedShellOptions) =>
         options.renewToken === undefined ? { url: wsOrigin, token: options.token } : { url: wsOrigin, token: options.token, renewToken: options.renewToken },
       ).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor)),
       refused: options.refused,
-      reload: Effect.sync(() => {
-        ReloadMoment.saveBeforeReload()
-        globalThis.location.reload()
-      }),
+      reload: reloadPage,
     }),
     options.connected,
   )

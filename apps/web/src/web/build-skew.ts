@@ -1,3 +1,4 @@
+import { saveBeforeReload } from '@notrecode/web-plugin/reload-save'
 import { Effect, Queue, Stream } from 'effect'
 
 /**
@@ -101,13 +102,16 @@ export const BuildSkew = {
     }),
   /**
    * After the connection came back: the server may have restarted on a new build, so check before anything fails. A
-   * restart this page asked for reloads at once when the page cannot run on the server that took over.
+   * restart this page asked for reloads at once when the page cannot run on the server that took over; the views save their
+   * reading place first.
    */
   afterReconnect: Effect.flatMap(checked, outcome =>
     Effect.sync(() => {
       const reload = restartAsked && outcome === 'update'
       restartAsked = false
-      if (reload) globalThis.location.reload()
+      if (!reload) return
+      saveBeforeReload()
+      globalThis.location.reload()
     }),
   ),
   /**

@@ -54,7 +54,7 @@ const settle = (page: Page) => Effect.promise(() => page.waitForTimeout(1_000))
 
 describe('a restart the page asked for', () => {
   it.live(
-    'reloads onto the newer build the restarted server serves',
+    'saves the reading place and reloads onto the newer build the restarted server serves',
     () =>
       Effect.gen(function* () {
         let served = own
@@ -63,6 +63,9 @@ describe('a restart the page asked for', () => {
         served = newer
         yield* Effect.promise(() => Promise.all([page.waitForEvent('load', { timeout: 5_000 }), page.click('#reconnect')]))
         assert.strictEqual(loads.count, 2)
+        // Planted fault: reload without `saveBeforeReload`, and the thread opens at its newest message, not where it was read.
+        const place = yield* Effect.promise(() => page.evaluate(() => globalThis.sessionStorage.getItem('reading-place')))
+        assert.strictEqual(place, 'kept', 'the open view saved its reading place before the page went')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

@@ -1,11 +1,13 @@
+import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { Effect, Stream } from 'effect'
 import { BuildSkew } from '../../../src/web/build-skew.ts'
 
 /**
  * A served page that asks its server to restart (`build-skew.ts`): `#restart` is the Update panel's Restart server as the
- * kernel client marks it, `#reconnect` the shell's check once the socket is back. The fixture counts the reload offers;
- * the test counts the page loads.
+ * kernel client marks it, `#reconnect` the shell's check once the socket is back. The fixture counts the reload offers and
+ * keeps what a mounted view would save before a reload; the test counts the page loads.
  */
+registerReloadSave(() => globalThis.sessionStorage.setItem('reading-place', 'kept'))
 const counter = document.getElementById('updates')
 let offers = 0
 Effect.runFork(
