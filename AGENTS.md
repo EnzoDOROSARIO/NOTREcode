@@ -166,7 +166,7 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 1. Delegate independent, bounded parts to subagents when that improves coverage or speed. Give each a disjoint directory. Integrate and verify their results yourself.
 2. After an interruption, inspect the workspace and transcript before resuming. Re-dispatch only work that actually stopped, with non-overlapping scope.
 3. Agents often share one working copy. Never kill processes by pattern (`pkill -f`, `killall`): stop only the PIDs you started, and bind dev servers to an ephemeral port (`--port 0`).
-4. Delegate execution work with NOTREcode's `agent_delegate` on the `executor` agent (Flash), not Opus subagents; use a Claude subagent only when the task needs one.
+4. Delegate execution work with NOTREcode's `agent_delegate` on the `executor` agent (Flash), the brief, `model` and `account` in the same call, not Opus subagents; use a Claude subagent only when the task needs one.
 5. A script or tool reads paths (a checkout, the fleet folder, a home directory) from config or a named environment variable, never a hard-coded home path; a missing one fails with an error that names the setup command.
 6. A cleanup deletes only from an explicit allow-list of paths, never "everything except a keep list". Before removing a workspace, check that no process has its working directory there (`lsof`) and no live thread owns it.
 7. Run a test batch with your own workspace's `node_modules` binaries, from that workspace, and check the root the runner prints: another checkout's binaries test another tree.

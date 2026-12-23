@@ -140,6 +140,8 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    the route there: "not allowed for this Session" is that gate, not an outage.
 6. Spread a batch over accounts: never start every helper on one subscription account. A batch on one account ends
    together when its window empties (it happened); give parallel helpers different accounts or providers up front.
+   One `agent.delegate` call starts a helper on its account: `{ tasks: [{ task: <brief>, title, agent, model, account }] }`.
+   Never start it with a dummy turn to set the account and mail the brief afterwards.
 7. **Which route for which helper.** Each subscription is one official CLI login per account profile
    (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `VIBE_HOME`; plugins/ai-accounts/README.md), and each
    machine holds its own login: never copy a rotating login (Codex `auth.json`) between machines, the refresh race logs
