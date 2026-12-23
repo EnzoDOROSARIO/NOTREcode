@@ -1988,7 +1988,7 @@ class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
                 ? ThreadViewMessage.SteerTaken()
                 : answer.reason === 'not-answering'
                   ? ThreadViewMessage.SteerSlow({ messageId })
-                  : ThreadViewMessage.SteerRefused({ messageId, reason: 'Can’t interrupt. Goes after this step.' }),
+                  : ThreadViewMessage.SteerRefused({ messageId, reason: 'Can’t interrupt. It goes next.' }),
             ),
             Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerRefused({ messageId, reason: `Still queued: ${describeError(error)}` }))),
           )

@@ -70,6 +70,7 @@ const readLine = (page: Page) =>
       const box = line?.getBoundingClientRect()
       return {
         words: (line?.textContent ?? '').trim(),
+        width: Math.ceil(box?.width ?? 0),
         cut: Array.from(line?.querySelectorAll('[data-part="steer-detail"]') ?? []).some(node => node.scrollWidth > node.clientWidth),
         place: [box?.top, box?.height, slot?.getBoundingClientRect().right, line?.querySelector('[data-part="steer-detail"]')?.getBoundingClientRect().top].map(
           edge => Math.round(edge ?? Number.NaN),
@@ -242,7 +243,8 @@ describe('web: a queued steer says what it waits for', () => {
             yield* paths.shoot(running, `steer-wait/sending-${viewport.name}.png`)
             yield* seeVisible(running, '[data-part="steer-status"][data-taking="slow"]', 20_000)
             const slowLine = yield* readLine(running)
-            assert.strictEqual(slowLine.words, 'No answer yet. This message goes first.Sending…')
+            yield* Console.log(`steer-wait slow ${viewport.name}: ${String(slowLine.width)} px wide`)
+            assert.strictEqual(slowLine.words, 'No answer yet. It goes first.Sending…')
             assert.isFalse(slowLine.cut, 'the whole reason reads without a hover')
             assert.deepStrictEqual(slowLine.place, waitingLine.place)
             yield* paths.shoot(running, `steer-wait/slow-${viewport.name}.png`)
@@ -250,7 +252,8 @@ describe('web: a queued steer says what it waits for', () => {
             for (const release of late.held) release()
             yield* seeVisible(running, '[data-part="steer-detail"][data-tone="refused"]', 20_000)
             const refusedLine = yield* readLine(running)
-            assert.strictEqual(refusedLine.words, 'Can’t interrupt. Goes after this step.Send now')
+            yield* Console.log(`steer-wait refused ${viewport.name}: ${String(refusedLine.width)} px wide`)
+            assert.strictEqual(refusedLine.words, 'Can’t interrupt. It goes next.Send now')
             assert.isFalse(refusedLine.cut, 'the whole reason reads without a hover')
             assert.deepStrictEqual(refusedLine.place, waitingLine.place)
             yield* paths.shoot(running, `steer-wait/refused-${viewport.name}.png`)

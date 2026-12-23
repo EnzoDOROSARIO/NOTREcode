@@ -95,7 +95,7 @@ describe('NOTREcode web app', () => {
             yield* seeText(page, '#messages', 'One more thing')
             yield* seeAttached(page, '#interrupt')
             // The steered bubble shows its delivery state.
-            yield* seeText(page, '[data-part="steer-status"][data-state="queued"][data-mode="now"]', 'Interrupting')
+            yield* seeText(page, '[data-part="steer-status"][data-state="queued"][data-mode="now"]', 'Waiting for your approval')
             yield* shoot('10-steer-queued')
 
             // Approving resumes the run: the tool result is posted and the model's next answer arrives.

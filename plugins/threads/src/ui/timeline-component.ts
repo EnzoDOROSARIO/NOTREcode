@@ -1606,7 +1606,7 @@ export class SteerLines {
     const { steer, wait } = input
     if (steer.state !== 'queued') return { slot: steer.state === 'applied' ? 'Applied' : 'Delivered', detail: '', tip: '', tone: 'plain', wait: null }
     if (steer.taking === 'slow') {
-      const detail = 'No answer yet. This message goes first.'
+      const detail = 'No answer yet. It goes first.'
       return { slot: 'Sending…', detail, tip: detail, tone: 'plain', wait: null }
     }
     const short = (call: SteerWait) => CommandNames.short(call.input) ?? input.title(call)
