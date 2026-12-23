@@ -65,9 +65,6 @@ const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<st
   return map
 })
 
-/** The file `node apps/web/src/build.ts` writes beside a build: the Git commit it was built from. Never served. */
-const sourceStamp = '.source-commit'
-
 const digestOf = Effect.fn('asset digest')(function* (bytes: Uint8Array) {
   const digest = yield* Digest.Digest
   return yield* digest.digestHex(Digest.sha256, bytes).pipe(Effect.orDie)
@@ -94,6 +91,12 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   const map = new Map<string, WebAsset>()
   const previous = lastReads.get(directory)
   const read = new Map<string, { readonly digest: string; readonly asset: WebAsset }>()
+  /**
+   * A hot build deletes the files its last builds no longer hold (`apps/web/src/old-assets.ts`), also while this read runs:
+   * one listed under `assets/` and gone since is no longer part of the build, and never fails the read of the others.
+   */
+  const goneAsset = (child: string) => (error: PlatformError.PlatformError | WebAssetsFailure) =>
+    child.startsWith('assets/') && error._tag === 'PlatformError' && error.reason._tag === 'NotFound'
   const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const entries = yield* fs.readDirectory(path.join(directory, relative))
@@ -102,8 +105,8 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
         entry =>
           Effect.gen(function* () {
             const child = relative === '' ? entry : `${relative}/${entry}`
-            // The build's stamp says which source it came from (`webBuildCommit`); it is not a page file.
-            if (child === sourceStamp) return
+            // The builder's own notes beside a build (`.source-commit`, `.inputs.json`, `.asset-builds.json`) are not page files.
+            if (child.startsWith('.')) return
             // A name under `assets/` carries its content's hash (the route caches it forever): read once, it is never read again.
             const hashed = child.startsWith('assets/') ? previous?.get(child) : undefined
             if (hashed !== undefined) {
@@ -120,7 +123,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
             const served = kept?.digest === digest ? kept.asset : yield* asset(yield* gzip(`/${child}`, bytes))
             read.set(child, { digest, asset: served })
             map.set(`/${child}`, served)
-          }),
+          }).pipe(Effect.catchIf(goneAsset(relative === '' ? entry : `${relative}/${entry}`), () => Effect.void)),
         { concurrency: 8, discard: true },
       )
     })

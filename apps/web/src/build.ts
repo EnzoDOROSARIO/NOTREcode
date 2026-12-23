@@ -4,6 +4,7 @@ import { Console, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { BuildInputs, inputsFile } from './build-inputs.ts'
+import { OldAssets } from './old-assets.ts'
 import { TransformMemo } from './transform-memo.ts'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -127,9 +128,9 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
 
 /**
  * `--watch` (`notre serve --hot`): the production build unminified (a local page; minifying every chunk cost a few tenths
- * of a second per save), rebuilt on every source save into `outDir`. Old chunks stay
- * (`emptyOutDir: false`), so a page still drawing the previous build loads its lazy chunks until it swaps; the server
- * serves the new build once a line says it is complete. Each build prints `web build started` on stdout, then one line:
+ * of a second per save), rebuilt on every source save into `outDir`. The chunks of the last builds stay
+ * (`emptyOutDir: false`, `old-assets.ts`), so a page still drawing an earlier build loads its lazy chunks until it swaps;
+ * the server serves the new build once a line says it is complete. Each build prints `web build started` on stdout, then one line:
  * `web build ready <ms>`, or `web build failed: <reason>` (the previous build stays served). Runs while its stdin stays open (a terminal, or the
  * pipe `notre serve --hot` holds), so it never outlives the server that started it.
  */
@@ -207,6 +208,8 @@ const watchWeb = (options: { readonly outDir: string }) =>
       plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
     )
     const relative = (file: string) => path.relative(repositoryRoot, file)
+    const prune = yield* OldAssets.track({ outDir: path.resolve(packageDirectory, options.outDir) })
+    const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
     /**
      * One watcher, running until it has to be closed and started afresh; its answer is why. Rolldown watches a file only once
      * its first run is done (breaker F1), so a first run that read a file saved since it started has missed that save. And it
@@ -233,6 +236,11 @@ const watchWeb = (options: { readonly outDir: string }) =>
             {
               name: 'notrecode:watch-inputs',
               moduleParsed: info => void parsed.add(info.id),
+            },
+            {
+              name: 'notrecode:old-assets',
+              // Before the build counts as written, so no prune runs beside the next build's writes.
+              writeBundle: (_output, bundle) => Effect.runPromiseWith(services)(prune(Object.keys(bundle))),
             },
           ],
           // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.

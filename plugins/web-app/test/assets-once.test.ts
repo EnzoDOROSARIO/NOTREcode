@@ -94,6 +94,33 @@ describe('web app assets', () => {
   )
 
   /**
+   * A hot build deletes the chunks its last builds no longer hold, also while a new server reads the directory for the
+   * first time. Planted fault: without the `NotFound` case the whole read fails, and the loader keeps that failure.
+   */
+  it.effect('a hashed asset deleted while the build is read is left out, and a page file that is gone still fails the read', () =>
+    Effect.gen(function* () {
+      const real = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const outDir = yield* real.makeTempDirectoryScoped({ prefix: 'notrecode-web-dist-' })
+      yield* real.makeDirectory(path.join(outDir, 'assets'))
+      yield* real.writeFileString(path.join(outDir, 'index.html'), '<!doctype html>')
+      yield* real.writeFileString(path.join(outDir, 'assets', 'kept-Ab12.js'), 'export {}')
+      yield* real.writeFileString(path.join(outDir, 'assets', 'old-Cd34.js'), 'export {}')
+      yield* real.writeFileString(path.join(outDir, '.asset-builds.json'), '{}')
+      /** The real file system, on which `gone` is deleted just after its directory was listed. */
+      const deleting = (gone: string): FileSystem.FileSystem => ({
+        ...real,
+        stat: file => (file === gone ? Effect.andThen(real.remove(file, { force: true }), real.stat(file)) : real.stat(file)),
+      })
+      const readWhile = (gone: string) => loadAssetsFrom(outDir).pipe(Effect.provideService(FileSystem.FileSystem, deleting(gone)))
+      const assets = yield* readWhile(path.join(outDir, 'assets', 'old-Cd34.js'))
+      assert.deepStrictEqual([...Option.getOrThrow(assets).keys()].toSorted(), ['/assets/kept-Ab12.js', '/index.html'])
+      const failure = yield* Effect.flip(readWhile(path.join(outDir, 'index.html')))
+      assert.strictEqual(failure._tag, 'PlatformError')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
    * An asset that is not gzip means the build produced it wrong, which the person fixes by rebuilding. That is the answer
    * — a 500 naming the rebuild — and never a crash of the request.
    */
