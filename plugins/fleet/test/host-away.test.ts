@@ -143,6 +143,7 @@ const host = (change: Partial<FleetHost>): FleetHost => ({
   note: '',
   absence: null,
   landing: [],
+  usedOverSsh: null,
   ...change,
 })
 

@@ -12,6 +12,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Duration, Effect, Option, Record, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
 import type { HostAbsence } from '../host-absence.ts'
+import { SshUses } from '../ssh-use.ts'
 
 /**
  * The Fleet panel (`fleet.hosts`): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
@@ -1088,6 +1089,14 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                           .children(`seen ${ago(host.lastSeenAt, model.now)}`),
                       ]),
                 ),
+                ...(host.usedOverSsh === null
+                  ? []
+                  : [
+                      h.span
+                        .attr('data-fleet-ssh-use', host.usedOverSsh.what)
+                        .class(styles.meta)
+                        .children(`${SshUses.words(host.usedOverSsh)} · ${ago(host.usedOverSsh.at, model.now)}`),
+                    ]),
                 ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.meta).children(`Weight ×${host.weight}`)]),
                 ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
                 ...(working.length === 0

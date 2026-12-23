@@ -33,6 +33,7 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   note: '',
   absence: null,
   landing: [],
+  usedOverSsh: null,
   ...over,
 })
 

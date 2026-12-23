@@ -47,10 +47,16 @@ const landingQueue = defineOperation({
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ bookmark: Schema.String, state: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
 })
+const landingHistory = defineOperation({
+  id: 'landing.history',
+  kind: 'query',
+  input: Schema.Struct({ limit: Schema.optionalKey(Schema.Int) }),
+  output: Schema.Struct({ rows: Schema.Array(Schema.Struct({ at: Schema.String, lander: Schema.NullOr(Schema.String) })) }),
+})
 const landingFixture = definePlugin({
   id: 'landing-queue-fixture',
   version: '1.0.0',
-  operations: [landingQueue],
+  operations: [landingQueue, landingHistory],
   setup: Effect.succeed([
     contribute(landingQueue).impl({
       name: 'ledger',
@@ -61,6 +67,18 @@ const landingFixture = definePlugin({
           { bookmark: 'l-queued', state: 'queued', lane: null, lander: null },
           { bookmark: 'l-elsewhere', state: 'running', lane: 1, lander: 'not-in-the-fleet' },
         ]),
+    }),
+    contribute(landingHistory).impl({
+      name: 'ledger',
+      strength: 'default',
+      run: () =>
+        Effect.succeed({
+          rows: [
+            { at: '2026-12-23 21:51:45', lander: 'old-mac' },
+            { at: '2026-12-23 20:00:00', lander: 'old-mac' },
+            { at: '2026-12-23 22:00:00', lander: null },
+          ],
+        }),
     }),
   ]),
 })
@@ -197,6 +215,8 @@ describe('fleet host roster', () => {
           yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'lands over ssh' })
           const hosts = yield* cluster.kernel.invoke(fleetHosts, {})
           assert.deepInclude(hostOf(hosts, 'old-mac'), { connected: false, status: 'offline', landing: [{ lane: 2, bookmark: 'l-port-claim' }] })
+          assert.deepStrictEqual(hostOf(hosts, 'old-mac').usedOverSsh, { at: Date.parse('2026-12-23T21:51:45'), what: 'landing' })
+          assert.strictEqual(hostOf(hosts, 'worker-1').usedOverSsh, null, 'a host nothing names was not used over ssh')
           assert.deepStrictEqual(hostOf(hosts, 'worker-1').landing, [])
         }),
       ),

@@ -5,6 +5,7 @@ import { type SharingFailure, secretsShareLease, secretsShareResolve } from '@no
 import { principalOf } from '@notrecode/kernel/delegation'
 import { invoke, Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { Host } from '@notrecode/host'
+import { SshUseNotes } from '@notrecode/host/ssh-use-notes'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -77,6 +78,7 @@ import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { PlacementPlanner } from './planner.ts'
 import { reachableUrl } from './reachable-url.ts'
+import { SshUses } from './ssh-use.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
 import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
@@ -115,6 +117,13 @@ export interface FleetOptions {
   readonly secretLeaseCheckMs?: number | undefined
   /** How long a host may be away before the owner gets a notice (`fleet.awayNoticeMs`). Default five minutes; 0 sends none. */
   readonly awayNoticeMs?: number | undefined
+  /**
+   * Where the fleet keeps what it has to remember across a restart, under `<stateDirectory>/fleet/`: the rejoin tokens
+   * it handed out, as SHA-256 hashes (`rejoin-tokens.json`), the host list and the notes of test runs over ssh. Unset
+   * keeps them in memory, so every worker needs a fresh enrollment token after a restart. The runtime passes the
+   * installation's `dataDir`.
+   */
+  readonly stateDirectory?: string | undefined
 }
 
 export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
@@ -136,12 +145,6 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
    * bytes for the coordinator, so one number describes the floor on every channel.
    */
   readonly minFreeDiskMb?: number | undefined
-  /**
-   * Where the coordinator keeps what it has to remember across a restart: the rejoin tokens it handed out, as SHA-256
-   * hashes, under `<stateDirectory>/fleet/rejoin-tokens.json`. Unset keeps them in memory, so every worker needs a fresh
-   * enrollment token after a restart. The runtime passes the installation's `dataDir`.
-   */
-  readonly stateDirectory?: string | undefined
   /**
    * Where installations of this user record which one owns a pinned fleet port (`port-claim.ts`). The installation that
    * claims a port first keeps it: a coordinator with another `stateDirectory` does not listen there. Unset skips the claim.
@@ -238,6 +241,7 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, join: { read
     note: record.note,
     absence: worker === undefined ? hostAbsence({ id: record.id, lastSeenAt: record.lastSeenAt, refused: record.refused, ...join }) : null,
     landing: [],
+    usedOverSsh: null,
   }
 }
 
@@ -256,6 +260,19 @@ const landingLanes = Effect.gen(function* () {
     onNone: () => [],
     onSome: each => each.flatMap(row => (row.lane === null || row.lander === null ? [] : [{ lander: row.lander, lane: row.lane, bookmark: row.bookmark }])),
   })
+})
+
+const decodeLandingGates = Schema.decodeUnknownOption(
+  Schema.Struct({ rows: Schema.Array(Schema.Struct({ at: Schema.String, lander: Schema.NullOr(Schema.String) })) }),
+)
+
+/** The landing queue's latest verdicts with the lander each ran on; none when no landing queue is installed or it fails. */
+const landingGates = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('landing.history')))) return []
+  const history = Option.flatMap(yield* Effect.option(kernel.invokeEncoded('landing.history', { limit: 50 })), decodeLandingGates)
+
+  return Option.match(history, { onNone: () => [], onSome: each => each.rows })
 })
 
 /** A byte count as a placement refusal reads it: whole GB with one decimal, which is what a person compares to a floor. */
@@ -1155,6 +1172,8 @@ export const fleetPlugin = (options: FleetOptions) =>
             Effect.gen(function* () {
               const hosts = yield* hostList
               const lanes = yield* landingLanes
+              const gates = yield* landingGates
+              const tests = options.stateDirectory === undefined ? [] : yield* SshUseNotes.notes(options.stateDirectory).pipe(Effect.provide(services))
 
               return {
                 hosts: hosts.map(host => ({
@@ -1162,6 +1181,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                   landing: lanes
                     .filter(lane => lane.lander === host.id || lane.lander === host.name)
                     .map(lane => ({ lane: lane.lane, bookmark: lane.bookmark })),
+                  usedOverSsh: SshUses.latest({ host, tests, gates }),
                 })),
               }
             }),

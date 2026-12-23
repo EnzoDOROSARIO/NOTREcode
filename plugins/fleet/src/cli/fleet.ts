@@ -4,6 +4,7 @@ import { TableLayout } from '@notrecode/runtime-contracts/render'
 import { Clock, Effect, Schema, Terminal } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHosts, fleetHostSet, fleetWorkers, type WorkerSummary } from '../contracts.ts'
 import type { HostAbsence } from '../host-absence.ts'
+import { SshUses } from '../ssh-use.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -163,6 +164,14 @@ const absenceLines = (hosts: ReadonlyArray<FleetHost>) =>
     host.paused || host.absence === null ? [] : ['', `${host.id}: ${host.absence.sentence}`, `  ${host.absence.next} ${host.absence.command}`],
   )
 
+/** Each host that got work over ssh, which its state and its busy count do not show. */
+const sshUseLines = (hosts: ReadonlyArray<FleetHost>, now: number) => {
+  const lines = hosts.flatMap(host =>
+    host.usedOverSsh === null ? [] : [`${host.id}: ${SshUses.words(host.usedOverSsh)} · ${TextKit.age({ now, at: host.usedOverSsh.at, style: 'detail' })}`],
+  )
+  return lines.length === 0 ? [] : ['', ...lines]
+}
+
 /** A host's state as one cell: `paused · 59 min left`, `paused until resumed`, or its status, as the panel words it. */
 const hostState = (host: FleetHost, now: number) => {
   const absent = absentState(host)
@@ -205,7 +214,9 @@ const hosts = Effect.fn('fleet hosts')(function* () {
           const width = yield* terminalWidth
           const now = yield* Clock.currentTimeMillis
           const table = TableLayout.lines({ table: hostTable(known.hosts, now), after: [], width })
-          yield* Effect.forEach([...table.map(row => row.text), ...absenceLines(known.hosts)], line => out.line(line), { discard: true })
+          yield* Effect.forEach([...table.map(row => row.text), ...sshUseLines(known.hosts, now), ...absenceLines(known.hosts)], line => out.line(line), {
+            discard: true,
+          })
           const paused = known.hosts.filter(host => host.paused).length
           yield* out.status(
             `${TextKit.plural({ count: known.hosts.length, one: 'host' })} · ${known.hosts.filter(host => host.connected).length} connected · ${paused} paused`,

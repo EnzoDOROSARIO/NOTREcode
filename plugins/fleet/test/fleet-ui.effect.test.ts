@@ -148,6 +148,27 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('says when an offline host was last used over ssh, so offline does not read as unused', () =>
+    Effect.gen(function* () {
+      const used = roster.map(entry =>
+        entry.id === 'wsl-box'
+          ? { ...entry, lastSeenAt: at - 86_400_000, absence: away('wsl-box', { mayRejoin: true }), usedOverSsh: { at: at - 300_000, what: 'tests' as const } }
+          : entry,
+      )
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: used, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('wsl-box', Locator.attr('data-fleet-status')))
+        .toHaveText('Offline')
+        .expect(inHost('wsl-box', Locator.attr('data-fleet-ssh-use', 'tests')))
+        .toHaveText(/^Used over ssh for tests · 5 ?m/)
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-ssh-use')))
+        .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
   it.effect('says why each absent host is offline, with its age once and a command to copy', () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<{ readonly absence: HostAbsence; readonly badge: string; readonly command: string }> = [

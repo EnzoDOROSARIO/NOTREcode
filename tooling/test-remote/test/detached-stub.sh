@@ -313,6 +313,7 @@ hosts a=a,b=b; mkdir -p "$T/none/data/fleet"
 printf '{"version":1,"hosts":[{"id":"a","name":"","firstSeenAt":1,"lastSeenAt":1,"platform":"linux","arch":"x64","cpus":1,"slots":1,"weight":1,"pause":{"at":1,"until":null},"note":""}]}' >"$T/none/data/fleet/hosts.json"
 out=$(remote run unit t/one.test.ts); rc=$?; rm "$T/none/data/fleet/hosts.json"
 check "a paused host takes no run, and the stopped one it still holds does not speak for the new" '[ $rc = 0 ] && grep -q "a skipped: .*paused" "$T/err" && [ ! -e "$T/cache/notrecode/test-remote/off/b" ] && [ "$(cat "$T/a/d/runs/$id/rc")" = 143 ] && echo "$out" | grep -q "^Green: 1 files"'
+check "the host that took the run is noted beside the roster, and the paused one is not" 'grep -q "\"host\":\"b\"" "$T/none/data/fleet/ssh-use/b.json" && [ ! -e "$T/none/data/fleet/ssh-use/a.json" ]'
 fi
 
 if want moves; then

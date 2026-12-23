@@ -257,7 +257,7 @@ const parts = {
   newer: 7,
   landing: 3,
   urgent: 3,
-  hosts: 8,
+  hosts: 9,
   moves: 5,
   silent: 4,
   memory: 4,

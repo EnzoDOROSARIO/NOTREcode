@@ -1,3 +1,4 @@
+import { SshUseNotes } from '@notrecode/host/ssh-use-notes'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema, Semaphore, Stream, Terminal } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -218,7 +219,7 @@ interface Moves {
     host: HostStatus,
     part: Part,
     moved?: boolean,
-  ) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner>
+  ) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 }
 
 /** Every system file of the commit checked out here, in short runs that fill in the report (`nightly.ts`). */
@@ -683,6 +684,13 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           ],
           concat(mine, pack),
         )
+        // The Fleet page reads this: a host reached over ssh has no worker connection to show that it was used.
+        if (home !== undefined)
+          yield* SshUseNotes.note({
+            stateDirectory: path.join(home, 'data'),
+            host: worker.fleetHost ?? worker.workerId,
+            at: yield* Clock.currentTimeMillis,
+          })
         yield* Console.error(
           `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
         )
