@@ -43,7 +43,7 @@ import type { ArrowFunctionExpression, Directive, Expression, Function as Functi
  * The parser, reached through a load of this module rather than imported by it: `oxc-parser` is a native addon kept out of
  * every bundle (`tooling/build-externals.ts`), and a Bun-compiled binary resolves each *static* import of its bundle at
  * startup, where no `node_modules` sits — every `notre` command stopped there with "Cannot find package 'oxc-parser'"
- * (2026-12-22, the release binary `apps/cli/test/serve-install.test.ts` builds). Only the selector and the recorder load
+ * (2026-12-22, the release binary `apps/cli/test/build-targets.system.test.ts` builds). Only the selector and the recorder load
  * this module, and each loads the parser once and hands it to `entityTable`; a host without it gets none: `entityTable`
  * then cuts nothing and answers `undefined`, which every caller already reads as "compare the module whole".
  *

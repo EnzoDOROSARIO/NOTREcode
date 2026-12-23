@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
 import { runCliIn } from '@notrecode/cli-testing'
@@ -15,7 +15,8 @@ import { heapFlags } from '../src/node-flags.ts'
  * and must not come back: `notre serve` now exits 0 on a signal.
  *
  * The unit text is asserted from a temp directory, so this runs on any machine. The real `systemctl --user` steps only
- * run with `NOTRECODE_SERVE_INSTALL_LIVE=1`, on Linux, and clean up after themselves.
+ * run with `NOTRECODE_SERVE_INSTALL_LIVE=1`, on Linux, and clean up after themselves. The built release binary installs
+ * itself in `build-targets.system.test.ts`, which compiles one anyway.
  */
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -381,120 +382,5 @@ describe('linger', () => {
   })
 })
 
-/** `darwin-arm64`, `linux-x64`: the asset naming of `build.ts --targets`, from this machine's own answers. */
-const hostTarget = `${globalThis.process.platform}-${globalThis.process.arch === 'x64' ? 'x64' : globalThis.process.arch}`
-const projectRoot = new URL('../../../', import.meta.url)
-
-/** The first directory on this process's own `PATH` that holds `binary`, never the `ConfigProvider`'s. */
-const onPath = (binary: string): Effect.Effect<string | undefined> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const directories = (globalThis.process.env.PATH ?? '').split(':').filter(directory => directory.length > 0)
-    const found = yield* Effect.forEach(directories, directory =>
-      fs.exists(`${directory}/${binary}`).pipe(
-        Effect.orElseSucceed(() => false),
-        Effect.map(exists => (exists ? `${directory}/${binary}` : undefined)),
-      ),
-    )
-
-    return found.find(candidate => candidate !== undefined)
-  }).pipe(Effect.provide(NodeServices.layer))
-
-/** Runs one command from this repository and collects its exit code and both streams. */
-const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const child = yield* spawner.spawn(ChildProcess.make(command, [...args], { ...options, extendEnv: true, stdin: 'ignore' }))
-      const [stdout, stderr, exitCode] = yield* Effect.all(
-        [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-        { concurrency: 'unbounded' },
-      )
-
-      return { stdout, stderr, exitCode: Number(exitCode) }
-    }),
-  )
-
-const unescapeArgument = (value: string): string => value.replace(/\\(["\\])/gu, '$1')
-
-/** systemd's ExecStart, split the way the unit wrote it: double-quoted arguments first, then plain words. */
-const systemdArguments = (text: string): ReadonlyArray<string> => {
-  const line = text.split('\n').find(candidate => candidate.startsWith('ExecStart='))
-  assert.isDefined(line, 'the unit has an ExecStart line')
-  return [...(line ?? '').slice('ExecStart='.length).matchAll(/"(?:\\.|[^"])*"|\S+/gu)].map(match =>
-    match[0].startsWith('"') ? unescapeArgument(match[0].slice(1, -1)) : match[0],
-  )
-}
-
-const unescapeXml = (value: string): string =>
-  value.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
-
-/** launchd's ProgramArguments, which is the same command in plist form. */
-const launchdArguments = (text: string): ReadonlyArray<string> => {
-  const array = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/u.exec(text)?.[1] ?? ''
-  return [...array.matchAll(/<string>([^<]*)<\/string>/gu)].map(match => unescapeXml(match[1] ?? ''))
-}
-
-/** The exact argv the generated unit, or agent, runs. */
 /** The `WorkingDirectory` a launchd agent names, which is the project the server acts on. */
 const workingDirectoryOf = (text: string): string | undefined => /<key>WorkingDirectory<\/key>\s*<string>([^<]*)<\/string>/u.exec(text)?.[1]
-
-const unitArguments = (text: string, flavor: 'systemd' | 'launchd'): ReadonlyArray<string> =>
-  flavor === 'systemd' ? systemdArguments(text) : launchdArguments(text)
-
-// `apps/cli/build.ts` compiles with Bun (`bun build --compile`), so the real binary this test installs and boots needs the
-// Bun toolchain: the unit job on a bare runner has none, and the skip says so instead of timing out in a compile.
-const bun = await Effect.runPromise(onPath('bun'))
-const withoutBun = bun === undefined ? 'the real release binary needs Bun (apps/cli/build.ts compiles with it) and no `bun` is on PATH' : false
-
-describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bun ?? 'none on PATH'})`, () => {
-  it.live(
-    'writes a unit whose command is the named binary, and that binary answers --version',
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(projectRoot)
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-install-' })
-          const dist = path.join(root, 'dist')
-          const home = path.join(root, 'home')
-          const units = path.join(root, 'units')
-          yield* fs.makeDirectory(home, { recursive: true })
-
-          // `--no-web`: the claim is about the unit and the binary's boot, and the embedded UI has its own proof
-          // (`build-web-assets.system.test.ts`), so this build skips the web build it would never serve.
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget, '--no-web'], {
-            cwd: project,
-          })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
-          const binary = path.join(dist, `notre-${hostTarget}`)
-          const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, HOME: home, NO_COLOR: '1' }
-          const installed = yield* run(binary, ['serve', 'install', '--dir', units, '--host', '127.0.0.1', '--port', '7340'], {
-            cwd: root,
-            env,
-          })
-          assert.strictEqual(installed.exitCode, 0, installed.stderr)
-
-          const flavor = serveUnit.flavorOf(globalThis.process.platform ?? 'unknown')
-          assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
-          if (flavor === undefined) return
-          const text = yield* fs.readFileString(path.join(units, serveUnit.fileNameOf(flavor)))
-          const argv = unitArguments(text, flavor)
-          // The compiled binary's argv[1] is its `$bunfs` entry; the unit must run the binary alone. `realPath` absorbs
-          // macOS's `/var` → `/private/var` alias, which `process.execPath` already resolved.
-          assert.strictEqual(yield* fs.realPath(argv[0] ?? ''), yield* fs.realPath(binary))
-          assert.deepStrictEqual(argv.slice(1), ['serve', '--host', '127.0.0.1', '--port', '7340'])
-          for (const argument of argv) assert.notInclude(argument, '/$bunfs/', 'the unit must not pass the compiled binary a script')
-
-          // The binary the unit names is the one that runs: `--version` boots it and names the CLI version, its build
-          // stamp included when the checkout had Git metadata to read.
-          const version = yield* run(argv[0] ?? binary, ['--version'], { cwd: root, env })
-          assert.strictEqual(version.exitCode, 0, version.stderr)
-          assert.match(version.stdout, /^notre \d+\.\d+\.\d+( \(source [0-9a-f]{12}\))?\s*$/mu)
-        }),
-      ).pipe(Effect.provide(NodeServices.layer)),
-    // One Bun cross-compile of the host target (~130 MiB, plus the runtime download on a cold cache) and two binary boots.
-    240_000,
-  )
-})
