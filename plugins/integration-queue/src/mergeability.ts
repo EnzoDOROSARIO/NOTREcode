@@ -62,7 +62,8 @@ export const requireMergeable = Effect.fn('mergeability check')(function* (input
     ),
   )
   if (ran.exitCode === 0) return
-  if (ran.exitCode !== 1)
+  // git exits 1 for a conflict, and also for a commit it does not have: then it prints no tree and no files.
+  if (ran.exitCode !== 1 || ran.stdout.trim() === '')
     return yield* Effect.fail(
       new LandingWriteFailed({
         message: `the mergeability check of ${input.id} against main@origin failed: ${ran.stderr.trim()}`,
