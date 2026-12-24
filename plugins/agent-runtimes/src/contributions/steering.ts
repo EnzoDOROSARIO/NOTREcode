@@ -169,7 +169,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
               error =>
                 new AgentLoopFailure({
                   message: `the message could not be read from its thread: ${error._tag}`,
-                  hint: 'It stays queued for the next step. Press Send now again, or Stop the turn to send it as the next one.',
+                  hint: 'The agent still reads it at its next step. Press Send now again, or Stop the turn to send it as the next one.',
                 }),
             ),
           ))

@@ -10,7 +10,7 @@ import { Predicate, Schema } from 'effect'
  * message's row above the composer, which share these words because a person does not tell the two Send now apart.
  */
 
-const steerWords = { 'next-step': 'Queued for the next step', now: 'Interrupting' } as const
+const steerWords = { 'next-step': 'Sent, read at the next step', now: 'Interrupting' } as const
 
 /**
  * What a queued steering message waits for, once that is worth saying (owner 2026-12-22: a steer sat "queued for the next

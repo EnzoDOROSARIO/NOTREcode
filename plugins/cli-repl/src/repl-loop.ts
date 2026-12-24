@@ -1043,7 +1043,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                   ? `[the turn had ended; run ${steered.runId} answers it: \`notre runs watch ${steered.runId}\`]`
                   : steered.delivered === 'queued'
                     ? `[queued: it is sent as the next turn once this one ends${mode === 'now' && steered.mode === 'next-step' ? '; this turn cannot take a new prompt mid-run' : ''}]`
-                    : `[steer ${steered.mode === 'now' ? 'sent now' : 'queued for the next step'}]`,
+                    : `[steer ${steered.mode === 'now' ? 'sent now' : 'sent, read at the next step'}]`,
               )
               return false
             }

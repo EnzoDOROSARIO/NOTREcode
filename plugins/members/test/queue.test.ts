@@ -48,10 +48,11 @@ describe('the thread message queue under members (multiplayer M9)', () => {
         'agent.queue.move',
         'agent.queue.transfer',
         'agent.queue.send',
+        'agent.queue.sendAll',
         'agent.queue.pause',
         'agent.queue.resume',
       ].map(operation => rightOf.get(operation)),
-      ['read', 'queue', 'queue', 'queue', 'queue', 'steer', 'steer', 'steer'],
+      ['read', 'queue', 'queue', 'queue', 'queue', 'steer', 'steer', 'steer', 'steer'],
     )
   })
 
@@ -63,6 +64,7 @@ describe('the thread message queue under members (multiplayer M9)', () => {
       'agent.queue.remove',
       'agent.queue.transfer',
       'agent.queue.send',
+      'agent.queue.sendAll',
       'agent.queue.pause',
       'agent.queue.resume',
     ]) {

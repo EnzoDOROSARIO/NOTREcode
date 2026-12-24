@@ -209,7 +209,7 @@ describe('two thread panels', () => {
     const typed = ThreadPanelPart.update(busy, toView(ThreadViewMessage.UpdatedDraft({ value: 'draft first' }))).model
     const edited = ThreadPanelPart.update(
       typed,
-      ThreadPanelMessage.QueueChanged({ error: '', edited: { text: 'then the tests', files: [] }, sent: null, sending: null }),
+      ThreadPanelMessage.QueueChanged({ error: '', edited: { text: 'then the tests', files: [], place: 4 }, sent: null, sending: null }),
     ).model
     assert.strictEqual(edited.threadView.draft, 'draft first\n\nthen the tests', 'an edit joins the draft, never replaces it')
     const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null, sent: null, sending: null })).model

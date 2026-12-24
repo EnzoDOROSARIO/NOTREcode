@@ -61,6 +61,7 @@ const guest = [
   'agent.queue.remove',
   'agent.queue.move',
   'agent.queue.send',
+  'agent.queue.sendAll',
   'portals.list',
   'portals.ticket',
   'drafts.open',

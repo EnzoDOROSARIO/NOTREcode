@@ -161,6 +161,7 @@ export const builtinContributors: Contributors = {
   "agent.queue.remove": ["annotations","mcp","members","self-improve"],
   "agent.queue.resume": ["mcp","members","self-improve"],
   "agent.queue.send": ["mcp","members","self-improve"],
+  "agent.queue.sendAll": ["mcp","members","self-improve"],
   "agent.queue.transfer": ["mcp","members","self-improve"],
   "agent.run": ["agents","handoff","mcp","members","self-improve","workspace"],
   "agent.steer": ["annotations","mcp","members","self-improve"],

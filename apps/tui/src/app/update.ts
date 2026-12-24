@@ -239,7 +239,7 @@ const submit = (model: Model, mode: SteerMode): Next => {
     })
   if (model.run !== null && model.run.state !== 'waitingApproval')
     return run(
-      { ...cleared, notice: mode === 'now' ? 'steering now' : 'steer queued for the next step' },
+      { ...cleared, notice: mode === 'now' ? 'steering now' : 'steer sent, read at the next step' },
       { _tag: 'Steer', runId: model.run.runId, text, mode },
     )
   return run(sending(model, { ...cleared, lastRun: null, notice: '' }), {
@@ -1890,7 +1890,7 @@ const update = (model: Model, msg: Msg): Next => {
                   : 'queued: sent as the next turn'
                 : msg.mode === 'now'
                   ? 'steered now'
-                  : 'steer queued for the next step',
+                  : 'steer sent, read at the next step',
           }),
     // A command that has nothing to do with a send failed: the banner says so, and the draft the composer cleared while a
     // send is out stays out, because that send is still the one the person is waiting on.

@@ -10,7 +10,7 @@ import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { cutOffPartKind, type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
-import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schema, Scope, Stream } from 'effect'
+import { Array, Cause, Clock, Duration, Effect, Exit, Option, Result, Schedule, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain, turnRunKind } from './contracts.ts'
 import { postOnce } from './engine.ts'
@@ -23,6 +23,7 @@ import {
   agentQueueRemove,
   agentQueueResume,
   agentQueueSend,
+  agentQueueSendAll,
   agentQueueTransfer,
   agentTurnEnding,
   agentTurnRoom,
@@ -408,9 +409,27 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
 
   /** Removes a row a person took out; one being sent stays, so a send in flight is never cut in half. */
   const remove = (threadId: string, id: string) =>
-    sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING ${columns}`.pipe(
+    sql<
+      Row & { readonly seq: number }
+    >`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING ${columns}, seq`.pipe(
       Effect.map(rows => Option.fromUndefinedOr(rows[0])),
     )
+
+  /**
+   * The seq a new row takes: the last one, or the `asked` place an edited message had, which still stands between its old
+   * neighbours. A message queued since may have been given that number (it was the last one): it and those behind move on.
+   */
+  const seqFor = (threadId: string, asked: number | undefined) =>
+    Effect.gen(function* () {
+      if (asked === undefined) {
+        const [last] = yield* sql<{ readonly seq: number }>`SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM message_queue`
+        return last?.seq ?? 1
+      }
+      const [taken] = yield* sql`SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND seq = ${asked}`
+      if (taken !== undefined) yield* sql`UPDATE message_queue SET seq = seq + 1 WHERE thread_id = ${threadId} AND seq >= ${asked}`
+
+      return asked
+    })
 
   /**
    * Moves one row to a place among its thread's other rows by handing the thread's own seqs out again in the new order:
@@ -712,6 +731,53 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         hint: 'It is sent as the next turn when this one completes, and Stop and send sends it now. If the turn is stopped or fails, it stays queued: press Send now then.',
       })
     })
+
+  /** The threads whose whole queue this server sends now: a second press meanwhile has nothing of its own to send. */
+  const sendingAll = new Set<string>()
+
+  /**
+   * Claims one row for "send all" once nothing else of the thread is being sent: the turn's end, or another server, may
+   * send a row of it meanwhile, and the walk goes on after that one. None when the row already went or is being sent.
+   */
+  const claimInTurn = (threadId: string, id: string) =>
+    Effect.gen(function* () {
+      const claimed = yield* claim(threadId, id)
+      if (Option.isSome(claimed)) return { claimed, waits: false }
+      const [row] = yield* sql<{ readonly state: string }>`SELECT state FROM message_queue WHERE thread_id = ${threadId} AND id = ${id}`
+
+      return { claimed, waits: row?.state === 'queued' }
+    }).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => !found.waits }),
+      Effect.map(found => found.claimed),
+      Effect.timeoutOrElse({
+        duration: Duration.millis(claimMillis),
+        orElse: () =>
+          Effect.fail(
+            new QueueFailure({
+              message: 'another queued message of this thread is still being sent; this one stays in its place',
+              hint: 'Wait for it to post, then send the queue again.',
+            }),
+          ),
+      }),
+    )
+
+  /** Sends the thread's `queued` rows one after the other, each once by its claim, up to the first that does not go. */
+  const sendAll = Effect.fnUntraced(function* (threadId: string) {
+    const rows = yield* sql<{ readonly id: string }>`SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq`
+    let sent: ReadonlyArray<{ readonly id: string } & Started> = []
+    // One after the other: the order is the queue's, and a thread sends one row at a time.
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+    for (const { id } of rows) {
+      const went = yield* claimInTurn(threadId, id).pipe(
+        Effect.flatMap(claimed => (Option.isNone(claimed) ? Effect.succeedNone : Effect.asSome(send(claimed.value)))),
+        Effect.result,
+      )
+      if (Result.isFailure(went)) return { sent, stopped: { id, reason: reasonOf(went.failure), hint: hintOf(went.failure) } }
+      if (Option.isSome(went.success)) sent = [...sent, { id, ...went.success.value }]
+    }
+
+    return { sent, stopped: null }
+  })
 
   /** How a failed turn ended, as its runtime knows it; a runtime that cannot say proves nothing. */
   const endingOf = (failed: { readonly runId: string; readonly reason: string | null }) =>
@@ -1294,7 +1360,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   clientId === null ? [] : yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
                 const id = WallClock.randomId()
-                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode, posted_seq, posted_for) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${input.steers?.runId ?? null}, ${input.steers?.mode ?? null}, ${input.posted?.seq ?? null}, ${input.posted?.agent ?? null})`
+                const seq = yield* seqFor(input.threadId, input.place)
+                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode, posted_seq, posted_for) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, ${seq}, ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${input.steers?.runId ?? null}, ${input.steers?.mode ?? null}, ${input.posted?.seq ?? null}, ${input.posted?.agent ?? null})`
 
                 const row: Row = {
                   id,
@@ -1306,7 +1373,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   attachments: attachmentsJson,
                   sender: senderJson,
                 }
-                yield* personFirst(row)
+                // An edited message goes back where it stood; any other new one of a person goes before the waiting mails.
+                if (input.place === undefined) yield* personFirst(row)
 
                 return { row, fresh: true }
               }),
@@ -1360,7 +1428,10 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         strength: 'default',
         run: input =>
           remove(input.threadId, input.id).pipe(
-            Effect.map(removed => ({ removed: Option.getOrNull(Option.map(removed, toMessage)) })),
+            Effect.map(removed => ({
+              removed: Option.getOrNull(Option.map(removed, toMessage)),
+              place: Option.getOrNull(Option.map(removed, row => row.seq)),
+            })),
             Effect.mapError(failure('removing the message')),
           ),
       }),
@@ -1391,6 +1462,20 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
 
             return { sent }
           }).pipe(Effect.mapError(error => (error._tag === 'QueueFailure' ? error : failure('sending the message')(error)))),
+      }),
+      contribute(agentQueueSendAll).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          Effect.suspend(() => {
+            if (sendingAll.has(input.threadId)) return Effect.succeed({ sent: [], stopped: null })
+            sendingAll.add(input.threadId)
+
+            return Effect.ensuring(
+              sendAll(input.threadId),
+              Effect.sync(() => sendingAll.delete(input.threadId)),
+            )
+          }).pipe(Effect.mapError(failure('sending the queue'))),
       }),
       contribute(agentQueuePause).impl({
         name: 'native',

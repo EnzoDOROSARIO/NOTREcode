@@ -427,7 +427,14 @@ export const ThreadViewModel = Schema.Struct({
   /** The draft the last of those took to send or queue it, null when it was no send: the field gives up that text only. */
   taken: Schema.NullOr(Schema.String),
   /** The draft awaiting an acknowledgement; new typing is not part of this send. */
-  sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending) })),
+  sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) })),
+  /**
+   * Where the queued message being edited stood (`agent.queue.remove`'s `place`): queuing the draft puts it back there
+   * instead of last (owner 2026-12-23). Null for a draft that was never queued, and once the draft is sent or emptied.
+   */
+  queuePlace: Schema.NullOr(Schema.Int),
+  /** The whole queue is being sent: every waiting row says so from the press on; `slow` once the server takes long. */
+  sendingAll: Schema.NullOr(Schema.Literals(['sending', 'slow'])),
   /**
    * This page's queued drafts the queue card has not read back yet: drawn there as pending rows from the press, so the
    * words the composer gave up are always on screen. `settled` once `agent.queue.add` answered; the card's next read
@@ -794,7 +801,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** A keystroke from the composer field: the field already holds it, so the facts do not echo it back. */
   ComposerTyped: { value: Schema.String },
   /** A queued message taken back to edit: its words and its files return to the composer (`ImageDraft.restore`). */
-  RestoredQueued: { text: Schema.String, files: Schema.Array(Pending) },
+  RestoredQueued: { text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) },
   /** The composer's Answering chip moved (`composerAnswers`): the send seat answers `as`, or sends when `''`. */
   GotAnswering: { as: Schema.String },
   /** ↑ / ↓ / Escape in the message box (`page.composer.recall`): an earlier message of the person's, or back to the empty draft. */
@@ -958,7 +965,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** A press while the last send was still unanswered: its words wait in the queue, the send in flight keeps its ack. */
   QueuedMore: { text: Schema.optionalKey(Schema.String) },
   /** That press was not queued: its words and files come back to the composer, the send in flight untouched. */
-  QueuedMoreFailed: { message: Schema.String, text: Schema.String, files: Schema.Array(Pending) },
+  QueuedMoreFailed: { message: Schema.String, text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) },
   /** The `web.*` settings the view follows (`preferences`) now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
@@ -1064,11 +1071,22 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Retried: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
   /** A queued steering message's Send now, from the timeline: take it now, without waiting for the command the turn is in. */
-  DeliverSteer: { messageId: Schema.String },
+  /** `all`: Send all asks for its first message, so a turn that reads it at its next step refused nothing. */
+  DeliverSteer: { messageId: Schema.String, all: Schema.optionalKey(Schema.Literal(true)) },
   /** A queued message's Send now, from its row above the composer: the row says it goes before the server answers. */
   SentQueued: { id: Schema.String },
   /** That send's answer: `posted` is the message the running turn now holds, `sent` false when nothing went. */
   QueuedSent: { id: Schema.String, sent: Schema.Boolean, posted: Schema.NullOr(Schema.String) },
+  /** Send all, from the queue card, its shortcut or the palette: every waiting row says it goes before the server answers. */
+  SentAllQueued: {},
+  /** That send's answer: the rows that went, with the posted message the running turn holds, and the first that did not. */
+  AllQueuedSent: {
+    sent: Schema.Array(Schema.Struct({ id: Schema.String, posted: Schema.NullOr(Schema.String) })),
+    stopped: Schema.NullOr(Schema.Struct({ id: Schema.String, reason: Schema.String })),
+    error: Schema.String,
+  },
+  /** Send all has no answer yet: its rows say what they wait for. */
+  SendAllSlow: {},
   /** "Ran 3 commands" pressed: the group holding the call `callId` opens, or closes with every call open in it. */
   ToggledCalls: { callId: Schema.String },
   /** A group's line pressed: the call opens to its whole row, scrolled into view in `root` and washed for a moment. */
@@ -1106,6 +1124,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SteerTaken: {},
   /** Send now has no answer yet: the row says why and what happens next. */
   SteerSlow: { messageId: Schema.String },
+  /** Send all sent it and the turn reads it at its own next step: it waits as any steer does. */
+  SteerWaits: { messageId: Schema.String },
   /** Send now did not send it: the message keeps its place in the queue and its row says the reason. */
   SteerRefused: { messageId: Schema.String, reason: Schema.String },
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean, key: Schema.optionalKey(Schema.String) },
@@ -2350,6 +2370,8 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     claim: Schema.optionalKey(DraftClaim),
     /** A press while the last send is still in flight: its answer leaves that send's own ack to settle the composer. */
     whileSending: Schema.optionalKey(Schema.Boolean),
+    /** Where the queued message this draft edits stood: it goes back there. */
+    place: Schema.NullOr(Schema.Int),
   },
   success: ThreadViewMessage,
 }) {
@@ -2357,7 +2379,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, files, annotations, correlationId, claim, whileSending }) =>
+      return ({ threadId, text, files, annotations, correlationId, claim, whileSending, place }) =>
         draftAnnotations
           .carry({
             ids: annotations ?? [],
@@ -2370,9 +2392,18 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
                 files.length === 0
                   ? []
                   : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
-              yield* agentReads
-                .of()
-                .queue.add(client, { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }), ...naming(taken) }, correlated(clientId))
+              yield* agentReads.of().queue.add(
+                client,
+                {
+                  threadId,
+                  text,
+                  clientId,
+                  ...(attachments.length === 0 ? {} : { attachments }),
+                  ...naming(taken),
+                  ...(place === null ? {} : { place }),
+                },
+                correlated(clientId),
+              )
 
               return whileSending === true ? ThreadViewMessage.QueuedMore({ text }) : ThreadViewMessage.QueuedMessage({ text })
             }),
@@ -2381,7 +2412,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
             Effect.catch(error =>
               Effect.succeed(
                 whileSending === true
-                  ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files })
+                  ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files, place })
                   : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}`, text }),
               ),
             ),
@@ -2391,8 +2422,8 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
 }
 
 /**
- * Every queued message steered into the running turn, top first, as dshfiles' Cmd+Enter on an empty draft does: they
- * join the turn's next step instead of each opening a turn of its own. A row already taken by the queue ends the walk.
+ * The whole queue sent into the running turn, top first, by the card's Send all and by Cmd+Enter on an empty draft
+ * (dshfiles): the messages join the turn's next step instead of each opening a turn of its own.
  */
 class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
   args: { threadId: Schema.String },
@@ -2406,25 +2437,28 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
         Effect.gen(function* () {
           // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with the page.
           const { QueueChanges } = yield* pageCode(() => import('@notrecode/threads/web/queue-change-run'))
-          yield* QueueChanges.steer(client, threadId)
 
-          return ThreadViewMessage.QueuedMessage({})
-        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not steer the queue: ${describeError(error)}` }))))
+          return ThreadViewMessage.AllQueuedSent(yield* QueueChanges.sendAll(client, threadId))
+        })
     }),
   )
 }
 
 /**
  * What the row of a message shows once its "Send now" was answered. A press reaches only a turn its own server drives: for
- * any other the message is read when that turn ends, and the row says that.
+ * any other the message is read when that turn ends, and the row says that. After Send all (`all`) nobody pressed on that
+ * one message: it waits like the ones sent with it, without a refusal of its own.
  */
 export class SteerAnswer {
-  static readonly shown = (messageId: string, answer: { readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }): ThreadViewMessage =>
-    answer.delivered
-      ? ThreadViewMessage.SteerTaken()
-      : answer.reason === 'not-answering'
-        ? ThreadViewMessage.SteerSlow({ messageId })
-        : ThreadViewMessage.SteerRefused({ messageId, reason: 'It waits for the turn’s end.' })
+  static readonly shown = (
+    messageId: string,
+    answer: { readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' },
+    all = false,
+  ): ThreadViewMessage => {
+    if (answer.delivered) return ThreadViewMessage.SteerTaken()
+    if (answer.reason === 'not-answering') return ThreadViewMessage.SteerSlow({ messageId })
+    return all ? ThreadViewMessage.SteerWaits({ messageId }) : ThreadViewMessage.SteerRefused({ messageId, reason: 'It waits for the turn’s end.' })
+  }
 }
 
 /**
@@ -2433,19 +2467,19 @@ export class SteerAnswer {
  * message's own row, never in the composer, which holds other words.
  */
 class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
-  args: { runId: Schema.String, messageId: Schema.String },
+  args: { runId: Schema.String, messageId: Schema.String, all: Schema.Boolean },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId, messageId }) =>
+      return ({ runId, messageId, all }) =>
         agentReads
           .of()
           .deliver(client, { runId, messageId })
           .pipe(
-            Effect.map(answer => SteerAnswer.shown(messageId, answer)),
+            Effect.map(answer => SteerAnswer.shown(messageId, answer, all)),
             Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerRefused({ messageId, reason: `Still queued: ${describeError(error)}` }))),
           )
     }),
@@ -2523,6 +2557,10 @@ const steerSlowAfterMillis = 4_000
 
 const AwaitSteer = Command.make('AwaitSteer', { args: { messageId: Schema.String } }, ({ messageId }) =>
   Effect.as(Effect.sleep(Duration.millis(steerSlowAfterMillis)), ThreadViewMessage.SteerSlow({ messageId })),
+)
+
+const AwaitSendAll = Command.make('AwaitSendAll', { args: {} }, () =>
+  Effect.as(Effect.sleep(Duration.millis(steerSlowAfterMillis)), ThreadViewMessage.SendAllSlow()),
 )
 
 /** What the thread view's Commands need: the page's connection. */
@@ -2795,13 +2833,15 @@ const landedRows = (model: ThreadViewModel, messageId?: string): ThreadViewModel
 /**
  * The steers as the bubbles draw them. The server that drives the turn posts a queue row under the row's id, also while
  * this page's Send now on that row waits for its answer: the bubble then shows that press instead of offering a second one.
+ * Once Send all answered (`sent`), the bubble says what its message waits for.
  */
 const bubbleSteers = (model: ThreadViewModel): ThreadViewModel['steers'] => {
   if (!Record.some(model.steers, steer => steer.row === true && steer.taking !== undefined)) return model.steers
   const pressed = model.messages.flatMap(item => {
     const row = model.steers[item.correlationId]
     const own = model.steers[item.id]
-    if (row?.row !== true || row.taking === undefined || own?.state !== 'queued' || own.taking !== undefined || own.refused !== undefined) return []
+    if (row?.row !== true || row.taking === undefined || row.sent === true || own?.state !== 'queued' || own.taking !== undefined || own.refused !== undefined)
+      return []
     return [[item.id, { ...own, taking: row.taking }] as const]
   })
   return { ...model.steers, ...Object.fromEntries(pressed) }
@@ -3080,7 +3120,8 @@ const claimOf = (model: ThreadViewModel, text: string) =>
  */
 const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] = []): ThreadViewModel => ({
   ...model,
-  sending: { draft: model.draft, files },
+  sending: { draft: model.draft, files, place: model.queuePlace },
+  queuePlace: null,
   draft: '',
   pending: model.pending.filter(file => !files.includes(file)),
   sendable: withoutSendable(model),
@@ -3133,6 +3174,9 @@ const peerSendKey = (model: ThreadViewModel, correlationId: string) => {
   return { key: correlationId === '' ? `${pageSends}:${peerSends}` : correlationId, peerSends }
 }
 
+/** The place a draft made of two edited messages goes back to: the one nearer the front. */
+const firstPlace = (one: number | null, other: number | null) => (one === null ? other : other === null ? one : Math.min(one, other))
+
 /** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
 const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
   const sent = model.sending
@@ -3142,6 +3186,7 @@ const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
     ownSend: null,
     draft: model.draft.trim() === '' || sent.draft === '' ? `${sent.draft}${model.draft}` : `${sent.draft}\n${model.draft}`,
     pending: [...sent.files, ...model.pending.filter(file => !sent.files.includes(file))],
+    queuePlace: firstPlace(sent.place, model.queuePlace),
   }
 }
 
@@ -3178,7 +3223,17 @@ const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadV
   if (model.sending !== null || model.threadId === '') return only(model)
   return {
     model: queuingFrom(model, text, model.pending),
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files: model.pending, correlationId, ...annotationsOf(model), ...claimOf(model, text) })],
+    commands: [
+      QueueTurn.make({
+        threadId: model.threadId,
+        text,
+        files: model.pending,
+        correlationId,
+        place: model.queuePlace,
+        ...annotationsOf(model),
+        ...claimOf(model, text),
+      }),
+    ],
   }
 }
 
@@ -3187,6 +3242,12 @@ const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadV
  * plugin's `agent.queue.add` prepare).
  */
 const annotationsAlone = (model: ThreadViewModel) => model.busy && model.draft.trim() === '' && model.pending.length === 0 && sendsAlone(model)
+
+/** The whole queue sent at once: its rows say so in this same update, and a second press meanwhile sends nothing twice. */
+const sendWholeQueue = (model: ThreadViewModel): ThreadViewStep =>
+  model.threadId === '' || model.sendingAll !== null
+    ? only(model)
+    : { model: { ...model, sendingAll: 'sending' }, commands: [SteerQueued.make({ threadId: model.threadId }), AwaitSendAll.make({})] }
 
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.busy && annotationsAlone(model)) return queuedWithFiles(model, correlationId)
@@ -3209,8 +3270,8 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
         ],
       }
     )
-  // An empty draft over a running turn steers the whole queue into it (dshfiles' Cmd+Enter).
-  if (text === '' && model.busy && model.sending === null && model.threadId !== '') return { model, commands: [SteerQueued.make({ threadId: model.threadId })] }
+  // An empty draft over a running turn sends the whole queue into it (dshfiles' Cmd+Enter).
+  if (text === '' && model.busy && model.sending === null) return sendWholeQueue(model)
   if (model.sending !== null || text === '' || !model.busy || model.runId === '') return only(model)
   return (
     guarded(model, 'now') ?? {
@@ -3279,8 +3340,15 @@ const queuedWhileSending = (model: ThreadViewModel, correlationId: string): Thre
   const files = model.pending
   if (text === '' && files.length === 0 && !sendsAlone(model)) return only(model)
   return {
-    model: { ...model, draft: '', pending: [], sendable: withoutSendable(model), queuing: [...model.queuing, { text, files, settled: false }] },
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true, ...annotationsOf(model) })],
+    model: {
+      ...model,
+      draft: '',
+      pending: [],
+      queuePlace: null,
+      sendable: withoutSendable(model),
+      queuing: [...model.queuing, { text, files, settled: false }],
+    },
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true, place: model.queuePlace, ...annotationsOf(model) })],
   }
 }
 
@@ -3857,7 +3925,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
     RestoredQueued: (message): ThreadViewStep => {
       const restored = ImageDraft.restore({ draft: model.draft, pending: model.pending, text: message.text, items: message.files })
-      return only({ ...model, ...restored, draftCaret: { value: restored.draft, offset: restored.draft.length }, sentBy: null })
+      return only({
+        ...model,
+        ...restored,
+        queuePlace: firstPlace(message.place, model.queuePlace),
+        draftCaret: { value: restored.draft, offset: restored.draft.length },
+        sentBy: null,
+      })
     },
     UpdatedDraft: (message): ThreadViewStep =>
       only({
@@ -4187,6 +4261,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       model.steers[message.messageId]?.taking === 'sending'
         ? only({ ...model, steers: takeSteer(model.steers, message.messageId, { taking: 'slow' }) })
         : only(model),
+    SteerWaits: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, {}) }),
     SteerRefused: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { refused: message.reason }) }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
@@ -4198,7 +4273,17 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (text === '' || model.threadId === '') return only(model)
       return {
         model: queuingFrom(model, text, []),
-        commands: [QueueTurn.make({ threadId: model.threadId, text, files: [], correlationId: '', ...annotationsOf(model), ...claimOf(model, text) })],
+        commands: [
+          QueueTurn.make({
+            threadId: model.threadId,
+            text,
+            files: [],
+            correlationId: '',
+            place: model.queuePlace,
+            ...annotationsOf(model),
+            ...claimOf(model, text),
+          }),
+        ],
       }
     },
     QueuedMessage: (message): ThreadViewStep => only({ ...sentFrom(model), queued: model.queued + 1, queuing: settling(model.queuing, message.text) }),
@@ -4210,6 +4295,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...model,
         draft: model.draft === '' ? message.text : `${model.draft}\n${message.text}`,
         pending: [...model.pending, ...message.files],
+        queuePlace: firstPlace(message.place, model.queuePlace),
         queuing: unqueued(model.queuing, message.text),
         error: message.message,
         errorTag: '',
@@ -4650,7 +4736,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         return only({ ...model, steers: takeSteer(model.steers, messageId, { refused: 'No turn is running: send it as a new message.' }) })
       return {
         model: { ...model, steers: takeSteer(model.steers, messageId, { taking: 'sending' }) },
-        commands: [TakeSteer.make({ runId: model.runId, messageId }), AwaitSteer.make({ messageId })],
+        commands: [TakeSteer.make({ runId: model.runId, messageId, all: message.all === true }), AwaitSteer.make({ messageId })],
       }
     },
     SentQueued: (message): ThreadViewStep => {
@@ -4669,6 +4755,31 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // The running turn holds it now, as it holds any steer: from here on it is that message's own Send now.
       const steers = advanceSteer(model.steers, posted, { state: 'queued', mode: 'next-step' })
       return update({ ...model, steers }, ThreadViewMessage.DeliverSteer({ messageId: posted }))
+    },
+    SentAllQueued: (): ThreadViewStep => sendWholeQueue(model),
+    SendAllSlow: (): ThreadViewStep => (model.sendingAll === 'sending' ? only({ ...model, sendingAll: 'slow' }) : only(model)),
+    AllQueuedSent: (message): ThreadViewStep => {
+      // Another thread was opened meanwhile: the answer is about the one left, which reads its own queue when it opens.
+      if (model.sendingAll === null) return only(model)
+      const answered = { ...model, sendingAll: null, queued: model.queued + 1 }
+      if (message.error !== '') return only({ ...answered, error: `Could not send the queue: ${message.error}`, errorTag: '' })
+      // Each row keeps saying it goes until the queue is read again without it; one already in the thread has no row left.
+      const landed = new Set(model.messages.map(item => item.correlationId))
+      const waiting = { state: 'queued', mode: 'next-step', row: true } as const
+      const rows = message.sent
+        .filter(one => !landed.has(one.id))
+        .map(one => [one.id, { ...waiting, taking: 'sending' as const, sent: true as const }] as const)
+      const { stopped } = message
+      const kept = stopped === null ? [] : [[stopped.id, { ...waiting, refused: `Still queued: ${stopped.reason}` }] as const]
+      const steers = message.sent.reduce(
+        (known, one) => (one.posted === null ? known : advanceSteer(known, one.posted, { state: 'queued', mode: 'next-step' })),
+        { ...model.steers, ...Object.fromEntries([...rows, ...kept]) },
+      )
+      // The first one makes the turn read now, and the others follow it in order: taking a later one would put it in front.
+      const first = message.sent[0]?.posted ?? null
+      return first === null || model.runId === ''
+        ? only({ ...answered, steers })
+        : update({ ...answered, steers }, ThreadViewMessage.DeliverSteer({ messageId: first, all: true }))
     },
     ToggledCalls: (message): ThreadViewStep => {
       const group = CallGroups.of(rowsOf(model), message.callId)
@@ -4798,10 +4909,17 @@ const dropRemoved = (before: ThreadViewModel, after: ThreadViewModel) => {
   for (const { upload } of before.pending) if (upload !== undefined && !kept.includes(upload)) earlyDrops.get(upload)?.()
 }
 
+/** A draft emptied by hand is no longer the edited message: what is typed next goes last, as any new message does. */
+const withoutStalePlace = (step: ThreadViewStep): ThreadViewStep =>
+  step.model.queuePlace === null || step.model.draft !== '' || step.model.pending.length > 0 || sendsAlone(step.model)
+    ? step
+    : { ...step, model: { ...step.model, queuePlace: null } }
+
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const stepped = sentFromAbove(model, update(model, message))
-  const updated = { ...stepped, model: placedSend(model, stepped.model) }
+  const placed = message._tag === 'ComposerTyped' || message._tag === 'UpdatedDraft' ? withoutStalePlace(stepped) : stepped
+  const updated = { ...placed, model: placedSend(model, placed.model) }
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
   const sends = updated.model.draft === '' && (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing)
   const counted = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
@@ -4815,8 +4933,8 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
     over || forgets || trail !== counted.trail
       ? { ...counted, trail, ...(over ? { draftEdits: null } : {}), ...(forgets ? { removedImages: [] } : {}) }
       : counted
-  if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
-    Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
+  if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending || edited.queuePlace !== model.queuePlace))
+    Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending, place: edited.queuePlace })
   if (edited.pending !== model.pending) dropRemoved(model, edited)
   const drawn = edited === updated.model ? updated : { ...updated, model: edited }
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
@@ -5247,6 +5365,8 @@ const emptyModel: ThreadViewModel = {
   draftReplaces: 0,
   taken: null,
   sending: null,
+  queuePlace: null,
+  sendingAll: null,
   queuing: [],
   ownSend: null,
   peerSends: 0,
@@ -5386,7 +5506,7 @@ const init = (): ThreadViewStep => {
   // The folder and machine this device chose last, never the server's own folder.
   const remembered = readStart()
   const started = { ...emptyModel, project: remembered.project, start: { ...emptyModel.start, host: remembered.host } }
-  return { model: kept === null ? started : { ...started, draft: kept.draft, pending: kept.pending }, commands: [LoadContext.make()] }
+  return { model: kept === null ? started : { ...started, draft: kept.draft, pending: kept.pending, queuePlace: kept.place }, commands: [LoadContext.make()] }
 }
 
 /** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
@@ -5421,6 +5541,7 @@ export const openThread = (
     start: { ...emptyModel.start, host: remembered.host },
     draft: kept?.draft ?? '',
     pending: kept?.pending ?? [],
+    queuePlace: kept?.place ?? null,
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
     // The page this tab drew of the thread last time, with the seqs it spans: it is drawn at once, a reopen resumes the
@@ -6044,7 +6165,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
   }
   drawComposerFacts({ panel: inputs.panel, facts, typed: model.composerTyped })
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).
-  Drafts.keep(model.threadId, model.draft, model.pending)
+  Drafts.keep(model.threadId, { draft: model.draft, pending: model.pending, place: model.queuePlace })
   return h.div
     .key(`composer:${inputs.panel}`)
     .attr('data-composer-island', '')

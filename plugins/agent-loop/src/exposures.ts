@@ -185,6 +185,19 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'agent.queue.send', render: { _tag: 'Text', lines: ['sent {sent.runId|default:nothing}'] } },
 
+  {
+    _tag: 'Tool',
+    operation: 'agent.queue.sendAll',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'sent', lines: ['sent {id}\t{runId}'], empty: 'nothing was sent.' },
+        '[[stopped at {stopped.id}: {stopped.reason}]]',
+        '[[{stopped.hint}]]',
+      ],
+    },
+  },
+
   { _tag: 'Tool', operation: 'agent.queue.pause', render: { _tag: 'Text', lines: ['paused: {paused|yes:yes}{paused|no:no}'] } },
 
   { _tag: 'Tool', operation: 'agent.queue.resume', render: { _tag: 'Text', lines: ['paused: {paused|yes:yes}{paused|no:no}[[; sent {sent.runId}]]'] } },

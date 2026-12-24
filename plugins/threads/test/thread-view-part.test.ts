@@ -334,6 +334,7 @@ describe('thread view messages', () => {
       files: [],
       correlationId: '',
       whileSending: true,
+      place: null,
     })
     assert.strictEqual(pressed.model.draft, '', 'the queued words leave the field')
     assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
@@ -346,7 +347,7 @@ describe('thread view messages', () => {
 
     const failed = send(
       pressed.model,
-      ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'and the logout', files: [] }),
+      ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'and the logout', files: [], place: null }),
     ).model
     assert.strictEqual(failed.draft, 'and the logout', 'a queue that failed gives the words back')
     assert.strictEqual(failed.error, 'Could not queue it: Disconnected')

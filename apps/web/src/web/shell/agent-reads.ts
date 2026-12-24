@@ -88,6 +88,7 @@ const views: AgentReads = {
               ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
               ...(attachments.length === 0 ? {} : { attachments }),
               ...(input.annotations === undefined ? {} : { annotations: input.annotations }),
+              ...(input.place === undefined ? {} : { place: input.place }),
             },
             options,
           ),
@@ -96,9 +97,13 @@ const views: AgentReads = {
     move: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueMove, input)),
     remove: (client, input) =>
       Effect.flatMap(queueContracts(), queue =>
-        Effect.map(client.invoke(queue.agentQueueRemove, input), answer => ({ removed: answer.removed === null ? null : queued(answer.removed) })),
+        Effect.map(client.invoke(queue.agentQueueRemove, input), answer => ({
+          removed: answer.removed === null ? null : queued(answer.removed),
+          place: answer.place,
+        })),
       ),
     send: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueSend, input)),
+    sendAll: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueSendAll, input)),
     pause: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueuePause, input)),
     resume: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueResume, input)),
     transfer: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueTransfer, input)),

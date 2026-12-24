@@ -153,9 +153,10 @@ interface SteerAnswer {
   readonly mode?: SteerMode
 }
 
-/** The queued message a change took out, for an edit to put back: its words and its files. */
+/** The queued message a change took out, for an edit to put back: its words, its files and where it stood. */
 interface RemovedQueued {
   readonly removed: QueuedRow | null
+  readonly place: number | null
 }
 
 /** What Send now did: the turn it went to and, when that turn was already running, the posted message it holds. */
@@ -163,7 +164,13 @@ interface SentQueued {
   readonly sent: { readonly runId: string; readonly messageId?: string | undefined } | null
 }
 
-/** One queued message's own operations (`agent.queue.*`). */
+/** What sending the whole queue did: the messages that went, in order, and the first one that did not, with its reason. */
+interface SentQueue {
+  readonly sent: ReadonlyArray<{ readonly id: string; readonly runId: string; readonly messageId?: string | undefined }>
+  readonly stopped: { readonly id: string; readonly reason: string; readonly hint: string } | null
+}
+
+/** A thread's queued messages (`agent.queue.*`). */
 interface AgentQueueReads {
   list(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<ReadonlyArray<QueuedRow>, unknown>
   add(
@@ -174,12 +181,15 @@ interface AgentQueueReads {
       readonly attachments?: ReadonlyArray<QueuedAttachment>
       readonly annotations?: ReadonlyArray<string>
       readonly clientId?: string
+      /** Where an edited message stood before it was taken out (`RemovedQueued.place`): it goes back there. */
+      readonly place?: number
     },
     options?: CallOptions,
   ): Effect.Effect<unknown, unknown>
   move(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly index: number }): Effect.Effect<unknown, unknown>
   remove(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<RemovedQueued, unknown>
   send(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<SentQueued, unknown>
+  sendAll(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<SentQueue, unknown>
   pause(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
   resume(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
   transfer(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly toThreadId: string }): Effect.Effect<unknown, unknown>
@@ -273,8 +283,9 @@ const empty: AgentReads = {
     list: never,
     add: unavailable,
     move: unavailable,
-    remove: () => Effect.succeed({ removed: null }),
+    remove: () => Effect.succeed({ removed: null, place: null }),
     send: unavailable,
+    sendAll: unavailable,
     pause: unavailable,
     resume: unavailable,
     transfer: unavailable,

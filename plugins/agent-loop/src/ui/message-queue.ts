@@ -44,6 +44,10 @@ const QueueProps = Schema.Struct({
   pending: Schema.Array(Schema.Struct({ text: Schema.String, settled: Schema.Boolean })),
   /** The Send now pressed on each queued message, by its id: on its way, or why it did not go. */
   sends: Schema.Record(Schema.String, SteerStatus),
+  /** Send all was pressed, here, by its shortcut or from the palette: every waiting row goes. */
+  sendingAll: Schema.NullOr(Schema.Literals(['sending', 'slow'])),
+  /** The rows whose message the thread already shows: each says it goes until the queue is read again without it. */
+  landed: Schema.Array(Schema.String),
   /** The call the running turn is in while one is on its way: what that Send now does not wait for. */
   wait: Schema.NullOr(SteerWait),
 })
@@ -98,6 +102,8 @@ export const QueueMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Toggled: {},
   PauseToggled: {},
+  /** The header's Send all. */
+  PressedSendAll: {},
   Pressed: { id: Schema.String, change: QueueChange },
   Dragged: { drag: Drag },
   /** A row's "N images" or one of its @ImageN names: the gallery opens on that picture. */
@@ -116,6 +122,8 @@ export const QueueEvents = UiSchema.TaggedEnum({
   Read: {},
   /** The header's pause button: pause the thread's queue, or resume it. */
   Pause: { paused: Schema.Boolean },
+  /** The header's Send all: the whole queue goes now, in order. */
+  SendAll: {},
   /** A row's Move to thread…: the panel asks which thread, then answers a `Transfer` change. */
   PickThread: { id: Schema.String },
 })
@@ -287,6 +295,8 @@ const styles = {
     phone: { insetInlineEnd: 0, width: '44px', justifyContent: 'flex-end' },
   }),
   markIcon: css.class({ width: '14px', height: '14px', phone: { marginInlineEnd: '23px' } }),
+  /** The shortcut beside Send all's words, where a keyboard and the room for it are. */
+  keys: css.class({ marginInlineStart: '4px', color: 'fg-muted', phone: { display: 'none' }, touch: { display: 'none' }, paneNarrow: { display: 'none' } }),
   headerState: css.class({ flex: 'none', color: 'fg-muted', '&[data-needs]': { color: 'warning', fontWeight: 'semibold' } }),
   /** What runs next, cut to one line. */
   next: css.class({ minWidth: 0, flex: 1, color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -451,6 +461,9 @@ const styles = {
   arrow: css.class({ phone: { display: 'none' } }),
 }
 
+/** Send all's shortcut in the message box, in this machine's keys. */
+const sendAllKeys = /mac/iu.test(globalThis.navigator?.platform ?? '') ? '⌘ Enter' : 'Ctrl Enter'
+
 const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`])
 
 /**
@@ -496,14 +509,17 @@ const stateWordsOf = (queued: QueuedMessage): string | null => {
 }
 
 /** The turn that refused this message reads none until it ends: said on the row while that turn runs, also after a reload. */
-const cannotInterrupt = 'Can’t interrupt this turn. The message keeps its place.'
+const cannotInterrupt = 'Can’t interrupt this turn. Queued messages keep their place.'
 
 /**
  * What a row's Send now says about itself, in the words a sent message uses (`SteerLines`): `going` while it is on its
  * way (one status: the card right above names the command the turn leaves, and the row's tip has it whole), `reason` once it did not go. A row the server marked failed already says why in its own state words.
  */
 const sendWordsOf = (queued: QueuedMessage, props: typeof QueueProps.Type) => {
-  const steer = props.sends[queued.id]
+  const own = props.sends[queued.id]
+  const all = props.sendingAll ?? (props.landed.includes(queued.id) ? 'sending' : null)
+  const steer: SteerStatus | undefined =
+    all !== null && queued.state === 'queued' && own?.taking === undefined ? { state: 'queued', mode: 'next-step', taking: all, row: true } : own
   const line = steer === undefined ? undefined : SteerLines.of({ steer, wait: props.wait, at: 0, now: 0, title: CommandNames.title })
   if (steer?.taking !== undefined && line !== undefined) {
     // One status at a time: beside both, a phone cut the message to a few letters.
@@ -590,6 +606,7 @@ export const Queue = QueueDef.make({
       return $.evolve({ folded: !$.model.folded })
     },
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
+    PressedSendAll: $ => $.emit(QueueEvents.SendAll()),
     StartedPick: ($, { id }) => $.emit(QueueEvents.PickThread({ id })),
     Pressed: ($, { id, change }) => {
       if (change._tag === 'Move') {
@@ -633,6 +650,14 @@ export const Queue = QueueDef.make({
     const state = model.paused ? 'Paused' : holds ? 'On hold' : unsent
     const needs = !model.paused && (holds ? refill === null : unsent !== null)
     const next = top?.text ?? pending[0]?.text
+    const goingAll = h.props.sendingAll !== null || (model.messages.length > 1 && model.messages.every(queued => h.props.landed.includes(queued.id)))
+    // Folded, the header is one line that a hold or a pause already fills: Send all waits for the open queue there. A turn
+    // that already refused the first message reads none until it ends, so the row's own Stop and send is the way out.
+    const sendsAll =
+      goingAll ||
+      (model.messages.filter(message => message.state === 'queued').length > 1 &&
+        !(h.props.busy && top?.heldBy !== null) &&
+        (!model.folded || (h.props.busy && !model.paused && !holds)))
     /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
     const wordsOf = (queued: QueuedMessage) =>
       segmentsOf(queued).map(segment =>
@@ -654,7 +679,7 @@ export const Queue = QueueDef.make({
       return h.li
         .key(queued.id)
         .class(classes(styles.row, 'group', reason === null ? '' : styles.explained))
-        .attr('data-taking', h.props.sends[queued.id]?.taking)
+        .attr('data-taking', going === undefined ? undefined : (h.props.sends[queued.id]?.taking ?? h.props.sendingAll ?? 'sending'))
         .attr('data-queued', queued.id)
         .attr('data-dragging', model.drag?.id === queued.id ? 'true' : 'false')
         .attr('data-drop', dropSide(model, queued.id, index) ?? '')
@@ -862,6 +887,21 @@ export const Queue = QueueDef.make({
               .attr('disabled', h.props.sends[top.id]?.taking === undefined ? undefined : '')
               .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: refill === null ? 'RunNext' : 'SendNow' } }))
               .children('Send now'),
+          sendsAll &&
+            h.button
+              .attr('type', 'button')
+              .class(stackBanner.button)
+              .attr('data-queue-action', 'send-all')
+              .attr('data-tip', h.props.busy ? 'Send every queued message to the running turn, in order' : 'Send every queued message now, in order')
+              .attr('aria-keyshortcuts', h.props.busy ? 'Meta+Enter Control+Enter' : undefined)
+              .attr('disabled', goingAll ? '' : undefined)
+              .on('click', QueueMessage.PressedSendAll())
+              .children(
+                goingAll ? 'Sending…' : 'Send all',
+                !goingAll &&
+                  h.props.busy &&
+                  h.span.class(styles.keys).attr('data-part', 'queue-send-all-keys').attr('aria-hidden', 'true').children(sendAllKeys),
+              ),
           !model.folded &&
             !model.paused &&
             !holds &&

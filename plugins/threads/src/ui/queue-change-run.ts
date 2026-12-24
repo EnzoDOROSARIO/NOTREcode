@@ -18,10 +18,11 @@ const failureText = (error: unknown): string =>
     ? describeError(error)
     : Option.match(refused(error), { onNone: () => describeError(error), onSome: value => `${value.message}: ${value.hint}.` })
 
-/** What an edit took out of the queue, for the composer: its words and its files. */
+/** What an edit took out of the queue, for the composer: its words, its files and the place it goes back to. */
 interface Edited {
   readonly text: string
   readonly files: ReadonlyArray<Pending>
+  readonly place: number | null
 }
 
 /** What a send did: whether the message went, and which posted message the running turn holds when it joined one. */
@@ -87,7 +88,10 @@ const runQueueChange = (
       Effect.flatMap(agentReads.of().queue.remove(client, target), found =>
         found.removed === null
           ? Effect.succeed(done)
-          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ ...done, edited: { text: found.removed?.text ?? '', files } })),
+          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({
+              ...done,
+              edited: { text: found.removed?.text ?? '', files, place: found.place },
+            })),
       ),
     Retry: () => send,
     // The person asked to stop it: a turn that hung never reaches the boundary a plain stop waits for, so it is forced.
@@ -117,22 +121,30 @@ const runQueuePause = (client: KernelClient['Service'], input: { readonly thread
     Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null, sent: null })),
   )
 
-/**
- * Every still-queued message steered into the running turn, top first (dshfiles' Cmd+Enter on an empty draft): they join
- * the turn's next step instead of each opening a turn of its own.
- */
-const steerQueued = (client: KernelClient['Service'], threadId: string): Effect.Effect<void, unknown> =>
-  Effect.flatMap(agentReads.of().queue.list(client, { threadId }), listed =>
-    Effect.forEach(
-      listed.filter(queued => queued.state === 'queued'),
-      queued => agentReads.of().queue.send(client, { threadId, id: queued.id }),
-      { discard: true },
-    ),
-  )
+/** What sending the whole queue did, for the page: the rows that went and the posted message a running turn holds for each. */
+interface SentAll {
+  readonly sent: ReadonlyArray<{ readonly id: string; readonly posted: string | null }>
+  readonly stopped: { readonly id: string; readonly reason: string } | null
+  readonly error: string
+}
 
-/** The queue's calls the panel and the composer run: one change, pause or resume, and steering every queued message. */
+/** The whole queue sent in one call (`agent.queue.sendAll`), so its order and "each once" are the server's; a refusal is answered as words. */
+const sendWholeQueue = (client: KernelClient['Service'], threadId: string): Effect.Effect<SentAll> =>
+  agentReads
+    .of()
+    .queue.sendAll(client, { threadId })
+    .pipe(
+      Effect.map(({ sent, stopped }): SentAll => ({
+        sent: sent.map(one => ({ id: one.id, posted: one.messageId ?? null })),
+        stopped: stopped === null ? null : { id: stopped.id, reason: `${stopped.reason}: ${stopped.hint}` },
+        error: '',
+      })),
+      Effect.catch(error => Effect.succeed<SentAll>({ sent: [], stopped: null, error: describeError(error) })),
+    )
+
+/** The queue's calls the panel and the composer run: one change, pause or resume, and sending the whole queue. */
 export class QueueChanges {
   static readonly run = runQueueChange
   static readonly pause = runQueuePause
-  static readonly steer = steerQueued
+  static readonly sendAll = sendWholeQueue
 }

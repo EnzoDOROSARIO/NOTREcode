@@ -68,6 +68,8 @@ export const SteerStatus = Schema.Struct({
   refused: Schema.optionalKey(Schema.String),
   /** A message still in the queue, under its row's id: the running turn's end does not end its Send now. */
   row: Schema.optionalKey(Schema.Literal(true)),
+  /** Send all answered for this row: its message says the rest itself, and the row only waits to leave the list. */
+  sent: Schema.optionalKey(Schema.Literal(true)),
 })
 export type SteerStatus = typeof SteerStatus.Type
 

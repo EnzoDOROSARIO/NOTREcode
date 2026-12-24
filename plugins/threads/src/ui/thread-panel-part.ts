@@ -258,12 +258,12 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   /** The picker closed without a pick. */
   ClosedQueuePick: {},
   /**
-   * The queue changed, or why not; `edited` is what an edit took out (its words and its files), for the composer, and
+   * The queue changed, or why not; `edited` is what an edit took out (its words, its files and its place), for the composer, and
    * `sending` the row a Send now was pressed on, with what the send did.
    */
   QueueChanged: {
     error: Schema.String,
-    edited: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending) })),
+    edited: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) })),
     sent: Schema.NullOr(Schema.Struct({ sent: Schema.Boolean, posted: Schema.NullOr(Schema.String) })),
     sending: Schema.NullOr(Schema.String),
   },
@@ -725,7 +725,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       const run = ChangeQueue.make({ threadId, id, change, busy })
       if (!sendsQueued(change, busy)) return { model: next, commands: [run] }
       // A second press while the first is on its way sends nothing twice.
-      if (model.threadView.steers[id]?.taking !== undefined) return { model: next, commands: [] }
+      if (model.threadView.sendingAll !== null || model.threadView.steers[id]?.taking !== undefined) return { model: next, commands: [] }
       const pressed = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.SentQueued({ id })))
       return { model: pressed.model, commands: [run, ...pressed.commands] }
     },
@@ -922,7 +922,12 @@ const backgroundWaitOf = (model: ThreadPanelModel): number => {
 
 /** Whether a Send now, under a sent message or on a queued one, is taking the turn away from the command it waits for. */
 const leavesCommand = (view: ThreadPanelModel['threadView']): boolean =>
-  Record.some(view.steers, steer => steer.taking !== undefined) && TimelineRead.inFlight(ThreadViewPart.rows(view))?.state === 'running'
+  (view.sendingAll !== null || Record.some(view.steers, steer => steer.taking !== undefined)) &&
+  TimelineRead.inFlight(ThreadViewPart.rows(view))?.state === 'running'
+
+/** The queue rows among the newest messages: a row is posted under its own id, and stays drawn until the queue is read again. */
+const landedNow = (view: ThreadPanelModel['threadView']): ReadonlyArray<string> =>
+  view.messages.slice(-30).flatMap(item => (item.author.kind === 'human' && item.correlationId !== '' ? [item.correlationId] : []))
 
 /** A stopped or failed turn sends nothing from the queue on its own (owner, council decision 9): the queue says so. */
 const queuePausedBy = (state: ThreadPanelModel['runControl']['state']): 'stopped' | 'failed' | null =>
@@ -2003,7 +2008,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                     const view = model.threadView
                                     if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
                                     const sends = Record.filter(view.steers, steer => steer.row === true)
-                                    const going = Record.some(sends, steer => steer.taking !== undefined)
+                                    const going = view.sendingAll !== null || Record.some(sends, steer => steer.taking !== undefined)
                                     // The turn's state too: one that starts to wait for a refill, or goes on after it, changes why the queue waits.
                                     const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}:${model.runControl.state}`
                                     return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
@@ -2017,6 +2022,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                           paused: queuePausedBy(model.runControl.state),
                                           pending: view.queuing.map(entry => ({ text: entry.text, settled: entry.settled })),
                                           sends,
+                                          sendingAll: view.sendingAll,
+                                          landed: landedNow(view),
                                           wait: going ? (TimelineRead.inFlight(ThreadViewPart.rows(view)) ?? null) : null,
                                         },
                                         onEmit: event => {
@@ -2029,7 +2036,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                               message:
                                                 event._tag === 'Read'
                                                   ? ThreadViewMessage.ReadQueue()
-                                                  : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                                  : event._tag === 'SendAll'
+                                                    ? ThreadViewMessage.SentAllQueued()
+                                                    : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
                                             }),
                                           )
                                         },

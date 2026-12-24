@@ -483,7 +483,7 @@ describe('the message queue', () => {
           assert.notInclude(yield* messagesOf(thread.id), 'human:second', 'a queued message is not posted: the running turn never reads it')
           // Remove answers the message it took out (an edit puts its text back in the composer), then nothing.
           assert.strictEqual((yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' })).removed?.text, 'third')
-          assert.deepStrictEqual(yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' }), { removed: null })
+          assert.deepStrictEqual(yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' }), { removed: null, place: null })
 
           const next = yield* nextCompleted(run.runId)
           yield* Deferred.succeed(gates.release, undefined)

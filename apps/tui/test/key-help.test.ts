@@ -159,7 +159,7 @@ describe('the footer hints of the context the user is in', () => {
     const notice = (sent: Pick<Extract<Msg, { _tag: 'Steered' }>, 'mode' | 'delivered' | 'queuedFor'>) =>
       Update.apply(steering, { _tag: 'Steered', runId: 'r1', ...sent }).model.notice
     assert.strictEqual(notice({ mode: 'now', delivered: 'next-step' }), 'steered now')
-    assert.strictEqual(notice({ mode: 'next-step', delivered: 'next-step' }), 'steer queued for the next step')
+    assert.strictEqual(notice({ mode: 'next-step', delivered: 'next-step' }), 'steer sent, read at the next step')
     assert.strictEqual(notice({ mode: 'now', delivered: 'queued', queuedFor: 'this-turn' }), 'queued: the server that drives this turn takes it')
     assert.strictEqual(notice({ mode: 'now', delivered: 'queued', queuedFor: 'next-turn' }), 'queued: sent as the next turn')
   })

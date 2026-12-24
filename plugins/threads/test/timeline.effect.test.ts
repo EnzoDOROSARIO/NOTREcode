@@ -106,7 +106,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
     Effect.gen(function* () {
       const s = yield* opened('t-rows')
       s.expect(Locator.attr('id', 'messages')).toHaveAttribute('role', 'log')
-      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/Explain addnotes\.txt2 KBQueued for the next step/u)
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/Explain addnotes\.txt2 KBSent, read at the next step/u)
       s.expect(Locator.attr('data-language', 'ts')).toHaveText('export const add = (a: number, b: number) => a + b')
       s.expect(Locator.attr('data-markdown-table', 'scroll')).toExist()
       s.expect(Locator.attr('data-align', 'right')).toExist()
@@ -1609,8 +1609,8 @@ describe('a queued steering message says what it waits for', () => {
   it.effect('a call whose start this page never saw keeps the words it always had', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-steer-unknown', { items: steering({ ...runningCall(), since: 0 }, 0) })
-      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/^Queued for the next step/u)
-      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Queued for the next step')
+      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/^Sent, read at the next step/u)
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Sent, read at the next step')
     }).pipe(Effect.scoped),
   )
 

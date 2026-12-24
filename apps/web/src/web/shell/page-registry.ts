@@ -142,6 +142,7 @@ agentReads.provide({
     move: (client, input) => views(loaded => loaded.queue.move(client, input)),
     remove: (client, input) => views(loaded => loaded.queue.remove(client, input)),
     send: (client, input) => views(loaded => loaded.queue.send(client, input)),
+    sendAll: (client, input) => views(loaded => loaded.queue.sendAll(client, input)),
     pause: (client, input) => views(loaded => loaded.queue.pause(client, input)),
     resume: (client, input) => views(loaded => loaded.queue.resume(client, input)),
     transfer: (client, input) => views(loaded => loaded.queue.transfer(client, input)),

@@ -1,6 +1,7 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
+import { openThread, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): the whole message goes to the
@@ -21,6 +22,18 @@ const running = (): ThreadViewModel => ({
   runId: 'run-1',
   draft: 'what is wrong in @Image1 ',
   pending: [picture],
+})
+
+/** The `seq`th queued message once Send all put it in the thread: posted under its row's id. */
+const posted = (seq: number): ThreadMessage => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts: [{ _tag: 'Text', text: `message ${seq}` }],
+  author: { id: 'alice', kind: 'human', installation: null },
+  onBehalfOf: null,
+  correlationId: `q${seq}`,
+  at: seq,
 })
 
 describe('a message with pictures sent while a turn runs', () => {
@@ -48,7 +61,7 @@ describe('a message with pictures sent while a turn runs', () => {
     const step = send(running(), ThreadViewMessage.SubmittedQueue())
     assert.strictEqual(step.model.error, '', 'SubmittedQueue is not refused')
     assert.strictEqual(step.commands[0]?.name, 'QueueTurn', 'SubmittedQueue queues')
-    assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: 'what is wrong in @Image1', files: [picture] })
+    assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: 'what is wrong in @Image1', files: [picture], place: null })
   })
 
   it('empties the composer at the press, steers once, and settles without touching what was typed since', () => {
@@ -149,7 +162,10 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.strictEqual(secondAnswered.model.queued, firstAnswered.model.queued + 1)
     assert.deepStrictEqual(send(secondAnswered.model, ThreadViewMessage.ReadQueue()).model.queuing, [], 'the stored rows take their place')
 
-    const refused = send(second.model, ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'second', files: [] }))
+    const refused = send(
+      second.model,
+      ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'second', files: [], place: null }),
+    )
     assert.deepStrictEqual(
       refused.model.queuing.map(entry => entry.text),
       ['first'],
@@ -171,12 +187,12 @@ describe('a message with pictures sent while a turn runs', () => {
   // Owner 2026-12-12: editing a queued message brought back "@Image1" as plain words, its picture gone.
   it('an edited queued message comes back with its pictures, renamed when the draft already uses their names', () => {
     const idle = { ...openThread(ThreadViewPart.init().model, 't1', 'Pictures', undefined), draft: '', pending: [] }
-    const back = send(idle, ThreadViewMessage.RestoredQueued({ text: 'what is wrong in @Image1', files: [picture] }))
+    const back = send(idle, ThreadViewMessage.RestoredQueued({ text: 'what is wrong in @Image1', files: [picture], place: null }))
     assert.strictEqual(back.model.draft, 'what is wrong in @Image1')
     assert.deepStrictEqual(back.model.pending, [picture])
 
     const busyDraft = { ...idle, draft: 'look at @Image1 ', pending: [{ ...picture, name: 'other.png' }] }
-    const merged = send(busyDraft, ThreadViewMessage.RestoredQueued({ text: 'what is wrong in @Image1', files: [picture] }))
+    const merged = send(busyDraft, ThreadViewMessage.RestoredQueued({ text: 'what is wrong in @Image1', files: [picture], place: null }))
     assert.strictEqual(merged.model.draft, 'look at @Image1\n\nwhat is wrong in @Image2')
     assert.deepStrictEqual(
       merged.model.pending.map(file => [file.name, file.imageRef]),
@@ -259,6 +275,67 @@ describe('a message with pictures sent while a turn runs', () => {
     const step = send(empty, ThreadViewMessage.SubmittedNow())
     assert.strictEqual(step.commands[0]?.name, 'SteerQueued')
     assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1' })
+    assert.strictEqual(step.model.sendingAll, 'sending', 'every row says it goes in the same update')
+    assert.lengthOf(send(step.model, ThreadViewMessage.SubmittedNow()).commands, 0, 'a second press sends nothing twice')
+    assert.lengthOf(send(step.model, ThreadViewMessage.SentAllQueued()).commands, 0, 'nor does the button after the shortcut')
     assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
+  })
+  it('the answer to Send all makes the turn read the first message, and says on its row why one stayed', () => {
+    const pressed = send({ ...running(), draft: '', pending: [] }, ThreadViewMessage.SentAllQueued()).model
+    const answered = send(
+      pressed,
+      ThreadViewMessage.AllQueuedSent({
+        sent: [
+          { id: 'q1', posted: 'm1' },
+          { id: 'q2', posted: 'm2' },
+        ],
+        stopped: { id: 'q3', reason: 'the turn takes no pictures' },
+        error: '',
+      }),
+    )
+    assert.isNull(answered.model.sendingAll)
+    assert.strictEqual(answered.model.queued, pressed.queued + 1, 'the card reads the queue again')
+    assert.strictEqual(answered.model.steers.q1?.taking, 'sending', 'a sent row says so until that read')
+    assert.strictEqual(answered.model.steers.q3?.refused, 'Still queued: the turn takes no pictures')
+    // Taking the second one would put it in front of the first.
+    assert.deepInclude(argsOf(answered.commands.find(command => command.name === 'TakeSteer')), { messageId: 'm1' })
+    assert.isUndefined(answered.model.steers.m2?.taking)
+
+    // Seen on the built-in agent: the first message said in red that it waits, and the others "Sending…" for the whole step.
+    const messages = [posted(1), posted(2)]
+    const waits = send({ ...answered.model, messages }, SteerAnswer.shown('m1', { delivered: false, reason: 'turn-end' }, true)).model
+    const lines = ThreadViewPart.rows(waits).flatMap(row => (row._tag === 'User' ? [row.steer] : []))
+    assert.deepStrictEqual(lines, [
+      { state: 'queued', mode: 'next-step' },
+      { state: 'queued', mode: 'next-step' },
+    ])
+
+    const refused = send(pressed, ThreadViewMessage.AllQueuedSent({ sent: [], stopped: null, error: 'Disconnected' })).model
+    assert.isNull(refused.sendingAll)
+    assert.include(refused.error, 'Disconnected')
+
+    const elsewhere = openThread(pressed, 't2', 'Another thread', undefined)
+    const late = send(elsewhere, ThreadViewMessage.AllQueuedSent({ sent: [{ id: 'q1', posted: 'm1' }], stopped: null, error: '' }))
+    assert.isUndefined(late.model.steers.m1, 'an answer that comes after another thread was opened changes nothing there')
+    assert.lengthOf(late.commands, 0)
+  })
+
+  // Owner 2026-12-23: an edited message "should use the position where it was before the edits", not the end of the queue.
+  it('an edited message is queued again where it stood, also after a failed press, and a new one goes last', () => {
+    const empty: ThreadViewModel = { ...running(), draft: '', pending: [] }
+    const editing = send(empty, ThreadViewMessage.RestoredQueued({ text: 'second', files: [], place: 7 })).model
+    const typed = send(editing, ThreadViewMessage.ComposerTyped({ value: 'second, better' })).model
+    const queued = send(typed, ThreadViewMessage.SubmittedQueue())
+    assert.deepInclude(argsOf(queued.commands[0]), { text: 'second, better', place: 7 })
+    assert.isNull(queued.model.queuePlace, 'the next draft is a new message')
+
+    const failed = send(queued.model, ThreadViewMessage.SteerFailed({ message: 'Could not queue it: Disconnected', text: 'second, better' })).model
+    assert.deepInclude(argsOf(send(failed, ThreadViewMessage.SubmittedQueue()).commands[0]), { place: 7 })
+
+    const cleared = send(send(editing, ThreadViewMessage.ComposerTyped({ value: '' })).model, ThreadViewMessage.ComposerTyped({ value: 'new' })).model
+    assert.deepInclude(argsOf(send(cleared, ThreadViewMessage.SubmittedQueue()).commands[0]), { text: 'new', place: null })
+
+    const both = send(editing, ThreadViewMessage.RestoredQueued({ text: 'first', files: [], place: 3 })).model
+    assert.strictEqual(both.queuePlace, 3, 'two edited messages in one draft take the place nearer the front')
   })
 })

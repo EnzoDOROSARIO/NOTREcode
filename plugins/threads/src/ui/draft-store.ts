@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Pending } from '@notrecode/threads/web/attachments'
 import { ImageDraft } from '@notrecode/threads/web/image-draft'
 
@@ -10,7 +10,12 @@ import { ImageDraft } from '@notrecode/threads/web/image-draft'
 
 const prefix = 'notrecode.draft.'
 
-const Saved = Schema.Struct({ draft: Schema.String, pending: Schema.Array(Pending) })
+const Saved = Schema.Struct({
+  draft: Schema.String,
+  pending: Schema.Array(Pending),
+  /** Where the queued message this draft edits stood, so queuing it again puts it back there; null for any other draft. */
+  place: Schema.NullOr(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+})
 type Saved = typeof Saved.Type
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Saved))
@@ -27,7 +32,7 @@ const rebind = (saved: Saved): Saved => {
   if (bound.length === saved.pending.length) return saved
   const unbound = saved.pending.filter(file => !bound.includes(file))
   const added = ImageDraft.add({ draft: saved.draft, pending: bound, items: unbound })
-  return { draft: added.draft, pending: added.pending }
+  return { ...saved, draft: added.draft, pending: added.pending }
 }
 
 /** The draft a thread left in this browser, or `null`. */
@@ -53,6 +58,7 @@ const storable = (saved: Saved) => saved.pending.reduce((total, file) => total +
 const wordsOf = (saved: Saved): Saved => ({
   draft: saved.pending.reduce((text, file) => ImageDraft.remove({ draft: text, imageRef: file.imageRef }), saved.draft),
   pending: [],
+  place: saved.place,
 })
 
 /** Keeps `saved` for `threadId`, or forgets it when it holds nothing. */
@@ -142,20 +148,20 @@ const moveDraft = (fromThreadId: string, toThreadId: string) => {
  * Keeps a thread's draft as a draw shows it: the view calls this on every draw, and only a draft or a file list that
  * changed since the last write reaches storage. The first draw of a thread only remembers what it found.
  */
-const keepDraft = (threadId: string, draft: string, pending: Saved['pending']) => {
+const keepDraft = (threadId: string, saved: Saved) => {
   const last = written.get(threadId)
-  if (last !== undefined && last.draft === draft && last.pending === pending) return
-  written.set(threadId, { draft, pending })
+  if (last !== undefined && last.draft === saved.draft && last.pending === saved.pending && last.place === saved.place) return
+  written.set(threadId, saved)
   if (last === undefined) return
-  keepSoon(threadId, { draft, pending })
+  keepSoon(threadId, saved)
 }
 
 /**
  * Writes a draft the person just changed, without waiting for a draw: the page can go away (a reload, a restart) before
  * the next one, and the words and pictures typed since the last draw went with it (owner 2026-12-18).
  */
-const saveDraft = (input: { readonly threadId: string; readonly draft: string; readonly pending: Saved['pending'] }) => {
-  const saved = { draft: input.draft, pending: input.pending }
+const saveDraft = (input: Saved & { readonly threadId: string }) => {
+  const saved = { draft: input.draft, pending: input.pending, place: input.place }
   written.set(input.threadId, saved)
   keepSoon(input.threadId, saved)
 }

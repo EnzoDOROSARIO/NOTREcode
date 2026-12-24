@@ -29,7 +29,7 @@ const queued = (id: string, text: string, heldBy: string | null = null) => ({
 })
 const three = [queued('q1', 'first'), queued('q2', 'second'), queued('q3', 'third')]
 /** No Send now is on its way and no call runs. */
-const unsent = { sends: {}, wait: null }
+const unsent = { sends: {}, sendingAll: null, landed: [], wait: null }
 const row = (id: string) => Locator.attr('data-queued', id)
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
 const list = Locator.attr('data-part', 'queue-list')
@@ -69,6 +69,8 @@ const sendingQueue = (input: {
       paused: null,
       pending: [],
       sends: input.sends,
+      sendingAll: null,
+      landed: [],
       wait: input.wait,
     })
     s.subscription(
@@ -80,6 +82,62 @@ const sendingQueue = (input: {
   })
 
 describe('the queue in the composer stack', () => {
+  // Owner 2026-12-23: "shouldnt we have a way to send the whole queue at once? a button near these maybe".
+  it.effect('Send all is on the folded row too while a turn runs, with its shortcut, and every row goes from the press on', () =>
+    Effect.gen(function* () {
+      const sendAll = Locator.attr('data-queue-action', 'send-all')
+      const keys = Locator.attr('data-part', 'queue-send-all-keys')
+      const key = Subscription.keyOf('queue', ['t1', 'v1'])
+      const s = yield* loadedQueue(true)
+      s.expect(keys).toHaveText('Ctrl Enter')
+      s.click(sendAll).emitted(QueueEvents.SendAll())
+      s.click(Locator.attr('data-part', 'queue-header')).expect(sendAll).toHaveCount(1)
+      s.subscription(key, QueueMessage.Loaded({ messages: [queued('q1', 'alone')], paused: false, held: null }))
+      s.expect(sendAll).toBeAbsent()
+      s.subscription(key, QueueMessage.Loaded({ messages: [queued('q1', 'first', 'run-1'), queued('q2', 'second')], paused: false, held: null }))
+      s.expect(sendAll).toBeAbsent()
+
+      opened('p4')
+      const going = yield* HtmlScene.make(Queue, {
+        panel: 'p4',
+        threadId: 't1',
+        version: 'v1',
+        busy: true,
+        paused: null,
+        pending: [],
+        ...unsent,
+        sendingAll: 'sending',
+      })
+      going.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
+      going.expect(sendAll).toHaveText('Sending…')
+      going.expect(sendAll).toHaveAttribute('disabled', '')
+      going.expect(Locator.attr('data-taking', 'sending')).toHaveCount(3)
+    }),
+  )
+
+  it.effect('a row whose message the thread already shows says it goes until the queue is read without it', () =>
+    Effect.gen(function* () {
+      const key = Subscription.keyOf('queue', ['t1', 'v1'])
+      const s = yield* HtmlScene.make(Queue, {
+        panel: 'p1',
+        threadId: 't1',
+        version: 'v1',
+        busy: true,
+        paused: null,
+        pending: [],
+        ...unsent,
+        landed: ['q1', 'typed-in-the-composer'],
+      })
+      s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
+      s.expect(Locator.attr('data-taking', 'sending')).toHaveCount(1)
+      s.expect(row('q1')).toHaveAttribute('data-taking', 'sending')
+      s.click(Locator.attr('data-queue-action', 'send-all')).emitted(QueueEvents.SendAll())
+      // The turn's end sends one: no Send all shows up for a single row on its way out.
+      s.subscription(key, QueueMessage.Loaded({ messages: [queued('q1', 'first')], paused: false, held: null }))
+      s.expect(Locator.attr('data-queue-action', 'send-all')).toBeAbsent()
+    }),
+  )
+
   it.effect('is one row like the others until a person opens it: its name, how many wait, the first one', () =>
     Effect.gen(function* () {
       const header = Locator.attr('data-part', 'queue-header')
@@ -230,7 +288,7 @@ describe('the queue in the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* sendingQueue({ busy: true, ...unsent, messages: [queued('q1', 'look at this', 'run-1')] })
       const reason = Locator.inside(row('q1'), Locator.attr('data-part', 'queue-reason'))
-      s.expect(reason).toHaveText('Can’t interrupt this turn. The message keeps its place.')
+      s.expect(reason).toHaveText('Can’t interrupt this turn. Queued messages keep their place.')
       s.expect(act('q1', 'stop-and-send')).toHaveCount(1)
       const idle = yield* sendingQueue({ busy: false, ...unsent, messages: [queued('q1', 'look at this', 'run-1')] })
       idle.expect(reason).toBeAbsent()

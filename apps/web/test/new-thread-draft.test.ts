@@ -21,8 +21,8 @@ describe('a new thread draft once its first message is answered', () => {
     globalThis.localStorage.clear()
 
     // The New thread page draws empty, then draws the person's prompt: the browser keeps it under the `new` key.
-    Drafts.keep('', '', [])
-    Drafts.keep('', prompt, [])
+    Drafts.keep('', { draft: '', pending: [], place: null })
+    Drafts.keep('', { draft: prompt, pending: [], place: null })
     assert.strictEqual(Drafts.read('')?.draft, prompt)
 
     const page = openThread(ThreadViewPart.init().model, '', 'New thread', undefined)
@@ -37,12 +37,31 @@ describe('a new thread draft once its first message is answered', () => {
     assert.strictEqual(acked.model.threadId, created)
     assert.strictEqual(acked.model.draft, '', 'the ack clears the draft this page sent')
     // The draw of the thread it now shows: the same call `composerView` makes.
-    Drafts.keep(acked.model.threadId, acked.model.draft, acked.model.pending)
+    Drafts.keep(acked.model.threadId, { draft: acked.model.draft, pending: acked.model.pending, place: acked.model.queuePlace })
 
     assert.isNull(Drafts.read(''), 'the next New thread page starts empty')
     assert.isNull(Drafts.read(created), 'nothing is left under the thread the message created')
     const next = openThread(acked.model, '', 'New thread', undefined)
     assert.strictEqual(next.draft, '')
     assert.deepStrictEqual(next.pending, [])
+  })
+})
+
+// Owner 2026-12-23: an edited queued message goes back where it stood, also when the page was left in the middle of the edit.
+describe('a queued message being edited when its thread is left', () => {
+  it('keeps its place in the queue with the draft, and a new message there has none', () => {
+    globalThis.localStorage.clear()
+    const page = openThread(ThreadViewPart.init().model, 't-edit', 'Edited', undefined)
+    const editing = ThreadViewPart.update(page, ThreadViewMessage.RestoredQueued({ text: 'second', files: [], place: 7 })).model
+    const typed = ThreadViewPart.update(editing, ThreadViewMessage.ComposerTyped({ value: 'second, better' })).model
+
+    const elsewhere = openThread(typed, 't-other', 'Another thread', undefined)
+    assert.isNull(elsewhere.queuePlace, 'the place belongs to the thread it was edited in')
+    const back = openThread(elsewhere, 't-edit', 'Edited', undefined)
+    assert.strictEqual(back.draft, 'second, better')
+    assert.strictEqual(back.queuePlace, 7)
+
+    ThreadViewPart.update(back, ThreadViewMessage.ComposerTyped({ value: '' }))
+    assert.isNull(openThread(elsewhere, 't-edit', 'Edited', undefined).queuePlace, 'an emptied draft leaves no place behind')
   })
 })
