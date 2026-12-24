@@ -59,6 +59,15 @@ describe('merge-record, what a taken file read', () => {
     expect(merged).toStrictEqual({ version: 1, files: { 'a.test.ts': trace('old.txt'), 'b.test.ts': trace('b.txt') } })
   })
 
+  it('is wanted for a known row the map has no trace for, and never for one the map does not hold', () => {
+    const into = { version: 1 as const, files: { 'a.test.ts': trace('old.txt') } }
+    const ran = ['a.test.ts', 'b.test.ts', 'bare.test.ts', 'gone.test.ts']
+    const wanted = MergeReads.wanted({ into, ran, rows: new Set(['a.test.ts', 'b.test.ts', 'bare.test.ts']), taken: ['unit:b.test.ts'] })
+    expect(wanted).toStrictEqual(['unit:b.test.ts', 'unit:bare.test.ts'])
+    const from = { 'a.test.ts': trace('new.txt'), 'bare.test.ts': trace('bare.txt') }
+    expect(MergeReads.merge({ into, from, taken: wanted }).files).toStrictEqual({ 'a.test.ts': trace('old.txt'), 'bare.test.ts': trace('bare.txt') })
+  })
+
   it('is complete only for a file that passed and started nothing out of sight', () => {
     const own = (file: string, outOfSight: { readonly spawned?: boolean; readonly addons?: boolean }) => ({
       file,

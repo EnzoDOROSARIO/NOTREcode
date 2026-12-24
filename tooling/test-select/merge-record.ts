@@ -14,7 +14,7 @@ import { MergeReads } from './merge-reads.ts'
  * map. Durations (`results.json`) are folded the same way, so the budget prices the new file instead of guessing.
  *
  * What a taken file read goes with its row (`reads.json`): the selector runs a file on every gate while only its modules
- * are known. `--reads <folder>` names the traces a run left per file; without it they are in `--from`'s `reads.json`.
+ * are known. A known row without its reads takes them from the run too. `--reads <folder>` names the traces a run left per file; without it they are in `--from`'s `reads.json`.
  *
  * `--newer` is the other direction, for main-check installing a fresh map over the lander's: `--into` is the fresh map,
  * `--from` the lander's, and only the rows the gates recorded after the fresh run started are kept (Vitest stamps each
@@ -131,7 +131,17 @@ const program = Effect.gen(function* () {
   }
   const mapReads = path.join(into.value, 'reads.json')
   const known = yield* read(MergeReads.decode, mapReads)
-  if (Option.isSome(known) && Array.isReadonlyArrayNonEmpty(merged.taken)) {
+  const wanted = Option.match(known, {
+    onNone: () => [],
+    onSome: into =>
+      MergeReads.wanted({
+        into,
+        ran: Object.keys(right.value.projects['unit']?.files ?? {}),
+        rows: new Set(Object.keys(merged.record.projects['unit']?.files ?? {})),
+        taken: merged.taken,
+      }),
+  })
+  if (Option.isSome(known) && Array.isReadonlyArrayNonEmpty(wanted)) {
     const folder = value('--reads')
     const failed = new Set(
       Option.match(ran, {
@@ -149,7 +159,7 @@ const program = Effect.gen(function* () {
           )).flatMap(Option.toArray),
           failed,
         })
-    yield* fs.writeFileString(mapReads, JSON.stringify(MergeReads.merge({ into: known.value, from: traces, taken: merged.taken })))
+    yield* fs.writeFileString(mapReads, JSON.stringify(MergeReads.merge({ into: known.value, from: traces, taken: wanted })))
   }
   yield* Console.log(
     `merge-record: ${String(merged.taken.length)} unit file row(s) the map lacked${Array.isReadonlyArrayNonEmpty(merged.taken) ? `: ${merged.taken.slice(0, 5).join(', ')}` : ''}`,

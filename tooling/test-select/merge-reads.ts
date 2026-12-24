@@ -24,6 +24,23 @@ export class MergeReads {
   static readonly decode = Schema.decodeUnknownOption(Schema.fromJsonString(ReadsFile))
   static readonly decodeOwn = Schema.decodeUnknownOption(Schema.fromJsonString(OwnTrace))
 
+  /**
+   * The unit rows whose traces the map wants from a run: the taken ones, and each known row the map has no trace for. The
+   * selector runs such a file on every gate, and nothing but a later run can say what it reads (2026-12-24: 32 files whose
+   * rows were folded before their reads were).
+   */
+  static readonly wanted = (input: {
+    readonly into: ReadsFile
+    readonly ran: ReadonlyArray<string>
+    readonly rows: ReadonlySet<string>
+    readonly taken: ReadonlyArray<string>
+  }): ReadonlyArray<string> => [
+    ...input.taken,
+    ...input.ran.flatMap(file =>
+      input.rows.has(file) && input.into.files[file] === undefined && !input.taken.includes(`unit:${file}`) ? [`unit:${file}`] : [],
+    ),
+  ]
+
   /** `into` with the traces of the taken unit rows; `from` is the newer one for those, whatever `into` says of them. */
   static readonly merge = (input: { readonly into: ReadsFile; readonly from: ReadsFile['files']; readonly taken: ReadonlyArray<string> }): ReadsFile => ({
     ...input.into,
