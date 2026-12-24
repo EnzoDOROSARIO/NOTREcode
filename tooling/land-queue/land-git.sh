@@ -1909,6 +1909,20 @@ gate_killed() {
   exit 143
 }
 
+# A Linux lander's gate goes before the fleet jobs on it: a slice of the user's own systemd beside theirs, which has the
+# idle CPU weight (land-shard/host-slice.ts does the same for a shard). No busctl, or a refusal: the gate runs where it is.
+enter_gate_slice() {
+  local look
+  [ "${NOTRECODE_HOST_SLICES:-}" != off ] && command -v busctl >/dev/null || return 0
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' \
+    "notrecode-gate-$$-$(date +%s).scope" fail 3 PIDs au 1 $$ Slice s gate.slice CollectMode s inactive-or-failed 0 >/dev/null 2>&1 ||
+    { echo "gate: not in gate.slice, fleet jobs here have the same CPU weight"; return 0; }
+  # systemd answers before it has moved the shell, and a child started in between would stay behind.
+  for look in $(seq 40); do grep -q /gate.slice/ "/proc/$$/cgroup" && break; sleep 0.05; done
+  export NOTRECODE_HOST_SLICES=off
+}
+
 gate_traps() { # gate_traps <lock dir>
   trap "rm -rf '$1'" EXIT
   trap gate_killed TERM
@@ -2060,6 +2074,7 @@ until mkdir /tmp/land-git.lock 2>/dev/null; do
   sleep 15
 done
 echo $$ > /tmp/land-git.lock/pid
+enter_gate_slice
 gate_traps /tmp/land-git.lock
 echo "=== $(date '+%F %T') git-batch $*"
 land "$@"
