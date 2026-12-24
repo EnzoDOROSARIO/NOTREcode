@@ -84,6 +84,7 @@ if [ -n "${FAKE_FLOOR:-}" ]; then
   fi
 fi
 : >"$FAKE_ROOT/ran-$host"
+[ -e "$FAKE_ROOT/hangs-$host" ] && { echo $$ >"$FAKE_ROOT/hung-pid"; exec sleep 60; }
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 rm "$FAKE_ROOT/drops-$host" 2>/dev/null && { echo "Killed"; exit 137; }
 red=0
@@ -141,6 +142,21 @@ touch "$S/dies-local"; out=$S/run3a; : >"$S/calls"; "$TIMEOUT" 30 node "$SU" "$S
 check "the fast host died: the slow ones run its long file too, exit 0" '[ "$rc3a" = 0 ] && grep -v "^local " "$S/calls" | grep -q "a.test.ts"'
 check "the queue host is no helper: its own end is not a lost one" '[ ! -e "$out/lost.note" ]'
 
+fi
+
+if part late; then
+# 3d. A helper never ends its first batch: once the others have nothing left and it is late by what its files cost there,
+# one of them runs those files, and the run over there is ended. Times in ms, or the plan would allow it minutes.
+cp "$S/host-durations.json" "$S/host-durations.whole"
+node -e 'const fs = require("fs"); const at = process.argv[1]; const all = JSON.parse(fs.readFileSync(at, "utf8")); for (const { files } of Object.values(all.projects)) for (const file of Object.values(files)) file.duration /= 1000; fs.writeFileSync(at, JSON.stringify(all))' "$S/host-durations.json"
+rm -f "$S/ran-emi"; touch "$S/hangs-emi" "$S/emi-first"; out=$S/run3d; : >"$S/calls"
+SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc3d=$?; rm -f "$S/hangs-emi" "$S/emi-first" "$S/ran-emi"
+mv "$S/host-durations.whole" "$S/host-durations.json"
+check "late helper: exit 0, long before its batch would have ended" '[ "$rc3d" = 0 ]'
+check "every file it held finished on another host, once" '[ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]'
+check "the note names it, how late it was and who ran its files" 'grep -Eq "^helper lost: emi after 0 files \(0m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
+gone=0; for _ in $(seq 1 100); do kill -0 "$(cat "$S/hung-pid")" 2>/dev/null || { gone=1; break; }; sleep 0.05; done
+check "its run was ended over there" '[ "$gone" = 1 ]'
 fi
 
 if part dropped; then

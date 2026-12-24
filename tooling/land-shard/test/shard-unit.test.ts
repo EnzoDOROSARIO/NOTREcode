@@ -170,6 +170,7 @@ exit 0
 const stubCases = [
   ['the shared queue: every file once where the plan puts it, a red file leaves the run at 1', queueStub, 'green'],
   ['a host that dies stops claiming, and the others run its files', queueStub, 'dead'],
+  ['a helper that never ends its batch: a free host takes the files back, and its run there is ended', queueStub, 'late'],
   ['every host drops its first batch: the rest is retried, and never green when none completes', queueStub, 'dropped'],
   ['a selected list runs alone, and an empty one runs nothing', queueStub, 'selected'],
   ["the line's own host-bound file also runs on one other host", queueStub, 'away'],

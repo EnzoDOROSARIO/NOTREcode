@@ -250,6 +250,17 @@ const claim = (input: {
   return { files: taken, ms: Math.max(0, ...(alone[0]?.lanes ?? [])) }
 }
 
+/**
+ * Whether a free `host` should run the files of a batch that is `overdueMs` past its planned end: once it is late by what
+ * running them again costs there. Nobody knows when a late batch ends, and this rule waits at most twice what the better
+ * choice would have cost.
+ */
+const late = (input: { readonly files: ReadonlyArray<PricedFile>; readonly host: QueueHost; readonly overdueMs: number }) => {
+  const again = claim({ files: input.files, hosts: [input.host], host: input.host.name, rounds: 1 })
+
+  return input.overdueMs >= again.ms + input.host.roundCost
+}
+
 export interface StaticPlan {
   /** `seconds`: when the host's busiest worker finishes, from the durations recorded there (`hostCost`) at its workers. */
   readonly hosts: ReadonlyArray<{ readonly name: string; readonly files: ReadonlyArray<string>; readonly seconds: number }>
@@ -350,4 +361,17 @@ const complete = (input: { readonly log: string; readonly expected: number }): b
 const measuredLoad = (input: { readonly load: number; readonly expectedMs: number; readonly tookMs: number; readonly stored: boolean }) =>
   input.expectedMs < 3000 ? input.load : Math.min(4, Math.max(input.stored ? input.load : 0.5, (input.load * input.tookMs) / input.expectedMs))
 
-export const ShardPlan = { planQueue, claim, measuredLoad, listedFiles, planStatic, unfit, reserveSteps, retryHost, complete, stripAnsi, countNonEmptyLines }
+export const ShardPlan = {
+  planQueue,
+  claim,
+  late,
+  measuredLoad,
+  listedFiles,
+  planStatic,
+  unfit,
+  reserveSteps,
+  retryHost,
+  complete,
+  stripAnsi,
+  countNonEmptyLines,
+}

@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
+import { Clock, Console, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
 import { HostCommands } from './host-commands.ts'
 import { SystemProject } from '../land-queue/system-project.ts'
@@ -41,7 +41,8 @@ import { ShardSkips } from './shard-skips.ts'
  * One shared queue: a host that is free plans every file left over every host, from the time each file takes there and
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
  * (`ShardPlan.claim`). A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
- * when no host is left each of them tries the rest once more. `--record` keeps one run per host (the static split) and merges every shard's
+ * when no host is left each of them tries the rest once more. So does a helper whose batch is late while another host has
+ * nothing left to run (`ShardPlan.late`): its run is ended first, so no file has two verdicts. `--record` keeps one run per host (the static split) and merges every shard's
  * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
  * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
  * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
@@ -127,7 +128,7 @@ const matches = (pattern: RegExp | undefined, value: string) => pattern !== unde
 
 /** What one round costs beside its tests, 13 gates of 2026-12-23: Vitest's start here; the two trips, the file list and its start there. */
 const localRoundMs = 1500
-const remoteRoundMs = 12_000
+const defaultRemoteRoundMs = 12_000
 
 /** Tests that skip without their platform or tool: such a file belongs on the host that runs them (`ShardPlan`). */
 const hostBound = /\.(?:skipIf|runIf)\(/u
@@ -145,6 +146,8 @@ interface QueueHostState {
   gone: boolean
   files: number
   rounds: number
+  /** The batch a helper runs now; `takenBack` ends it, with why. None for the queue host, or while an away file is in it. */
+  batch: { readonly files: ReadonlyArray<QueueFile>; readonly takenBack: Deferred.Deferred<string> } | undefined
   times: { readonly install: number; readonly run: number; readonly end: number } | undefined
 }
 
@@ -290,6 +293,7 @@ const program = Effect.gen(function* () {
   const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
   const rounds = Number(yield* envString('SHARD_ROUNDS', '2'))
+  const remoteRoundMs = Number(yield* envString('SHARD_REMOTE_ROUND_MS', String(defaultRemoteRoundMs)))
   const batchTimeout = Number(yield* envString('SHARD_BATCH_TIMEOUT', '900'))
   const only = yield* envString('SHARD_ONLY')
   const pnpm = yield* envString('SHARD_PNPM', 'pnpm')
@@ -727,6 +731,7 @@ const program = Effect.gen(function* () {
       gone: false,
       files: 0,
       rounds: 0,
+      batch: undefined,
       times: undefined,
     }
     queueHosts.set(h, state)
@@ -738,6 +743,21 @@ const program = Effect.gen(function* () {
     targets[input.host] === 'local'
       ? Effect.void
       : writeText(path.join(out, 'lost.note'), `helper lost: ${input.host} after ${String(input.files)} files (${input.reason})\n`, true)
+
+  /** A free host with an empty queue takes back the batch a helper should have ended, once `ShardPlan.late` says it pays. */
+  const takeBackLate = (me: QueueHostState, now: number) =>
+    Effect.forEach(
+      [...queueHosts.values()],
+      host => {
+        const batch = host.batch
+        if (batch === undefined || host.name === me.name) return Effect.void
+        const overdueMs = now - host.freeAt
+        if (!ShardPlan.late({ files: batch.files, host: { ...me, freeIn: 0 }, overdueMs })) return Effect.void
+
+        return Deferred.succeed(batch.takenBack, `${secs(Math.round(overdueMs / 1000))} late with ${String(batch.files.length)} files, run again on ${me.name}`)
+      },
+      { discard: true },
+    )
 
   const runHostQueue = (h: string, log: string) =>
     Effect.gen(function* () {
@@ -766,6 +786,7 @@ const program = Effect.gen(function* () {
         const away = h === awayHost ? awayLeft : []
         if (claimed.files.length === 0 && away.length === 0) {
           // The others finish what is left sooner, or run it now: ask again, for one that is late or drops.
+          if (left.size === 0) yield* takeBackLate(state, now)
           yield* Effect.sleep('250 millis')
           continue
         }
@@ -777,11 +798,15 @@ const program = Effect.gen(function* () {
         const listPath = path.join(queue, `${h}-${String(batch)}.files`)
         yield* writeText(listPath, `${[...claimed.files, ...away].join('\n')}\n`)
         const batchLog = `${log}.batch`
-        yield* runBatch(h, listPath, workers[h] ?? 0, batchLog)
-        const rc = (yield* readText(`${batchLog}.rc`)).trim()
+        const takenBack = yield* Deferred.make<string>()
+        if (targets[h] !== 'local' && away.length === 0) state.batch = { files: taken, takenBack }
+        // Ending the batch ends its ssh client, and the run over there with it (`Runner.withClient`).
+        const late = yield* Effect.raceFirst(runBatch(h, listPath, workers[h] ?? 0, batchLog).pipe(Effect.as('')), Deferred.await(takenBack))
+        state.batch = undefined
+        const rc = late === '' ? (yield* readText(`${batchLog}.rc`)).trim() : ''
         const batchContent = yield* readText(batchLog)
         const ended = yield* Clock.currentTimeMillis
-        const completed = ShardPlan.complete({ log: batchContent, expected: taken.length + away.length })
+        const completed = late === '' && ShardPlan.complete({ log: batchContent, expected: taken.length + away.length })
         const header = completed ? `${String(taken.length + away.length)} files` : '(did not complete)'
         yield* writeText(log, `=== batch ${String(batch)} ${h} ${header}\n${batchContent}`, true)
         finished = Math.floor(ended / 1000)
@@ -789,7 +814,7 @@ const program = Effect.gen(function* () {
         if (!completed) {
           for (const entry of taken) left.set(entry.file, entry)
           state.gone = true
-          yield* sayLost({ host: h, files: state.files, reason: lostReason({ log: batchContent, rc }) })
+          yield* sayLost({ host: h, files: state.files, reason: late === '' ? lostReason({ log: batchContent, rc }) : late })
           break
         }
         if (rc !== '0') red = true

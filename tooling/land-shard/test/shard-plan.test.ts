@@ -154,6 +154,16 @@ describe('the queue of a gate', () => {
     assert.deepStrictEqual(ran.toSorted(), everything.map(({ file }) => file).toSorted())
   })
 
+  it('a batch is taken back once it is late by what running it again costs on the free host', () => {
+    const files = [priced('a', 20, 40), priced('b', 10, 40)]
+    const free = host('fast', { workers: 2, roundCost: 1500 })
+    assert.isFalse(ShardPlan.late({ files, host: free, overdueMs: -5000 }))
+    assert.isFalse(ShardPlan.late({ files, host: free, overdueMs: 21_499 }))
+    assert.isTrue(ShardPlan.late({ files, host: free, overdueMs: 21_500 }))
+    // A busier host needs longer for them, so it waits longer.
+    assert.isFalse(ShardPlan.late({ files, host: { ...free, load: 2 }, overdueMs: 21_500 }))
+  })
+
   it('a host whose files take longer than recorded gets less of the next round', () => {
     assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 20_000, tookMs: 50_000, stored: false }), 2.5)
     assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 1000, tookMs: 9000, stored: false }), 1)
