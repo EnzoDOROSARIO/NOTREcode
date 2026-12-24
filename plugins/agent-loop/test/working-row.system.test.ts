@@ -146,13 +146,16 @@ describe('web: the Working card names the tool call it holds', () => {
           assert.deepStrictEqual(steps, ['running', 'done'])
           yield* paths.shoot(page, 'working-row/desktop-03-unfolded.png')
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
-          // The phone draws the thread anew, mid-command: its card heard nothing start, and still names the command.
-          yield* Effect.promise(() => card.locator('[data-part="working-toggle"][aria-expanded="false"]').waitFor())
+          // A phone that loads the page mid-command heard nothing start: its card still names the command, and stays unfolded as
+          // the person left it (`StripFold`).
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() => card.locator('[data-part="working-toggle"][aria-expanded="true"]').waitFor())
           yield* Effect.promise(() => card.locator('[data-part="working-detail"]', { hasText: 'while' }).waitFor())
-          yield* paths.shoot(page, 'working-row/phone-01-running-tool.png')
-          yield* Effect.promise(() => card.locator('[data-part="working-toggle"]').click())
           yield* Effect.promise(() => card.locator('[data-step][data-status="done"]').waitFor())
           yield* paths.shoot(page, 'working-row/phone-03-unfolded.png')
+          yield* Effect.promise(() => card.locator('[data-part="working-toggle"]').click())
+          yield* Effect.promise(() => card.locator('[data-part="working-toggle"][aria-expanded="false"]').waitFor())
+          yield* paths.shoot(page, 'working-row/phone-01-running-tool.png')
           const word = yield* Effect.promise(() => card.locator('[data-part="working-detail"]').evaluate(element => element.getBoundingClientRect().width))
           assert.isAtLeast(word, 140, 'a phone still reads what the turn waits for')
           yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
