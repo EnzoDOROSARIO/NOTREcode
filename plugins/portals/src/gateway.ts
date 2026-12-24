@@ -10,6 +10,7 @@ import { PortalBrowser, PortalBrowserResponses } from './browser.ts'
 import { PortalRefused } from './contracts.ts'
 import { forwardPortal } from './forward.ts'
 import type { PortalWsAnswer } from './mux.ts'
+import { browserCaughtUp } from './node.ts'
 import type { PortalWsFrame } from './wire.ts'
 
 /**
@@ -147,7 +148,7 @@ export const makePortalGateway = Effect.fn('portal gateway make')(function* (
     })
 
   /** Pumps one owner-side WebSocket between the browser socket and the local app, then closes it. */
-  const pump = <E>(socket: Socket.Socket, answer: PortalWsAnswer<E>) =>
+  const pump = <E>(request: HttpServerRequest.HttpServerRequest, socket: Socket.Socket, answer: PortalWsAnswer<E>) =>
     Effect.gen(function* () {
       const reader = yield* socket.reader
       const writer = yield* socket.writer
@@ -171,6 +172,7 @@ export const makePortalGateway = Effect.fn('portal gateway make')(function* (
           for (const frame of yield* answer.receive) {
             yield* writer.write(frame._tag === 'Close' ? new Socket.CloseEvent(frame.code, frame.reason) : frame._tag === 'Text' ? frame.text : frame.bytes)
             if (frame._tag === 'Close') return
+            yield* browserCaughtUp(request)
           }
         }
       })
@@ -235,7 +237,7 @@ export const makePortalGateway = Effect.fn('portal gateway make')(function* (
           if (answer.success._tag === 'Http')
             return PortalBrowserResponses.of({ head: { status: answer.success.status, headers: answer.success.headers }, body: answer.success.body })
           const socket = yield* request.upgrade
-          yield* pump(socket, answer.success)
+          yield* pump(request, socket, answer.success)
 
           return HttpServerResponse.empty()
         }),

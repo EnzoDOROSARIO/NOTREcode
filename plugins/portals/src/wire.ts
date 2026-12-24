@@ -21,7 +21,7 @@ export const recordKind = {
   wsBinary: 10,
   /** `{ code, reason }`: one side of a WebSocket closed. */
   wsClose: 11,
-  /** Credit granted for response bytes on that stream: a u32 count of bytes the sender may now write. */
+  /** Credit granted for response bytes or WebSocket frames on that stream: a u32 count of bytes the owner may now write. */
   window: 12,
 } as const
 

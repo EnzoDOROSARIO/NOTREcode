@@ -125,6 +125,9 @@ portals.attach   { link, port? }                                             →
 3. **Isolation, both carriers.** `src/forward.ts` rewrites `Host` to `127.0.0.1:<port>`, drops hop-by-hop headers and
    every `notre_*` cookie and `authorization`, asks upstream for `accept-encoding: identity`, rewrites absolute
    `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Notre-Portal-Viewer` (the kind, never the id).
+4. **A slow browser slows the app, both carriers.** A WebSocket the browser reads slowly is not queued here: the client
+   that reads the local app pauses at 64 KiB, the mux grants frames the same 1 MiB window as a response body, and the
+   writer waits for the browser's socket to drain (`src/node.ts`). Uploads and frames towards the app have no bound yet.
 
 ## Public links
 

@@ -49,6 +49,7 @@ import {
 import { type PortalForwardRefused, forwardPortal } from './forward.ts'
 import { makePortalGateway, type PortalGatewayShape } from './gateway.ts'
 import { type PortalAnswer, serveMux } from './mux.ts'
+import { layerLocalAppSocket } from './node.ts'
 import { makePortalTunnels } from './publish.ts'
 import { PortalsOptions, type PortalsOptions as PortalsOptionsType, settingsOf } from './settings.ts'
 import { makePortalsStore, migrations, type NewPortal, type NewPortalEvent } from './store.ts'
@@ -256,7 +257,7 @@ export interface PortalsPluginOptions extends PortalsOptionsType {
   readonly gateway?: { readonly bindHost?: string | undefined; readonly urlHost?: string | undefined } | false | undefined
   /** Test and host injection: the HTTP client the forwarder uses. Omitted builds the platform fetch client. */
   readonly httpClient?: HttpClient.HttpClient | undefined
-  /** Test and host injection: the WebSocket constructor. Omitted builds the platform global one. */
+  /** Test and host injection: the WebSocket constructor. Omitted builds the platform's: one that can pause for the local app. */
   readonly socket?: Socket.WebSocketConstructor['Service'] | undefined
   /** Test and host injection: the installation key `portals.attach` signs a relay channel with. */
   readonly identity?: KeyIdentity | undefined
@@ -285,6 +286,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
        */
       const http = options.httpClient ?? Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const webSocket = options.socket ?? Context.get(yield* Layer.build(Socket.layerWebSocketConstructorGlobal), Socket.WebSocketConstructor)
+      /** The local app's WebSocket is read by a client that can pause, so a slow browser slows the app, not this process. */
+      const appSocket = options.socket ?? Context.get(yield* Layer.build(layerLocalAppSocket), Socket.WebSocketConstructor)
       // Attaching signs a relay channel as this installation; the key is the same one every other plugin signs with.
       const attachIdentity = options.identity ?? Option.getOrUndefined(yield* loadInstallationIdentity.pipe(Effect.provide(attachCrypto), Effect.option))
       /**
@@ -770,7 +773,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               bindHost: gatewayOptions.bindHost ?? '127.0.0.1',
               urlHost: gatewayOptions.urlHost ?? '127.0.0.1',
               client: http,
-              socket: webSocket,
+              socket: appSocket,
               connect: (viewer, portal) =>
                 withKernel(connectAs(viewer, portal)).pipe(
                   Effect.map(each => ({ port: each.port, epoch: each.epoch })),
@@ -905,7 +908,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                       forwardPortal({ client: http, port: portal.port, origin: `http://${channel.portal}.portal.localhost`, viewer: 'human' })(request).pipe(
                         Effect.map(relayedAnswer),
                         Effect.mapError(forwardRefusal),
-                        Effect.provideService(Socket.WebSocketConstructor, webSocket),
+                        Effect.provideService(Socket.WebSocketConstructor, appSocket),
                       ),
                     end: watchEnd(channel.portal),
                   })

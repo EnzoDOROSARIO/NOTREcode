@@ -1,5 +1,6 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
+import * as NodeHttpServerRequest from '@effect/platform-node/NodeHttpServerRequest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -11,11 +12,12 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Layer, Path, Queue, type Scope } from 'effect'
 import { HttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { TestClock } from 'effect/testing'
 import { type PortalsPluginOptions, portalsOpen, portalsTicket, portalsPlugin } from '../src/index.ts'
+import { numbered, pausedBrowser, sentBeforeStall } from './slow-reader.ts'
 
 /**
  * The browser gateway `notre serve` runs: one listener per open portal on its own origin, where a ticket buys an
@@ -48,6 +50,38 @@ const fixturePort = Effect.gen(function* () {
 
   return Number(new URL(HttpServer.formatAddress(server.address)).port)
 })
+
+/** A dev server that sends numbered frames as fast as its own socket takes them, and reports each one it got rid of. */
+const chattyApp = (options: { readonly total: number; readonly size: number }) =>
+  Effect.gen(function* () {
+    const sent = yield* Queue.unbounded<number>()
+    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+    yield* server.serve(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest
+          if (request.headers.upgrade === undefined) return HttpServerResponse.text('the app')
+          const connection = NodeHttpServerRequest.toIncomingMessage(request).socket
+          const socket = yield* request.upgrade
+          yield* socket.reader
+          const writer = yield* socket.writer
+          for (let index = 0; index < options.total; index++) {
+            yield* writer.write(numbered(index, options.size))
+            if (connection.writableNeedDrain)
+              yield* Effect.callback<void>(resume => {
+                connection.once('drain', () => resume(Effect.void))
+              })
+            yield* Queue.offer(sent, index)
+          }
+          yield* writer.write(new Socket.CloseEvent(1000, 'all sent'))
+
+          return HttpServerResponse.empty()
+        }),
+      ),
+    )
+
+    return { port: Number(new URL(HttpServer.formatAddress(server.address)).port), sent }
+  })
 
 const createThread = (kernel: KernelShape) => kernel.invoke(threadsCreate, { title: 'Portal fixture' }).pipe(withInvocation(alice))
 
@@ -178,5 +212,31 @@ describe('portal gateway', () => {
       assert.include(text, 'needs a fresh link')
       assert.include(text, 'notre portals ticket', 'the page names the command that fixes it')
     }),
+  )
+
+  scenario(
+    'a browser that stops reading its WebSocket stops the dev server, then gets every frame',
+    kernel =>
+      Effect.gen(function* () {
+        // 64 MiB: more than the kernel's own socket buffers hold on Linux and macOS, so only a bound of ours can stop it.
+        const total = 1_024
+        const size = 64 * 1024
+        const app = yield* chattyApp({ total, size })
+        const thread = yield* createThread(kernel)
+        const portal = yield* open(kernel, thread.id, app.port, 3_600)
+        const { url } = yield* ticket(kernel, alice, portal.id)
+        const { cookie } = yield* Effect.promise(() => browse(url))
+        const browser = yield* pausedBrowser({ url: new URL(url).origin.replace(/^http/, 'ws'), headers: { cookie } })
+
+        const held = (yield* TestClock.withLive(sentBeforeStall(app.sent, total))) * size
+        assert.isAtMost(held, 32 * 1024 * 1024, 'the browser that does not read holds the dev server back')
+
+        assert.deepStrictEqual(
+          yield* browser.readAll,
+          Array.from({ length: total }, (_, index) => index),
+        )
+      }),
+    // The constructor `notre serve` uses, not the test's own.
+    { portals: { socket: undefined } },
   )
 })

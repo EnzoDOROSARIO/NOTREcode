@@ -2,6 +2,7 @@ import { Cause, Effect, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import type { PortalClient, PortalConversation, PortalUpgrade } from './mux.ts'
+import { browserCaughtUp } from './node.ts'
 import type { PortalWsFrame } from './wire.ts'
 
 /**
@@ -105,7 +106,7 @@ export class PortalBrowserWebSocket {
           }
         }
       })
-      const toBrowser = Stream.runForEach(upgraded.frames, frame => writer.write(browserChunkOf(frame)))
+      const toBrowser = Stream.runForEach(upgraded.frames, frame => Effect.andThen(writer.write(browserChunkOf(frame)), browserCaughtUp(options.request)))
       // Whichever direction ends first ends this socket: the app closed, the browser closed, or the channel did.
       // Either direction ending is a normal end of this WebSocket; the reason is logged for the next bug report.
       yield* Effect.raceFirst(toPortal, toBrowser).pipe(Effect.catchCause(cause => Effect.logDebug('portal browser socket closed', Cause.pretty(cause))))

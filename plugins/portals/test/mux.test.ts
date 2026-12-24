@@ -5,9 +5,11 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, Layer, Queue, Ref, Stream } from 'effect'
 import { HttpClient, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
+import { PortalBrowserWebSocket } from '../src/browser.ts'
 import { type PortalForwardOptions, forwardPortal } from '../src/forward.ts'
 import { type PortalClient, type PortalDuplex, clientMux, serveMux } from '../src/mux.ts'
 import { type PortalWsFrame, defaultMaxPayload, decodeWire, encodeWire, recordKind } from '../src/wire.ts'
+import { numberOf, numberedSocket, pausedBrowser, sentBeforeStall } from './slow-reader.ts'
 
 /**
  * The portal mux carries many HTTP exchanges and long-lived WebSocket frames over one channel of small binary records.
@@ -321,5 +323,87 @@ describe('portal mux', () => {
         assert.strictEqual(again._tag, 'PortalStreamRefused')
       }),
     ),
+  )
+
+  /** A mux pair whose owner answers every upgrade with one in-memory dev server socket. */
+  const slowPair = (options: { readonly total: number; readonly size: number }) =>
+    Effect.gen(function* () {
+      const app = yield* numberedSocket(options)
+      const toHost = yield* Queue.unbounded<Uint8Array>()
+      const toViewer = yield* Queue.unbounded<Uint8Array>()
+      yield* serveMux({
+        duplex: { send: record => Queue.offer(toViewer, record).pipe(Effect.asVoid), receive: Queue.take(toHost) },
+        open: () => Effect.succeed(app.answer),
+      }).pipe(Effect.forkScoped)
+      const client = yield* clientMux({
+        duplex: { send: record => Queue.offer(toHost, record).pipe(Effect.asVoid), receive: Queue.take(toViewer) },
+      })
+
+      return { app, client }
+    })
+
+  it.live('a viewer that reads no frames stops the dev server socket near one window, then gets every frame', () =>
+    provided(
+      Effect.gen(function* () {
+        const total = 1_024
+        const size = 8 * 1024
+        const { app, client } = yield* slowPair({ total, size })
+        const upgraded = yield* client.upgrade({ path: '/ws' })
+        assert.strictEqual(upgraded._tag, 'Upgraded')
+        if (upgraded._tag !== 'Upgraded') return
+
+        const held = (yield* sentBeforeStall(app.sent, total)) * size
+        assert.isAtMost(held, 1024 * 1024 + size, 'the frames nobody read stay within one 1 MiB window')
+
+        const frames = yield* Stream.runCollect(upgraded.frames)
+        assert.deepStrictEqual(
+          frames.map(frame => (frame._tag === 'Binary' ? numberOf(frame.bytes) : frame._tag)),
+          [...Array.from({ length: total }, (_, index) => index), 'Close'],
+          'reading again delivers every frame in order',
+        )
+      }),
+    ),
+  )
+
+  it.live('a viewer that leaves closes the dev server socket, also while the owner waits for it to read', () =>
+    provided(
+      Effect.gen(function* () {
+        const { app, client } = yield* slowPair({ total: 1_024, size: 8 * 1024 })
+        const upgraded = yield* client.upgrade({ path: '/ws' })
+        if (upgraded._tag !== 'Upgraded') return assert.fail('the upgrade was refused')
+        yield* sentBeforeStall(app.sent, 1_024)
+        yield* upgraded.frames.pipe(Stream.take(1), Stream.runDrain)
+        const told = yield* Queue.take(app.received).pipe(Effect.timeoutOption('2 seconds'))
+        assert.strictEqual(told._tag, 'Some', 'the dev server is told that its browser left')
+        if (told._tag === 'Some') assert.strictEqual(told.value._tag, 'Close')
+      }),
+    ),
+  )
+
+  it.live(
+    'an attached browser that stops reading its WebSocket stops the dev server too',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          // More than the kernel's own socket buffers hold on Linux and macOS, so only a bound of ours can stop it.
+          const total = 8_192
+          const size = 8 * 1024
+          const { app, client } = yield* slowPair({ total, size })
+          const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+          yield* server.serve(
+            Effect.flatMap(HttpServerRequest.HttpServerRequest, request => PortalBrowserWebSocket.pump({ request, client, hint: 'open it again' })),
+          )
+          const browser = yield* pausedBrowser({ url: HttpServer.formatAddress(server.address).replace(/^http/, 'ws'), headers: {} })
+
+          const held = (yield* sentBeforeStall(app.sent, total)) * size
+          assert.isAtMost(held, 24 * 1024 * 1024, 'the browser that does not read holds the dev server back')
+
+          assert.deepStrictEqual(
+            yield* browser.readAll,
+            Array.from({ length: total }, (_, index) => index),
+          )
+        }),
+      ),
+    30_000, // 64 MiB over a real loopback socket; this machine runs under load 20-45.
   )
 })
