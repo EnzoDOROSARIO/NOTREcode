@@ -266,6 +266,17 @@ check "landing runs go first, before a short run and one that waited past the bo
 check "among themselves they keep the order they were sent in" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ] && [ "$(at "$second" picked)" -lt "$(at "$third" picked)" ]'
 fi
 
+if want urgent; then
+hosts a=a; mkdir -p "$T/a/d"
+for f in one two three silent; do echo "// urgent" >"t/$f.test.ts"; printf 't/%s.test.ts\t500000\n' "$f" >>"$T/a/d/durations.tsv"; done; echo '// short' >t/hold.test.ts; printf 't/hold.test.ts\t1000\n' >>"$T/a/d/durations.tsv"
+as() { local owner=$1; shift; NOTRECODE_TEST_DETACHED_OWNER=$owner queue "$@"; }
+long=$(as p unit t/silent.test.ts); short=$(as q unit t/hold.test.ts); raised=$(as r unit t/one.test.ts); named=$(as s unit --urgent t/two.test.ts); again=$(as r unit --urgent t/one.test.ts); red=$(as u unit --main-red t/three.test.ts); listed=$(remote ls --all)
+check "ls names the urgent runs, and asking again with the flag moves up the one that waits" '[ "$again" = "$raised" ] && [ "$(echo "$listed" | grep -c "waiting.* urgent$")" = 2 ] && [ "$(echo "$listed" | grep -c "waiting.* landing$")" = 1 ]'
+serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
+check "the fix of a red main goes first, then the urgent runs in the order they were sent" '[ "$(at "$red" picked)" -lt "$(at "$raised" picked)" ] && [ "$(at "$raised" picked)" -lt "$(at "$named" picked)" ]'
+check "then the rest: one that waited past the bound, and a short one" '[ "$(at "$named" picked)" -lt "$(at "$long" picked)" ] && [ "$(at "$named" picked)" -lt "$(at "$short" picked)" ]'
+fi
+
 if want hosts; then
 hosts a=a,b=b
 # Three lanes from an earlier day on a host short of disk; the second was used just now.

@@ -52,6 +52,9 @@ export const detachedUsage = [
   'Two commands of one workspace may wait on a host; a third is refused: put its files into one run with theirs.',
   'A newer version of the same change (jj change id) replaces the run of the older one that has not started, when it asks for all its files.',
   '--keep-older (submit, run) keeps both, for a proof on two versions.',
+  'Landing runs go first, then --urgent ones, then the rest; the same words again with the flag move up a run that still waits.',
+  '--main-red (submit, run) is for the fix of a test that is red on main: it goes with the landing runs.',
+  '--urgent (submit, run) is for a run that the person or agent who leads the work named; ls --all shows everyone who used it.',
 ].join('\n')
 
 const exitStillRunning = 75
@@ -69,7 +72,7 @@ const sentFolder = '.notrecode/test-remote-sent'
 /** Between two calls to a host that stopped answering while a part waited there. */
 const askSilentAgain = '5 seconds'
 /** The one word of `submit` and `run` that is not a file. */
-const flags: ReadonlySet<string> = new Set(['--fresh', '--keep-older'])
+const flags: ReadonlySet<string> = new Set(['--fresh', '--keep-older', '--main-red', '--urgent'])
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
 const silentRounds = 3
 /** One job over the whole tree: the name stands where a test run lists its files. */
@@ -488,7 +491,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return 0
   }
   const pathsOf = (sha: string) => execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', sha] }).pipe(Effect.map(listed => listed.split('\0')))
-  const landing = yield* fs.exists(path.resolve(landingMark))
+  const landingWorkspace = yield* fs.exists(path.resolve(landingMark))
   // One command, however many runs it is split into.
   const request = (yield* digest.digestHex(Digest.sha256, utf8.encode(`${path.resolve('.')} ${String(yield* Clock.currentTimeNanos)}`))).slice(0, 12)
   /** The change this workspace is on, or the one under an empty `@`. Without jj, or without an answer, nothing is ever replaced. */
@@ -512,6 +515,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   )
   const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '', owner = env.owner) {
     const fresh = words.includes('--fresh')
+    const landing = landingWorkspace || words.includes('--main-red')
+    const rank = landing ? 'landing' : words.includes('--urgent') ? 'urgent' : '-'
     const [project = '', ...filters] = words.filter(word => !flags.has(word))
     const from = ownerName(owner)
     const tests = testsOf(project, yield* pathsOf(snapshot.sha))
@@ -529,7 +534,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       utf8.encode([snapshot.sha, project, ...(recording === '' ? [] : [recording]), ...files].join('\n')),
     )).slice(0, 16)
     const fileList = utf8.encode(`${files.join('\n')}\n`)
-    const status = ['status', id, snapshot.base, from, request, project, words.includes('--keep-older') ? '-' : line, landing ? 'landing' : '-']
+    const status = ['status', id, snapshot.base, from, request, project, words.includes('--keep-older') ? '-' : line, rank]
     const synced = yield* Clock.currentTimeMillis
     for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
     const hosts: Array<HostStatus> = []
@@ -562,9 +567,13 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       yield* Console.error(
         `[remote] nothing was sent: ${holder} was given these files before and does not answer, so they may still run there. \`node --run test:remote -- wait ${id}\` asks it again; --fresh runs them on the other hosts now`,
       )
-    else if (joins({ hosts, files: files.length, fresh }))
+    else if (joins({ hosts, files: files.length, fresh })) {
       yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
-    else {
+      if (rank !== '-')
+        for (const [at, answer] of (yield* everyWorker(pauses.kept, worker => call(worker, ['raise', id, rank]))).entries())
+          if (answer._tag === 'Success' && answer.success.trim() === 'raised')
+            yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''}: it still waited and moves up, as ${rank}`)
+    } else {
       const replaced = replacedBy(hosts)
       const free = landing ? hosts : hosts.filter(host => hasPlace(host, replaced))
       if (free.length === 0)
@@ -629,7 +638,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             recording === '' ? '-' : recording,
             request,
             line,
-            landing ? 'landing' : '-',
+            rank,
             // It had a place when it was sent, so a move never loses it one.
             moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
           ],

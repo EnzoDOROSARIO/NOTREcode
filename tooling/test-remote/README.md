@@ -99,6 +99,10 @@ Two reads answer what an agent otherwise opens an ssh session for:
   `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
 - **Landing runs go first**, in the order they were sent, and are not counted. A workspace is the landing one when it holds the
   untracked file `.notrecode/landing-runs`; `ls` ends their lines with `landing`. How many runs a host does at once does not change.
+  `submit` and `run` with `--main-red` put one command among them, for the fix of a test that is red on main.
+- **Then runs named urgent**, with `--urgent` on `submit` or `run`, in the order they were sent; they count as waiting like any
+  other. The flag is for a run that whoever leads the work named: nothing checks that, and `ls --all` shows each one with its
+  workspace. Sending the same words again with either flag moves up the run that still waits.
 - These rules are applied by the process that serves a host's queue and by the client that sends: a process started from an
   older checkout orders by its own rules until its queue is empty.
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one

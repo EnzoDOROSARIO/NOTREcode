@@ -3,6 +3,7 @@
 #   status ID BASE OWNER REQUEST PROJECT LINE LANDING  what this host has: room, queue, whether ID exists, the newest commit
 #                                     it can diff from, which runs of OWNER wait, and which of them ID is a newer version of
 #   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT …  a run; the file list and the git pack follow on fd 0
+#   raise ID landing|urgent           a run that still waits here takes this rank
 #   replace ID BY                     ends a run that still waits, because BY is a newer version of it
 #   started ID SECONDS                its state as soon as it no longer waits, or after SECONDS
 #   release ID ATTEMPT                gives a run that still waits back to its client, which sends it to a freer host
@@ -196,6 +197,8 @@ seat_free() {
   [[ $(spare_mb) -gt $worker_mb ]]
 }
 is_landing() { [[ -e $runs/$1/landing ]]; }
+# Which runs go before which, as their senders said it: landing runs and fixes of a red main, then runs named urgent, then the rest.
+rank_of() { if is_landing "$1"; then echo 0; elif [[ -e $runs/$1/urgent ]]; then echo 1; else echo 2; fi; }
 # The runs of an owner that wait here, each with the command it belongs to: a long batch is several runs of one command. A
 # landing run is not counted, and neither is one of the command that asks.
 waiting_of() { # OWNER REQUEST
@@ -220,18 +223,19 @@ older_of() { # ID OWNER PROJECT LINE REQUEST
   done
 }
 # Seconds before a run sent now would start here: the work that waits before it, each at the workers it asked for, and with
-# no room the running one that ends first. A short run waits for short ones only, everyone waits for landing runs, and those
-# for each other alone. A run that is here already (ID) counts what came before it.
-ahead() { # short|any ROOM ID LANDING
-  local id now order total=0 first= left
+# no room the running one that ends first. A run waits for every one of a higher rank and for none of a lower; among the
+# unranked a short one waits for short ones only. A run that is here already (ID) counts what came before it.
+ahead() { # short|any ROOM ID RANK (landing, urgent or -)
+  local id now order total=0 first= left rank own=2
+  case ${4:--} in landing) own=0;; urgent) own=1;; esac
   now=$(date +%s); order=$(cat "$runs/${3:-none}/order" 2>/dev/null || echo 0)
   for id in $(ids waiting); do
     [[ $id = "${3:-}" ]] && continue
-    if is_landing "$id"; then [[ ${4:--} = landing && $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
-    else
-      [[ ${4:--} = landing ]] && continue
+    rank=$(rank_of "$id")
+    [[ $rank -gt $own ]] && continue
+    if [[ $rank = "$own" ]]; then
       [[ $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
-      [[ $1 = any ]] || is_short "$id" || continue
+      [[ $own != 2 || $1 = any ]] || is_short "$id" || continue
     fi
     total=$((total + $(seconds_of "$id") / $(cat "$runs/$id/want") + 4))
   done
@@ -246,12 +250,13 @@ ahead() { # short|any ROOM ID LANDING
   fi
   echo "$total"
 }
-# The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
+# The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then
+# one named urgent, in that order too. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while the only heavy
 # run a host takes is running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id owner busy r last class now pass=no
+  local id owner busy r last class now rank pass=no
   now=$(date +%s)
   if [[ -z $(ids running) ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=yes
   elif [[ -e $root/one-heavy ]] && heavy_runs; then pass=yes; fi
@@ -260,8 +265,8 @@ next_run() {
     owner=$(cat "$runs/$id/owner"); busy=0
     for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
     last=$(cat "$root/served/$owner" 2>/dev/null || echo 0)
-    class=3
-    if is_landing "$id"; then class=0 busy=0 last=0; elif is_short "$id"; then class=2; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=1; fi
+    class=4; rank=$(rank_of "$id")
+    if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif is_short "$id"; then class=3; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=2; fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$(cat "$runs/$id/order")" "$id"
   done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
 }
@@ -473,7 +478,7 @@ summary() {
   case $state in running) since=picked;; 'done') since=ended;; *) since=submitted;; esac
   since=$(awk -v name="$since" '$1 == name {at=$2} END{print at}' "$dir/events")
   finished=$(grep -a -c -E '^@@notre-file .*"state":"(passed|failed)"' "$dir/log"); red=$(grep -a -c '^@@notre-file .*"state":"failed"' "$dir/log")
-  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(is_landing "$id" && echo ' landing')"
+  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(case $(rank_of "$id") in 0) echo ' landing';; 1) echo ' urgent';; esac)"
 }
 
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
@@ -498,7 +503,7 @@ case $verb in
     exit 0;;
   submit)
     # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -)
-    # REQUEST (the command it belongs to) LINE (the change it is a version of, or -) LANDING (landing or -) FREES (the runs it will replace, with commas, or `any`: admit it whatever waits)
+    # REQUEST (the command it belongs to) LINE (the change it is a version of, or -) RANK (landing, urgent or -) FREES (the runs it will replace, with commas, or `any`: admit it whatever waits)
     # stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
     command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
@@ -515,7 +520,7 @@ case $verb in
     printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
     printf '%s\n' "${11:--}" | tr ',' '\n' | grep -v '^-$' >"$part/recording"
     now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo waiting >"$part/state"; basename "$self" >"$part/script"
-    printf '%s\n' "${12:-$id}" >"$part/request"; printf '%s\n' "${13:--}" >"$part/line"; [[ ${14:--} = landing ]] && : >"$part/landing"
+    printf '%s\n' "${12:-$id}" >"$part/request"; printf '%s\n' "${13:--}" >"$part/line"; [[ ${14:--} = landing || ${14:--} = urgent ]] && : >"$part/${14}"
     # Counted again here, one submit at a time: two commands sent together each saw a free place.
     exec 6>"$root/admit.lock"; flock 6
     if [[ ! -e $dir && ${14:--} != landing && ${15:--} != any ]]; then
@@ -578,6 +583,10 @@ case $verb in
     # Colours go first, so a pattern matches what a reader sees.
     grep -a -v '@@notre-file' "$dir/log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' | grep -a -E -e "$pattern" | tail -n "$2" | cut -c1-400
     exit 0;;
+  raise)
+    # A run asked for again with a rank is the one that waits here already: it moves up instead of being sent twice.
+    valid_id "$1"; [[ $2 = landing || $2 = urgent ]] || { echo "bad rank" >&2; exit 2; }
+    [[ $(state_of "$1") = waiting ]] && : >"$runs/$1/$2" && echo raised;;
   replace)
     # Its state goes first, by the rename that only one can win: what the queue has started stays.
     valid_id "$1"; valid_id "$2"; dir=$runs/$1
