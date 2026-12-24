@@ -20,7 +20,9 @@ import {
   scratchHome,
   frameMatching,
   settledFrame,
-  localConnection,
+  bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
   type Seen,
 } from '@notrecode/cli-plugin/testing/tui'
 
@@ -34,6 +36,9 @@ import {
  * end: a real jj repository, its real workspace, the real `reviews.threadDiff`, and one file large enough that `clipPatch`
  * (`plugins/workspace/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
  */
+
+/** The thread screen, the review it opens, and the two plugins whose context rows the recorded frames hold. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'reviews', 'branch-map', 'host-open'])
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
@@ -90,9 +95,10 @@ const homeConfig = { plugins: { builtin: { inbox: { enabled: false }, 'integrati
 
 /** The connection a thread with a real JJ workspace needs: tools-core, workspace, and the real reviews plugin. */
 const connect = (options: { readonly home: string; readonly root: string }) =>
-  localConnection({
+  bootedConnection({
     home: options.home,
     project: null,
+    onlyBuiltins: builtins,
     capabilities: ['models', 'agent-loop'],
     scripted: [{ text: ['Ready.'] }],
     plugins: [toolsIn(options.root), workspacePlugin({ environment: jjEnvironment })],
@@ -218,7 +224,7 @@ describe('the Review screen on a real workspace', () => {
         const repo = yield* initRepo
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-root-' })
         const home = yield* scratchHome(homeConfig)
-        const connection = connect({ home, root })
+        const connection = yield* connect({ home, root })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Review a clean tree' })
         const workspace = yield* connection.invoke(workspacesCreate, { thread: thread.id, project: repo })
@@ -251,7 +257,7 @@ describe('the Review screen on a real workspace', () => {
         const repo = yield* initRepo
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-root-' })
         const home = yield* scratchHome(homeConfig)
-        const connection = connect({ home, root })
+        const connection = yield* connect({ home, root })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Review the parser' })
         const workspace = yield* connection.invoke(workspacesCreate, { thread: thread.id, project: repo })
