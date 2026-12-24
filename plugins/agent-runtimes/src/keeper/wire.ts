@@ -92,8 +92,8 @@ export const KeeperEnd = Schema.Struct({
   keeper: Schema.Int,
   cause: Schema.Literals(['kill', 'done', 'end-input', 'idle', 'background-pin', 'unanswered', 'abandoned', 'cli-exit', 'never-launched', 'kept']),
   by: Schema.optionalKey(Schema.Int),
-  /** What a `kept` session was in use by: a turn attached or unanswered, or a working background task. */
-  usedBy: Schema.optionalKey(Schema.Literals(['turn', 'task'])),
+  /** What a `kept` session was in use by: a turn attached or unanswered, a request the CLI waits on, or a working background task. */
+  usedBy: Schema.optionalKey(Schema.Literals(['turn', 'ask', 'task'])),
   at: Schema.Number,
 })
 export type KeeperEnd = typeof KeeperEnd.Type

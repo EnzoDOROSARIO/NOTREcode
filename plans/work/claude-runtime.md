@@ -77,6 +77,8 @@ process lifetime is not turn lifetime.
    hold the session: its CLI is stopped 10 s after its stdin closed. A refused request is in the end log (`kept`, with
    the server that asked). Known gap: a server from before `Hello.reap` holds stdin for the milliseconds between its two
    frames, and a message written in them is dropped.
+   DECIDED 2026-12-24: a session that waits for an answer with nobody attached is never closed for room or as idle:
+   `unansweredMs` is its only limit, and it counts towards the cap. Closing its stdin would lose the person's request.
 6. **Warm-idle cap (owner, 2026-12-11)**: `maxWarmIdleSessions` is a setting per installation and per account. Its
    default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,

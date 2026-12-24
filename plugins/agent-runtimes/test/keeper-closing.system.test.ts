@@ -33,7 +33,7 @@ const linesOf = (file: string) =>
 const threadId = 'closing-thread'
 
 /** One thread whose warm session runs the fake CLI: its turns, the session's keeper and the files the CLI leaves. */
-const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly holdsExit: boolean }) =>
+const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly holdsExit: boolean; readonly unansweredMs?: number }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -61,6 +61,9 @@ const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly ho
         model: null,
         exportDir: null,
         approvalMode: 'ask',
+        askQuestion: () => Effect.succeed([]),
+        // The person allows what the CLI asked before this turn joined.
+        askMissed: () => Effect.succeed(true),
         register: () => undefined,
         unregister: () => undefined,
         onEvents: () => Effect.void,
@@ -76,7 +79,7 @@ const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly ho
             messages: [{ uuid, text: `message ${uuid}`, images: [] }],
             idleMs: options.idleMs,
             backgroundPinMs: 1_800_000,
-            unansweredMs: 900_000,
+            unansweredMs: options.unansweredMs ?? 900_000,
             maxWarmIdle: other.maxWarmIdle ?? 8,
             onStart: () => onStart,
           },
@@ -141,18 +144,19 @@ const askOnceLeft = <A, E, R>(home: string, record: KeeperRecord, ask: Effect.Ef
     return { answer, usedBy: last?.usedBy }
   }).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: asked => asked.usedBy !== 'turn' }))
 
+const askers: ReadonlyArray<{
+  readonly by: string
+  readonly ask: (record: KeeperRecord) => Effect.Effect<unknown, unknown, NodeServices.NodeServices>
+}> = [
+  { by: 'a server making room', ask: KeeperClient.reap },
+  { by: 'an older server making room', ask: olderReap },
+]
+
 /**
  * Incident 2026-12-24: 16 of 36 sessions had their input closed for room while a background task held their CLI. The CLI
  * ran on without reading, so every later message was lost and 11 turns never ended.
  */
 describe('a session whose background task works', () => {
-  const askers: ReadonlyArray<{
-    readonly by: string
-    readonly ask: (record: KeeperRecord) => Effect.Effect<unknown, unknown, NodeServices.NodeServices>
-  }> = [
-    { by: 'a server making room', ask: KeeperClient.reap },
-    { by: 'an older server making room', ask: olderReap },
-  ]
   for (const asker of askers)
     live(`stays open when asked by ${asker.by}: its task reports once and the next message is answered`, () =>
       Effect.gen(function* () {
@@ -204,6 +208,72 @@ describe('a session whose background task works', () => {
       assert.isFalse(yield* host.isAlive(record.childPid ?? 0), 'a CLI held by its poll outlived its closed input')
       assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
       assert.lengthOf(yield* linesOf(thread.files.spawns), 2)
+    }),
+  )
+})
+
+/** A CLI that asks in a turn of its own waits for a person, with no server attached: closing its stdin would lose the request. */
+describe('a session that waits for a permission with nobody attached', () => {
+  /** One turn starts a background task and leaves; the task ends, and the CLI asks in a turn of its own. */
+  const asking = (options: { readonly idleMs: number; readonly unansweredMs?: number }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const dirs = yield* scratch
+      const thread = yield* threadOf(dirs, { ...options, holdsExit: false })
+      assert.strictEqual((yield* thread.turn('BACKGROUND WAKE-ASK')).exitCode, 0)
+      const record = yield* thread.keeper
+      const printed = (text: string) =>
+        KeeperClient.readSpool({ home: dirs.workspace, runId: record.runId }).pipe(
+          Effect.map(spool => Option.isSome(spool) && spool.value.lines.some(line => line.text.includes(text))),
+        )
+      yield* fs.writeFileString(thread.files.task, '')
+      yield* printed('can_use_tool').pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: asked => asked }), Effect.timeout('10 seconds'))
+      const ends = endsOf(dirs.workspace, record.runId)
+      /** The next turn shows the request, the person allows it, and the same CLI goes on. */
+      const nextTurnAnswers = Effect.gen(function* () {
+        assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
+        assert.isTrue(yield* printed('wake permission: allow'), 'the request was still open')
+        assert.deepStrictEqual(yield* linesOf(thread.files.inputs), ['BACKGROUND WAKE-ASK', 'second'])
+        assert.lengthOf(yield* linesOf(thread.files.spawns), 1, 'one CLI did it all')
+      })
+
+      return { dirs, record, ends, nextTurnAnswers }
+    })
+
+  for (const asker of askers)
+    live(`stays open when asked by ${asker.by}`, () =>
+      Effect.gen(function* () {
+        const session = yield* asking({ idleMs: 600_000 })
+        const asked = yield* askOnceLeft(session.dirs.workspace, session.record, asker.ask(session.record))
+        assert.strictEqual(asked.usedBy, 'ask', 'the log says the request keeps it open')
+        yield* session.nextTurnAnswers
+      }),
+    )
+
+  live('is not closed as idle before the limit for an unanswered request', () =>
+    Effect.gen(function* () {
+      const session = yield* asking({ idleMs: 200 })
+      // The keeper looks every 250 ms: an idle close is in its end log well within this wait, which ends at once then.
+      const ended = yield* session.ends.pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: ends => ends.length > 0 }),
+        Effect.timeoutOption('2 seconds'),
+      )
+      assert.deepStrictEqual(ended, Option.none())
+      yield* session.nextTurnAnswers
+    }),
+  )
+
+  live('is stopped at the limit for an unanswered request, not at the shorter idle one', () =>
+    Effect.gen(function* () {
+      const session = yield* asking({ idleMs: 200, unansweredMs: 3_000 })
+      const ended = yield* session.ends.pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: ends => ends.length > 0 }),
+        Effect.timeout('20 seconds'),
+      )
+      assert.deepStrictEqual(
+        ended.map(end => end.cause),
+        ['unanswered'],
+      )
     }),
   )
 })

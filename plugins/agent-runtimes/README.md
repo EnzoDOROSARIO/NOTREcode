@@ -260,7 +260,8 @@ id, and settles at the `result` whose `user_message_uuids` lists them all. The k
 used it for `claudeIdleMs` (default 10 min), never while a background task runs unless that lasts past
 `claudeBackgroundPinMs` (default 4 h); the next turn then starts a claude that resumes the session. A claude that
 waits for an answer (a permission, a question) with nobody attached for `claudeUnansweredMs` (default 15 min) is stopped
-too, since only a server can answer it and none comes back while this plugin is off; one that still works is left to
+too, since only a server can answer it and none comes back while this plugin is off; until then neither a shorter
+`claudeIdleMs` nor a server making room closes it, and it counts towards the cap. One that still works is left to
 finish. The keeper's end log names the reason, `unanswered`.
 A claude that ends by itself before the result line of its turn (a crash, an out-of-memory kill) is resumed once by the
 same run, on the same account: the new claude gets the messages it had not answered, or is asked to go on when its

@@ -293,7 +293,7 @@ const program = Effect.gen(function* () {
         return undefined
     }
   }
-  const logEnd = (end: { readonly cause: KeeperEnd['cause']; readonly by?: number | undefined; readonly usedBy?: 'turn' | 'task' }) =>
+  const logEnd = (end: { readonly cause: KeeperEnd['cause']; readonly by?: number | undefined; readonly usedBy?: KeeperEnd['usedBy'] }) =>
     Effect.gen(function* () {
       const at = yield* Clock.currentTimeMillis
       const by = end.by ?? senderOf(end.cause)
@@ -320,12 +320,14 @@ const program = Effect.gen(function* () {
   let leaving = false
   /**
    * Closes the session for a server making room, or says what still uses it: a turn attached (`others`, the asker not
-   * counted) or unanswered, or a working background task. A CLI whose stdin closed under a working task runs on and reads nothing
+   * counted) or unanswered, a request the CLI waits on (closing would refuse it for the person), or a working background
+   * task. A CLI whose stdin closed under a working task runs on and reads nothing
    * more: on 2026-12-24 the messages to 16 such sessions were lost, and 11 of their turns never ended.
    */
   const closeForRoom = (others: number) => {
     const work = background.summary()
     if (!leaving && (others > 0 || answering)) return 'turn' as const
+    if (!leaving && asks.waiting()) return 'ask' as const
     if (!leaving && work.tasks > 0 && !pinnedByPollsOnly(work)) return 'task' as const
     leaving = true
     return null
@@ -563,7 +565,8 @@ const program = Effect.gen(function* () {
    * acknowledged leaves the spool: the turn that resumes the session settles from it.
    *
    * A CLI that waits for an answer is the exception: only a server can give it, and none may come back (the runtime's
-   * plugin is off). Once nobody was attached for `unansweredMs` it is stopped, whatever else it runs, and its spool stays,
+   * plugin is off). `unansweredMs` with nobody attached is its only limit, however short `idleMs` is: it is then stopped,
+   * whatever else it runs, and its spool stays,
    * so a server that does come back resumes the CLI's session. A wake turn's reader counts as attached: it may answer.
    */
   if (spec.session !== null) {
@@ -583,8 +586,10 @@ const program = Effect.gen(function* () {
         }
         const quiet = now - seen
         const pinned = quiet > session.backgroundPinMs
-        if (asks.waiting() && now - left > session.unansweredMs) idleCause = 'unanswered'
-        else if (quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned))
+        if (asks.waiting()) {
+          if (now - left <= session.unansweredMs) return false
+          idleCause = 'unanswered'
+        } else if (quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned))
           idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
         else return false
         leaving = true
