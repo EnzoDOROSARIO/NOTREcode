@@ -9,7 +9,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
-import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { FocusedThread, focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
@@ -136,6 +136,7 @@ const Message = UiSchema.TaggedEnum({
   },
   Failed: {},
   Refreshed: {},
+  Followed: { thread: Schema.String },
   /** One write of the chip preferences ended, kept or refused: the chips read back what is stored. */
   SavedPrefs: {},
   /** A run started or ended for a thread an account serves (`accounts.watch` `working`): only the counts move. */
@@ -1065,6 +1066,7 @@ const Model = Schema.Struct({
   refreshing: Schema.Boolean,
   /** The reads the page itself asked for (a focus switch, a press that wrote): each one reads at once. */
   asked: Schema.Number,
+  followed: Schema.String,
   /** The list of accounts hidden by the person is unfolded. */
   hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
@@ -1255,6 +1257,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       provider: 'all',
       refreshing: false,
       asked: 0,
+      followed: focusedThread.current(),
       hiddenOpen: false,
       rules: [],
       bar: defaultBar,
@@ -1313,6 +1316,7 @@ export const AccountStatusNoDeps = StatusDef.make({
           ),
     // The bar keeps the chips it draws: the next change, or the next reading due, reads again.
     Failed: $ => $.evolve({ refreshing: false }),
+    Followed: ($, { thread }) => (thread === $.model.followed ? $ : $.evolve({ followed: thread, asked: $.model.asked + 1 })),
     Refreshed: $ => $.evolve({ asked: $.model.asked + 1 }),
     SavedPrefs: $ => $.evolve({ prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving - 1, asked: $.model.asked + 1 }),
     Ticked: ($, { now }) =>
@@ -1346,7 +1350,10 @@ export const AccountStatusNoDeps = StatusDef.make({
     Subscription.make('tick', refreshTicks),
     // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
     Subscription.make('shown', pageShown.pipe(ticked)),
-    Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
+    Subscription.make(
+      'focused',
+      Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes.pipe(Stream.map(thread => Message.Followed({ thread })))))),
+    ),
     // A preference written by this page asks once the write answered, so the edits counted here are the written ones.
     Subscription.make('accounts', [model.asked] as const, () => liveChips(model.prefsEdits)),
     Subscription.make('working', workingRead),

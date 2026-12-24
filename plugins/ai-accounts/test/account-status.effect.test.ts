@@ -173,6 +173,20 @@ describe('the status bar account chips', () => {
     }),
   )
 
+  it.effect('story: only a different thread at subscription asks for another read', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), loaded([chip()]))
+      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      s.resolve(RefreshAccounts, loaded([chip()]))
+      s.subscription('focused', AccountStatusMessage.Followed({ thread: '' }))
+      assert.strictEqual(s.model.asked, 0)
+      s.subscription('focused', AccountStatusMessage.Followed({ thread: 'thread-2' }))
+      assert.strictEqual(s.model.asked, 1)
+      s.subscription(chipsRead(1), loaded([chip()]))
+    }),
+  )
+
   // Idle 5 min on 0f3a73ee: 7 accounts.refresh, 4 of them re-reading nothing yet sending the whole list back.
   it.effect('scene: a minute tick asks accounts.refresh only once the server says a reading is due', () =>
     Effect.gen(function* () {
