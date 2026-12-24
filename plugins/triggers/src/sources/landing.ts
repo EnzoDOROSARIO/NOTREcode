@@ -176,6 +176,8 @@ const eventOf = (row: typeof Told.Type, cursor: number, key = String(cursor)): S
   summary: `${row.bookmark} ${row.verdict} ${row.sha ?? row.gate ?? ''}`.trim() + (row.note === null ? '' : `: ${row.note}`),
   data: row,
   cursor,
+  // A refused or cancelled change may still come back, by its own name or in another line.
+  ...(row.verdict === 'pushed' || row.verdict === 'unqueued' ? { last: true } : {}),
 })
 
 export const landingSource = triggerSource({

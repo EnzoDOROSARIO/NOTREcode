@@ -164,6 +164,8 @@ export const SourceEvent = Schema.Struct({
   cursor: Schema.optionalKey(Schema.Json),
   /** Only moves the cursor (a first observation, a skipped past); never fires. */
   checkpoint: Schema.optionalKey(Schema.Boolean),
+  /** The source has nothing more to say after this event: a one-shot whose `where` drops it ends here instead of waiting for good. */
+  last: Schema.optionalKey(Schema.Boolean),
 })
 export type SourceEvent = typeof SourceEvent.Type
 

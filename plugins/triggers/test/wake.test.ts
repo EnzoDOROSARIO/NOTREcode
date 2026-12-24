@@ -171,7 +171,7 @@ const landingReads = Effect.fn('fixture landing reads')(function* (initial: Plac
     }
   })
 
-  return { places, beforeQueue, plugin, next }
+  return { places, beforeQueue, plugin, quiet, next }
 })
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -324,6 +324,69 @@ describe('wake', () => {
             assert.include(second, `${dropped} unqueued`)
             assert.include(second, 'in no landing line and not on main')
             assert.strictEqual(yield* Queue.size(fires), 0, 'a change an open line holds keeps waiting')
+          }),
+          [reads.plugin],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
+    'a one-time landing trigger whose filter drops the last verdict ends: a waiting thread is told, any other action does not run',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-filter-' })
+        const reads = yield* landingReads({ 'l-mine': { main: null, lines: [] } })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, '')
+        // Cancelled before the triggers were made, as on 24 December: they read that verdict, and their filter drops it.
+        yield* fs.writeFileString(fleet.ledger, '1\t2026-12-10 10:00:00\tl-mine\tcancelled\tby lead\n')
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'waiting' })
+            const filtered = {
+              source: { type: 'landing', config: { bookmark: 'l-mine' } },
+              where: [{ path: 'data.verdict', in: ['pushed', 'refused'] }],
+            }
+            yield* kernel.invoke(triggersCreate, {
+              ...filtered,
+              name: 'wake me',
+              action: { _tag: 'Wake', threadId: thread.id, message: 'l-mine was pushed or refused' },
+            })
+            yield* kernel.invoke(triggersCreate, {
+              ...filtered,
+              name: 'make a thread',
+              action: { _tag: 'Invoke', operation: 'threads.create', input: { title: 'made by the trigger' } },
+            })
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+
+            const told: Array<Fire> = []
+            while (told.length < 2) {
+              yield* reads.quiet.await
+              yield* TestClock.adjust('10 seconds')
+              yield* Effect.yieldNow
+              told.push(...(yield* Queue.clear(fires)))
+            }
+            const woken = told.find(fire => fire.triggerName === 'wake me')
+            assert.strictEqual(woken?.outcome, 'fired', woken?.reason)
+            assert.include(woken?.reason ?? '', 'in no landing line and not on main')
+            const texts = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages.map(textOf).join('\n')
+            assert.include(texts, 'This wait ended without the event it was set for')
+            assert.include(texts, 'l-mine unqueued')
+
+            const other = told.find(fire => fire.triggerName === 'make a thread')
+            assert.strictEqual(other?.outcome, 'skipped', other?.reason)
+            assert.include(other?.reason ?? '', 'the trigger ended')
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(triggersList, {})).map(trigger => trigger.enabled),
+              [false, false],
+            )
           }),
           [reads.plugin],
         )

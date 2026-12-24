@@ -18,6 +18,18 @@ import type { Store } from './store.ts'
 import { type Json, Template } from './template.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
+/** The same trigger, whose wake also says that what it waits for will not come. */
+const toldItEnded = (trigger: Trigger): Trigger =>
+  trigger.action._tag === 'Wake'
+    ? {
+        ...trigger,
+        action: {
+          ...trigger.action,
+          message: `This wait ended without the event it was set for, and nothing more will come: {{event.summary}}\n\nThe wait was set with this message:\n${trigger.action.message ?? trigger.name}`,
+        },
+      }
+    : trigger
+
 /** How many trigger hops one outside event may cause (a trigger whose action feeds another trigger's source). */
 export const defaultMaxDepth = 3
 
@@ -313,14 +325,17 @@ export const makePipeline = (options: {
 
   const handle: Pipeline['handle'] = input =>
     Effect.gen(function* () {
-      const { trigger, event, mode } = input
+      const { event, mode } = input
       if (event.checkpoint === true) return Option.none()
       const at = yield* Clock.currentTimeMillis
       const candidate = WallClock.randomId()
       const eventJson: Json = { key: event.key, subject: event.subject, summary: event.summary, data: event.data }
       const contextOf = (fireId: string): Json => ({ event: eventJson, trigger: { id: trigger.id, name: trigger.name }, fire: { id: fireId, at } })
-      const where = Template.matchesAll(trigger.where, eventJson, at)
-      if (!where.ok && mode === 'live') return Option.none()
+      const where = Template.matchesAll(input.trigger.where, eventJson, at)
+      const ended = !where.ok && mode === 'live' && input.trigger.once && event.last === true
+      if (!where.ok && mode === 'live' && !ended) return Option.none()
+      // The filter drops the last event there will ever be: a thread that waits for another one is told so.
+      const trigger = ended ? toldItEnded(input.trigger) : input.trigger
       const dedupKey = trigger.dedupKey === null ? event.key : Template.renderText(trigger.dedupKey, contextOf(candidate)) || null
       // A dedup key names one firing: when the fire holding it failed, this delivery is a retry of that firing, so it
       // keeps its id and journals into the same step records. A keyless fire is a firing of its own.
@@ -344,6 +359,20 @@ export const makePipeline = (options: {
       }
       const settle = (fire: Fire) => Effect.as(Effect.andThen(store.settle(fire), options.publish(fire)), Option.some(fire))
       const kernel = yield* Kernel
+      // Any other action was meant for the events the filter lets through, so it does not run: the trigger only ends.
+      if (ended && trigger.action._tag !== 'Wake') {
+        yield* options.disabled(trigger)
+        yield* settle({
+          ...base,
+          outcome: 'skipped',
+          reason: `${trigger.source.type}: ${event.summary}; the trigger ended: nothing more comes, and where skips this event (${where.failed})`,
+          dedupKey: null,
+          depth: 0,
+        })
+
+        // Settled for good: answered as a fire, a skipped one would be tried again.
+        return Option.none()
+      }
 
       // Loop protection: an event about something this trigger produced never fires it again, and a chain of triggers
       // feeding each other stops after `maxDepth` hops.
@@ -392,7 +421,8 @@ export const makePipeline = (options: {
           depth,
         })
 
-      const why = `${trigger.source.type}: ${event.summary}${where.ok ? '' : ` (test fire; where would skip it: ${where.failed})`}`
+      const skippedBy = ended ? `the last event, which where skips: ${where.failed}` : `test fire; where would skip it: ${where.failed}`
+      const why = `${trigger.source.type}: ${event.summary}${where.ok ? '' : ` (${skippedBy})`}`
       if (mode === 'dryRun') return yield* settle({ ...base, outcome: 'dryRun', reason: `would fire on ${why}`, dedupKey: null, depth })
 
       const wakeThread = wakeThreadOf(trigger.action)
