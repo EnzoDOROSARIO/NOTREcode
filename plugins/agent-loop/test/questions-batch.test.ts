@@ -14,10 +14,11 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { contribute } from '@notrecode/kernel/contribution'
-import { Effect, Fiber, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   AskedForCall,
+  QuestionStored,
   questionOperations,
   questionsAnswer,
   questionsAsk,
@@ -203,6 +204,143 @@ describe('questions.ask with several questions', () => {
         const after = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice))).messages
         const result = after.flatMap(message => message.parts).find(part => part._tag === 'ToolResult' && part.callId === callId)
         assert.include(result ?? {}, { isError: false })
+      }),
+    ),
+  )
+
+  it.live('an ask the next server repeats closes its timeline row with the answer, once', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const parts = Effect.map(kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice)), page =>
+          page.messages.flatMap(message => message.parts),
+        )
+        const ask = kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'Yes' }] }] })
+          .pipe(withInvocation(agentIn(thread.id, 'run-again')))
+        const first = yield* Effect.forkScoped(ask)
+        const [question] = yield* pendingBatch(kernel, 1)
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the ask's own message insert
+        while (!(yield* parts).some(part => part._tag === 'ToolCall')) yield* Effect.yieldNow
+        yield* Fiber.interrupt(first)
+        const again = yield* Effect.forkScoped(ask)
+        const twin = yield* Effect.forkScoped(ask)
+        yield* kernel.invoke(questionsAnswer, { id: question?.id ?? '', selected: ['Yes'] }).pipe(withInvocation(alice))
+        yield* Fiber.join(again)
+        yield* Fiber.join(twin)
+        yield* ask
+        const closed = (yield* parts).flatMap(part => (part._tag === 'ToolResult' ? [part.output] : []))
+        assert.lengthOf(closed, 1, 'the dropped call leaves the row open')
+        assert.include(closed[0] ?? {}, { status: 'answered' })
+      }),
+    ),
+  )
+
+  it.live('an ask whose server died before its row was posted gets the row from the next one, once', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const parts = Effect.map(kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice)), page =>
+          page.messages.flatMap(message => message.parts),
+        )
+        const ask = kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'Yes' }] }] })
+          .pipe(withInvocation(agentIn(thread.id, 'run-died')))
+        const stored = yield* Deferred.make<void>()
+        const died = yield* ask.pipe(
+          Effect.provideService(QuestionStored, () => Effect.andThen(Deferred.succeed(stored, undefined), Effect.never)),
+          Effect.forkScoped,
+        )
+        yield* Deferred.await(stored)
+        yield* Fiber.interrupt(died)
+        assert.deepStrictEqual(yield* parts, [])
+        const [question] = yield* pendingBatch(kernel, 1)
+        yield* kernel.invoke(questionsAnswer, { id: question?.id ?? '', selected: ['Yes'] }).pipe(withInvocation(alice))
+        yield* ask
+        yield* ask
+        assert.deepStrictEqual(
+          (yield* parts).map(part => part._tag),
+          ['ToolCall', 'ToolResult'],
+        )
+      }),
+    ),
+  )
+
+  // Stored, and its row not posted yet: what another server's list shows, and a person can settle, at once.
+  const beforeItsRow = (
+    status: 'answered' | 'withdrawn' | 'expired',
+    settledBy: (kernel: KernelShape, id: string) => Effect.Effect<unknown, unknown, SqlClient.SqlClient>,
+  ) =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const sql = yield* SqlClient.SqlClient
+        const settle = (id: string) => settledBy(kernel, id).pipe(withInvocation(alice), Effect.provideService(SqlClient.SqlClient, sql))
+        const outcome = yield* kernel.invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'Yes' }, { label: 'No' }] }] }).pipe(
+          Effect.provideService(QuestionStored, question => settle(question.id).pipe(Effect.orDie, Effect.asVoid)),
+          withInvocation(agentIn(thread.id, 'run-quick')),
+        )
+        assert.strictEqual(outcome.status, status)
+        // Again, now that the row is closed: settled once, whatever comes later.
+        yield* Effect.ignore(settle(outcome.questionId))
+        const { messages } = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice))
+        const parts = messages.flatMap(message => message.parts)
+        assert.deepStrictEqual(
+          parts.map(part => part._tag),
+          ['ToolCall', 'ToolResult'],
+        )
+        const closed = parts.flatMap(part => (part._tag === 'ToolResult' ? [part.output] : []))
+        assert.deepInclude(closed[0] ?? {}, { status, selected: status === 'answered' ? ['Yes'] : [] })
+      }),
+    )
+  const answerWith = (kernel: KernelShape, id: string, label: string) => kernel.invoke(questionsAnswer, { id, selected: [label] })
+
+  it.live('an answer given before the ask shows its row is in the thread, once', () => beforeItsRow('answered', (kernel, id) => answerWith(kernel, id, 'Yes')))
+
+  it.live('two answers given before the ask shows its row leave the first one in the thread, once', () =>
+    beforeItsRow('answered', (kernel, id) =>
+      Effect.gen(function* () {
+        yield* answerWith(kernel, id, 'Yes')
+        yield* answerWith(kernel, id, 'Yes')
+        const refused = yield* Effect.flip(answerWith(kernel, id, 'No'))
+        assert.strictEqual(refused._tag, 'QuestionRefused')
+      }),
+    ),
+  )
+
+  it.live('a question withdrawn before the ask shows its row closes that row, once', () =>
+    beforeItsRow('withdrawn', (kernel, id) => kernel.invoke(questionsWithdraw, { id })),
+  )
+
+  it.live('a question another server timed out before the ask shows its row closes that row, once', () =>
+    beforeItsRow('expired', (_kernel, id) =>
+      Effect.flatMap(
+        Effect.service(SqlClient.SqlClient),
+        // A server never times out a question its own call still asks, so only another one's write can come here.
+        sql => sql`UPDATE inbox_questions SET status = 'expired', question = json_set(question, '$.status', 'expired') WHERE id = ${id} AND status = 'open'`,
+      ),
+    ),
+  )
+
+  it.live('a question withdrawn after its call stopped closes its timeline row', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const parts = Effect.map(kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice)), page =>
+          page.messages.flatMap(message => message.parts),
+        )
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'First?' }, { question: 'Second?' }] })
+          .pipe(withInvocation(agentIn(thread.id, 'run-stopped')), Effect.forkScoped)
+        const [first] = yield* pendingBatch(kernel, 2)
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the ask's own message insert
+        while (!(yield* parts).some(part => part._tag === 'ToolCall')) yield* Effect.yieldNow
+        yield* Fiber.interrupt(asking)
+        assert.isFalse((yield* parts).some(part => part._tag === 'ToolResult'))
+        yield* kernel.invoke(questionsWithdraw, { id: first?.id ?? '' }).pipe(withInvocation(alice))
+        const closed = (yield* parts).flatMap(part => (part._tag === 'ToolResult' ? [part.output] : []))
+        assert.lengthOf(closed, 1)
+        assert.include(closed[0] ?? {}, { status: 'withdrawn' })
       }),
     ),
   )
