@@ -1,14 +1,22 @@
+---
+work: plan
+id: nkpan4bd
+workstream: rcjhw814
+short: Nativekeeper
+audience: internal
+---
+
 # A native keeper for agent sessions (2026-12-24)
 
 The owner (2026-12-24): "excellent. then do it in blood. and see if other parts could be rewritten in blood". The program,
 its numbers and its limits: [plugins/agent-runtimes/native](../../plugins/agent-runtimes/native/README.md). Today's keeper
 stays the default until a week of use without trouble.
 
-- [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback ^nk4bdprt state:done owner:agent #internal
-- [x] First run of this version on a Mac: one, on m1, under the conditions below ^nkmacrvn state:done owner:agent #internal
-- [ ] Use it for a week on one installation, then decide the default ^nkweek7d state:open owner:agent #internal
-- [ ] Ship it in our releases: a trusted way to run the compiler in CI, Linux arm64 and Intel Mac builds, signing on macOS, and the license of the runtime Blood links in ^nksh2p5r state:open owner:agent #internal
-- [ ] Run the keeper's system tests against the native one in CI, once CI can build it ^nkc4test state:open owner:agent #internal
+- [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback ^nk4bdprt
+- [x] First run of this version on a Mac: one, on m1, under the conditions below ^nkmacrvn
+- [ ] Use it for a week on one installation, then decide the default ^nkweek7d
+- [ ] Ship it in our releases: a trusted way to run the compiler in CI, Linux arm64 and Intel Mac builds, signing on macOS, and the license of the runtime Blood links in ^nksh2p5r
+- [ ] Run the keeper's system tests against the native one in CI, once CI can build it ^nkc4test
 
 ## Runs on a Mac so far
 
@@ -69,5 +77,5 @@ The disk scan ran on Linux in the sandbox, files already in memory, five rounds 
 and files with several links were not measured. The plain Node version reads synchronously, so it must run beside the
 server, not in it.
 
-- [ ] Make the disk scan several times faster in TypeScript: read each folder synchronously in a process or worker of its own instead of one Effect per file; same answer on a tree with shared files, and measure a Mac ^dsk5cnfs state:open owner:agent #internal
-- [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs state:done owner:agent #internal
+- [ ] Make the disk scan several times faster in TypeScript: read each folder synchronously in a process or worker of its own instead of one Effect per file; same answer on a tree with shared files, and measure a Mac ^dsk5cnfs
+- [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs

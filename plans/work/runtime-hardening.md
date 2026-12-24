@@ -1,3 +1,11 @@
+---
+work: plan
+id: rtmhrd24
+workstream: rcjhw814
+short: Hardening
+audience: internal
+---
+
 # Hardening the wrapped-CLI + keeper runtime (2026-12-11)
 
 Owner (2026-12-11): "we have to plan to fix all possible issues from this design so we end up with the best", and keep
