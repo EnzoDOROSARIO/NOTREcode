@@ -90,6 +90,8 @@ describe('toolsCoreFsPlugin', () => {
           './ui/files': './src/ui/files.ts',
           './ui/tool-body': './src/ui/tool-body.ts',
           './ui/folder-ask': './src/ui/folder-ask.ts',
+          // `/?file=<path>`: one file as a browser tab of its own.
+          './page/file': './src/ui/file-route.ts',
           './patch': './src/patch.ts',
           './reveal': './src/reveal.ts',
           './sandbox-settings': './src/sandbox-settings.ts',

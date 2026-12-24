@@ -5,6 +5,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { loadAssetsFrom, type WebAssets } from '../src/assets-source.ts'
+import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { webAppRoute } from '../src/route.ts'
 
 const indexHtml =
@@ -221,6 +222,19 @@ describe('web app route', () => {
       const traversal = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/..%2f..%2fetc/passwd`))
       assert.strictEqual(traversal.status, 404)
       assert.notInclude(traversal.body, 'root:')
+    }),
+  )
+
+  scenario('the frame of an agent-made page runs inline scripts on an opaque origin, with no network', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const frame = yield* answer(client, HttpClientRequest.get(`${url}${PageFrame.path}`))
+      assert.strictEqual(frame.status, 200)
+      assert.include(frame.headers['content-type'] ?? '', 'text/html')
+      assert.strictEqual(frame.headers['cache-control'], 'no-store')
+      const directives = (frame.headers['content-security-policy'] ?? '').split('; ')
+      for (const directive of ['sandbox allow-scripts', "default-src 'none'", "script-src 'unsafe-inline'", "connect-src 'none'", "frame-ancestors 'self'"])
+        assert.include(directives, directive)
+      assert.strictEqual(frame.body, PageFrame.document)
     }),
   )
 

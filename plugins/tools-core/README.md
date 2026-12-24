@@ -158,6 +158,20 @@ reason and one button, Browse its folder; the panel never shows another file in 
 the layout when it moves to another (`PanelMoved`), so a second link to the first file opens that file. Left out: an OS picker (a page cannot open one on the server's machine), indexing the whole machine, writes
 outside the workspace.
 
+## Design: a named page in a browser tab
+
+A path an answer names that ends in `.html` or `.htm` is a link to `/?file=<path>&thread=<id>` in a new browser tab, with
+Copy link beside it (GitHub Pages previews, Claude's published artifacts). Other files keep opening in Files on a plain
+press; a modified press opens the same address. The tab reads the file with `fs.readText` or `fs.readImage`, so only from
+the folders the thread's reads reach, on the real path. Anything else is one line, the whole path with Copy path, and the
+step that helps: Try again, Download for a file with no preview, or the `tools.readRoots` setting for a file outside the
+folders, which `fs.download` refuses as well.
+The page is untrusted: it is drawn in the frame document `/ui/frame/page`, whose own policy gives it an opaque origin,
+inline scripts and no network, so it reaches no session, no operation and not the window around it. A `srcdoc` frame
+would inherit the app's policy, which refuses inline scripts. Limits: files beside the page are not loaded (a page
+carries its pictures and styles itself), pop-ups are blocked, and the tab shows the file as it is on disk now.
+`apps/web/test/file-tab.system.test.ts` proves it on the served build.
+
 ## Design: downloading a file
 
 A file an answer names, or the one open in Files, downloads through the browser's own download (VS Code's explorer

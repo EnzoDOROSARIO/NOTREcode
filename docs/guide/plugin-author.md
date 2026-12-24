@@ -328,6 +328,9 @@ button {
     both read) and `{threadId}` filled, the `extensions` it claims (without the dot; none: any file) and a `priority`.
     The highest priority opener that claims a path draws it as a button; with none the path stays code. A path the
     answer's revision did not hold stays code too, unless the opener says `unversioned: true` (Download on a build output).
+    An `address` (`{ file: '{path}', thread: '{threadId}' }`, the parameters of the page that shows the file) draws the
+    path as a link, so a modified press and the browser's own menu work; `newTab: true` opens that address in a browser
+    tab on a plain press too, with Copy link beside the path (`pagePathOpener` in `plugins/tools-core/src/ui-metadata.ts`).
     `plugins/host-open/src/ui-metadata.ts` (`openPathOpener`) is the worked example.
 11. **A page command can carry a default key**: `keys: ['Mod+Shift+D']` on a `PageCommand` (a chord holding `Mod` or
     `Alt`, or a go-to sequence `G B`, at most two) runs it with `{}` from anywhere on the page, after the page's own keys.

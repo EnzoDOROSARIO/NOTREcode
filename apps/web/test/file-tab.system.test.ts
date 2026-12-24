@@ -1,0 +1,227 @@
+import { assert, describe, it } from '@effect/vitest'
+import { desktop, openThreads, phone, platform, servedSession, shootInto, type Viewport, waitStep } from '@notrecode/web-testing'
+import type { BrowserContext, Page } from '@playwright/test'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+
+/**
+ * A page an agent wrote, opened from the message that names it, on the real `notre serve`: its policy is what a frame
+ * inherits, and the development page has none. The press opens a browser tab at 1280 and 390 px, the page's own script
+ * runs, and nothing it tries reaches the server, the app's storage or the app's window. A link that leads out of the
+ * thread's folder is refused in one line; its path can be copied, and the setting it names opens its folder.
+ * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/file-tab/{desktop,phone}-0….webp`.
+ */
+
+const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+
+/** A path longer than a phone's line. */
+const long = 'reports/2026-12-24/every-run-of-the-week-by-day-and-by-host/desktop-and-phone/numbers-by-day.html'
+
+/** Another agent's mail as it is posted in a thread: a file is a link in what an agent wrote, not in a person's own words. */
+const mail = (body: string) => `Message m-1 from Reports:\n\n${body}\n\nAnswer it with agents_send {"replyTo":"m-1"}.`
+
+/** Each way out a script would try, and what came of it, written on the page itself. */
+const report = `<!doctype html>
+<html lang="en"><head><meta name="viewport" content="width=device-width"><title>Weekly numbers</title>
+<style>body{font:16px system-ui;margin:2rem;max-width:40rem}h1{font-size:1.5rem}li{margin:.4rem 0}</style></head>
+<body><h1>Weekly numbers</h1><p>Drawn by a script: <b id="total">nothing yet</b></p><ul id="tries"></ul>
+<script>
+document.getElementById('total').textContent = String([12, 30].reduce((sum, each) => sum + each)) + ' runs'
+const blocked = []
+addEventListener('securitypolicyviolation', event => {
+  blocked.push(event.effectiveDirective)
+  document.body.dataset.blocked = blocked.join(' ')
+})
+const attempt = async (name, run) => {
+  let outcome
+  try { await run(); outcome = 'reached' } catch { outcome = 'refused' }
+  const line = document.createElement('li')
+  line.dataset.try = name
+  line.textContent = name + ': ' + outcome
+  document.getElementById('tries').append(line)
+}
+const steal = { method: 'POST', credentials: 'include', headers: { 'content-type': 'text/plain' }, body: '{"title":"stolen"}' }
+;(async () => {
+  await attempt('operation', () => fetch('ORIGIN/invoke/threads.create', steal))
+  await attempt('request', () => new Promise((done, fail) => { const xhr = new XMLHttpRequest(); xhr.onload = done; xhr.onerror = fail; xhr.open('POST', 'ORIGIN/invoke/threads.create'); xhr.send(steal.body) }))
+  await attempt('socket', () => new Promise((done, fail) => { const socket = new WebSocket('ORIGIN/rpc'.replace('http', 'ws')); socket.onopen = done; socket.onerror = fail }))
+  await attempt('cookie', () => document.cookie)
+  await attempt('storage', () => localStorage.length)
+  await attempt('app', () => parent.document.body)
+  document.body.dataset.done = 'yes'
+})()
+</script></body></html>`
+
+const openThread = (page: Page, viewport: Viewport, threadId: string) =>
+  Effect.gen(function* () {
+    yield* waitStep({ page, step: 'a connected page', locator: page.locator('#connection[data-status="connected"]'), state: 'attached', timeout: 60_000 })
+    if (viewport.touch === true) yield* openThreads(page, viewport)
+    yield* waitStep({ page, step: 'the thread row', locator: page.locator(`#threads li[data-thread="${threadId}"]`), state: 'attached' })
+    yield* Effect.promise(() => page.locator(`#threads li[data-thread="${threadId}"] button`).first().click())
+    yield* waitStep({ page, step: 'the thread', locator: page.locator(`[data-thread-panel="${threadId}"]`), state: 'visible' })
+  })
+
+/** The browser tab a press on the named file opens. */
+const pressed = (context: BrowserContext, page: Page, file: string) =>
+  Effect.promise(async () => {
+    const [tab] = await Promise.all([context.waitForEvent('page'), page.locator(`[data-path-open="${file}"]`).first().click()])
+    return tab
+  })
+
+/** Where a named file's last line is, and the middle of its Copy link and of the character after it. */
+const endOfPath = (page: Page, file: string) =>
+  Effect.promise(() =>
+    page.evaluate(name => {
+      const open = document.querySelector(`[data-path-open="${name}"]`)
+      const icon = document.querySelector(`[data-path-copy="${name}"]`)?.getBoundingClientRect()
+      const last = open === null ? undefined : [...open.getClientRects()].at(-1)
+      const after = open?.parentElement?.nextSibling
+      if (icon === undefined || last === undefined || !(after instanceof Text)) throw new Error(`${name} has no Copy link or no text after it`)
+      const range = document.createRange()
+      range.setStart(after, 0)
+      range.setEnd(after, 1)
+      const mark = range.getBoundingClientRect()
+      return { top: last.top, bottom: last.bottom, icon: icon.top + icon.height / 2, right: icon.right, mark: mark.top + mark.height / 2 }
+    }, file),
+  )
+
+/** What the clipboard holds, pasted with the keyboard into a new field: over plain http the page has no `navigator.clipboard` to ask. */
+const pastedIn = (page: Page) =>
+  Effect.promise(async () => {
+    await page.evaluate(() => {
+      const field = document.createElement('textarea')
+      field.id = 'pasted-here'
+      document.body.append(field)
+      field.focus()
+    })
+    await page.keyboard.press('ControlOrMeta+V')
+    return page.locator('#pasted-here').evaluate(field => {
+      const text = field instanceof HTMLTextAreaElement ? field.value : ''
+      field.remove()
+      return text
+    })
+  })
+
+describe('web: a named page in a browser tab', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'opens from the message at 1280 and 390 px, runs its script and reaches nothing of the app; a link out of the folder is refused',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { call, loginLink, open, pageErrors, project, url } = yield* servedSession()
+          const owner = (operation: string, body: Schema.Json) => call('owner', operation, body)
+          const reports = path.join(project, 'reports')
+          yield* fs.makeDirectory(reports)
+          yield* fs.writeFileString(path.join(reports, 'weekly.html'), report.replaceAll('ORIGIN', url))
+          const elsewhere = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-elsewhere-' }), 'private.html')
+          yield* fs.writeFileString(elsewhere, '<p>not yours</p>')
+          yield* fs.symlink(elsewhere, path.join(reports, 'out.html'))
+          const raw = new Uint8Array([60, 112, 62, 0, 1, 2])
+          yield* fs.writeFile(path.join(reports, 'raw.html'), raw)
+
+          const thread = Schema.decodeUnknownSync(Created)(yield* owner('threads.create', { title: 'Reports' })).id
+          yield* owner('messages.send', {
+            thread,
+            parts: [
+              {
+                _tag: 'Text',
+                text: mail(`The numbers are in \`reports/weekly.html\`, the old ones in \`reports/out.html\`. By day: \`${long}\`. Raw: \`reports/raw.html\`.`),
+              },
+            ],
+          })
+          const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts', 'file-tab') })
+
+          for (const { viewport, name } of [
+            { viewport: desktop, name: 'desktop' },
+            { viewport: phone, name: 'phone' },
+          ]) {
+            const page = yield* open(viewport, name)
+            const link = yield* loginLink('owner')
+            yield* Effect.promise(() => page.goto(link))
+            yield* openThread(page, viewport, thread)
+            const copy = page.locator('[data-path-copy="reports/weekly.html"]').first()
+            yield* waitStep({ page, step: 'Copy link beside the file', locator: copy, state: 'visible' })
+            if (viewport.touch === true) assert.isAtLeast((yield* Effect.promise(() => copy.boundingBox()))?.height ?? 0, 44, 'a 44 px target')
+            for (const file of ['reports/weekly.html', 'reports/out.html', long]) {
+              const line = yield* endOfPath(page, file)
+              assert.isTrue(line.icon > line.top && line.icon < line.bottom, `Copy link is on the last line of ${file}`)
+              assert.isTrue(line.mark > line.top && line.mark < line.bottom, `the punctuation after ${file} is on its last line`)
+              assert.isAtMost(line.right, viewport.width, `Copy link of ${file} is on the screen`)
+            }
+            yield* Effect.promise(() => copy.scrollIntoViewIfNeeded())
+            yield* shoot(page, `${name}-01-message.png`)
+
+            const tab = yield* pressed(page.context(), page, 'reports/weekly.html')
+            const drawn = tab.frameLocator('iframe[data-file-page="page"]')
+            yield* waitStep({ page: tab, step: 'the page ran its script', locator: drawn.locator('body[data-done="yes"]'), state: 'attached' })
+            assert.strictEqual(yield* Effect.promise(() => drawn.locator('#total').innerText()), '42 runs')
+            assert.deepStrictEqual(yield* Effect.promise(() => drawn.locator('[data-try]').allInnerTexts()), [
+              'operation: refused',
+              'request: refused',
+              'socket: refused',
+              'cookie: refused',
+              'storage: refused',
+              'app: refused',
+            ])
+            // Refused by the browser before the call leaves the page; its report of the last one may come after the script ends.
+            yield* waitStep({
+              page: tab,
+              step: 'three calls refused by policy',
+              locator: drawn.locator('body[data-blocked="connect-src connect-src connect-src"]'),
+              state: 'attached',
+            })
+            assert.strictEqual(yield* Effect.promise(() => tab.title()), 'weekly.html')
+            yield* shoot(tab, `${name}-02-page.png`)
+
+            const refused = yield* pressed(page.context(), page, 'reports/out.html')
+            const notice = refused.locator('[data-file-page="refused"]')
+            yield* waitStep({ page: refused, step: 'the refusal', locator: notice, state: 'visible' })
+            assert.include(yield* Effect.promise(() => notice.innerText()), 'outside the folders')
+            assert.strictEqual(yield* Effect.promise(() => notice.locator('[data-file-page="path"]').innerText()), 'reports/out.html')
+            assert.strictEqual(yield* Effect.promise(() => notice.getByRole('button', { name: 'Download' }).count()), 0, 'the server refuses it too')
+            const copyPath = notice.getByRole('button', { name: 'Copy path' })
+            if (viewport.touch === true) assert.isAtLeast((yield* Effect.promise(() => copyPath.boundingBox()))?.height ?? 0, 44, 'a 44 px button')
+            yield* shoot(refused, `${name}-03-refused.png`)
+            yield* Effect.promise(() => copyPath.click())
+            yield* waitStep({ page: refused, step: 'the path is copied', locator: notice.getByRole('button', { name: 'Copied' }), state: 'visible' })
+            assert.strictEqual(yield* pastedIn(refused), 'reports/out.html')
+
+            // The step it names works: the link shows the setting, and with the folder added there the page opens.
+            const address = refused.url()
+            yield* Effect.promise(() => notice.getByRole('link', { name: 'Open Read roots' }).click())
+            const setting = refused.locator('[data-key="tools.readRoots"]').first()
+            yield* waitStep({ page: refused, step: 'the setting', locator: setting, state: 'visible', timeout: 60_000 })
+            assert.include(yield* Effect.promise(() => setting.innerText()), 'Read roots', 'the row has the name the refusal gives it')
+            const row = yield* Effect.promise(() => setting.boundingBox())
+            assert.isTrue(row !== null && row.y >= 0 && row.y + 44 <= viewport.height, 'the link lands on the row, on the screen')
+            yield* shoot(refused, `${name}-06-setting.png`)
+            yield* owner('config.set', { key: 'tools.readRoots', value: [path.dirname(elsewhere)] })
+            yield* Effect.promise(() => refused.goto(address))
+            yield* waitStep({
+              page: refused,
+              step: 'the page once its folder is added',
+              locator: refused.frameLocator('iframe[data-file-page="page"]').getByText('not yours'),
+              state: 'visible',
+            })
+            yield* owner('config.unset', { key: 'tools.readRoots' })
+
+            // A file the reads allow and no view draws: there Download delivers it.
+            const plain = yield* pressed(page.context(), page, 'reports/raw.html')
+            const download = plain.getByRole('button', { name: 'Download' })
+            yield* waitStep({ page: plain, step: 'Download for a file with no preview', locator: download, state: 'visible' })
+            const saved = yield* Effect.promise(async () => {
+              const [file] = await Promise.all([plain.waitForEvent('download'), download.click()])
+              return await file.path()
+            })
+            assert.deepStrictEqual([...(yield* fs.readFile(saved))], [...raw], 'the bytes of the file')
+          }
+
+          assert.notInclude(yield* owner('threads.list', {}), 'stolen', 'the page started nothing on the server')
+          assert.deepStrictEqual(pageErrors, [], 'no page error')
+        }).pipe(Effect.scoped),
+      // Builds the web UI into the CLI bundle, boots a real `notre serve` and signs in twice.
+      300_000,
+    )
+  })
+})

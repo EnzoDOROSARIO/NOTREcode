@@ -12,6 +12,10 @@ export interface PathOpening {
   readonly title: string
   readonly command: string
   readonly input: Record.ReadonlyRecord<string, Schema.Json>
+  /** The page of this server that shows the file (`/?file=…`), when the opener names one. */
+  readonly href?: string
+  /** A plain press opens `href` in a new tab instead of running the command. */
+  readonly newTab?: boolean
 }
 
 /**
@@ -73,6 +77,10 @@ const extensionOf = (path: string): string => {
   return dot <= 0 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
+/** The page an opener's `address` names, its parameters filled from the link; one naming a fact the link lacks is left out. */
+const hrefOf = (address: Record.ReadonlyRecord<string, string>, facts: PathFacts): string =>
+  `/?${new URLSearchParams(Object.entries(filledObject(address, facts)).map(([name, value]) => [name, String(value)]))}`
+
 /** The opener `openers` run for a link, or undefined when none claims its path and has the facts it needs. */
 export const pathOpening = (options: { readonly openers: ReadonlyArray<PathOpener>; readonly facts: PathFacts }): PathOpening | undefined => {
   const extension = extensionOf(options.facts.path)
@@ -82,7 +90,13 @@ export const pathOpening = (options: { readonly openers: ReadonlyArray<PathOpene
     .filter(opener => (opener.needs ?? []).every(name => factOf(options.facts, name) !== undefined))
     .toSorted((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || `${left.plugin}:${left.id}`.localeCompare(`${right.plugin}:${right.id}`))[0]
   if (winner === undefined) return undefined
-  return { title: winner.title, command: winner.command, input: filledObject(winner.input, options.facts) }
+  return {
+    title: winner.title,
+    command: winner.command,
+    input: filledObject(winner.input, options.facts),
+    ...(winner.address === undefined ? {} : { href: hrefOf(winner.address, options.facts) }),
+    ...(winner.newTab === true ? { newTab: true } : {}),
+  }
 }
 
 let source = (): ReadonlyArray<PathOpener> => []

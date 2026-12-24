@@ -1,3 +1,4 @@
+import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { Effect, Option, type PlatformError, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { corruptAsset, type WebAsset, type WebAssets, type WebAssetsFailure } from './assets-source.ts'
@@ -47,6 +48,9 @@ const frameSecurityHeaders = {
   'x-content-type-options': 'nosniff',
   'cache-control': 'no-store',
 } as const
+
+/** The frame an agent-made page is drawn in (`PageFrame`): a constant document, with the policy the page's scripts run under. */
+const pageFrameHeaders = { ...frameSecurityHeaders, 'content-security-policy': PageFrame.securityPolicy } as const
 
 const buildCommand = 'node apps/web/src/build.ts'
 
@@ -229,6 +233,13 @@ const serve = Effect.fn('web-app serve')(function* (
     return json(405, { error: `${request.method} is not served here`, hint: 'GET the page; it signs in through its own requests.' })
   const path = servePathOf(request)
   if (path === null) return notFound()
+  if (path === PageFrame.path)
+    return respond(request, {
+      status: 200,
+      body: new TextEncoder().encode(PageFrame.document),
+      contentType: 'text/html; charset=utf-8',
+      headers: pageFrameHeaders,
+    })
   const frame = framePathOf(path)
   if (frame !== null) {
     const readUiFile = options.readUiFile

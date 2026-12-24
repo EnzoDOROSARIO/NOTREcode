@@ -125,7 +125,8 @@ export const filesGoToFileCommand = {
 /**
  * Every workspace path the page links (an answer's `[the file](src/a.ts:42)`, the review diff head, a failing test's
  * location, a Problems row) opens in Files, on the link's thread and line: priority 1, above host-open's editor (0),
- * as VS Code opens a path in its own editor before an external one.
+ * as VS Code opens a path in its own editor before an external one. `address` makes the path a link too: a middle click or
+ * Cmd+click shows the file in a browser tab.
  */
 export const filesPathOpener = {
   _tag: 'PathOpener',
@@ -135,6 +136,26 @@ export const filesPathOpener = {
   command: 'page.toolscore.files.open',
   input: { thread: '{threadId}', path: '{path}', line: '{line}', revision: '{revision}' },
   priority: 1,
+  address: { file: '{path}', thread: '{threadId}' },
+} satisfies UiContribution
+
+/**
+ * A page an agent wrote (an HTML report an answer names) opens as a page, in a browser tab of its own (`file-page.ts`,
+ * sandboxed), with Copy link beside it. A surface that runs the command instead of following the address opens it in Files.
+ * It is what the agent made, so it opens as it is on disk now, whether or not version control holds it.
+ */
+export const pagePathOpener = {
+  _tag: 'PathOpener',
+  plugin: 'tools-core',
+  id: 'page',
+  title: 'Open in a new tab',
+  command: 'page.toolscore.files.open',
+  input: { thread: '{threadId}', path: '{path}' },
+  extensions: ['html', 'htm'],
+  priority: 4,
+  unversioned: true,
+  address: { file: '{path}', thread: '{threadId}' },
+  newTab: true,
 } satisfies UiContribution
 
 /**

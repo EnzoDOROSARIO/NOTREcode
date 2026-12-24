@@ -174,7 +174,14 @@ const FocusSearchUnavailable = Command.make('FocusSettingsSearchUnavailable', { 
 const unavailable: SettingsSectionsPartShape = {
   init: () => {
     const url = pageSettingsUrl.of().read()
-    return { query: url.configQ, modified: url.configOnly, origin: url.settingsIn, focused: '', pushed: false, shown: { section: '', plugin: '' } }
+    return {
+      query: url.configQ,
+      modified: url.configOnly,
+      origin: url.settingsIn,
+      focused: '',
+      pushed: pageSettingsUrl.namesSetting(url),
+      shown: { section: '', plugin: '' },
+    }
   },
   update: model => ({ model, commands: [] }),
   view: (h, model, _inputs) => h.div.attr('data-settings-unavailable', model.shown.section).children('Settings are unavailable: enable the config plugin.'),

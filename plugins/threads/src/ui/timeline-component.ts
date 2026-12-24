@@ -21,6 +21,8 @@ import { Identity } from '@notrecode/web-plugin/identity'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
+import { Link } from '@notrecode/web-plugin/link'
+import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { type AuthorName, CallGroups, type Coauthor, type FileRef, type Item, MessageLines, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
@@ -1250,6 +1252,30 @@ const styles = {
     _hover: { textDecoration: 'underline' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
+  pathTab: css.class({ overflowWrap: 'anywhere' }),
+  // The room Copy link takes at the end of a path. It is part of the line's text and the button is laid over it: a line
+  // breaks on either side of a button, which left the icon, or the comma after it, alone on the next line.
+  pathCopySlot: css.class({ position: 'relative', paddingRight: 3 }),
+  pathCopy: css.class({
+    position: 'absolute',
+    top: '50%',
+    right: 0,
+    transform: 'translateY(-50%)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    // A finger's target reaches past the line without spreading it.
+    phone: { width: '44px', height: '44px', right: '-10px' },
+  }),
   action: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -1960,16 +1986,50 @@ export const Timeline = TimelineDef.make({
             unversioned: at.unversioned,
           })
           if (opening === undefined) return null
+          const ran = TimelineMessage.RanCommand({ command: opening.command.replace(/^page\./u, ''), input: opening.input })
+          const name = `${opening.title}: ${target.path}${target.line === undefined ? '' : `:${target.line}`}`
+          if (opening.href === undefined)
+            return [
+              h.button
+                .attr('type', 'button')
+                .class(classes(codeSpan, styles.pathOpen))
+                .attr('data-path-open', target.path)
+                .attr('data-path-revision', at.revision)
+                .attr('data-tip', opening.title)
+                .attr('aria-label', name)
+                .on('click', ran)
+                .children(...label),
+            ]
+          const link = h.a
+            .attr('href', opening.href)
+            .attr('target', '_blank')
+            .attr('rel', 'noopener')
+            .class(classes(codeSpan, styles.pathOpen))
+            .attr('data-path-open', target.path)
+            .attr('data-path-revision', at.revision)
+            .attr('data-tip', opening.title)
+            .attr('aria-label', name)
+            .children(...label)
+          // A plain press runs the opener's command; with a modifier the browser follows the address, as for any link.
+          if (opening.newTab !== true)
+            return [link.on('click', (press: Html.PointerPayload) => (Link.intent(press) === 'current' ? ran : undefined), { preventDefault: true })]
+          index += 1
+          const key = `${itemKey}:path-${index}`
+          const copied = model.copied === key
           return [
-            h.button
-              .attr('type', 'button')
-              .class(classes(codeSpan, styles.pathOpen))
-              .attr('data-path-open', target.path)
-              .attr('data-path-revision', at.revision)
-              .attr('data-tip', opening.title)
-              .attr('aria-label', `${opening.title}: ${target.path}${target.line === undefined ? '' : `:${target.line}`}`)
-              .on('click', TimelineMessage.RanCommand({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
-              .children(...label),
+            h.span.class(styles.pathTab).children(
+              link,
+              h.span.class(styles.pathCopySlot).children(
+                h.button
+                  .attr('type', 'button')
+                  .class(styles.pathCopy)
+                  .attr('data-path-copy', target.path)
+                  .attr('data-tip', copied ? 'Copied' : 'Copy link')
+                  .attr('aria-label', copied ? 'Copied' : `Copy link: ${target.path}`)
+                  .on('click', TimelineMessage.Copied({ key, text: PageAddress.of(opening.href), image: '', message: '' }))
+                  .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true')),
+              ),
+            ),
           ]
         },
         token: ({ scheme, value }) => {

@@ -140,7 +140,7 @@ const init = (): SettingsSectionsModel => {
     modified: url.configOnly,
     origin: url.settingsIn,
     focused: '',
-    pushed: false,
+    pushed: pageSettingsUrl.namesSetting(url),
     shown: { section: '', plugin: '' },
   }
 }

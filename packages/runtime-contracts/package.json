@@ -30,6 +30,7 @@
     "./guests": "./src/guests.ts",
     "./health": "./src/health.ts",
     "./http-streams": "./src/http-streams.ts",
+    "./page-frame": "./src/page-frame.ts",
     "./personal-fields": "./src/personal-fields.ts",
     "./installation-directories": "./src/installation-directories.ts",
     "./field-forms": "./src/field-forms.ts",

@@ -10,6 +10,7 @@ import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PageAddress } from '@notrecode/web-plugin/page-address'
 import {
   CopyMessage,
   HistoryReserve,
@@ -1199,6 +1200,59 @@ describe('a file an answer links to', () => {
         RunPageCommand,
         TimelineMessage.SentCommand(),
       )
+    }).pipe(Effect.scoped),
+  )
+  it.effect('is a link when its opener names a page: a plain press runs the command, a modified one is the browser’s', () =>
+    Effect.gen(function* () {
+      const dispose = registerPathOpener({
+        _tag: 'PathOpener',
+        plugin: 'tools-core',
+        id: 'files',
+        title: 'Open in Files',
+        command: 'page.toolscore.files.open',
+        input: { path: '{path}' },
+        address: { file: '{path}', thread: '{threadId}' },
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-path-link', { items: [prose] })
+      s.expect(Locator.attr('data-path-open', 'src/add.ts')).toHaveAttribute('href', '/?file=src%2Fadd.ts&thread=t1')
+      s.expect(Locator.attr('data-path-copy')).toBeAbsent()
+      s.click(Locator.attr('data-path-open', 'src/add.ts'))
+      s.expectHas(RunPageCommand.make({ command: 'toolscore.files.open', input: { path: 'src/add.ts' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+    }).pipe(Effect.scoped),
+  )
+  it.effect('opens a page in a new tab, with Copy link beside it that says Copied', () =>
+    Effect.gen(function* () {
+      const dispose = registerPathOpener({
+        _tag: 'PathOpener',
+        plugin: 'tools-core',
+        id: 'page',
+        title: 'Open in a new tab',
+        command: 'page.toolscore.files.open',
+        input: { path: '{path}' },
+        extensions: ['html'],
+        address: { file: '{path}' },
+        newTab: true,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      PageAddress.remember('https://notre.example')
+      yield* Effect.addFinalizer(() => Effect.sync(() => PageAddress.remember(null)))
+      const s = yield* opened('t-path-tab', { items: [{ ...prose, text: 'See `/w/.tmp/one.html`.' }] })
+      const link = Locator.attr('data-path-open', '/w/.tmp/one.html')
+      s.expect(link).toHaveAttribute('href', '/?file=%2Fw%2F.tmp%2Fone.html')
+      s.expect(link).toHaveAttribute('target', '_blank')
+      const copy = Locator.attr('data-path-copy', '/w/.tmp/one.html')
+      s.expect(copy).toHaveAttribute('data-tip', 'Copy link')
+      s.click(copy)
+      const key = 'm3:0:path-1'
+      s.expectHas(CopyMessage.make({ key, text: 'https://notre.example/?file=%2Fw%2F.tmp%2Fone.html', image: '', message: '' })).resolve(
+        CopyMessage,
+        TimelineMessage.CopyAnswered({ key, copied: true }),
+      )
+      s.expect(copy).toHaveAttribute('data-tip', 'Copied')
     }).pipe(Effect.scoped),
   )
   // Owner, 2026-12-15: a file an answer names opens as the answer saw it (a permalink), and a path that was no file at that

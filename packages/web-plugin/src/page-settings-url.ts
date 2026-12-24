@@ -85,6 +85,12 @@ let view: PageSettingsUrlView = empty
 /** The page's Settings parameters as a plugin's view reads them; before the shell names one, defaults and no writes. */
 export const pageSettingsUrl = {
   of: (): PageSettingsUrlView => view,
+  /**
+   * Whether the address names one setting of its own section (`settings=config:tools&configQ=tools.readRoots`). A phone
+   * shows the list or a section, and such a link opens on the section, as the page's own links to a setting do.
+   */
+  namesSetting: (state: PageSettingsUrlState): boolean =>
+    state.settings.startsWith('config:') && state.configQ.startsWith(`${state.settings.slice('config:'.length)}.`),
   /** Names the view, answering what puts the previous one back: a page teardown runs it. */
   provide: (next: PageSettingsUrlView): (() => void) => {
     // oxlint-disable-next-line antislop/no-passthrough-variable -- the view this provider replaced, kept so its release puts it back

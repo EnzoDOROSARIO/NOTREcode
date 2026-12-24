@@ -495,6 +495,10 @@ const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId', 'rev
  * the highest `priority` (default 0) runs; with none the path stays code, as before any opener. A path the answer's
  * revision did not hold is offered only to an opener that says `unversioned`: a build output version control ignores is
  * still on disk, so Download takes it, while a source file nobody committed stays code.
+ *
+ * `address` names the page this server also shows the file on (`{ file: '{path}', thread: '{threadId}' }`: the parameters
+ * of `/?…`, a plugin's `PageRoute`), so the path is a real link: a middle click opens it in a tab and the browser copies
+ * it. With `newTab`, a plain press opens that page in a new tab too, with Copy link beside it, instead of the command.
  */
 const PathOpener = Schema.TaggedStruct('PathOpener', {
   plugin: Schema.NonEmptyString,
@@ -506,9 +510,12 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
   priority: Schema.optionalKey(Schema.Number),
   needs: Schema.optionalKey(Schema.Array(Schema.Literals(['path', 'line', 'threadId', 'revision']))),
   unversioned: Schema.optionalKey(Schema.Boolean),
+  address: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  newTab: Schema.optionalKey(Schema.Boolean),
 }).check(
   Schema.makeFilter(opener => {
-    const unknown = templateNames(opener.input).filter(name => !pathOpenerFacts.includes(name))
+    if (opener.newTab === true && opener.address === undefined) return 'a path opener with `newTab` names the page it opens in `address`'
+    const unknown = [...templateNames(opener.input), ...templateNames(opener.address ?? {})].filter(name => !pathOpenerFacts.includes(name))
     return unknown.length === 0 ? undefined : `a path opener fills {path}, {line}, {threadId} and {revision}, not {${unknown.join('}, {')}}`
   }),
 )

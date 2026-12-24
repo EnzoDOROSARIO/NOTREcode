@@ -1,4 +1,5 @@
 import { Component, Mount } from '@effect/ui'
+import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -25,8 +26,6 @@ const themeFallbacks = {
   '--notre-font-mono': 'ui-monospace, monospace',
 }
 
-const policy = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:"
-
 const themeStyle = (): string => {
   const root = globalThis.document?.documentElement
   const style = root === undefined ? undefined : globalThis.getComputedStyle(root)
@@ -47,7 +46,7 @@ const heightReporter =
 
 /** A stored page as the sandboxed frame's `srcdoc`: the no-network policy, the page's theme, its height reporter, then the page. */
 export const sandboxedPage = (source: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${themeStyle()}${heightReporter}${source}`
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PageFrame.contentPolicy}">${themeStyle()}${heightReporter}${source}`
 
 const FrameHeight = Schema.Struct({ type: Schema.Literal('notre.frame-height'), height: Schema.Finite })
 const decodeFrameHeight = Schema.decodeUnknownOption(FrameHeight)

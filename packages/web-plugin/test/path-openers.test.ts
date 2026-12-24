@@ -30,6 +30,14 @@ describe('pathOpening', () => {
     })
   })
 
+  it('writes the address of the page that shows the file, its parameters encoded', () => {
+    const page = opener({ address: { file: '{path}', thread: '{threadId}' }, newTab: true })
+    const opening = pathOpening({ openers: [page], facts: { path: '/w/.tmp/a b&c.html', line: undefined, threadId: 't1' } })
+    assert.strictEqual(opening?.href, '/?file=%2Fw%2F.tmp%2Fa+b%26c.html&thread=t1')
+    assert.isTrue(opening?.newTab)
+    assert.strictEqual(pathOpening({ openers: [page], facts: { path: 'a.html', line: undefined, threadId: '' } })?.href, '/?file=a.html')
+  })
+
   it('runs the highest priority opener whose extensions claim the path, and none when no opener claims it', () => {
     const viewer = opener({ plugin: 'viewer', id: 'images', title: 'View image', command: 'page.viewer.image', extensions: ['PNG'], priority: 10 })
     const facts = (path: string) => ({ path, line: undefined, threadId: 't1' })

@@ -244,6 +244,29 @@
       ]
     },
     {
+      "id": "file-tab",
+      "title": "A named HTML page opens in a browser tab",
+      "summary": "An `.html` path an answer names opens in a new browser tab on a press, with Copy link beside it; any other file has the same kind of address for a modified press. It is served by the installation, so it works from a phone, and only from the folders the thread's reads reach. The page runs its own scripts on an opaque origin with no network: it reaches neither the session nor an operation. A file that cannot be shown says why in one line, with the whole path to copy and the step that helps: Try again, Download, or the setting that opens its folder.",
+      "tags": ["shell"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/file-tab.system.test.ts",
+          "test": "opens from the message at 1280 and 390 px, runs its script and reaches nothing of the app; a link out of the folder is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/file-page.effect.test.ts",
+          "test": "says in one line why a file is not shown, with a button that helps"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "opens a named page in a new tab, pinned to a revision or held by none"
+        }
+      ]
+    },
+    {
       "id": "download-files",
       "title": "Download a file the conversation names or Files shows",
       "summary": "An archive, installer, document or media path an answer names downloads on click through the browser's own download (VS Code's explorer Download…, GitHub's Download raw file); Files has a Download button in the file bar and on a binary file, and a path chip lists Download. The link is valid five minutes and streams the file in chunks, so size is no limit. A folder is refused with a hint to ask for an archive, `.env` files and hidden folders at the top of home stay closed, and outside the workspace only the owner downloads.",

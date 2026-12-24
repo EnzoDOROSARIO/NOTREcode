@@ -37,6 +37,7 @@ import {
   filesOpenCommand,
   filesPanel,
   filesPathOpener,
+  pagePathOpener,
 } from '../src/ui-metadata.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
@@ -110,7 +111,12 @@ describe('the Files panel', () => {
       input: { thread: '{threadId}', path: '{path}', line: '{line}' },
     } as const
     const opening = pathOpening({ openers: [editor, filesPathOpener], facts: { path: 'src/a.ts', line: 42, threadId: 't2' } })
-    assert.deepStrictEqual(opening, { title: 'Open in Files', command: 'page.toolscore.files.open', input: { thread: 't2', path: 'src/a.ts', line: 42 } })
+    assert.deepStrictEqual(opening, {
+      title: 'Open in Files',
+      command: 'page.toolscore.files.open',
+      input: { thread: 't2', path: 'src/a.ts', line: 42 },
+      href: '/?file=src%2Fa.ts&thread=t2',
+    })
     // An answer's link carries the commit the answer was written against: Files opens the file as it was then.
     const anchored = pathOpening({ openers: [editor, filesPathOpener], facts: { path: 'src/a.ts', line: undefined, threadId: 't2', revision: 'c0ffee12' } })
     assert.deepStrictEqual(anchored?.input, { thread: 't2', path: 'src/a.ts', revision: 'c0ffee12' })
@@ -158,6 +164,15 @@ describe('the Files panel', () => {
     assert.strictEqual(command('src/a.ts', { revision: 'c0ffee12' }), viewer.command)
     assert.strictEqual(command('dist/site.zip', { unversioned: true }), filesDownloadCommand.id)
     assert.isUndefined(command('src/later.ts', { unversioned: true }))
+  })
+
+  // Owner, 2026-12-24: a page an agent names opens as a page, in a browser tab.
+  it('opens a named page in a new tab, pinned to a revision or held by none', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(pagePathOpener), pagePathOpener)
+    const opening = (facts: { readonly revision?: string; readonly unversioned?: boolean }) =>
+      pathOpening({ openers: [filesPathOpener, pagePathOpener], facts: { path: '/w/.tmp/a.html', line: undefined, threadId: 't2', ...facts } })
+    for (const facts of [{}, { revision: 'c0ffee12' }, { unversioned: true }])
+      assert.deepInclude(opening(facts), { title: 'Open in a new tab', href: '/?file=%2Fw%2F.tmp%2Fa.html&thread=t2', newTab: true })
   })
 
   it.effect('downloads the open file from its bar, and a binary file from where it says it has no text', () =>

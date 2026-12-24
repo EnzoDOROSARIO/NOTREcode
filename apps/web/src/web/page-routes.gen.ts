@@ -2,7 +2,8 @@
 import route0 from '@notrecode/plugin-manager/page/setup'
 import route1 from '@notrecode/relay/page/pair'
 import route2 from '@notrecode/replay-plugin/page/replay'
-import route3 from '@notrecode/web-auth/page/login'
-import route4 from '@notrecode/web-plugin/page/gallery'
+import route3 from '@notrecode/tools-core/page/file'
+import route4 from '@notrecode/web-auth/page/login'
+import route5 from '@notrecode/web-plugin/page/gallery'
 
-export const pageRoutes = [route0, route1, route2, route3, route4]
+export const pageRoutes = [route0, route1, route2, route3, route4, route5]
