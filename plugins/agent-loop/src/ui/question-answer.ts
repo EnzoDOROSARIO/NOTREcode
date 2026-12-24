@@ -321,9 +321,6 @@ export class QuestionAnswer {
     options: { readonly id: string; readonly option: AnswerOption; readonly row: (button: ReturnType<Html.H<M>['button']['attr']>) => Row },
   ) => {
     const { option } = options
-    const description = option.description ?? ''
-    const below = blockMarkdown.test(description)
-    const describedBy = `question-choice-note:${options.id}:${option.label}`
     return [
       options.row(
         h.button
@@ -331,17 +328,30 @@ export class QuestionAnswer {
           .attr('type', 'button')
           .attr('data-question-choice', option.label)
           .attr('data-recommended', option.recommended ? '' : undefined)
-          .attr('aria-describedby', below ? describedBy : undefined)
+          .attr('aria-describedby', QuestionAnswer.noteId(options))
           .class(styles.choice),
       ),
-      ...(below
+      ...QuestionAnswer.choiceBelow(h, options),
+    ]
+  }
+
+  /** The id of a choice's note under its row, for the row's `aria-describedby`; undefined when its row holds the words. */
+  static readonly noteId = (options: { readonly id: string; readonly option: AnswerOption }): string | undefined =>
+    blockMarkdown.test(options.option.description ?? '') ? `question-choice-note:${options.id}:${options.option.label}` : undefined
+
+  /** What a choice's row cannot hold, under it: a block description, then its preview. */
+  static readonly choiceBelow = <M>(h: Html.H<M>, options: { readonly id: string; readonly option: AnswerOption }) => {
+    const { option } = options
+    const noteId = QuestionAnswer.noteId(options)
+    return [
+      ...(noteId !== undefined
         ? [
             h.div
               .key(`note:${option.label}`)
-              .attr('id', describedBy)
+              .attr('id', noteId)
               .attr('data-question-choice-note', option.label)
               .class(styles.blockNote)
-              .children(...QuestionAnswer.rich(h, { text: description, label: `Preview: ${option.label}` })),
+              .children(...QuestionAnswer.rich(h, { text: option.description ?? '', label: `Preview: ${option.label}` })),
           ]
         : []),
       ...(option.preview === null
@@ -448,20 +458,26 @@ export class QuestionAnswer {
     )
   }
 
+  /** The agent's reading of the person's own reply, confirmed with one press. */
+  static readonly proposal = <M>(
+    h: Html.H<M>,
+    options: { readonly messageId: string; readonly text: string; readonly busy: boolean; readonly onUseReply: (messageId: string) => M },
+  ) =>
+    h.div.class(styles.proposal).children(
+      h.p.class(styles.proposalText).children(options.text),
+      h.button
+        .attr('type', 'button')
+        .class(styles.primary)
+        .attr('disabled', options.busy ? '' : undefined)
+        .attr('data-question-use-reply', options.messageId)
+        .on('click', () => options.onUseReply(options.messageId))
+        .children('Use this reply'),
+    )
+
   /** The choices, proposal and own-answer field of one question, in order. */
   static readonly body = <M>(h: Html.H<M>, options: BodyOptions<M>) => [
     QuestionAnswer.choices(h, options),
-    options.proposal !== null &&
-      h.div.class(styles.proposal).children(
-        h.p.class(styles.proposalText).children(options.proposal.text),
-        h.button
-          .attr('type', 'button')
-          .class(styles.primary)
-          .attr('disabled', options.busy ? '' : undefined)
-          .attr('data-question-use-reply', options.proposal.messageId)
-          .on('click', () => options.onUseReply(options.proposal?.messageId ?? ''))
-          .children('Use this reply'),
-      ),
+    options.proposal !== null && QuestionAnswer.proposal(h, { ...options.proposal, busy: options.busy, onUseReply: options.onUseReply }),
     ...(options.allowCustom ? [QuestionAnswer.composer(h, options)] : []),
   ]
 

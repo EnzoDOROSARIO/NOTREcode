@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { builtCli, click, fill, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
+import { builtCli, fill, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -208,9 +208,8 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* seeVisible(page, form, 30_000)
           yield* seeText(page, form, asked)
 
-          // The one answer, from the card the remount drew.
+          // The one answer, from the card the remount drew: a press on a choice sends it.
           yield* Effect.promise(() => page.locator('[data-question-choice="Yes"]').click())
-          yield* click(page, 'button', 'Answer')
           yield* seeAttached(page, `${card}[data-question="answered"]`)
           yield* seeText(page, card, 'Answered: Yes')
           yield* seeText(page, '#messages', 'Noted the answer.')

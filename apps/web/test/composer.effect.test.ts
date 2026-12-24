@@ -142,6 +142,27 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
+  // The owner's picture of 2026-12-24: a question docked on the message box has no field of its own; this one is it.
+  it.effect('a docked question takes the field too, for its own words, until its card lets go of it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-docked', { busy: true, answerWait: true, runId: 'r1' })
+      const answers = composerAnswers.of('p-docked')
+      const asked = { id: 'q-9', as: 'the subagent', options: 2, allowCustom: true }
+      s.subscription('answer', ComposerMessage.ReceivedAnswer({ dismissed: '', asked }))
+      s.expect(Locator.attr('data-part', 'composer-answering')).toHaveText('Answering the subagent')
+      s.expect(field).toHaveAttribute('placeholder', 'Type your own answer…')
+      assert.strictEqual(answers.current().question, 'q-9')
+      s.fireElement(Editor, field, 'draft-input', { value: 'Neither' }).emitted(ComposerEvents.Typed({ value: 'Neither' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Typed({ value: '' }))
+      assert.deepStrictEqual([answers.current().custom, answers.current().sent], ['Neither', 1])
+      // Choices only: typed words are no answer, so the field writes a message.
+      s.subscription('answer', ComposerMessage.ReceivedAnswer({ dismissed: '', asked: { ...asked, allowCustom: false } }))
+      s.expect(Locator.attr('data-part', 'composer-answering')).toBeAbsent()
+      s.subscription('answer', ComposerMessage.ReceivedAnswer({ dismissed: '', asked: null }))
+      assert.strictEqual(answers.current().question, '')
+    }),
+  )
+
   // RM-9 (`plans/work/web-thread-ux.md`): the draft was written to be a message; a send posted it as the answer.
   it.effect('a draft already in the field when a question arrives stays a message until its writer says it answers', () =>
     Effect.gen(function* () {

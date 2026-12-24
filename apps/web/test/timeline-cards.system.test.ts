@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
@@ -74,23 +74,27 @@ const drawn = (page: Page, label: string, pressed: boolean) =>
     page.waitForFunction(
       (want: { readonly label: string; readonly pressed: boolean }) => {
         const button = [...document.querySelectorAll('[data-question="open"] button')].find(each => (each.textContent ?? '').includes(want.label))
-        return button === undefined ? false : (button.getAttribute('aria-checked') === 'true') === want.pressed
+        return button === undefined ? false : (button.getAttribute('aria-pressed') === 'true') === want.pressed
       },
       { label, pressed },
       { timeout: 15_000 },
     ),
   )
 
-/**
- * How a choice is drawn, pressed or not: the row is a checkbox (`aria-checked`) and its mark, the square before the label,
- * is checked with it; an unpressed row's mark is a plain square.
- */
+/** How a choice is drawn, pressed or not: the button says so (`aria-pressed`) and its edge takes the accent. */
 const look = (page: Page, label: string) =>
   Effect.promise(() =>
-    page.locator('[data-question="open"] button', { hasText: label }).evaluate(element => ({
-      pressed: element.getAttribute('aria-checked') === 'true',
-      accent: element.querySelector('[data-checked]') !== null,
-    })),
+    page.locator('[data-question="open"] button', { hasText: label }).evaluate(async element => {
+      // Colours still fade under reduced motion (`base.css`): read right after the press, the edge is between two colours.
+      await Promise.all(element.getAnimations().map(fade => fade.finished.catch(() => undefined)))
+      const root = getComputedStyle(element)
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--notre-color-accent)'
+      element.append(probe)
+      const accent = getComputedStyle(probe).color
+      probe.remove()
+      return { pressed: element.getAttribute('aria-pressed') === 'true', accent: root.borderTopColor === accent }
+    }),
   )
 
 /** Every box height a selector matches, in CSS pixels: the 44 px touch target is measured, not assumed. */
@@ -233,65 +237,32 @@ describe('web: the ask-the-user card in the timeline', () => {
             yield* drawn(page, 'Production', false)
             assert.deepStrictEqual(yield* look(page, 'Production'), rest, 'a pressed choice toggles off')
             assert.deepStrictEqual(yield* look(page, 'Staging'), { pressed: true, accent: true }, 'the first choice stays pressed')
-            // Touch targets: every choice and both actions are at least 44 px tall.
-            const boxes = yield* heights(page, '[data-question="open"] button:not([data-question-fold])')
-            assert.strictEqual(boxes.length, 4, 'two choices and the two actions')
-            // A finger gets the 44 px target (AGENTS.md plugin rule 5); a pointer keeps DSH's 32 px density.
+            // A finger gets the 44 px target on every control (AGENTS.md plugin rule 5); a pointer gets rows of 32 px or more.
+            const controls = viewport.touch === true ? '[data-question="open"] button' : '[data-question="open"] [data-question-choice]'
+            const boxes = yield* heights(page, controls)
+            assert.strictEqual(boxes.length, viewport.touch === true ? 4 : 2, 'the two choices, and Skip and Send')
             const target = viewport.touch === true ? 44 : 32
             for (const height of boxes) assert.isAtLeast(height, target - 0.5, `every control is ${target} px tall, measured ${height}`)
-            // The answers stay at the foot of the composer's box however tall the form, and the fold shares the question's line.
+            // Skip and Send stay inside the composer's box however tall the preview.
             const placed = yield* Effect.promise(() =>
               page.evaluate(() => {
                 const at = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
                 const dock = document.querySelector('[data-part="composer-dock"]')
-                if (dock !== null) dock.scrollTop = 0
+                if (dock !== null) dock.scrollTop = dock.scrollHeight
                 const box = dock?.getBoundingClientRect() ?? new DOMRect()
-                const words = at('[data-question="open"] [data-question-prompt]')
-                const fold = at('[data-question="open"] [data-question-fold]')
-                const sends = ['[data-question-submit]', '[data-question-skip]'].map(each => at(`[data-question="open"] ${each}`))
-                return {
-                  under: Math.max(...sends.map(each => each.bottom)) - box.bottom,
-                  drawn: Math.min(...sends.map(each => each.height)),
-                  apart: words.top - fold.bottom,
-                }
+                const ways = ['[data-question-submit]', '[data-question-skip]'].map(each => at(`[data-question="open"] ${each}`))
+                return { under: Math.max(...ways.map(each => each.bottom)) - box.bottom, drawn: Math.min(...ways.map(each => each.height)) }
               }),
             )
-            assert.isAbove(placed.drawn, 0, 'both answers are drawn')
-            assert.isAtMost(placed.under, 0.5, 'no answer is cut off by the box on the composer')
-            assert.isBelow(placed.apart, 0, 'the fold sits on the question’s own line')
-            // The typed answer sits in the card's own hairline at rest and darkens while it has the caret.
-            const edges = () =>
-              Effect.promise(() =>
-                page.evaluate(() => {
-                  const color = (selector: string) => {
-                    const element = document.querySelector(selector)
-                    return element === null ? '' : getComputedStyle(element).borderTopColor
-                  }
-                  return { card: color('[data-question="open"]'), field: color('[data-question="open"] notre-composer-editor') }
-                }),
-              )
-            const atRest = yield* edges()
-            assert.strictEqual(atRest.field, atRest.card, 'the field at rest draws the card hairline')
-            yield* fill(page, '[data-question="open"] notre-composer-editor', typed)
-            yield* Effect.promise(() =>
-              page
-                .waitForFunction(
-                  () => {
-                    const card = document.querySelector('[data-question="open"]')
-                    const field = document.querySelector('[data-question="open"] notre-composer-editor')
-                    return card !== null && field !== null && getComputedStyle(field).borderTopColor !== getComputedStyle(card).borderTopColor
-                  },
-                  undefined,
-                  { timeout: 5_000 },
-                )
-                .catch(() => {
-                  throw new Error('the focused field kept the card hairline')
-                }),
-            )
+            assert.isAbove(placed.drawn, 0, 'Skip and Send are drawn')
+            assert.isAtMost(placed.under, 0.5, 'neither is cut off by the box on the composer')
+            // The card has no field of its own: the composer under it takes the person's words, sent with the pressed choices.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-question="open"] notre-composer-editor').count()), 0, 'one place to type')
+            yield* fill(page, '#message-draft', typed)
             yield* shoot('01-pending')
 
-            // Answer as a person: the card sends the choices and the typed answer together.
-            yield* click(page, 'button', 'Answer')
+            // Answer as a person: the composer sends the choices and the typed answer together.
+            yield* press(page, '#message-draft', 'Enter')
             yield* seeAttached(page, '[data-question="answered"]')
             assert.include(
               yield* text(page, '[data-question="answered"]'),

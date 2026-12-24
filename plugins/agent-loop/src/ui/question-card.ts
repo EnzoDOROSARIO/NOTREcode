@@ -1,8 +1,11 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { type AskedQuestion, composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
@@ -64,11 +67,13 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
     questions: Schema.Array(Question),
     thread: Schema.optionalKey(Schema.String),
     place: Schema.optionalKey(Place),
+    panel: Schema.optionalKey(Schema.String),
   },
   Reloaded: {
     questions: Schema.Array(Question),
     thread: Schema.optionalKey(Schema.String),
     place: Schema.optionalKey(Place),
+    panel: Schema.optionalKey(Schema.String),
     error: Schema.NullOr(Schema.String),
   },
   /** The call's questions as every view draws them now: the last read with each pressed answer on top. */
@@ -80,6 +85,10 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
   Changed: {},
   Toggled: { id: Schema.String, label: Schema.String },
   Typed: { id: Schema.String, text: Schema.String },
+  /** One press on the only question the composer holds: a single choice answers it, several toggle. */
+  Chose: { id: Schema.String, label: Schema.String },
+  /** The composer under the question: whether its field holds words, and the words it just sent as the answer. */
+  Composed: { id: Schema.String, typing: Schema.Boolean, custom: Schema.NullOr(Schema.String) },
   SkippedQuestion: { id: Schema.String },
   Submitted: {},
   Skipped: {},
@@ -114,7 +123,7 @@ const readForm = Effect.fn('question form read')(function* (
       thread === ''
         ? []
         : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
-    return { questions: waiting.filter(question => answerPlace(question) === place), thread, place }
+    return { questions: waiting.filter(question => answerPlace(question) === place), thread, place, panel: params['panel'] ?? '' }
   }
   const questions = yield* AnswerOverlay.drawnRead(client, questionsBatch, { threadId: thread, callId: params['callId'] ?? '' })
 
@@ -386,6 +395,10 @@ const QuestionCardModel = Schema.Struct({
   /** Above the composer (no call) it holds only what waits, and folds to one line. */
   place: Place,
   folded: Schema.Boolean,
+  /** The tab whose composer takes this card's typed answers; `''` where none does, and the card has its own field. */
+  panel: Schema.String,
+  /** That composer's field holds words: a send answers with them, so the choices step back. */
+  typing: Schema.Boolean,
 })
 
 /**
@@ -398,6 +411,7 @@ const settledForm = (
     readonly questions: ReadonlyArray<Question>
     readonly thread?: string
     readonly place?: typeof Place.Type
+    readonly panel?: string
     /** A guess (`watched`) settled them, not a read: a refused answer takes it back, so the drafts stay for a retry. */
     readonly guessed?: boolean
   },
@@ -417,7 +431,7 @@ const settledForm = (
     skipped[question.id] = model.skipped[question.id] ?? savedSkip(question.id)
   }
   const thread = loaded.thread ?? model.thread
-  return { questions, thread, place, drafts, skipped }
+  return { questions, thread, place, drafts, skipped, panel: loaded.panel ?? model.panel }
 }
 
 /** The card's questions as every view of them draws them: a pressed answer shows here at once. */
@@ -437,6 +451,46 @@ const watchForm = ([thread, place]: readonly [string, typeof Place.Type]) =>
     }),
   )
 
+/** The one question docked over a composer that takes its typed answer: it draws as the shared ask card, with no field. */
+const askedOf = (model: typeof QuestionCardModel.Type): Question | undefined => {
+  if (model.place !== 'composer' || model.panel === '') return undefined
+  const open = formOf(model)
+  return open.length === 1 ? open[0] : undefined
+}
+
+/** A subagent's question, passed up from its own thread. */
+const relayed = (question: Question, thread: string) => question.relayThreadId !== undefined && question.threadId !== thread
+
+/** Tells the composer what waits right above it, for as long as it does. */
+const publishAsked = ([panel, id, as, options, allowCustom]: readonly [string, string, string, number, boolean]) => {
+  const channel = composerAnswers.of(panel)
+  const asked: AskedQuestion = { id, as, options, allowCustom }
+  return Stream.unwrap(
+    Effect.acquireRelease(
+      Effect.sync(() => channel.publish({ ...channel.current(), asked })),
+      () =>
+        Effect.sync(() => {
+          // The next question may have taken the place already.
+          if (channel.current().asked === asked) channel.publish({ ...channel.current(), asked: null })
+        }),
+    ).pipe(Effect.as(Stream.never)),
+  )
+}
+
+/** The composer's words for the question it answers: each send once, never one made before this card listened. */
+const composed = ([panel, id]: readonly [string, string]) =>
+  Stream.suspend(() => {
+    const channel = composerAnswers.of(panel)
+    let sent = channel.current().sent
+    return channel.changes.pipe(
+      Stream.map(answer => {
+        const custom = answer.sent !== sent && answer.question === id ? answer.custom : null
+        sent = answer.sent
+        return QuestionCardMessage.Composed({ id, typing: answer.typing && answer.question === id, custom })
+      }),
+    )
+  })
+
 /** Each write to a question shown in `thread` (asked, answered, passed up), settled into one read per burst. */
 const watchThread = ([thread]: readonly [string]) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(questionsWatch, { threadId: thread })))).pipe(
@@ -448,13 +502,36 @@ const watchThread = ([thread]: readonly [string]) =>
 const Def = Html.component({ name: 'QuestionCard', model: QuestionCardModel, message: QuestionCardMessage, events: IslandEvents })
 
 export const QuestionCardNoDeps = Def.make({
-  init: $ => $.set({ questions: [], thread: '', drafts: {}, skipped: {}, busy: false, error: null, place: 'timeline', folded: false }).run(ReadQuestion.make()),
-  subscriptions: $ => [
-    $.model.thread !== '' &&
-      ($.model.place !== 'timeline' || $.model.questions.some(question => question.status === 'open')) &&
-      Subscription.make('questions', [$.model.thread] as const, watchThread),
-    $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.place] as const, watchForm),
-  ],
+  init: $ =>
+    $.set({ questions: [], thread: '', drafts: {}, skipped: {}, busy: false, error: null, place: 'timeline', folded: false, panel: '', typing: false }).run(
+      ReadQuestion.make(),
+    ),
+  subscriptions: $ => {
+    const asked = askedOf($.model)
+    const several = $.model.place === 'composer' && formOf($.model).length > 1 ? formOf($.model)[0] : undefined
+    const waits = asked ?? several
+    return [
+      waits !== undefined &&
+        $.model.panel !== '' &&
+        Subscription.make(
+          'asked',
+          [
+            $.model.panel,
+            waits.id,
+            relayed(waits, $.model.thread) ? 'the subagent' : 'the agent',
+            waits.options.length,
+            // A form of several has its own fields; an answer on its way takes no second one.
+            asked !== undefined && asked.allowCustom && !$.model.busy,
+          ] as const,
+          publishAsked,
+        ),
+      asked !== undefined && Subscription.make('composed', [$.model.panel, asked.id] as const, composed),
+      $.model.thread !== '' &&
+        ($.model.place !== 'timeline' || $.model.questions.some(question => question.status === 'open')) &&
+        Subscription.make('questions', [$.model.thread] as const, watchThread),
+      $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.place] as const, watchForm),
+    ]
+  },
   update: {
     Loaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: null }),
     Reloaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: loaded.error }),
@@ -482,6 +559,30 @@ export const QuestionCardNoDeps = Def.make({
       saveDraft(id, draft)
       saveSkip(id, false)
       return $.evolve({ drafts: { ...$.model.drafts, [id]: draft }, skipped: { ...$.model.skipped, [id]: false } })
+    },
+    // The only choice is the answer; one of several toggles.
+    Chose: ($, { id, label }) => {
+      const asked = askedOf($.model)
+      if (asked?.id !== id || $.model.busy || !asked.options.some(option => option.label === label)) return $
+      const kept = draftOf($.model, id)
+      const draft = asked.multiSelect
+        ? { ...kept, selected: QuestionAnswer.toggled({ selected: kept.selected, multiSelect: true, label }) }
+        : { selected: [label], custom: '' }
+      const drafts = { ...$.model.drafts, [id]: draft }
+      if (asked.multiSelect) {
+        saveDraft(id, draft)
+        return $.evolve({ drafts })
+      }
+      forgetDraft(id)
+      return $.evolve({ busy: true, error: null, drafts }).run(AnswerQuestion.make({ id, draft }))
+    },
+    Composed: ($, { id, typing, custom }) => {
+      const asked = askedOf($.model)
+      if (custom === null || $.model.busy || asked?.id !== id) return typing === $.model.typing ? $ : $.evolve({ typing })
+      // Kept until the answer is stored: a refused one offers the same words again.
+      const draft = { selected: asked.multiSelect ? draftOf($.model, id).selected : [], custom }
+      saveDraft(id, draft)
+      return $.evolve({ typing, busy: true, error: null, drafts: { ...$.model.drafts, [id]: draft } }).run(AnswerQuestion.make({ id, draft }))
     },
     SkippedQuestion: ($, { id }) => {
       if ($.model.busy) return $
@@ -562,7 +663,7 @@ export const QuestionCardNoDeps = Def.make({
         .children(...QuestionAnswer.rich(h, { text: question.question, label: 'Preview' }))
     /** Where a question came from when a subagent asked it in another thread: the eyebrow names that thread. */
     const origin = (question: Question) =>
-      question.relayThreadId === undefined || question.threadId === model.thread
+      !relayed(question, model.thread)
         ? []
         : [
             h.span
@@ -670,6 +771,95 @@ export const QuestionCardNoDeps = Def.make({
         .class(cardClass)
         .children(...settledView(questions), ...alert)
     }
+    const optionsOf = (question: Question) =>
+      question.options.map(option => ({
+        label: option.label,
+        description: option.description ?? null,
+        recommended: option.recommended === true,
+        preview: option.preview ?? null,
+      }))
+    const asked = askedOf(model)
+    if (asked !== undefined) {
+      const draft = draftOf(model, asked.id)
+      const words = draft.custom.trim()
+      // Several choices are picked, then sent; typed words wait here only after an answer that was refused.
+      const sends = asked.multiSelect || (words !== '' && !model.busy)
+      return h.section
+        .attr('data-question', 'open')
+        .attr('data-dock-approval', '')
+        .attr('data-question-answer', asked.id)
+        .attr('aria-label', 'Question from the agent')
+        .class(askCard.card)
+        .children(
+          ...origin(asked),
+          h.div.class(askCard.head).children(
+            h.span.class(askCard.mark).attr('aria-hidden', 'true'),
+            h.div
+              .attr('data-question-prompt', asked.id)
+              .class(askCard.question)
+              .children(...QuestionAnswer.rich(h, { text: asked.question, label: 'Preview' })),
+          ),
+          asked.preview !== null && QuestionAnswer.preview(h, { html: asked.preview, label: 'Preview', choice: false }),
+          asked.options.length > 0 &&
+            h.div
+              .key(`choices:${asked.id}`)
+              .attr('role', 'group')
+              .attr('aria-label', 'Choices')
+              .attr('data-ask-choices', '')
+              .class(askCard.choices)
+              .onMount(AskNumbers({}).pipe(Mount.map(index => QuestionCardMessage.Chose({ id: asked.id, label: asked.options[index]?.label ?? '' }))))
+              .children(
+                ...optionsOf(asked).flatMap((option, index) => {
+                  const noteId = QuestionAnswer.noteId({ id: asked.id, option })
+                  return [
+                    askChoice(h, {
+                      index,
+                      label: option.label,
+                      hint: option.description === null || noteId !== undefined ? [] : InlineMarkdown(h, option.description),
+                      recommended: option.recommended,
+                      pressed: draft.selected.includes(option.label),
+                      disabled: model.busy,
+                      behind: model.typing && !model.busy,
+                    })
+                      .key(`choice:${option.label}`)
+                      .attr('data-question-choice', option.label)
+                      .attr('aria-describedby', noteId)
+                      .on('click', QuestionCardMessage.Chose({ id: asked.id, label: option.label })),
+                    ...QuestionAnswer.choiceBelow(h, { id: asked.id, option }),
+                  ]
+                }),
+              ),
+          asked.proposal !== undefined &&
+            QuestionAnswer.proposal(h, {
+              messageId: asked.proposal.messageId,
+              text: QuestionAnswer.wordsOf(asked.proposal),
+              busy: model.busy,
+              onUseReply: messageId => QuestionCardMessage.UseReply({ id: asked.id, messageId }),
+            }),
+          h.div.class(askCard.foot).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-question-skip', asked.id)
+              .attr('data-tip', 'The agent continues without an answer')
+              .disabled(model.busy)
+              .class(askCard.quiet)
+              .on('click', QuestionCardMessage.Skipped())
+              .children('Skip'),
+            sends &&
+              h.span.class(askCard.footEnd).children(
+                words === '' ? 'Pick any, then' : h.span.attr('data-question-kept', asked.id).children(`“${words}”`),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-question-submit', asked.id)
+                  .disabled(model.busy || !QuestionAnswer.ready(draft))
+                  .class(buttonClasses.secondarySm)
+                  .on('click', QuestionCardMessage.Submitted())
+                  .children('Send'),
+              ),
+          ),
+          ...alert,
+        )
+    }
     if (docked && model.folded) {
       const active = open[0]
       if (active !== undefined)
@@ -680,13 +870,6 @@ export const QuestionCardNoDeps = Def.make({
           .class(cardClass)
           .children(...head(active, open.length === 1 ? null : `${String(open.length)} waiting`))
     }
-    const optionsOf = (question: Question) =>
-      question.options.map(option => ({
-        label: option.label,
-        description: option.description ?? null,
-        recommended: option.recommended === true,
-        preview: option.preview ?? null,
-      }))
     const question = questions.length === 1 && open.length === 1 ? open[0] : undefined
     if (question !== undefined) {
       const draft = draftOf(model, question.id)

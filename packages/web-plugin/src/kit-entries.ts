@@ -1,3 +1,4 @@
+import { askCardKit } from './ask-card.kit.ts'
 import { buttonKit } from './button-classes.kit.ts'
 import { cardTabsKit } from './card-tabs.kit.ts'
 import { checkboxKit } from './checkbox.kit.ts'
@@ -64,6 +65,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   qrKit,
   markdownKit,
   stackCardKit,
+  askCardKit,
   panelKit,
   designKit,
   gripKit,

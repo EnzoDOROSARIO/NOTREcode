@@ -15,12 +15,31 @@ interface ComposerAnswer {
   readonly dismissed: string
   readonly custom: string
   readonly sent: number
+  /** The question `as` stands for, so a card answers only its own; `''` while the composer answers none. */
+  readonly question: string
+  /** The question docked on the message box, published by its card; the run's own question is in `runControlChannels`. */
+  readonly asked: AskedQuestion | null
+}
+
+/** A docked question as the composer needs it: who hears the answer, how many choices step back while it is typed. */
+export interface AskedQuestion {
+  readonly id: string
+  readonly as: string
+  readonly options: number
+  /** False where typed words are no answer: a batch has its own fields, and an answer on its way takes no second one. */
+  readonly allowCustom: boolean
 }
 
 export const composerAnswers = makePanelChannels<ComposerAnswer>({
-  empty: { as: '', closed: '', typing: false, dismissed: '', custom: '', sent: 0 },
+  empty: { as: '', closed: '', typing: false, dismissed: '', custom: '', sent: 0, question: '', asked: null },
   same: (left, right) =>
-    left.as === right.as && left.closed === right.closed && left.typing === right.typing && left.dismissed === right.dismissed && left.sent === right.sent,
+    left.as === right.as &&
+    left.closed === right.closed &&
+    left.typing === right.typing &&
+    left.dismissed === right.dismissed &&
+    left.sent === right.sent &&
+    left.question === right.question &&
+    left.asked === right.asked,
 })
 
 /** Sends `custom` as the answer of the question `panel`'s composer answers; false when it answers none or `custom` is blank. */

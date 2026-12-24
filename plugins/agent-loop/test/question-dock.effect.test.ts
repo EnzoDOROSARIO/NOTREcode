@@ -1,3 +1,5 @@
+import { Subscription } from '@effect/ui'
+import { askCard, AskNumbers } from '@notrecode/web-plugin/ask-card'
 import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -99,6 +101,83 @@ describe('the questions dock above the composer', () => {
         .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
         .expect(Locator.attr('data-question'))
         .toBeAbsent()
+    }),
+  )
+
+  // The owner's picture of 2026-12-24: over a composer the card has no field, no Answer button and no fold.
+  const docked = (over: Partial<Question> = {}) =>
+    Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
+      s
+        .expectHas(ReadQuestion.make())
+        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question(over)], thread: 't-1', place: 'composer', panel: 'p-dock' }))
+        .expectMount(AskNumbers({})),
+    )
+
+  it.effect('scene: over a composer one press answers, and the card has no field and no fold', () =>
+    Effect.gen(function* () {
+      const s = yield* docked({ allowCustom: true, options: [{ label: 'Postgres', recommended: true }, { label: 'SQLite' }] })
+      s.expect(Locator.attr('data-question', 'open'))
+        .toHaveAttribute('class', askCard.card)
+        .expect(Locator.attr('data-ask-choices'))
+        .toHaveText('1Postgres · recommended2SQLite')
+        .expect(Locator.attr('data-question-own-answer'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-fold'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-submit'))
+        .toBeAbsent()
+        .click(Locator.attr('data-question-choice', 'SQLite'))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['SQLite'], custom: '' } }))
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toBeDisabled()
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
+        .expect(Locator.attr('data-question'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a number key answers with the choice in that place', () =>
+    Effect.gen(function* () {
+      const s = yield* docked()
+      s.mounted(AskNumbers, 7)
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toBeDisabled(false)
+        .mounted(AskNumbers, 0)
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['Postgres'], custom: '' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
+    }),
+  )
+
+  it.effect('scene: several choices are picked, then sent', () =>
+    Effect.gen(function* () {
+      const s = yield* docked({ multiSelect: true })
+      s.expect(Locator.attr('data-question-submit', 'q-1'))
+        .toBeDisabled()
+        .click(Locator.attr('data-question-choice', 'Postgres'))
+        .click(Locator.attr('data-question-choice', 'SQLite'))
+        .click(Locator.attr('data-question-submit', 'q-1'))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['Postgres', 'SQLite'], custom: '' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
+    }),
+  )
+
+  it.effect('scene: the composer’s words answer it, and a refused answer keeps them to send again', () =>
+    Effect.gen(function* () {
+      const composed = Subscription.keyOf('composed', ['p-dock', 'q-1'])
+      const s = yield* docked({ allowCustom: true })
+      s.subscription(composed, QuestionCardMessage.Composed({ id: 'q-1', typing: true, custom: null }))
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toHaveAttribute('data-behind', 'true')
+        .subscription(composed, QuestionCardMessage.Composed({ id: 'q-1', typing: false, custom: 'A flat file' }))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: [], custom: 'A flat file' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Failed({ error: 'No connection' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('No connection')
+        .expect(Locator.attr('data-question-kept', 'q-1'))
+        .toHaveText('“A flat file”')
+        .click(Locator.attr('data-question-submit', 'q-1'))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: [], custom: 'A flat file' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
     }),
   )
 

@@ -14,7 +14,9 @@ const OpenQuestions = Schema.Array(
   Schema.Struct({
     id: Schema.String,
     question: Schema.String,
-    options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String) })),
+    options: Schema.Array(
+      Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String), recommended: Schema.optionalKey(Schema.Boolean) }),
+    ),
     multiSelect: Schema.Boolean,
     allowCustom: Schema.Boolean,
     batch: Schema.optionalKey(Schema.Struct({ total: Schema.Number })),
@@ -40,7 +42,7 @@ const waitingQuestionOf = (options: { readonly answer: unknown; readonly reason:
     id: found.id,
     text: ApprovalQuestions.text({ text: found.question, agent: options.agent }),
     asker: options.agent,
-    options: found.options.map(option => ({ label: option.label, description: option.description ?? '' })),
+    options: found.options.map(option => ({ label: option.label, description: option.description ?? '', recommended: option.recommended === true })),
     multiSelect: found.multiSelect,
     allowCustom: found.allowCustom,
   }
