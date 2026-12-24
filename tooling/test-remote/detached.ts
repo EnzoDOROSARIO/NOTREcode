@@ -318,7 +318,7 @@ export const parseReport = (workerId: string, text: string): PartReport => {
   return {
     workerId,
     state: state === 'waiting' || state === 'running' || state === 'done' ? state : 'unknown',
-    // A host that went down may leave the file empty, or full of zero bytes; `Number('')` would read it as 0.
+    // A host that went down or has a full disk may leave the file empty, or full of zero bytes; `Number('')` would read it as 0.
     exitCode: rc !== undefined && /^\d+$/u.test(rc) ? Number(rc) : undefined,
     workers: Number(fields.get('workers') ?? 0),
     load: fields.get('load') ?? '',
@@ -361,6 +361,18 @@ export const redsOf = (result: FileReport): ReadonlyArray<string> => {
   return result.reds?.length ? result.reds.map(name => `${result.file} > ${name}`) : [result.file]
 }
 
+/** What host.sh writes as the exit code of a run it has no result of, in words. */
+const lostResults: ReadonlyMap<number | undefined, string> = new Map([
+  [undefined, 'it ended without an exit code'],
+  [70, 'the checkout of the sent commit failed'],
+  [71, 'the install of the packages failed'],
+  [72, 'its process ended twice without a result, as after a restart of the host'],
+  [73, 'its disk was full, so the result could not be written down'],
+])
+
+/** Why an ended part says nothing about the change, or `undefined` when its exit code is that of the tests. */
+export const withoutResult = (part: PartReport): string | undefined => (part.state === 'done' ? lostResults.get(part.exitCode) : undefined)
+
 /** Vitest reports a count of tests for each file, a typecheck and a preflight do not. Files with counts and no test that ran prove nothing. */
 const ranNoTest = (finished: ReadonlyArray<FileReport>): boolean => {
   const counted = finished.filter(result => result.passed !== undefined)
@@ -381,8 +393,8 @@ export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
   if (parts.length === 0) return { _tag: 'Unknown', ...base }
   if (parts.some(part => part.state !== 'done')) return { _tag: 'Waiting', ...base }
   if (reds.length > 0) return { _tag: 'Red', ...base }
-  // A part without its file list or its exit code lost them with its host: nothing says it was green.
-  const lost = parts.some(part => part.exitCode === undefined || part.wanted.length === 0)
+  // A part without a result, or without its file list, lost it with its host: nothing says it was green.
+  const lost = parts.some(part => withoutResult(part) !== undefined || part.exitCode === undefined || part.wanted.length === 0)
   if (missing.length > 0 || unheard > 0 || lost || ranNoTest(finished)) return { _tag: 'Incomplete', ...base }
 
   return { _tag: parts.every(part => part.exitCode === 0) ? 'Green' : 'Red', ...base }

@@ -20,6 +20,7 @@ import {
   planParts,
   replacedBy,
   verdictOf,
+  withoutResult,
 } from './detached.ts'
 import { Nightly } from './nightly.ts'
 import { isDenied } from './snapshot.ts'
@@ -268,14 +269,16 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const now = yield* Clock.currentTimeMillis
   const roster = home === undefined ? '' : ((yield* readList(path.join(home, 'data', 'fleet', 'hosts.json'))) ?? '')
   const pauses = withoutPaused({ workers: parsed.workers, paused: HostRoster.pausedIn({ text: roster, now }), now })
-  const script = concat(yield* fs.readFile(path.join(import.meta.dirname, 'disk.sh')), yield* fs.readFile(path.join(import.meta.dirname, 'host.sh')))
+  /** What a host runs, in this order: the queue's version is both files, so both decide whether it is main's. */
+  const scriptParts = ['disk.sh', 'host.sh']
+  const script = concat(...(yield* Effect.forEach(scriptParts, part => fs.readFile(path.join(import.meta.dirname, part)))))
   const scriptName = `host-${(yield* digest.digestHex(Digest.sha256, script)).slice(0, 12)}.sh`
   // Only the version on main may serve a host's queue for everyone (host.sh, `newest`), and main's newest commit dates it.
   const askGit = (...args: ReadonlyArray<string>) => execText({ binary: 'git', args }).pipe(Effect.orElseSucceed(() => ''))
   const [onMain, mine, mainAt] = yield* Effect.all(
     [
-      askGit('rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main:tooling/test-remote/host.sh'),
-      askGit('hash-object', path.join(import.meta.dirname, 'host.sh')),
+      askGit('rev-parse', ...scriptParts.map(part => `refs/remotes/origin/main:tooling/test-remote/${part}`)),
+      askGit('hash-object', ...scriptParts.map(part => path.join(import.meta.dirname, part))),
       askGit('log', '-1', '--format=%ct', 'refs/remotes/origin/main'),
     ],
     { concurrency: 'unbounded' },
@@ -283,8 +286,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const ofMain = mine !== '' && mine.trim() === onMain.trim() ? ` NOTRECODE_TEST_DETACHED_MAIN=${mainAt.trim()}` : ''
   const place = env.root === '' ? 'R=${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/detached' : `R=${env.root}`
   const settings = `export NOTRECODE_TEST_DETACHED_ROOT="$R"${env.launcher === '' ? '' : ` NOTRECODE_TEST_DETACHED_LAUNCHER="${env.launcher}"`}${ofMain}`
-  // The script travels with every first call of a command (12 KB on a connection that is open anyway) and is kept by hash.
-  const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} my $t="$ARGV[0].$$"; open(F,">",$t); print F $d; close F; rename $t,$ARGV[0]' ${String(script.length)} "$R/${scriptName}"`
+  // The script travels with every call of a command, on a connection that is open anyway, and is kept by hash. Only a whole one
+  // takes the name, and one that is there is not written again: a run is still collected from a host whose disk is full.
+  const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} exit 0 if (-s $ARGV[0]||0)==length $d; my $t="$ARGV[0].$$"; (open(F,">",$t) && print(F $d) && close(F) && rename($t,$ARGV[0])) or do { my $why=$!; unlink $t; die "The queue script could not be written there, so nothing ran: $why\\n" }' ${String(script.length)} "$R/${scriptName}"`
   // One empty file per host that is off, for every workspace of this machine: each call to it costs the whole connect time.
   const off = path.join(env.cache === '' ? path.join(env.userHome, '.cache') : env.cache, 'notrecode', 'test-remote', 'off')
   const callBytes = Effect.fnUntraced(function* (
@@ -402,6 +406,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         for (const line of shown.has(shownAs(id, part.workerId)) ? [] : part.log) yield* Console.log(line)
     }
     for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
+    for (const part of newestParts(reports)) {
+      const why = withoutResult(part)
+      if (why !== undefined) yield* Console.log(`No verdict from ${part.workerId}: ${why}.`)
+    }
     if (verdict._tag === 'Unknown' && answers.some(answer => answer._tag === 'Failure')) {
       yield* Console.error(`Not every host answered, so whether ${id} ended is not known. Ask again: node --run test:remote -- wait ${id}`)
       return { code: exitStillRunning, state: 'silent', reports } as const
@@ -566,7 +574,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         )
       else {
         silent.push(pauses.kept[at]?.workerId ?? '')
-        yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer; the others take its share`)
+        // A host that was reached says why it takes nothing, a full disk for one.
+        const why = outcome.failure instanceof Error ? outcome.failure.message : String(outcome.failure)
+        yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer, so the others take its share: ${why}`)
       }
     }
     if (hosts.length === 0)

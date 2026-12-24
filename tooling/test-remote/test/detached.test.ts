@@ -228,6 +228,16 @@ describe('the verdict of a detached run', () => {
     assert.strictEqual(green.note, '')
   })
 
+  it('has no verdict, not a red, when the host has no result to give', () => {
+    const lost = ['rc 70', 'rc 71', 'rc 72', 'rc 73', 'rc ', ''].map(rc => report('one', ['state done', rc, 'whole 1', 'want a.test.ts', done('a.test.ts')]))
+    assert.deepStrictEqual(
+      lost.map(part => verdictOf([part])._tag),
+      lost.map(() => 'Incomplete'),
+    )
+    const red = report('one', ['state done', 'rc 73', 'whole 1', 'want a.test.ts', done('a.test.ts', 'failed')])
+    assert.strictEqual(verdictOf([red])._tag, 'Red')
+  })
+
   it('names each red test', () => {
     const red = report('two', ['state done', 'rc 1', 'whole 2', 'want b.test.ts', done('b.test.ts', 'failed'), '@@log', 'AssertionError'])
     assert.deepStrictEqual(verdictOf([green, red]).reds, ['b.test.ts > breaks'])
@@ -255,6 +265,7 @@ const parts = {
   workers: 5,
   takeover: 2,
   limits: 6,
+  full: 6,
   verbs: 7,
   changed: 1,
   preflight: 4,
@@ -267,7 +278,23 @@ const parts = {
 
 // These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
 // 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
-const slow = new Set(['verdict', 'gate', 'seat', 'order', 'limit', 'newer', 'landing', 'urgent', 'hosts', 'moves', 'silent', 'memory', 'verbs', 'preflight'])
+const slow = new Set([
+  'verdict',
+  'gate',
+  'seat',
+  'order',
+  'limit',
+  'newer',
+  'landing',
+  'urgent',
+  'hosts',
+  'moves',
+  'silent',
+  'memory',
+  'full',
+  'verbs',
+  'preflight',
+])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
 const names = Object.entries(parts)

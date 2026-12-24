@@ -301,6 +301,8 @@ repack() {
 
 run_one() { # ID LANE WORKERS, in its own session
   local id=$1 lane=$root/lanes/$2 workers=$3 dir=$runs/$1 sha print rc=0 project
+  # The end of a run whose result finds no room on the disk, written while there is some: a rename needs none.
+  echo 73 >"$dir/rc.lost"; echo 'done' >"$dir/state.lost"
   sha=$(cat "$dir/sha"); project=$(cat "$dir/project")
   exec >>"$dir/log" 2>&1
   if [[ ! -e $lane/.git ]]; then
@@ -340,7 +342,7 @@ run_one() { # ID LANE WORKERS, in its own session
     rc=$?
     # These two have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
     if [[ $project = typecheck || $project = preflight ]] && [[ $rc = [01] ]]; then
-      printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))"
+      printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))" || rc=73
     fi
   fi
   # Taken before the run counts as ended: the next run of this lane starts by cleaning it.
@@ -348,8 +350,8 @@ run_one() { # ID LANE WORKERS, in its own session
     git -C "$lane" add -A && git -C "$lane" diff --cached --binary --no-renames --no-ext-diff --no-color HEAD >"$dir/recorded"
   fi
   mark "$id" ended
-  echo "$rc" >"$dir/rc"
-  set_state "$id" done
+  if echo "$rc" >"$dir/rc.next" && mv -- "$dir/rc.next" "$dir/rc" && set_state "$id" 'done'; then rm -f -- "$dir"/{rc,state}.lost
+  else mv -- "$dir/rc.lost" "$dir/rc"; mv -- "$dir/state.lost" "$dir/state"; fi
   # The next plan reads what this host measured, one `path<TAB>ms` line per finished file, the newest last.
   sed -n 's/^@@notre-file {"file":"\([^"]*\)","state":"[pf]a[a-z]*","at":[0-9]*,"ms":\([0-9]*\).*/\1\t\2/p' "$dir/log" >>"$root/durations.tsv"
   wake

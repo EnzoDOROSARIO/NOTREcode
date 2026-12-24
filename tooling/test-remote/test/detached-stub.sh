@@ -398,9 +398,9 @@ older() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$T/a/d/host-older.
 served_by() { for pid in $(serving); do ps -o args= -p "$pid"; done | awk '{print $2}' | sort -u; }
 held=$(queue unit t/hold.test.ts); this=$(cat "$T/a/d/runs/$held/script")
 check "a version that is not on main names itself on no host" '[ ! -e "$T/a/d/newest" ]'
-{ cat "$HERE/tooling/test-remote/host.sh"; echo '# older'; } >"$T/a/d/host-older.sh"
+{ cat "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh"; echo '# older'; } >"$T/a/d/host-older.sh"
 older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"; first=$(cat "$T/a/d/runs/$held/pid"); before=$(served_by)
-cp "$HERE/tooling/test-remote/host.sh" tooling/test-remote/; git add -A; git commit -qm landed; git update-ref refs/remotes/origin/main HEAD
+cp "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh" tooling/test-remote/; git add -A; git commit -qm landed; git update-ref refs/remotes/origin/main HEAD
 next=$(remote submit unit t/one.test.ts)
 check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && [ "$(served_by)" = "$T/a/d/$this" ] && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && [ "$(state "$next")" = waiting ]'
 touch "$T/go"; remote wait "$held" 20 >/dev/null; one=$?; remote wait "$next" 20 >/dev/null; two=$?; rm "$T/go"; drained a
@@ -443,6 +443,26 @@ mv "$T/a/d/runs/$next/state" "$T/a/d/runs/$next/taken"; : >"$T/a/d/runs/$next/st
 serve & served=$!; touch "$T/go"; one=$(remote wait "$going" 20); two=$(remote wait "$next" 20); wait $served; rm "$T/go"
 check "the next queue ends the one, starts the other though its state is empty, and runs neither twice" 'echo "$one" | grep -q "^Green: 1 files" && echo "$two" | grep -q "^Green: 1 files" && [ "$(sort "$T/ran" | uniq -c | awk "{print \$1}" | sort -u)" = 1 ] && [ ! -e "$T/a/d/runs/$going/requeued" ]'
 unset NOTRECODE_TEST_DETACHED_LANES
+fi
+
+if want full; then
+# A file size limit is a full disk to whoever writes: the write stops part-way, while a rename and an empty file still work.
+hosts a=a; echo '// full' >t/one.test.ts; echo "trap '' XFSZ; ulimit -f 8" >"$T/env-a"; remote submit unit t/one.test.ts >/dev/null; rc=$?
+check "half a queue script is never put in place, and the reason is said" '[ $rc != 0 ] && [ -d "$T/a/d" ] && [ -z "$(ls "$T/a/d" | grep "^host-")" ] && grep -q "could not be written there" "$T/err"'
+rm "$T/env-a"; remote run unit t/one.test.ts >/dev/null; rc=$?; id=$(ls "$T/a/d/runs"); script=$(ls "$T"/a/d/host-*.sh); drained a
+check "with room again the same command runs" '[ $rc = 0 ] && [ "$(ran one)" = 1 ]'
+echo "trap '' XFSZ; ulimit -f 0" >"$T/env-a"; remote wait "$id" 5 >/dev/null; rc=$?; rm "$T/env-a"
+check "a result is still collected from a full host" '[ $rc = 0 ]'
+size=$(wc -c <"$script"); printf 'echo half\n' >"$script"; remote wait "$id" 5 >/dev/null; rc=$?
+check "a script an earlier client cut off is replaced" '[ $rc = 0 ] && [ "$(wc -c <"$script")" = "$size" ]'
+# The disk fills while the tests run: they passed, and the queue cannot write that down.
+cat >"$T/env-a" <<'E'
+env() { command env "$@"; local code=$?; trap '' XFSZ; ulimit -f 0; return $code; }; export -f env
+E
+echo '// full later' >t/one.test.ts; out=$(remote run unit t/one.test.ts); rc=$?; rm "$T/env-a"; drained a
+check "a passed run whose result finds no room is no red: it says why there is no verdict" '[ $rc = 1 ] && echo "$out" | grep -q "No verdict from a: its disk was full" && echo "$out" | grep -q "^Incomplete: 1 files, 1 tests, 0 red" && ! echo "$out" | grep -q "^Red"'
+remote run unit t/one.test.ts >/dev/null; rc=$?
+check "it ran once for that, and the same command runs it again" '[ $rc = 0 ] && [ "$(ran one)" = 3 ]'
 fi
 
 if want limits; then
