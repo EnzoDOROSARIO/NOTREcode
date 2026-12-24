@@ -253,6 +253,7 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -)
 # The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then
 # one named urgent, in that order too. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
+# An owner never served here takes its place from when its run was sent: a new name is not a way to the front.
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while the only heavy
 # run a host takes is running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
@@ -264,7 +265,7 @@ next_run() {
     [[ $pass = yes ]] && is_heavy "$(cat "$runs/$id/project")" && continue
     owner=$(cat "$runs/$id/owner"); busy=0
     for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
-    last=$(cat "$root/served/$owner" 2>/dev/null || echo 0)
+    last=$(cat "$root/served/$owner" 2>/dev/null || cat "$runs/$id/order")
     class=4; rank=$(rank_of "$id")
     if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif is_short "$id"; then class=3; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=2; fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$(cat "$runs/$id/order")" "$id"

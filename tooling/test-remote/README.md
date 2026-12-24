@@ -59,7 +59,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   ends with the last. A run whose process died with the host goes back to the queue once.
 - **Never "no free slot".** A busy host queues. Each start takes as many workers as its files can use and the
   host has room for at that moment: the idle CPU of the last five seconds and the free memory (both kept in the run's `measured`, with whether a landing gate was running; a second not measured yet counts as 30 %);
-  next comes the owner (the workspace) with the fewest running workers, then the one served longest ago. A run that waited
+  next comes the owner (the workspace) with the fewest running workers, then the one served longest ago; one never served there counts from when its
+  run was sent, so a new owner name does not go first. A run that waited
   20 s on a host that never gets idle starts with one worker at low priority.
 - **A short run does not wait behind long ones.** A run of at most 240 seconds, by the times the host recorded
   (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones that are not landing runs, until one of those has waited 5 minutes
