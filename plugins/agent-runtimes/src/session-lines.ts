@@ -55,6 +55,9 @@ export class SessionLines {
   /** The line a text is, or `none` when the CLI wrote a shape this build does not read. */
   static readonly decode = decodeOwn
 
+  /** Whether the CLI only said it is still there: claude prints one about every half minute with nothing to do. */
+  static readonly keepsAlive = (text: string): boolean => /^\s*\{\s*"type"\s*:\s*"keep_alive"/.test(text)
+
   /** The name a message is sent again under when it is taken now. */
   static readonly takenNow = takenNow
 

@@ -2637,6 +2637,16 @@ describe('warm sessions with a process killed', () => {
     }),
   )
 
+  // Runs wake-session-139226adb986cb00-3684 and -3705, 2026-12-24: a keep-alive every 35 s restarted their 10 minutes.
+  live('a wake run whose idle CLI only prints keep-alives completes quietly after its wait', () =>
+    Effect.gen(function* () {
+      const environment = (files: { readonly report: string }) => ({ FAKE_WARM_REPORT_GATE: files.report, FAKE_WARM_ALIVE_MS: '50' })
+      const outcome = yield* wakeUnder({ wakeIdleMs: 300, environment }, () => Effect.void)
+      assert.strictEqual(outcome.run.state, 'completed', outcome.run.reason ?? '')
+      assert.lengthOf(outcome.starts, 1, 'the session stays warm')
+    }),
+  )
+
   // Run wake-session-20c976df2534c5e3-1861, 2026-12-22: 10 quiet minutes in one tool call failed it, its CLI still working.
   live('a wake run whose CLI is silent in the middle of its own turn waits for it, and posts its answer', () =>
     Effect.gen(function* () {

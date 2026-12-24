@@ -18,6 +18,7 @@
 // FAKE_WARM_INTERRUPTS=<file> one line per interrupt `control_request` read: the request id, so a test proves no press
 //                         cut a command it had nothing to do with
 // FAKE_WARM_WITHDRAW_GATE=<file> holds the answer to a `cancel_async_message` request until this file exists
+// FAKE_WARM_ALIVE_MS=<ms> prints a `keep_alive` line this often for as long as the CLI runs, as claude does while idle
 // FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -75,6 +76,7 @@ const alive = pid => {
 if (resumed >= 0 && toolFile !== undefined && existsSync(toolFile))
   writeFileSync(`${toolFile}.seen`, alive(Number(readFileSync(toolFile, 'utf8'))) ? 'running' : 'gone')
 const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
+if (process.env.FAKE_WARM_ALIVE_MS !== undefined) setInterval(() => write({ type: 'keep_alive' }), Number(process.env.FAKE_WARM_ALIVE_MS)).unref()
 const gate = process.env.FAKE_WARM_GATE
 // Waits on the gate's directory, so a held turn ends the moment the test writes the file.
 const gated = file =>

@@ -1058,6 +1058,8 @@ export const runExternalProcess = <E>(
             session !== undefined && reused && wake === undefined && resumedAt === undefined && readThrough === null
               ? ClaudeSessions.lastRead({ keeperId, token: record.token })
               : undefined
+          /** The last line that says something: a CLI with nothing to do still prints a keep-alive every half minute. */
+          let saidSeq = lastSeq
           /** The last line printed before this turn: a line up to it is one no turn read. */
           let printedBefore = 0
           const readLine = (seq: number) => {
@@ -1206,6 +1208,7 @@ export const runExternalProcess = <E>(
                     Effect.suspend(() => {
                       const readByAnother = wake === undefined ? undefined : ClaudeSessions.lastRead({ keeperId, token: record.token })
                       readLine(line.seq)
+                      if (!SessionLines.keepsAlive(line.text)) saidSeq = line.seq
                       return keptLine(
                         { ...line, replay: readByAnother !== undefined && line.seq <= readByAnother },
                         unread !== undefined && line.seq <= printedBefore,
@@ -1217,16 +1220,16 @@ export const runExternalProcess = <E>(
           )
           /**
            * A wake turn waits for the CLI's own next turn. One the CLI never starts (a report it reads without answering)
-           * left the thread "Working" for as long as the session lived: after `wakeIdleMs` without a line, the wake settles
-           * quietly and the session stays up. A turn the CLI did start is waited for, however long its tool stays silent:
+           * left the thread "Working" for as long as the session lived: after `wakeIdleMs` without a line but keep-alives, the
+           * wake settles quietly and the session stays up. A turn the CLI did start is waited for, however long its tool stays silent:
            * leaving it failed the run and left its answer unread (run wake-session-20c976df2534c5e3-1861, 2026-12-22).
            */
           const idleWake = Effect.gen(function* () {
-            let seenAt = lastSeq
+            let seenAt = saidSeq
             while (true) {
               yield* Effect.sleep(Duration.millis(session?.wakeIdleMs ?? defaultWakeIdleMs))
-              if (lastSeq === seenAt && tracker?.working() !== true) break
-              seenAt = lastSeq
+              if (saidSeq === seenAt && tracker?.working() !== true) break
+              seenAt = saidSeq
             }
             leftQuietly = true
             yield* Ref.set(sawResult, true)
