@@ -248,6 +248,8 @@ const quick = (
   const count = items.length
   const more = count >= 2
   const repeated = repeatActionOf(bound, last, commands)
+  // Until the commands are here a press names the remembered one anyway: the update keeps it and runs it once it is.
+  const pressed = repeated ?? (commands === undefined || !model.pluginsLoaded ? last : undefined)
   const shown = items.find(item => item.id === (repeated ?? last)) ?? items.find(item => item.id === last) ?? items[0]
   if (shown === undefined) return null
   const offsets = offsetsFor(count)
@@ -261,12 +263,12 @@ const quick = (
       .attr('aria-label', more ? `${shown.label}, hold for more` : shown.label)
       .attr('aria-haspopup', more ? 'menu' : undefined)
       .attr('aria-expanded', more ? String(open) : undefined)
-      .attr('aria-disabled', repeated === undefined ? 'true' : undefined)
+      .attr('aria-disabled', pressed === undefined ? 'true' : undefined)
       .attr('data-quick-count', String(count))
       .attr('data-quick-actions', bound.join(' '))
       .attr('data-quick-last', last)
       .class(styles.fab)
-      .on('click', () => (open ? ShellMessage.ClosedQuickActions() : repeated === undefined ? undefined : ShellMessage.RanQuickAction({ action: repeated })))
+      .on('click', () => (open ? ShellMessage.ClosedQuickActions() : pressed === undefined ? undefined : ShellMessage.RanQuickAction({ action: pressed })))
       .on(
         'keydown',
         ({ key, shift }) =>

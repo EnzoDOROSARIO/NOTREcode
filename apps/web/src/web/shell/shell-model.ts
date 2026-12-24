@@ -242,6 +242,8 @@ export const ShellModel = Schema.Struct({
   seatPopover: Schema.String,
   /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
+  /** The layout's revision right after New thread was pressed before the stored layout answered; `null`: not pressed. */
+  earlyNewThread: Schema.NullOr(Schema.Number),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
   threadSync: Schema.Record(Schema.String, Schema.String),
   /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */

@@ -45,6 +45,7 @@ import {
   replaceSlotOf,
   replacedQuickAction,
   repeatActionOf,
+  isCommandQuickAction,
 } from './quick-actions.ts'
 import { SaveQuickActions } from './quick-actions-store.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
@@ -446,12 +447,48 @@ const sheetToggled = (model: ShellModel): ShellStep => {
   ])
 }
 
+/** How long a press waits for its message box: past it the page is stuck, and a caret arriving late would surprise. */
+const focusWaitMs = 10_000
+
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
     const element = document.querySelector(selector)
     if (element instanceof HTMLElement) element.focus()
     return ShellMessage.MovedFocus()
   }),
+)
+
+/**
+ * Puts the caret in a message box that may not be drawn yet: right after a reload a new thread's panel mounts, and gets
+ * its ids, some frames after the press. It ends as soon as the person presses elsewhere or picks a field themselves.
+ */
+const FocusOnceDrawn = Command.make('FocusOnceDrawn', { args: { selector: Schema.String } }, ({ selector }) =>
+  Effect.callback<void>(resume => {
+    let frame = 0
+    const before = document.activeElement
+    const giveUpAt = globalThis.performance.now() + focusWaitMs
+    const stop = () => {
+      globalThis.cancelAnimationFrame(frame)
+      document.removeEventListener('pointerdown', done, { capture: true })
+    }
+    const done = () => {
+      stop()
+      resume(Effect.void)
+    }
+    const look = () => {
+      const active = document.activeElement
+      const box = document.querySelector(selector)
+      if (box?.contains(active) === true) return done()
+      // A field picked since the press is the person's own choice; the one they pressed from (the palette's) is not.
+      if (active !== before && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return done()
+      if (box instanceof HTMLElement) box.focus()
+      if (box?.contains(document.activeElement) === true || globalThis.performance.now() > giveUpAt) return done()
+      frame = globalThis.requestAnimationFrame(look)
+    }
+    document.addEventListener('pointerdown', done, { capture: true })
+    look()
+    return Effect.sync(stop)
+  }).pipe(Effect.as(ShellMessage.MovedFocus())),
 )
 
 /** Gives the phone corner button its focus back when the fan closed from inside its menu. */
@@ -748,6 +785,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return step(next.model, [...done.commands, ...next.commands])
   }
 
+  /**
+   * New pressed before the stored layout answered, and that answer took its tab away: it opens again on the answer, with
+   * what was typed in it. A person who went on to another tab meanwhile is left where the answer puts them.
+   */
+  const newThreadKept = (before: ShellModel, answered: ShellStep): ShellStep => {
+    const focused = ShellRead.focusedPanel(before.panels.layout)
+    if (before.earlyNewThread === null || focused?.kind !== shellKinds.thread || ShellLayout.threadOf(focused) !== '') return answered
+    const draft = before.threads[focused.id]?.threadView.draft ?? ''
+    const again = applied(answered, ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }))
+    return draft === '' ? again : applied(again, ShellMessage.WroteDraft({ text: draft }))
+  }
+
   /** The plugins' UI loaded (`LoadedPluginUi`): `loaded` is the Model with its plugins; a tab pairing follows the generation. */
   const pluginsLoaded = (model: ShellModel, loaded: ShellModel): ShellStep => {
     // A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts`), and a tab pairs only once the first
@@ -851,12 +900,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    */
   const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep => {
     if (model.pageRun === null) return step(model)
+    const asked = model.pageRun.id
+    // A plugin's own command is known once the plugins' UI is here (`LoadedPluginUi` asks again): too early is not unknown.
+    if (!model.pluginsLoaded && !loaded.actions().some(action => pageCommandId(action.name) === asked)) return step(model)
     const ran = ranCommand(model, model.pageRun, loaded)
     if (!model.pageRunBehind || !model.palette.open) return ran
     const kept = ran.model.palette.open ? ran.model : { ...ran.model, palette: model.palette, paletteFocus: model.paletteFocus }
     return step(
       kept,
-      ran.commands.filter(command => command.name !== MoveFocus.name),
+      ran.commands.filter(command => command.name !== MoveFocus.name && command.name !== FocusOnceDrawn.name),
     )
   }
 
@@ -1266,6 +1318,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (asked?.enabled === true) action = asked.id
         else if (message.action === last) action = repeatActionOf(bound, last, commands)
         else if (asked === undefined) action = message.action
+        // The button's own command is still on its way (its code, or its plugin's UI): the press is kept and runs once it
+        // is here (`pageRun`), as a key pressed that early does.
+        if (action === undefined && message.action === last && isCommandQuickAction(last) && (commands === undefined || !model.pluginsLoaded))
+          return step({ ...close, pageRun: { id: last, input: {} }, pageRunBehind: false })
         if (action === undefined) return step(close)
         const closed = { ...close, quickActions: { ...close.quickActions, last: action } }
         const next = update(closed, quickActionRan(action))
@@ -1280,7 +1336,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       LoadedPluginUi: (message): ShellStep => {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
-        return rememberKinds(pluginsLoaded(model, loaded))
+        const done = rememberKinds(pluginsLoaded(model, loaded))
+        const actions = options.shellActions.loaded()
+        if (done.model.pageRun === null || actions === undefined) return done
+        const ran = ranPage(done.model, actions)
+        return step(ran.model, [...done.commands, ...ran.commands])
       },
       RequestedThreadPanel: (message): ShellStep =>
         step({ ...model, threadPanelRequest: null }, [
@@ -1552,11 +1612,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // answer is dropped with the copy (`DrawnLayout.keep`), so screen and store say the same thing. Only what makes
         // `Restored` keep what this page drew is dropped (`revision`, and `saved` with it so the next change is saved): the
         // live part stays, so the phone or wide layout, zen, a measured size and an open menu survive the answer.
-        const starting =
-          message.message._tag === 'Restored' && DrawnLayout.writtenSince(message.message.document)
-            ? { ...model, panels: { ...model.panels, revision: 0, saved: 0 } }
-            : model
-        return afterRestore(starting, message)
+        if (message.message._tag !== 'Restored') return afterRestore(model, message)
+        // New pressed on the default arrangement, before anything was known, is not a wish to replace the stored layout.
+        const onlyNew = !model.panels.restored && model.earlyNewThread === model.panels.revision
+        const replaced = onlyNew || DrawnLayout.writtenSince(message.message.document)
+        const starting = replaced ? { ...model, panels: { ...model.panels, revision: 0, saved: 0 } } : model
+        const answered = afterRestore({ ...starting, earlyNewThread: null }, message)
+        return replaced ? newThreadKept(model, answered) : answered
       },
 
       RanTabMenu: (message): ShellStep => {
@@ -1694,8 +1756,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       NewThread: (): ShellStep => {
         const fresh = ShellRead.focusedUrlState(model).thread === ''
         const opened = openThreadFrom(model, '', '')
-        return step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }, [
-          MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') }),
+        const shown = shownNow(step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }))
+        // The caret goes to the box of the tab this opened, not of the one it was pressed over, and last: on a phone the
+        // layout's own focus move gives it to the whole panel.
+        return step({ ...shown.model, earlyNewThread: shown.model.panels.revision }, [
+          ...shown.commands,
+          FocusOnceDrawn.make({ selector: ShellRead.inCurrent(shown.model, '#message-draft') }),
         ])
       },
       SwitchThread: (action): ShellStep =>
@@ -1760,6 +1826,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       composerPopover: '',
       seatPopover: '',
       threadPanelRequest: null,
+      earlyNewThread: null,
       closedThreads: [],
       threadSync: {},
       currentPanel: '',
