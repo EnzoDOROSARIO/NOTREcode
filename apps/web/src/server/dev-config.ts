@@ -74,6 +74,8 @@ export const devConfig = (options: {
   readonly settingsOpensIn?: string | undefined
   /** `web.setupOpens`: the browser suites written against a fresh home's shell keep it from opening `?setup` (`never`). */
   readonly setupOpens?: string | undefined
+  /** `threads.autoArchive`: a test's threads carry fixed dates, which the sweep a minute after boot would archive (`false`). */
+  readonly autoArchive?: boolean | undefined
   /** `NOTRECODE_WEB_OWNER=1`: the page holds the owner's authority, as `notre serve` on loopback gives it (owner-only views). */
   readonly owner?: boolean | undefined
 }) => {
@@ -88,6 +90,7 @@ export const devConfig = (options: {
   // WebMCP is off in the shipped profile; agents and the browser suites drive a dev page through its pairing.
   builtin.webmcp = options.webmcpReads === true ? { enabled: true, config: { reads: true } } : { enabled: true }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { modelRoute: { model: options.defaultModel, account: null, effort: null } } }
+  if (options.autoArchive === false) builtin.threads = { ...builtin.threads, config: { autoArchive: false } }
   const web: Record<string, string> = {}
   if (options.settingsOpensIn !== undefined) web.settingsOpensIn = options.settingsOpensIn
   if (options.setupOpens !== undefined) web.setupOpens = options.setupOpens

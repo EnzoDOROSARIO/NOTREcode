@@ -6,6 +6,7 @@ import { devReady as Ready, startDevChild } from './dev-child.ts'
 import { workerBrowser } from './engine.ts'
 import { builtPage } from './built-page.ts'
 import { seedAt } from './paired.ts'
+import { sessionEnv } from './session-env.ts'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { writeScreenshotReported } from './screenshot-write.ts'
 import { pageLogs, waitStep } from './see.ts'
@@ -196,14 +197,11 @@ export const devServer = Effect.fn('dev server session')(function* (script: stri
   yield* stopSupervisorOnClose({ home })
   yield* fs.writeFileString(scriptFile, script)
   if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
-  // The suites written against the Settings dialog keep it; a test of the default passes `NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab'`.
-  // A fresh home's first visit would open `?setup` by itself: the suites drive the shell, and the setup test asks for it.
   const userHome = path.join(scratch, 'user-home')
   yield* fs.makeDirectory(userHome, { recursive: true })
   const env = {
     ...sealedEnv(userHome),
-    NOTRECODE_WEB_SETTINGS_OPENS_IN: 'overlay',
-    NOTRECODE_WEB_SETUP_OPENS: 'never',
+    ...sessionEnv,
     ...(options.page === 'vite' ? {} : { NOTRECODE_WEB_PAGE: yield* builtPage }),
     ...options.env,
   }

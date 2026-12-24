@@ -259,6 +259,7 @@ describe('a page drawn in the test process', () => {
 
         assert.isUndefined(process.env.LIVE_TEST_ACCOUNT_KEY)
         assert.notStrictEqual(process.env.HOME, home)
+        assert.strictEqual(process.env.NOTRECODE_WEB_AUTO_ARCHIVE, 'off', 'a thread with a fixed old date stays open')
         assert.include(yield* failure(() => fetch('https://example.com/catalog.json')), 'a live page is offline')
         globalThis.localStorage.setItem('choice', 'kept')
         yield* session.open(desktop).pipe(Scope.provide(scope))

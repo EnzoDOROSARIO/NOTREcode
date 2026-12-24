@@ -4,6 +4,7 @@ import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervis
 import { checkout } from '../checkout.ts'
 import type { openSession } from '../session.ts'
 import { seedAt } from '../paired.ts'
+import { sessionEnv } from '../session-env.ts'
 import { pageLogs, waitStep } from '../see.ts'
 import type { Viewport } from '../viewports.ts'
 import { touchHolds } from '../act.ts'
@@ -219,8 +220,7 @@ const drawnHere = <R>(app: LiveApp<R>) =>
       // A scratch home is removed under a process still ending: its compile cache would race that removal.
       NOTRECODE_COMPILE_CACHE: 'off',
       NOTRECODE_SCRIPTED_MODEL: scriptFile,
-      NOTRECODE_WEB_SETTINGS_OPENS_IN: 'overlay',
-      NOTRECODE_WEB_SETUP_OPENS: 'never',
+      ...sessionEnv,
       ...options.env,
       NOTRECODE_OPEN: '0',
     })

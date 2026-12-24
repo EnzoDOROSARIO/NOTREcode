@@ -28,6 +28,11 @@ describe('web dev config', () => {
     })
   })
 
+  it('leaves auto-archive on, and off for a session whose threads carry old dates', () => {
+    assert.isUndefined(devConfig({ ...base, autoArchive: true }).plugins.builtin['threads'])
+    assert.deepStrictEqual(devConfig({ ...base, autoArchive: false }).plugins.builtin['threads'], { config: { autoArchive: false } })
+  })
+
   it('keeps the settings already in the home under the dev config, which wins where both set one (--keep-config)', () => {
     const seed = {
       server: { port: 8123 },

@@ -118,6 +118,8 @@ export const startDevRuntime = Effect.fn('web dev runtime start')(function* (opt
   const settingsOpensIn = Option.getOrUndefined(yield* Config.option(Config.Literals(['tab', 'overlay'], 'NOTRECODE_WEB_SETTINGS_OPENS_IN')))
   // `NOTRECODE_WEB_SETUP_OPENS=never`: a fresh home's first visit stays on the shell instead of opening `?setup`.
   const setupOpens = Option.getOrUndefined(yield* Config.option(Config.Literals(['first-visit', 'never'], 'NOTRECODE_WEB_SETUP_OPENS')))
+  // `NOTRECODE_WEB_AUTO_ARCHIVE=off`: a thread imported with an old date stays open however long the session runs.
+  const autoArchive = Option.getOrUndefined(yield* Config.option(Config.Literals(['on', 'off'], 'NOTRECODE_WEB_AUTO_ARCHIVE'))) !== 'off'
   // `NOTRECODE_WEB_OWNER=1`: the page speaks as the installation owner (a terminal, approvals), as on `notre serve` at this machine.
   const owner = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_WEB_OWNER'))) === '1'
   if ((secondParticipant === undefined) !== (secondToken === undefined))
@@ -141,6 +143,7 @@ export const startDevRuntime = Effect.fn('web dev runtime start')(function* (opt
           allowUnenforcedNetwork,
           settingsOpensIn,
           setupOpens,
+          autoArchive,
           owner,
         }),
       }),
