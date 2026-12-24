@@ -104,7 +104,7 @@
         {
           "kind": "scene",
           "file": "plugins/annotations/test/ui.effect.test.ts",
-          "test": "a selection offers Annotate; the comment box saves on Enter and closes once the draft is written"
+          "test": "a selection offers Annotate; the comment box saves on Enter and closes"
         },
         {
           "kind": "scene",
@@ -155,6 +155,16 @@
       "surfaces": ["web"],
       "operations": ["annotations.add", "messages.send", "agent.steer"],
       "settings": [],
+      "evidence": {
+        "web": {
+          "scenes": [],
+          "screenshots": [
+            "plugins/annotations/artifacts/annotations/07-saving-desktop.webp",
+            "plugins/annotations/artifacts/annotations/07-saving-phone.webp"
+          ],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "system",
