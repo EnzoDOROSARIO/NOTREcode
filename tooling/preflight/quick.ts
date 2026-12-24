@@ -17,8 +17,8 @@ import { NearbyTests } from './nearby.ts'
  * red `features` needs them: the lander repairs an operation the feature map does not list yet, and nothing else in it.
  *
  * `--small` is what `node --run test:remote -- preflight` runs on a fleet host before a line is queued: the same static
- * steps, at most ten unit files (`nearby.ts`) instead of the source-rule tests, and the operation tables when the change
- * can move them. The gate runs all of it in full.
+ * steps, at most ten unit files (`nearby.ts`) instead of the source-rule tests, and, when the change can move them, the
+ * operation tables and what the web page downloads. The gate runs all of it in full.
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
@@ -56,6 +56,22 @@ const operationTables: LintStep = {
   name: 'generated',
   command: ['node', 'tooling/regen/main.ts', '--check', '--only', 'packages/sdk', '--only', 'cli-exposed'],
 }
+
+/**
+ * What the web page downloads: the client bundle's size, the chunks of the first screen, and which package entries a browser
+ * may load. Entry 3733 of 2026-12-24 held a lander six minutes and was red only here. The three take 13 s together, the web
+ * build of `boot-preload` included (2026-12-25, a fleet host at load 19).
+ */
+const webGuards = ['apps/web/test/boot-preload.test.ts', 'packages/sdk/test/browser-bundle-size.test.ts', 'packages/transport/test/browser-safe-server.test.ts']
+
+/**
+ * Whether a change can move what the page downloads. Any package can end up in it through an import, so this asks for no
+ * list of web packages: code, styles and manifests outside the tests count, and so do the dependency versions.
+ */
+const reachesWeb = (file: string) =>
+  file === 'pnpm-lock.yaml' ||
+  file === 'pnpm-workspace.yaml' ||
+  (/^(?:packages\/|plugins\/|apps\/web\/).*\.(?:[cm]?[jt]sx?|css|html|json)$/u.test(file) && !/\/test\/|\.test\.[cm]?tsx?$/u.test(file))
 
 /** How long the related tests take a gate (`related-time.ts`): advice printed with the verdict, never a red. */
 const relatedTime = (base: string): LintStep => ({ name: 'related', command: ['node', 'tooling/preflight/related-time.ts', '--base', base] })
@@ -96,6 +112,8 @@ const quickSteps = (input: {
   const nearby: ReadonlyArray<LintStep> =
     // A quarantined file is in no project, so a list of only those is no test and no red.
     (input.nearby ?? []).length === 0 ? [] : [{ name: 'tests', command: [...vitest, '--maxWorkers=2', '--passWithNoTests', ...(input.nearby ?? [])] }]
+  const web: ReadonlyArray<LintStep> =
+    input.nearby !== undefined && input.changed.some(reachesWeb) ? [{ name: 'web', command: [...vitest, '--maxWorkers=2', ...webGuards] }] : []
   // A minute each instead of ten seconds: these read the whole tree, and one that runs out of time on a busy host hides its red.
   const rules = { name: 'rules', command: input.rules ?? [...vitest, '--maxWorkers=4', '--testTimeout=60000', ...ruleTests] }
 
@@ -105,6 +123,7 @@ const quickSteps = (input: {
     ...(input.nearby !== undefined && reached('regen') ? [operationTables] : []),
     ...(input.base !== undefined && reached('typecheck') ? [relatedTime(input.base)] : []),
     ...(input.nearby === undefined ? [rules] : nearby),
+    ...web,
     ...lint,
     ...(reached('features') ? step('features') : []),
     ...(reached('fmt') ? fmt : []),
@@ -188,14 +207,15 @@ const Verdict = Schema.Struct({
 const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; readonly millis: number }): typeof Verdict.Type => {
   const rules = input.outcomes.find(outcome => outcome.name === 'rules')
   const ran = rules === undefined ? { files: 0, tests: 0, failed: [], timedOut: [] } : testsRun(rules)
-  const tests = input.outcomes.find(outcome => outcome.name === 'tests')
-  const nearby = tests === undefined ? { files: 0, tests: 0, failed: [], timedOut: [] } : testsRun(tests)
+  // The line's own unit files and the web guards: what each ran, by step.
+  const named = new Map(input.outcomes.filter(outcome => outcome.name === 'tests' || outcome.name === 'web').map(outcome => [outcome.name, testsRun(outcome)]))
+  const count = (of: 'files' | 'tests') => [...named.values()].reduce((sum, run) => sum + run[of], ran[of])
   const tree = input.outcomes.find(outcome => outcome.name === 'tree-rules')
   const judged = tree === undefined ? { reds: [], judged: true } : treeRulesOf(tree)
   const onlyLate = ran.timedOut.length > 0 && ran.failed.length === 0 && ran.tests > 0
   const outcomes = input.outcomes.map(outcome => {
     if (outcome.name === 'related' || (outcome.name === 'tree-rules' && !judged.judged)) return { ...outcome, code: 0 }
-    if (outcome.name === 'tests' && nearby.tests === 0) return { ...outcome, code: outcome.code || 1 }
+    if (named.get(outcome.name)?.tests === 0) return { ...outcome, code: outcome.code || 1 }
     if (outcome.name !== 'rules') return outcome
     if (ran.tests === 0 && outcome.code === 0) return { ...outcome, code: 1 }
     return onlyLate ? { ...outcome, code: 0 } : outcome
@@ -206,9 +226,12 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
     if (name === 'tree-rules' && judged.reds.length > 0) return [...new Set(judged.reds.map(red => `tree-rules: ${red.rule} ${red.file}`))]
     if (name === 'features' && features.length > 0) return features.map(finding => `features: ${finding}`)
     // One of the line's own tests out of time is red here: nobody else has looked at it yet.
-    const own = [...nearby.failed, ...nearby.timedOut.map(test => `${test} (out of time)`)]
-    if (name === 'tests' && own.length > 0) return own.map(test => `tests: ${test}`)
-    if (name === 'tests' && nearby.tests === 0) return ['tests: no test ran']
+    const own = named.get(name)
+    if (own !== undefined) {
+      const failed = [...own.failed, ...own.timedOut.map(test => `${test} (out of time)`)]
+      if (failed.length > 0) return failed.map(test => `${name}: ${test}`)
+      if (own.tests === 0) return [`${name}: no test ran`]
+    }
     if (name === operationTables.name) return [generatedRed(input.outcomes.find(outcome => outcome.name === name))]
     if (name !== 'rules') return [name]
     if (ran.failed.length > 0) return ran.failed.map(test => `rules: ${test}`)
@@ -220,7 +243,7 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
     reds,
     repaired: [...repaired],
     unchecked,
-    rules: { files: ran.files + nearby.files, tests: ran.tests + nearby.tests },
+    rules: { files: count('files'), tests: count('tests') },
     millis: Math.round(input.millis),
     steps: outcomes.map(outcome => ({ name: outcome.name, code: outcome.code, millis: Math.round(outcome.millis) })),
   }

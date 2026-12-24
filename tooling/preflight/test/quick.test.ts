@@ -154,6 +154,26 @@ describe('the quick preflight', () => {
     assert.match(QuickPreflight.uncovered([outcome('tests'), outcome('generated')]).join('\n'), /tests, the other generated files, map; the landing gate/u)
   })
 
+  it('runs the guards of what the web page downloads in the small check, when the change can move it, and names their reds', () => {
+    const small = (changed: string) => QuickPreflight.steps({ changed: [changed], deleted: [], nearby: [] })
+    for (const changed of ['plugins/runs/src/count-by-kind.ts', 'packages/sdk/package.json', 'apps/web/src/web/url-state.ts', 'pnpm-lock.yaml']) {
+      const command = small(changed).find(step => step.name === 'web')?.command ?? []
+      for (const guard of ['boot-preload', 'browser-bundle-size', 'browser-safe-server']) assert.include(command.join(' '), guard, changed)
+    }
+    for (const changed of ['plans/README.md', 'tooling/regen/main.ts', 'plugins/runs/test/undo-steps.test.ts'])
+      assert.notInclude(
+        small(changed).map(step => step.name),
+        'web',
+      )
+    assert.notInclude(names(['plugins/runs/src/count-by-kind.ts']), 'web')
+    const red =
+      ' FAIL  |unit| packages/sdk/test/browser-bundle-size.test.ts > size\nAssertionError: 9 over 8\n Test Files  1 failed | 2 passed (3)\n      Tests  1 failed | 4 passed (5)\n'
+    const judged = (web: StepOutcome) => QuickPreflight.verdictOf({ outcomes: [outcome('tests', 0, passed), web], millis: 5 })
+    assert.deepStrictEqual(judged(outcome('web', 1, red)).reds, ['web: packages/sdk/test/browser-bundle-size.test.ts > size'])
+    assert.deepStrictEqual(judged(outcome('web')).reds, ['web: no test ran'])
+    assert.isTrue(judged(outcome('web', 0, passed)).green)
+  })
+
   it('says how long the related tests take a gate, and is never red for it', () => {
     const at = (changed: string) => QuickPreflight.steps({ changed: [changed], deleted: [], nearby: [], base: 'HEAD^' }).map(step => step.name)
     assert.include(at('plugins/runs/src/count-by-kind.ts'), 'related')
