@@ -1,6 +1,6 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServerRequest } from 'effect/http'
@@ -45,10 +45,29 @@ const withOwnerHome = <A, E, R>(config: Schema.Json, body: Effect.Effect<A, E, R
     return yield* body.pipe(Effect.provide(serverLayer(dirs.home)))
   }).pipe(Effect.scoped)
 
+/**
+ * The first server a worker starts loads every plugin, and the first owner call, page and WebSocket load the modules
+ * behind them: 9 to 17 s on a busy host, against 0.2 to 1.1 s for a test after it. It is paid here once, so a test's
+ * limit measures its own server.
+ */
+const firstBoot = withOwnerHome(
+  ownerConfig(),
+  Effect.gen(function* () {
+    const running = Option.getOrThrow((yield* Runtime).server)
+    const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: running.url } })
+    const session = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(LocalSession))(local.body)
+    yield* request({ method: 'POST', url: `${running.url}/invoke/ui.contributions`, headers: { authorization: `Bearer ${session.token}` } })
+    yield* request({ method: 'GET', url: `${running.url}/` })
+    yield* Effect.scoped(connect(running.wsUrl, { token: session.token }))
+  }),
+).pipe(Effect.provide(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, NodeHttpClient.layerNodeHttp, platform)))
+
 /** A loopback server boots per test, 0.2–0.9 s warm and 1.2–2.5 s under load (web-serve.test.ts measured the same boot). */
 const timeout = 10_000
 
 describe('browser sign-in on a loopback server', () => {
+  beforeAll(() => Effect.runPromise(firstBoot), 60_000)
+
   // Node's own HTTP client, not fetch: fetch drops a Host header, and the Host is what a rebinding attack changes.
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, NodeHttpClient.layerNodeHttp, platform), { excludeTestServices: true })(it => {
     it.effect(
