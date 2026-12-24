@@ -51,17 +51,20 @@ const handWrittenLeaves = () => {
 }
 
 /**
- * Membership and invitations are multiplayer, so the shipped default leaves them off. The generated inventory covers
- * every command a boot can expose, so this scratch home turns them on the way a person would.
+ * Built-ins a fresh installation leaves off: membership and invitations are multiplayer, self-improve and WebMCP wait for
+ * the person's own switch. The generated inventory covers every command a boot can expose, so this scratch home turns
+ * them on the way a person would.
  */
-const enableMembership = (home: string) =>
+const shippedOff = ['members', 'invites', 'self-improve', 'webmcp']
+
+const enableShippedOff = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.writeFileString(
       path.join(home, 'config.json'),
-      `${JSON.stringify({ plugins: { builtin: { members: { enabled: true }, invites: { enabled: true } } } }, null, 2)}\n`,
+      `${JSON.stringify({ plugins: { builtin: Object.fromEntries(shippedOff.map(id => [id, { enabled: true }])) } }, null, 2)}\n`,
     )
   })
 
@@ -76,7 +79,7 @@ describe('the CLI output inventory', () => {
             env: { HOME: dirs.home, NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SHARED_SERVER: 'off' },
           }),
         )
-        yield* enableMembership(dirs.home)
+        yield* enableShippedOff(dirs.home)
         const output = yield* bufferedOutput
         // `notre --help` reads the cached manifest and never boots, so a fresh home has no `render` specs to read: boot the
         // runtime as `notre` does when the manifest is stale, then read back the manifest it wrote.
@@ -167,7 +170,7 @@ describe('the CLI output inventory', () => {
         assert.isTrue(ran.success, ran.output)
         assert.include(ran.stdout, '"title": "inventory raw"', 'ops run prints the operation output unchanged')
         // A formatter-owned verb draws its declared screen: the empty state is the one thing it prints with nothing to list.
-        yield* enableMembership(dirs.home)
+        yield* enableShippedOff(dirs.home)
         const empty = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['orgs', 'list'] })
         assert.include(empty.stdout, 'no organizations', 'notre orgs list draws its declared empty state')
         assert.notInclude(empty.stdout, '"orgs"', 'and does not fall back to the operation JSON')
