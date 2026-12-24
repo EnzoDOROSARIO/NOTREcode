@@ -500,9 +500,7 @@ export const runsList = defineOperation({
     states: Schema.optionalKey(Schema.Array(RunStateFilter).annotate({ description: 'The states to include; `parked` means waitingApproval or paused.' })),
     kind: Schema.optionalKey(Schema.String),
     kinds: Schema.optionalKey(
-      Schema.Array(Schema.String)
-        .check(Schema.isMaxLength(100))
-        .annotate({ description: 'Only the runs of these kinds: one list instead of one call per kind.' }),
+      Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'Only runs of these kinds.' }),
     ),
     threadId: Schema.optionalKey(Schema.String),
     threadIds: Schema.optionalKey(

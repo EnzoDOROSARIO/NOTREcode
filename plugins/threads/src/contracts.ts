@@ -918,10 +918,10 @@ export const messagesList = defineOperation({
       description: 'Only messages with an extension part of this kind.',
     }),
     comment: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))).annotate({
-      description: 'Only messages that hold an HTML comment whose name starts with this (`notreui` finds `<!--notreui`), in any letter case.',
+      description: 'Only messages with an HTML comment whose name starts with this, in any case.',
     }),
     author: Schema.optionalKey(Schema.Literals(participantKinds)).annotate({
-      description: 'Only messages written by this kind of participant.',
+      description: 'Only messages by this kind of participant.',
     }),
     within: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
       description: "Look only among the thread's newest messages, this many: a filter that matches nothing stops there instead of reading the whole thread.",
