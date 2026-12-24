@@ -7,7 +7,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
-import { Array, Cause, Clock, Duration, Effect, Option, Schedule, Schema, Scope, Stream } from 'effect'
+import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
 import {
@@ -100,6 +100,11 @@ const migrations: ReadonlyArray<Migration> = [
         { discard: true },
       ),
     ),
+  },
+  {
+    // Until when a row being sent belongs to its sender, which renews it: only a lapsed one is settled by anybody else.
+    id: '008-sending-until',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN sending_until INTEGER`)),
   },
 ]
 
@@ -209,6 +214,9 @@ const failure = (what: string) => (cause: Refusal) => {
  */
 const defaultRetryMillis: ReadonlyArray<number> = [5000, 10_000, 30_000, 60_000, 120_000, 300_000, 300_000, 300_000]
 
+/** How long a claim stays its sender's without a renewal, in milliseconds: after a crash a message being sent waits this long. */
+const sendingLeaseMillis = 30_000
+
 /** Why a row is `uncertain`: in the person's words, with what to do. */
 const uncertainReason =
   'The server stopped after this message was posted and before its turn was known to start. Check the thread: Send now sends it again, Remove drops it.'
@@ -247,8 +255,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
   const claim = Effect.fnUntraced(function* (threadId: string, id: string | undefined) {
     const now = yield* Clock.currentTimeMillis
     const rows = yield* id === undefined
-      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${now + sendingLeaseMillis}, error = NULL, held_by = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${now + sendingLeaseMillis}, error = NULL, held_by = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
 
     return Option.fromUndefinedOr(rows[0])
   })
@@ -388,9 +396,31 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
    * (its text with its pictures, files and annotations) steers that turn, read at its next step; otherwise the message
    * is posted whole and its next turn starts on the same agent and model, also on a thread that never ran one. The row
    * is deleted once its turn started; a refusal leaves it `failed` with the reason, and a stop in between leaves it
-   * `sending` for the next boot to settle.
+   * `sending` for the next boot to settle. The claim is renewed while it runs, and given up when it ends without settling the row.
    */
   const send = (row: Row) =>
+    Effect.gen(function* () {
+      const renew = Effect.gen(function* () {
+        yield* Effect.sleep(Duration.millis(sendingLeaseMillis / 3))
+        const until = (yield* Clock.currentTimeMillis) + sendingLeaseMillis
+        yield* sql`UPDATE message_queue SET sending_until = ${until} WHERE id = ${row.id} AND state = 'sending'`
+      })
+      yield* Effect.forkScoped(Effect.forever(Effect.ignore(renew)))
+
+      return yield* deliver(row)
+    }).pipe(
+      Effect.scoped,
+      // Interrupted, it may be settled at once; a defect waits for the next boot, or it would be sent again and again.
+      Effect.onExit(exit =>
+        Exit.isSuccess(exit)
+          ? Effect.void
+          : Effect.ignore(
+              sql`UPDATE message_queue SET sending_until = ${Cause.hasInterrupts(exit.cause) ? 0 : null} WHERE id = ${row.id} AND state = 'sending'`,
+            ),
+      ),
+    )
+
+  const deliver = (row: Row) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
@@ -601,27 +631,43 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
     })
 
   /**
-   * What a stopped server left: each `sending` row goes back to `queued` when its post is not in the thread, else to
-   * `uncertain`; then every thread whose last turn completed while nobody watched sends its next row.
+   * Settles each `sending` row whose sender is gone (its claim lapsed): back to `queued` when its post is not in the
+   * thread, else to `uncertain`. A row another generation or server still sends is left alone, or it would go out twice.
+   * The threads it settled a row of.
    */
-  const recover = Effect.gen(function* () {
+  const settleLapsed = Effect.fnUntraced(function* (when: 'boot' | 'running') {
     const kernel = yield* Kernel
-    const sending = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE state = 'sending'`
+    const now = yield* Clock.currentTimeMillis
+    // No claim at all: a send that hit a defect, which only a boot settles.
+    const lapsed = sql`state = 'sending' AND COALESCE(sending_until, ${when === 'boot' ? 0 : now + 1}) <= ${now}`
+    const rows = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE ${lapsed}`
     yield* Effect.forEach(
-      sending,
+      rows,
       row =>
         Effect.gen(function* () {
           const page = yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })
           // A retry of a message already posted: only its turn was to start, so trying again repeats nothing.
           yield* Array.isReadonlyArrayEmpty(page.messages) || toMessage(row).posted
-            ? sql`UPDATE message_queue SET state = 'queued', error = NULL, retry_at = ${toMessage(row).posted ? 0 : null} WHERE id = ${row.id} AND state = 'sending'`
-            : sql`UPDATE message_queue SET state = 'uncertain', error = ${uncertainReason} WHERE id = ${row.id} AND state = 'sending'`
+            ? sql`UPDATE message_queue SET state = 'queued', error = NULL, retry_at = ${toMessage(row).posted ? 0 : null} WHERE id = ${row.id} AND ${lapsed}`
+            : sql`UPDATE message_queue SET state = 'uncertain', error = ${uncertainReason} WHERE id = ${row.id} AND ${lapsed}`
         }),
       { discard: true },
     )
+
+    return new Set(rows.map(row => row.thread_id))
+  })
+
+  /** What a stopped server left: its lapsed sends, then the next row of every thread whose last turn completed while nobody watched. */
+  const recover = Effect.gen(function* () {
+    yield* settleLapsed('boot')
     const threads = yield* sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM message_queue WHERE state = 'queued'`
     yield* Effect.forEach(threads, row => sendAfter(row.thread_id, undefined), { discard: true })
   })
+
+  /** A server that crashed while sending left a claim that lapses after the boot recovery: its thread goes on then. */
+  const recoverLapsed = Effect.flatMap(settleLapsed('running'), threads =>
+    Effect.forEach(threads, threadId => sendAfter(threadId, undefined), { discard: true }),
+  )
 
   const handle = yield* KernelHandle
   const follow = Effect.gen(function* () {
@@ -644,7 +690,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
       Effect.provideService(Kernel, kernel),
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not settle what the last server left: ${Cause.pretty(cause)}`)),
     )
-    const retrying = retryDue.pipe(
+    const retrying = recoverLapsed.pipe(
+      Effect.andThen(retryDue),
       Effect.provideService(Kernel, kernel),
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not read its retries: ${Cause.pretty(cause)}`)),
       Effect.repeat(Schedule.spaced(Duration.millis(retryPoll))),

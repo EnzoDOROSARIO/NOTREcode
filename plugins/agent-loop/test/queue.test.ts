@@ -9,6 +9,7 @@ import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
 import { type Message, MessagePart, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Result, Schedule, Schema, type Scope, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { deliveryUncertain } from '../src/contracts.ts'
 import { DraftDocuments } from '@notrecode/drafts/document'
@@ -976,6 +977,117 @@ describe('the message queue', () => {
             'agent:third done',
           ])
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'each sent once, then gone')
+        }),
+      )
+    }),
+  )
+
+  // A starting generation (any plugin turned on or off) or server put back a message another one was sending: it went out twice.
+  for (const starts of ['plugin generation', 'server'] as const)
+    live(`a message being sent while a new ${starts} starts is posted once`, () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const release = yield* Deferred.make<void>()
+        const reached = yield* Deferred.make<void>()
+        const again = yield* Deferred.make<void>()
+        const slowPost = definePlugin({
+          id: 'fixture-counts-posting',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(messagesSend).prepare({
+              name: 'fixture-counts-posting',
+              map: input =>
+                Effect.gen(function* () {
+                  if (!input.parts.some(part => part._tag === 'Text' && part.text === 'second')) return input
+                  if (!(yield* Deferred.succeed(reached, undefined))) yield* Deferred.succeed(again, undefined)
+                  yield* Deferred.await(release)
+
+                  return input
+                }),
+            }),
+          ]),
+        })
+        const options = {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          plugins: [slowPost],
+          turns: [{ text: ['first answer'] }, { text: ['second answer'] }, { text: ['sent twice'] }],
+        }
+        yield* session(
+          options,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'a start during a send' })
+            // Recovery sends only on a thread whose last turn completed.
+            const first = yield* nextCompleted('')
+            yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'first' })
+            yield* Fiber.join(first)
+            yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+            yield* Deferred.await(reached)
+            const sentAgain = Deferred.await(again).pipe(Effect.timeoutOption('1 second'))
+            const second =
+              starts === 'server'
+                ? yield* session(
+                    options,
+                    Effect.gen(function* () {
+                      assert.notStrictEqual(yield* Kernel, kernel, 'a server of its own')
+
+                      return yield* sentAgain
+                    }),
+                  )
+                : yield* Effect.andThen(kernel.refresh(), sentAgain)
+            assert.isTrue(Option.isNone(second), `the new ${starts} leaves the message to its sender`)
+            yield* Deferred.succeed(release, undefined)
+            yield* messagesOf(thread.id).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.includes('agent:second answer') }),
+              Effect.timeout('5 seconds'),
+            )
+            assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'agent:first answer', 'human:second', 'agent:second answer'])
+          }),
+        )
+      }),
+    )
+
+  live('a message whose sender crashed is sent once its claim lapsed, not before', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const opened = yield* Deferred.make<SqlClient.SqlClient>()
+      const database = definePlugin({
+        id: 'fixture-database',
+        version: '1.0.0',
+        setup: Effect.gen(function* () {
+          yield* Deferred.succeed(opened, yield* SqlClient.SqlClient)
+
+          return []
+        }),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model, queue: { enabled: true, retryMillis: [20] } },
+          plugins: [database],
+          turns: [{ text: ['first answer'] }, { text: ['second answer'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const sql = yield* Deferred.await(opened)
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'a crashed sender' })
+          const first = yield* nextCompleted('')
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'first' })
+          yield* Fiber.join(first)
+          // What a sender killed right after its claim leaves behind.
+          const farAhead = 8_000_000_000_000
+          yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, state, sending_until) VALUES ('crashed', ${thread.id}, 'second', 1, 1, 'sending', ${farAhead})`
+          const second = yield* nextCompleted('')
+          yield* kernel.refresh()
+          assert.isTrue(Option.isNone(yield* Fiber.join(second).pipe(Effect.timeoutOption('300 millis'))), 'a live claim is left alone')
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'agent:first answer'])
+          const sent = yield* nextCompleted('')
+          yield* sql`UPDATE message_queue SET sending_until = 1 WHERE id = 'crashed'`
+          yield* Fiber.join(sent).pipe(Effect.timeout('5 seconds'))
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'agent:first answer', 'human:second', 'agent:second answer'])
         }),
       )
     }),
