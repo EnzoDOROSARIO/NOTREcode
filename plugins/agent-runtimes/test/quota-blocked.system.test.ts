@@ -10,10 +10,10 @@ import {
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet } from '@notrecode/runs'
+import { runsCancel, runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
-import { Clock, Effect, Ref, Schedule, type Scope } from 'effect'
+import { Clock, Effect, Ref, Schedule, Schema, type Scope } from 'effect'
 import { messagesOf, scratch, session, textOf } from './harness.ts'
 
 /**
@@ -44,8 +44,9 @@ const accounts = (input: { readonly profiles: string; readonly spent: Ref.Ref<bo
         run: request =>
           Effect.gen(function* () {
             const lease = (account: string): ExternalAccountLease => ({ account, environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}` } })
-            if (request.requiredAccount !== undefined) return lease(request.requiredAccount)
-            if (!(yield* Ref.get(input.spent))) return lease('ok')
+            const only = request.requiredAccount
+            if (only !== undefined && only !== 'spend-limited') return lease(only)
+            if (!(yield* Ref.get(input.spent))) return lease(only ?? 'ok')
             if (request.strictQuota === true || request.exclude.includes('spend-limited')) {
               const resetAt = (yield* Clock.currentTimeMillis) + resetAfter
               yield* Ref.update(input.resets, list => [...list, resetAt])
@@ -95,6 +96,20 @@ const boot = (
       }),
     )
   })
+
+/** A turn whose route names the spent account: nothing starts, it waits for that account's reset. */
+const parkedOnItsRoute = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const route = { model: 'claude-code/haiku', account: 'spend-limited', effort: null }
+    const turn = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', route, wait: true })
+    assert.strictEqual(turn.state, 'waiting')
+
+    return yield* kernel.invoke(runsGet, { runId: turn.runId })
+  })
+
+const say = (threadId: string, text: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
 
 /** The turn every account refuses, its parked follow-up, and the thread's facts while it waits. */
 const spendIt = (threadId: string) =>
@@ -163,6 +178,70 @@ describe.concurrent('a thread every account refused for quota', () => {
         const codex = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'codex', retry: true, wait: true })
         assert.strictEqual(codex.state, 'completed', (yield* kernel.invoke(runsGet, { runId: codex.runId })).reason ?? '')
         assert.strictEqual((yield* kernel.invoke(runsGet, { runId: follow.runId })).state, 'cancelled')
+      }),
+    ),
+  )
+
+  live('a turn that may run only as a spent account says so, and the command it names runs it now on another one', () =>
+    boot('claude', fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const parked = yield* parkedOnItsRoute(fixture.threadId)
+        const reason = parked.pendingWait?.reason
+        const until = new Date(parked.pendingWait?.until ?? 0).toISOString()
+        assert.include(reason?.detail ?? '', `the account spend-limited is spent until ${until}, and this turn may run only as spend-limited`)
+        // The command as a person copies it, with the account they picked.
+        const command = /agent\.run '(?<input>\{.*?\})'`/u.exec(reason?.hint ?? '')?.groups?.input ?? ''
+        const input = yield* Schema.decodeEffect(Schema.fromJsonString(agentRun.input))(command.replace('<account>', 'ok'))
+        const again = yield* kernel.invoke(agentRun, input)
+        assert.strictEqual(again.state, 'completed')
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: parked.runId })).state, 'cancelled')
+        const text = textOf(yield* messagesOf(fixture.threadId))
+        assert.strictEqual(text.split('prompt:first').length - 1, 1)
+        assert.include(text, `profile:${fixture.profiles}/ok`)
+      }),
+    ),
+  )
+
+  live('a turn that may run only as a spent account runs on a retry once that account has room, before the reset', () =>
+    boot('claude', fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const parked = yield* parkedOnItsRoute(fixture.threadId)
+        yield* Ref.set(fixture.spent, false)
+        const again = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', retry: true, wait: true })
+        assert.notStrictEqual(again.runId, parked.runId)
+        assert.strictEqual(again.state, 'completed')
+      }),
+    ),
+  )
+
+  live('a message whose waiting turn was ended reaches the next turn, before the newer one', () =>
+    boot('claude', fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const parked = yield* parkedOnItsRoute(fixture.threadId)
+        yield* kernel.invoke(runsCancel, { runId: parked.runId, reason: 'ended by hand' })
+        yield* say(fixture.threadId, 'second')
+        yield* Ref.set(fixture.spent, false)
+        const next = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        assert.strictEqual(next.state, 'completed')
+        assert.match(textOf(yield* messagesOf(fixture.threadId)), /prompt:[^]*first[^]*second/u)
+      }),
+    ),
+  )
+
+  live('a message a spent account refused, and whose follow-up was ended, reaches the next turn too', () =>
+    boot('claude', fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { follow } = yield* spendIt(fixture.threadId)
+        yield* kernel.invoke(runsCancel, { runId: follow.runId, reason: 'ended by hand' })
+        yield* say(fixture.threadId, 'second')
+        yield* Ref.set(fixture.spent, false)
+        const next = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        assert.strictEqual(next.state, 'completed')
+        assert.match(textOf(yield* messagesOf(fixture.threadId)), /prompt:[^]*first[^]*second/u)
       }),
     ),
   )

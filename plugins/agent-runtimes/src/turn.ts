@@ -203,36 +203,91 @@ const failureHint = (input: {
  * The way out of a turn the account plugin's every account refused for quota: wait for the reset its message names, or
  * switch the thread's account or provider and run the turn again now (a retry replaces a quota follow-up still waiting).
  */
-const quotaHint = (input: { readonly threadId: string; readonly agent: string; readonly goesOn: boolean }) =>
+const quotaHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
   input.goesOn
-    ? `Every ${input.agent} account this turn could use is spent. It ${goesOnText} To run it sooner, ${switchRoute(input)}`
-    : `Every ${input.agent} account this turn could use is spent. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+    ? `${capitalized(spentPlans(input))}. It ${goesOnText(input)} To run it sooner, ${switchRoute(input)}`
+    : `${capitalized(spentPlans(input))}. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
 
 /** What a turn stopped by quota does next when its thread lets it go on: nobody has to restart it. */
-const goesOnText = 'goes on by itself: now on another account this thread may use that has room, else as soon as one is refilled.'
+const goesOnText = (input: SpentTurn) =>
+  input.only.length === 1
+    ? `goes on by itself as soon as ${input.only.join('')} is refilled.`
+    : `goes on by itself: now on another account ${input.only.length === 0 ? 'this thread may use' : `of ${input.only.join(', ')}`} that has room, else as soon as one is refilled.`
+
+const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 /** The way out of a turn stopped inside its plan: its session keeps the work, so running it again goes on from there. */
-const planStopHint = (input: { readonly threadId: string; readonly agent: string; readonly goesOn: boolean }) =>
+const planStopHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
   input.goesOn
-    ? `The work so far is kept, and the turn ${goesOnText} To run it sooner, ${switchRoute(input)}`
+    ? `The work so far is kept, and the turn ${goesOnText(input)} To run it sooner, ${switchRoute(input)}`
     : `The work so far is kept. Wait for the reset and call agent.run again, or ${switchRoute(input)} To let this account go past its plan, allow extra usage on it in the Subscriptions panel: the provider bills it.`
 
 /** How long a running turn waits before it asks about its plan again when nobody answered. */
 const planRecheckMs = 60_000
 
-/** How to run a turn blocked on quota now: another account pinned on the thread, or another provider, then a retry. */
-const switchRoute = (input: { readonly threadId: string; readonly agent: string }) =>
-  `switch now: pick an account with headroom in \`notre accounts list\`, pin it with \`notre ops run accounts.useForThread '{"thread":"${input.threadId}","account":"<account>"}'\` (or pick another provider in the composer), then run the turn again with \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","retry":true,"wait":true}'\`.`
+/** What a text about a spent plan names: the thread, its agent, and the only accounts the turn may run as, when it is limited to some. */
+interface SpentTurn {
+  readonly threadId: string
+  readonly agent: string
+  /** The route's, the agent's or the caller's accounts: the turn waits for those and never moves to another. Empty is any. */
+  readonly only: ReadonlyArray<string>
+  readonly model: string | undefined
+  readonly effort: string | undefined
+}
+
+const onlyAccountsOf = (input: typeof ExternalTurnInput.Type): ReadonlyArray<string> => {
+  const one = input.execution?.account ?? input.account
+  if (one !== undefined) return [one]
+  return input.accounts === undefined || input.accounts.rest === 'any' ? [] : input.accounts.ids
+}
+
+const spentTurnOf = (input: typeof ExternalTurnInput.Type): SpentTurn => ({
+  threadId: input.threadId,
+  agent: input.agent,
+  only: onlyAccountsOf(input),
+  model: input.model ?? input.selectedModel,
+  effort: input.reasoningEffort,
+})
+
+/** A turn that ended: what goes on after it is free of an account that only its call named, and nobody picked. */
+const endedTurnOf = (input: typeof ExternalTurnInput.Type): SpentTurn => {
+  const spent = spentTurnOf(input)
+  const freed = input.execution === undefined && input.account !== undefined && input.accountPickedBy === undefined
+
+  return freed ? { threadId: spent.threadId, agent: spent.agent, model: spent.model, effort: spent.effort, only: [] } : spent
+}
+
+/**
+ * How to run a turn blocked on quota now. A pin on the thread moves a turn that may use any account; one that is
+ * limited to some accounts ignores the pin, so its command names the route itself.
+ */
+const switchRoute = (input: SpentTurn) => {
+  const pick = 'switch now: pick an account with headroom in `notre accounts list`'
+  if (input.only.length === 0)
+    return `${pick}, pin it with \`notre ops run accounts.useForThread '{"thread":"${input.threadId}","account":"<account>"}'\` (or pick another provider in the composer), then run the turn again with \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","retry":true,"wait":true}'\`.`
+  const route = JSON.stringify({ model: input.model ?? '<model>', account: '<account>', effort: input.effort ?? null })
+
+  return `${pick}${input.model === undefined ? ' and a model in `notre models list`' : ''}, and run the turn on it with \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","retry":true,"route":${route},"wait":true}'\` (or pick another account or provider in the composer).`
+}
+
+/** Which plans are spent, in one clause: the only account the turn may use, or every one it could. */
+const spentPlans = (input: SpentTurn, until = '') =>
+  input.only.length === 0
+    ? `every ${input.agent} account this turn could use is spent${until}`
+    : `the account${input.only.length === 1 ? '' : 's'} ${input.only.join(', ')} ${input.only.length === 1 ? 'is' : 'are'} spent${until}, and this turn may run only as ${input.only.join(' or ')} (its route, its agent or its caller names ${input.only.length === 1 ? 'it' : 'them'})`
+
+/** The key of every wait on a spent plan's reset starts so: a retry replaces the turns that hold one. */
+export const quotaResetWait = 'quota-reset:'
 
 /** The explained wait of a turn parked on a spent plan's reset: every surface draws it as "Quota spent · retrying in …". */
-const quotaWaitSpec = (input: { readonly threadId: string; readonly agent: string; readonly until: number }) => ({
+const quotaWaitSpec = (input: SpentTurn & { readonly until: number }) => ({
   kind: 'timer' as const,
   until: input.until,
   event: null,
   reason: {
     label: 'Quota spent',
-    detail: `every ${input.agent} account this turn could use is spent until ${new Date(input.until).toISOString()}`,
-    hint: `It runs on its own at that reset. To run it sooner, ${switchRoute(input)} A retry replaces this wait.`,
+    detail: spentPlans(input, ` until ${new Date(input.until).toISOString()}`),
+    hint: `It runs on its own at that reset. To run it sooner, ${switchRoute(input)} That replaces this wait.`,
     attempt: null,
     attempts: null,
     retryNow: null,
@@ -2448,7 +2503,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               hint: 'Add another account with accounts.add, or wait for a reset and call agent.run again.',
             })
           holds.add(admission.until)
-          yield* scope.wait(`quota-reset:${check}`, quotaWaitSpec({ threadId: input.threadId, agent: input.agent, until: admission.until }))
+          yield* scope.wait(`${quotaResetWait}${check}`, quotaWaitSpec({ ...spentTurnOf(input), until: admission.until }))
           check += 1
         }
       }
@@ -2632,7 +2687,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         : false
 
     if (outcome.planStop !== undefined)
-      return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ threadId: input.threadId, agent: input.agent, goesOn }) })
+      return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ ...endedTurnOf(input), goesOn }) })
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed
       // diagnostic, and the CLI's stderr for that failure is the page itself, so neither is appended and nothing restarts.
@@ -2645,7 +2700,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint:
           outcome.refusal === 'quota'
-            ? (worked ? planStopHint : quotaHint)({ threadId: input.threadId, agent: input.agent, goesOn })
+            ? (worked ? planStopHint : quotaHint)({ ...endedTurnOf(input), goesOn })
             : failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     }

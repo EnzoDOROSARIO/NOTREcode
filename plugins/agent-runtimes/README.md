@@ -391,6 +391,13 @@ composer's auto-retry chip writes that thread layer, and the turn reads it with 
 starts, so one thread goes on while another stays stopped. With no layer set the value the plugin's generation was built
 with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
 
+The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
+after three in a row that got nothing done. One that worked, or a turn a person starts, begins a new chain. A new
+message, a retry or a fresh session asked through `agent.run` cancels every turn of the thread still `waiting` on
+`quota-reset:<n>`, follow-up or not, and runs a turn of its own, which reads the unread messages. A turn limited to some
+accounts (its route, its agent or its caller names them) says which, and its hint gives the `agent.run` call with the route
+that runs it on another one: a pin on the thread does not move it. A process that ends between the failure and its follow-up's first row starts none.
+
 ## A turn lost to a restart (`delivery uncertain`)
 
 A turn whose CLI may have run but whose receipt never committed (a serve drain past its cap killed a keeperless CLI, a
@@ -406,11 +413,6 @@ reason, so neither mode resumes them. Design: `plans/work/handover-cli-retry.md`
 
 A message no turn could be started for (a guard refused it, or its thread is set to another runtime's model) is tried again
 after `unreadRetryMs` (default 2 min), then ever more slowly, up to 15 times that.
-
-The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
-after three in a row that got nothing done. One that worked, or a turn a person starts, begins a new chain. A person's
-message sent through `agent.run` while a follow-up is still `waiting` cancels it and runs a turn of its own, which reads
-both messages. A process that ends between the failure and its follow-up's first row starts none.
 
 ## Command Code (`cmd`, keyed)
 

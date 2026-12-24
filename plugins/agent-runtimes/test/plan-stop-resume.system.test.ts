@@ -18,6 +18,7 @@ import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Ref, Schedule, type Scope, Stream } from 'effect'
 import { messagesOf, scratch, type Scratch, session, textOf } from './harness.ts'
+import { configSet, threadSettings } from './thread-settings.ts'
 
 /** Two fake CLI starts and up to two SQLite boots per test. */
 const timeout = 30_000
@@ -107,13 +108,14 @@ const planAccounts = (plans: Plans) => {
 }
 
 const boot = <A, E>(dirs: Scratch, plans: Plans, quotaResume: boolean, use: Effect.Effect<A, E, Kernel>) =>
-  session({ ...dirs, mode: 'claude', runtimeOptions: { quotaResume }, plugins: [planAccounts(plans)] }, use)
+  session({ ...dirs, mode: 'claude', runtimeOptions: { quotaResume }, plugins: [threadSettings(), planAccounts(plans)] }, use)
 
 /** A turn that answered part of `answer-first` and was then stopped: its run id and why it says it ended. */
-const stoppedTurn = (input: { readonly model?: string } = {}) =>
+const stoppedTurn = (input: Pick<typeof agentRun.input.Type, 'model' | 'route'> = {}, kept?: typeof agentRun.input.Type.route) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'a long job' })
+    if (kept !== undefined) yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { ...kept }, scope: 'thread', thread: thread.id })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'answer-first' }] })
     const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true, ...input })
     const run = yield* kernel.invoke(runsGet, { runId: started.runId })
@@ -208,6 +210,44 @@ describe.concurrent('a turn stopped after it began, because its plan is spent', 
           const follow = yield* followUpOf(stopped.runId)
           assert.deepInclude(follow.input, { model: 'claude-code/haiku' })
           yield* settled(follow.runId)
+        }),
+      )
+    }),
+  )
+
+  live('goes on elsewhere when only its call had named the spent account', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed', 'ok'], resetAfter: 600_000 })
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const stopped = yield* stoppedTurn({ route: { model: 'claude-code/haiku', account: 'billed', effort: null } })
+          assert.match(stopped.reason, /now on another account this thread may use/u)
+          const done = yield* settled((yield* followUpOf(stopped.runId)).runId)
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          yield* wentOnAs(plans, stopped.threadId, 'ok')
+        }),
+      )
+    }),
+  )
+
+  live('waits for the account a person picked, although another one has room, and says so', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed', 'ok'], resetAfter: 600_000 })
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const stopped = yield* stoppedTurn({}, { model: 'claude-code/haiku', account: 'billed', effort: null, pickedBy: 'person' })
+          assert.match(stopped.reason, /goes on by itself as soon as billed is refilled/u)
+          const parked = yield* followUpOf(stopped.runId, true)
+          assert.deepInclude(parked.input, { account: 'billed', accountPickedBy: 'person' })
+          assert.include(parked.pendingWait?.reason?.detail ?? '', 'this turn may run only as billed')
         }),
       )
     }),

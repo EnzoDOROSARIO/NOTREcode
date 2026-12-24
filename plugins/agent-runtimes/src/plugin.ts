@@ -48,7 +48,7 @@ import { PiCommandLimit, piDefaultCommandLimitMs } from './pi-command-limit.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { codexGuardHook } from './codex-hook-trust.ts'
-import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
+import { artifactScheme, decodeArtifactBytes, externalTurnBody, quotaResetWait, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
@@ -189,14 +189,17 @@ const quotaResumeOf = (failedRunId: string, worked: boolean) => {
   return depth >= maxQuotaResumes ? null : `${quotaResumePrefix}${depth + 1}-${root}`
 }
 
-/** The quota follow-ups still waiting for their reset on a thread, of any external agent. */
-const parkedQuotaFollowUps = Effect.fn('parked quota follow-ups')(function* (threadId: string) {
+/**
+ * The turns of a thread that wait for a spent plan's reset, of any external agent: a follow-up, and a turn that never
+ * started because the only account it may use is spent.
+ */
+const parkedOnQuota = Effect.fn('turns parked on quota')(function* (threadId: string) {
   const kernel = yield* Kernel
   const waiting = yield* kernel
     .invoke(runsList, { threadId, states: ['waiting'], limit: 50 })
     .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
 
-  return waiting.flatMap(run => (run.runId.startsWith(quotaResumePrefix) ? [run.runId] : []))
+  return waiting.flatMap(run => (run.runId.startsWith(quotaResumePrefix) || run.pendingWait?.key.startsWith(quotaResetWait) === true ? [run.runId] : []))
 })
 
 const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
@@ -1162,16 +1165,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   ? yield* activeRun(thread.id, definition.id)
                   : { runId: pending.runId, state: pendingState, execution: pending.execution }
               // A person who asks for a turn now (a new message, a retry, a fresh session: what a switch of account or
-              // provider sends) replaces every quota follow-up still waiting for its reset on the thread, this agent's or
-              // another provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its
-              // own. Joining the parked follow-up would leave the switch waiting for a reset it no longer needs.
+              // provider sends) replaces every turn still waiting for a plan's reset on the thread, this agent's or another
+              // provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its own.
+              // Joining the parked one would leave the switch waiting for a reset it no longer needs.
               const asksNow = !followsUp && (input.message !== undefined || input.retry === true || input.freshSession === true)
-              const parked = asksNow ? yield* parkedQuotaFollowUps(thread.id) : []
+              const parked = asksNow ? yield* parkedOnQuota(thread.id) : []
               yield* Effect.forEach(
                 parked,
                 runId =>
                   kernel
-                    .invoke(runsCancel, { runId, reason: 'a turn the person asked for replaced this quota follow-up' })
+                    .invoke(runsCancel, { runId, reason: 'a turn asked for since replaced this one, which waited for a spent plan' })
                     .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error)))),
                 { discard: true },
               )
