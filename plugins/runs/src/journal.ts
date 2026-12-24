@@ -596,8 +596,9 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   /**
    * The turns in line for a run slot at `at`, on every server: marked by a server that is still there, not ended, and
    * driven by nobody. A mark whose run got its slot a moment ago is out, so that turn is not counted twice.
+   * `CROSS JOIN` starts from the line, a few rows at most: SQLite otherwise starts from `runs` and reads all of it.
    */
-  const standing = (at: number) => sql`run_line l JOIN runs r ON r.run_id = l.run_id WHERE l.until > ${at} AND r.state NOT IN ('completed', 'cancelled')
+  const standing = (at: number) => sql`run_line l CROSS JOIN runs r ON r.run_id = l.run_id WHERE l.until > ${at} AND r.state NOT IN ('completed', 'cancelled')
       AND (r.owner IS NULL OR r.lease_until IS NULL OR r.lease_until <= ${at})`
 
   /**

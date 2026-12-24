@@ -104,6 +104,26 @@ describe('reads of the runs table that name threads', () => {
   )
 })
 
+// 2026-12-24: every list of runs read the whole table to match it with an empty line: 959 ms a call, 168 s in the first four minutes of a server.
+describe('the turns in line for a run slot', () => {
+  it.live('are read from the line, each with its own run', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+      // The line is read only for a list that shows a run that neither ended nor runs.
+      const context = { runId: 'paused', pendingApproval: null, approvalRequests: 0, reason: null }
+      const row = { run_id: 'paused', kind: 'agent.turn', input: '{}', snapshot: JSON.stringify({ value: 'paused', context }), state: 'paused' }
+      yield* Effect.flatMap(
+        SqlClient.SqlClient,
+        sql => sql`INSERT INTO runs ${sql.insert({ ...row, pin_identity: 'pin', pin_plugins: '[]', created_at: 1, updated_at: 1, last_activity_at: 1 })}`,
+      ).pipe(Effect.provide(SqlitePlatform.node({ filename: db })), Effect.scoped)
+
+      const plan = yield* planOf({ db, read: kernel.invoke(runsList, {}), like: /FROM run_line/u })
+      assert.deepStrictEqual(plan, ['SCAN l', 'SEARCH r USING INDEX sqlite_autoindex_runs_1 (run_id=?)', 'USE TEMP B-TREE FOR ORDER BY'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
 // 2026-12-24: every server start read all 9,800 finished runs that record no project to find six: 6.5 s with nothing else running.
 describe('the runs recovery adopts', () => {
   it.live('are found from what is still open, not by reading every run without a project', () =>
