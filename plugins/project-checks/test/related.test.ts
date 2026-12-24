@@ -245,6 +245,20 @@ describe('the files a change reaches by name', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('names a file beside the change that something else selected too, and leaves none of those out', () =>
+    Effect.gen(function* () {
+      const moved = edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)')
+      const why = { remove: [`imports ${lib}/list.ts`, 'package-consumer'], add: [`imports ${lib}/list.ts`, `traced ${lib}/list.ts`] }
+      for (const bounded of [false, true]) {
+        const answer = yield* answered(moved, { why, bounded })
+        assert.strictEqual(answer.close['remove'], 1)
+        // `add` runs for the path it reads; the name that moved is not one it takes, so it is not beside the change.
+        assert.notProperty(answer.close, 'add')
+        assert.notInclude([...answer.out, ...(bounded ? [] : answer.far)], 'add')
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('keeps a file that imports a workspace package nothing here explains', () =>
     Effect.gen(function* () {
       const moved = edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)')

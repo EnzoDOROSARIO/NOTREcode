@@ -94,8 +94,11 @@ const resolver =
 const node = (path: string, unit: string) => `${path}\u0000${unit}`
 
 interface RelatedInput {
-  /** Why each candidate was selected, and every checkout module it loaded when it was recorded. */
-  readonly candidates: ReadonlyMap<string, { readonly imports: ReadonlyArray<string>; readonly loaded: ReadonlySet<string> }>
+  /**
+   * The changed modules each candidate was selected for, and every checkout module it loaded when it was recorded.
+   * `stays`: something other than an import selected it too, so it is never `unrelated` or `far`; it can be `close`.
+   */
+  readonly candidates: ReadonlyMap<string, { readonly imports: ReadonlyArray<string>; readonly loaded: ReadonlySet<string>; readonly stays: boolean }>
   /** What each module takes from others now; a path that is missing here could not be read or parsed. */
   readonly outlines: ReadonlyMap<string, Outline>
   /** The statements of a module as the base had it, and as it is now; `undefined` for one that is missing or does not parse. */
@@ -179,10 +182,10 @@ const follow = (input: { readonly after: RelatedInput['after']; readonly takers:
 }
 
 /**
- * `unrelated`: the candidates no moved name reaches. `far`: those that stay and yet import no changed module by a written
+ * `unrelated`: the candidates no moved name reaches, unless they stay for another reason. `far`: those that stay and yet import no changed module by a written
  * path, however long: they loaded one through a computed `import()`, as every test that boots the built-in plugins does. A
  * file with an import nothing here resolves is not `far`: that import may be the path. `close`: those at most two written
- * imports from a changed module.
+ * imports from a changed module that a moved name reaches, whatever else selected them.
  */
 const split = (input: RelatedInput) => {
   const { takers, loads, lost } = takersOf(input)
@@ -213,7 +216,7 @@ const split = (input: RelatedInput) => {
     for (const path of seen) for (const next of loads.get(path) ?? []) seen.add(next)
     return seen
   }
-  const out = new Set<string>()
+  const unreached = new Set<string>()
   for (const [file, { loaded }] of input.candidates) {
     if (reached.has(file) || uncut.has(file) || lost.has(file) || !input.outlines.has(file)) continue
     if ([...unnamed].some(path => loaded.has(path))) continue
@@ -222,18 +225,21 @@ const split = (input: RelatedInput) => {
       const reach = reachOf(file)
       if (hidden.some(path => !reach.has(path))) continue
     }
-    out.add(file)
+    unreached.add(file)
   }
+  const out = new Set([...unreached].filter(file => input.candidates.get(file)?.stays === false))
   // A module whose load-time code moved still has to load once: its cheapest loader stays when none of them did.
   for (const path of loadMoved) {
     const loaders = [...input.candidates].filter(([, candidate]) => candidate.loaded.has(path)).map(([file]) => file)
     if (!loaders.every(file => out.has(file))) continue
     const cheapest = loaders.toSorted((left, right) => input.secondsOf(left) - input.secondsOf(right) || left.localeCompare(right))[0]
-    if (cheapest !== undefined) out.delete(cheapest)
+    if (cheapest === undefined) continue
+    out.delete(cheapest)
+    unreached.delete(cheapest)
   }
 
-  const far = [...input.candidates].flatMap(([file, { imports }]) => {
-    if (out.has(file) || !input.outlines.has(file)) return []
+  const far = [...input.candidates].flatMap(([file, { imports, stays }]) => {
+    if (stays || out.has(file) || !input.outlines.has(file)) return []
     const reach = reachOf(file)
     return imports.some(path => reach.has(path)) || [...lost].some(path => reach.has(path)) ? [] : [file]
   })
@@ -241,7 +247,7 @@ const split = (input: RelatedInput) => {
   const changed = new Set([...input.candidates.values()].flatMap(candidate => candidate.imports))
   const beside = new Set([...loads].flatMap(([path, targets]) => (targets.some(target => changed.has(target)) ? [path] : [])))
   const close = [...input.candidates.keys()].toSorted().flatMap((file): readonly (readonly [string, 1 | 2])[] => {
-    const targets = out.has(file) ? [] : (loads.get(file) ?? [])
+    const targets = unreached.has(file) ? [] : (loads.get(file) ?? [])
     if (targets.some(path => changed.has(path))) return [[file, 1]]
     return targets.some(path => beside.has(path)) ? [[file, 2]] : []
   })
@@ -288,9 +294,8 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
     selection.files.flatMap(file => {
       const reasons = selection.why?.[file] ?? []
       const loaded = input.loaded.get(file)
-      return loaded === undefined || reasons.length === 0 || !reasons.every(reason => reason.startsWith(importReason))
-        ? []
-        : [[file, { imports: reasons.map(reason => reason.slice(importReason.length)), loaded: new Set(loaded) }] as const]
+      const imports = reasons.flatMap(reason => (reason.startsWith(importReason) ? [reason.slice(importReason.length)] : []))
+      return loaded === undefined || imports.length === 0 ? [] : [[file, { imports, loaded: new Set(loaded), stays: imports.length < reasons.length }] as const]
     }),
   )
   if (candidates.size === 0) return selection

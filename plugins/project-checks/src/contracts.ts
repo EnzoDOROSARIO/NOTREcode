@@ -301,7 +301,7 @@ const ChecksError = Schema.Union([
  * They are neither in `files` nor in `deferred`; main's full run after the push runs them.
  * `far`: the files that stay although no written import, however long the chain, connects them to the change: they loaded it
  * through a computed `import()`, as every test that boots the built-in plugins does. A budget runs them last.
- * `close`: the direct tests, import-selected files one or two written imports from a changed module, with that number. A
+ * `close`: the direct tests, one or two written imports from a changed module, whatever else selected them, with that number. A
  * budget runs them before everything with a weaker link.
  * `direct`: what a budgeted answer did with them: how many the change has, their recorded seconds, the ones left out
  * (nearest first) and the ones whose recorded time nobody knows, which `seconds` leaves out.
