@@ -116,7 +116,7 @@ describe('Orchestrator', () => {
         assert.include(typecheck.stderr, 'Run it on the fleet: node --run test:remote -- typecheck')
         const lint = yield* spawnCli({ args: ['tooling/lint-all/main.ts'], cwd: root, env })
         assert.strictEqual(lint.code, 2, lint.stderr)
-        assert.include(lint.stderr, 'Run it on the fleet: node --run test:remote -- preflight')
+        assert.include(lint.stderr, 'Run it on the fleet: node --run test:remote -- preflight --full')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

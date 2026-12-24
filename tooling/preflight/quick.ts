@@ -6,6 +6,7 @@ import { treeGuards } from '@notrecode/project-checks/tree-guards'
 import { GateSteps } from '../land-queue/gate-steps.ts'
 import { LintAll, type LintStep, type StepOutcome } from '../lint-all/main.ts'
 import { Preflight } from './main.ts'
+import { NearbyTests } from './nearby.ts'
 
 /**
  * `node --run preflight:quick`: the check a line passes before it may enter the landing queue. Every static step the
@@ -14,6 +15,9 @@ import { Preflight } from './main.ts'
  * 511 refused gates of 2026-12-15 to 12-22 were red on one of these. The verdict follows the gate: what the lander regenerates by itself never fails it,
  * so `regen` and `map` do not run here. They took the processors from the rule tests, which then ran out of time. Only a
  * red `features` needs them: the lander repairs an operation the feature map does not list yet, and nothing else in it.
+ *
+ * `--small` is what `node --run test:remote -- preflight` runs on a fleet host before a line is queued: the same static
+ * steps, and at most ten unit files (`nearby.ts`) instead of the source-rule tests. The gate runs both in full.
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
@@ -49,6 +53,8 @@ const quickSteps = (input: {
   readonly deleted: ReadonlyArray<string>
   readonly oxlintMoved?: boolean | undefined
   readonly rules?: ReadonlyArray<string> | undefined
+  /** `--small`: these unit files instead of the rule tests; none is no test step. */
+  readonly nearby?: ReadonlyArray<string> | undefined
 }): ReadonlyArray<LintStep> => {
   const plan = GateSteps.plan(input)
   const reached = (name: string) => plan.steps.some(step => step === name)
@@ -71,11 +77,17 @@ const quickSteps = (input: {
       )
     : []
 
+  const vitest = ['node_modules/.bin/vitest', 'run', '--project', 'unit']
+  const nearby: ReadonlyArray<LintStep> =
+    // A quarantined file is in no project, so a list of only those is no test and no red.
+    (input.nearby ?? []).length === 0 ? [] : [{ name: 'tests', command: [...vitest, '--maxWorkers=2', '--passWithNoTests', ...(input.nearby ?? [])] }]
+  // A minute each instead of ten seconds: these read the whole tree, and one that runs out of time on a busy host hides its red.
+  const rules = { name: 'rules', command: input.rules ?? [...vitest, '--maxWorkers=4', '--testTimeout=60000', ...ruleTests] }
+
   return [
     // Longest first: they decide when the run ends.
     ...(reached('typecheck') ? step('typecheck') : []),
-    // A minute each instead of ten seconds: these read the whole tree, and one that runs out of time on a busy host hides its red.
-    { name: 'rules', command: input.rules ?? ['node_modules/.bin/vitest', 'run', '--project', 'unit', '--maxWorkers=4', '--testTimeout=60000', ...ruleTests] },
+    ...(input.nearby === undefined ? [rules] : nearby),
     ...lint,
     ...(reached('features') ? step('features') : []),
     ...(reached('fmt') ? fmt : []),
@@ -151,11 +163,14 @@ const Verdict = Schema.Struct({
 const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; readonly millis: number }): typeof Verdict.Type => {
   const rules = input.outcomes.find(outcome => outcome.name === 'rules')
   const ran = rules === undefined ? { files: 0, tests: 0, failed: [], timedOut: [] } : testsRun(rules)
+  const tests = input.outcomes.find(outcome => outcome.name === 'tests')
+  const nearby = tests === undefined ? { files: 0, tests: 0, failed: [], timedOut: [] } : testsRun(tests)
   const tree = input.outcomes.find(outcome => outcome.name === 'tree-rules')
   const judged = tree === undefined ? { reds: [], judged: true } : treeRulesOf(tree)
   const onlyLate = ran.timedOut.length > 0 && ran.failed.length === 0 && ran.tests > 0
   const outcomes = input.outcomes.map(outcome => {
     if (outcome.name === 'tree-rules' && !judged.judged) return { ...outcome, code: 0 }
+    if (outcome.name === 'tests' && nearby.tests === 0) return { ...outcome, code: outcome.code || 1 }
     if (outcome.name !== 'rules') return outcome
     if (ran.tests === 0 && outcome.code === 0) return { ...outcome, code: 1 }
     return onlyLate ? { ...outcome, code: 0 } : outcome
@@ -165,6 +180,10 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
     // By rule and file, without the message: it can hold a line number, which moves and would hide that main has the red too.
     if (name === 'tree-rules' && judged.reds.length > 0) return [...new Set(judged.reds.map(red => `tree-rules: ${red.rule} ${red.file}`))]
     if (name === 'features' && features.length > 0) return features.map(finding => `features: ${finding}`)
+    // One of the line's own tests out of time is red here: nobody else has looked at it yet.
+    const own = [...nearby.failed, ...nearby.timedOut.map(test => `${test} (out of time)`)]
+    if (name === 'tests' && own.length > 0) return own.map(test => `tests: ${test}`)
+    if (name === 'tests' && nearby.tests === 0) return ['tests: no test ran']
     if (name !== 'rules') return [name]
     if (ran.failed.length > 0) return ran.failed.map(test => `rules: ${test}`)
     return [ran.tests === 0 ? 'rules: no test ran' : 'rules']
@@ -175,7 +194,7 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
     reds,
     repaired: [...repaired],
     unchecked,
-    rules: { files: ran.files, tests: ran.tests },
+    rules: { files: ran.files + nearby.files, tests: ran.tests + nearby.tests },
     millis: Math.round(input.millis),
     steps: outcomes.map(outcome => ({ name: outcome.name, code: outcome.code, millis: Math.round(outcome.millis) })),
   }
@@ -190,6 +209,10 @@ const late = (verdict: typeof Verdict.Type) => (verdict.unchecked.length === 0 ?
 /** What this check leaves to the gate, so a green verdict never reads as proof of it: the generators that did not run, and the slow tests. */
 const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
   const missing = ['regen', 'map'].filter(name => !steps.some(step => step.name === name))
+  if (!steps.some(step => step.name === 'rules'))
+    return [
+      `not checked: every other test, the source-rule tests${missing.length === 0 ? '' : `, ${missing.join(', ')}`}; the landing gate runs its whole selection`,
+    ]
   return [
     ...(missing.length === 0 ? [] : [`not checked: ${missing.join(', ')} (generated files); the landing gate checks and repairs them`]),
     `not checked: ${slowGuards.size} slow tests (${[...slowGuards].map(file => file.split('/').at(-1)?.replace('.test.ts', '')).join(', ')}); the landing gate runs them`,
@@ -242,9 +265,24 @@ const program = Effect.gen(function* () {
   const oxlintMoved = GateSteps.oxlintMoved({ changed, diff: yield* git('diff', '-U0', base, '--', ...GateSteps.oxlintVersionFiles) })
   const rules = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_RULE_TESTS_COMMAND')))
   const only = value('--only')?.split(',')
+  const small = args.includes('--small')
+  const near = small
+    ? yield* NearbyTests.of({
+        changed,
+        deleted,
+        tracked: lines(yield* git('ls-files')),
+        text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
+      })
+    : undefined
+  if (near !== undefined) {
+    yield* Console.error(`unit files the change touches or that stand beside it: ${near.run.length === 0 ? 'none' : near.run.join(' ')}`)
+    if (near.left.length > 0) yield* Console.error(`left to the landing gate, past the first ${NearbyTests.mostFiles} or no unit file: ${near.left.join(' ')}`)
+  }
   // With no change list the plan is every step, whole: what `--only` picks from.
   const planned = quickSteps(
-    only === undefined ? { changed, deleted, oxlintMoved, rules: rules?.split(' ') } : { changed: [], deleted: [], rules: rules?.split(' ') },
+    only === undefined
+      ? { changed, deleted, oxlintMoved, rules: rules?.split(' '), nearby: near?.run }
+      : { changed: [], deleted: [], rules: rules?.split(' ') },
   )
   const steps = only === undefined ? planned : planned.filter(step => only.includes(step.name))
   const concurrency = Number(value('--concurrency') ?? 3)
@@ -267,7 +305,7 @@ const program = Effect.gen(function* () {
   }
   if (only === undefined) for (const line of uncovered(verdict.steps)) yield* Console.error(line)
   const repaired = verdict.repaired.length === 0 ? '' : `; the lander repairs ${verdict.repaired.join(', ')}`
-  const scope = `${changed.length} changed files, ${verdict.rules.tests} rule tests in ${verdict.rules.files} files, ${(verdict.millis / 1000).toFixed(1)} s`
+  const scope = `${changed.length} changed files, ${verdict.rules.tests} ${small ? 'tests' : 'rule tests'} in ${verdict.rules.files} files, ${(verdict.millis / 1000).toFixed(1)} s`
   if (verdict.green) return yield* Console.error(`preflight: green (${scope})${repaired}`)
   for (const red of verdict.reds) yield* Console.error(`red: ${red}`)
   const summary =

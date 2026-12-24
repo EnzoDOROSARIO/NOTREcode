@@ -12,7 +12,7 @@ export const usage = [
   '       node --run test:remote -- <system|acceptance> [--typecheck] [--allow-local] <file filters>',
   '       node --run test:remote -- unit --changed [--typecheck] [--allow-local]',
   '       node --run test:remote -- typecheck [--allow-local]',
-  '       node --run test:remote -- preflight [--fresh]',
+  '       node --run test:remote -- preflight [--full] [--fresh]',
   '',
   "--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin), from main's test map:",
   '               the tree rules, the guards the change touches and the closest tests, about a minute of them; the last lines',
@@ -23,9 +23,13 @@ export const usage = [
   'command joins them. preflight --fresh repeats one that ended on the same tree.',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a run rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows a run rewrites come back the same way',
-  "preflight    every static landing check at once (node --run preflight), plus the gate's test plan (checks.select files",
-  '             and every tree guard), on the line merged onto main@origin; green writes .notrecode/preflight/<merged tree>.json,',
-  "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
+  'preflight    before you queue a line: the typecheck, the lint of the changed files and at most ten unit files, the ones the',
+  '             change touches and the ones beside it, on the line merged onto main@origin; one run on one host. The landing gate',
+  '             runs its whole selection whatever this says. Green writes .notrecode/preflight/<merged tree>.json, the stamp',
+  "             notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
+  "--full       preflight only: every static landing check (node --run preflight) and the gate's test plan instead, hundreds of",
+  '             files on every host; the gate runs them all again',
+  'A new preflight of a workspace replaces its older one that still waits.',
   '',
   'With no worker answering a run refuses and names the workers it tried; the preflight never runs here.',
   'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
@@ -43,6 +47,8 @@ export interface TestRequest {
   readonly allowLocal?: boolean | undefined
   /** `system --nightly-main --report <file>`: every system file, with the report to fill in. */
   readonly report?: string | undefined
+  /** `preflight --full`: every static check and the gate's test plan, instead of the small check. */
+  readonly full?: boolean | undefined
   /** `--fresh`, for the preflight and the nightly run: run it again on a tree that already has an answer. */
   readonly fresh?: boolean | undefined
 }
@@ -70,9 +76,17 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     return { _tag: 'Usage', message: `typecheck takes no argument besides --allow-local: got ${invalid}` }
   }
   if (first === 'preflight') {
-    const invalid = rest.find(arg => arg !== '--fresh')
-    if (invalid !== undefined) return { _tag: 'Usage', message: `preflight takes no argument besides --fresh: got ${invalid}` }
-    return { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [], ...(rest.length > 0 ? { fresh: true } : {}) }
+    const invalid = rest.find(arg => arg !== '--fresh' && arg !== '--full')
+    if (invalid !== undefined) return { _tag: 'Usage', message: `preflight takes no argument besides --full and --fresh: got ${invalid}` }
+    return {
+      _tag: 'Request',
+      project: 'preflight',
+      typecheck: false,
+      changed: false,
+      files: [],
+      ...(rest.includes('--full') ? { full: true } : {}),
+      ...(rest.includes('--fresh') ? { fresh: true } : {}),
+    }
   }
   if (first === undefined || !projects.has(first)) return { _tag: 'Usage', message: 'choose unit, system, acceptance, typecheck or preflight' }
   const files: Array<string> = []
@@ -184,7 +198,12 @@ const testRuns = (request: TestRequest, seconds: Seconds): ReadonlyArray<Readonl
 
 /** The runs of the detached queue that answer this request. */
 export const queuedRuns = (request: TestRequest, seconds: Seconds = {}): ReadonlyArray<ReadonlyArray<string>> => {
-  const runs = [...testRuns(request, seconds), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
+  const whole = [
+    ...(request.typecheck ? ['typecheck'] : []),
+    // The small check picks its own few files on the host, so it is one run in one place of the queue.
+    ...(request.project === 'preflight' ? [request.full === true ? 'preflight' : 'precheck'] : []),
+  ]
+  const runs = [...testRuns(request, seconds), ...whole.map(name => [name])]
 
   return request.fresh === true ? runs.map(run => [...run, '--fresh']) : runs
 }
@@ -214,7 +233,7 @@ export const routeWithoutWorkers = (input: {
   if (input.request.project === 'preflight')
     return {
       _tag: 'Refuse',
-      message: `${prefix}; the preflight (every static landing check at once) never runs on this machine`,
+      message: `${prefix}; the preflight never runs on this machine`,
       hint: baseHint,
     }
   if (input.request.project === 'system' || input.request.project === 'acceptance') {

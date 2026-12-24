@@ -5,13 +5,18 @@ project (and the typecheck) on other machines. This directory is
 that harness; [verification/README.md](../../verification/README.md#run-heavy-tests-on-a-remote-worker) is what a user
 runs. With no worker answering, the run refuses and names the workers it tried and how to retry; nothing runs
 on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`), and `preflight` never
-does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
-named, the steps the lander regenerates reported apart) in the hosts' queue ([below](#a-run-that-outlives-its-caller)), and never on this machine.
-Beside it runs the gate's test plan: the unit files `checks.select` picks since
-`fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). When both are green it writes
+does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` is the small check
+for a line whose handover needs one ([when](../../AGENTS.md#before-you-push-or-open-a-pull-request)), one run on one host's queue ([below](#a-run-that-outlives-its-caller)) and never on this machine: the typecheck, the lint of the changed
+files and at most ten unit files, the ones the change touches, then the ones beside it (`tooling/preflight/nearby.ts`; the output names
+the ones it leaves out). The landing gate runs its whole selection whatever this check says. Green writes
 `.notrecode/preflight/<merged tree>.json` (keyed by `@` merged onto main@origin), the stamp `notre landing enqueue` asks for (`LANDQ_PREFLIGHT_STAMP=0` skips that check:
 the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
-Both run on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. The output
+`preflight --full`, only by name, runs `node --run preflight` (every static landing check at once, each red step named, the steps the
+lander regenerates reported apart) and beside it the gate's test plan: the unit files `checks.select` picks since
+`fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). That is hundreds of files on every host, and the gate runs them again.
+Two rules keep the queue short: a new preflight of a workspace replaces its older one that still waits, and files that a run on its way
+already holds for the same tree are not sent again to any host (between the commands of one machine).
+Either check runs on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. The output
 names the line and the main@origin it was merged onto. A line that conflicts with main stops before anything is sent, with the files and the
 rebase to run, and when the line changed meanwhile no stamp is written. When only main moved, the run still exits 0 without a stamp: its
 last line says the checks were green, on which main, and that it need not run again. The typecheck

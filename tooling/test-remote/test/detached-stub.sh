@@ -768,7 +768,7 @@ printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.
 out=$(remote unit --changed); rc=$?; id=$(echo "$out" | head -1); later=$(remote wait "$id" 20)
 check "a change no record can answer for runs the new test alone, and the last line counts the rest, also for a later wait" '[ $rc = 0 ] && echo "$out" | grep -q "^Green (narrowed): 1 files" && echo "$out" | tail -1 | grep -q "^Narrowed: 1 unit files in this run, 5 left" && [ "$(echo "$later" | tail -1)" = "$(echo "$out" | tail -1)" ] && [ "$(ran new.test)" = 1 ]'
 fi
-if want preflight || want preflight-red; then
+if want preflight || want preflight-red || want preflight-small; then
 hosts a=a; mkdir -p node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; mkdir -p .jj plugins/integration-queue/src tooling/preflight; echo .jj >>.git/info/exclude; : >.node-version
 printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; *main@origin*) git rev-parse refs/remotes/origin/main;; *) git rev-parse HEAD;; esac\n' "$T/w" | fake_command "$T/bin" jj
 # The static checks: red when the tree holds both the line and what main got since, two changes that only break together.
@@ -779,6 +779,17 @@ fs.appendFileSync(`${process.env.STUB}/static`, `${process.argv.slice(2).join(' 
 const red = fs.existsSync('mod.ts') && fs.existsSync('main-only')
 if (fs.existsSync(`${process.env.STUB}/move-main`)) execFileSync('git', ['-C', `${process.env.STUB}/w`, 'update-ref', 'refs/remotes/origin/main', 'HEAD'])
 console.error(red ? '== typecheck (exit 1)\nerror TS2\nred typecheck 1.0 s' : 'ok  typecheck 1.0 s\nfix fmt 1.0 s')
+process.exit(red ? 1 : 0)
+E
+# The small check: red on the same two changes, and it reads the line against main.
+cat >tooling/preflight/quick.ts <<'E'
+import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
+const args = process.argv.slice(2)
+const changed = execFileSync('git', ['diff', '--name-only', args[args.indexOf('--base') + 1], 'HEAD']).toString().trim().split('\n').join(',')
+fs.appendFileSync(`${process.env.STUB}/small`, `${args.join(' ')} ${changed}\n`)
+const red = fs.existsSync('mod.ts') && fs.existsSync('main-only')
+console.error(red ? 'red: tests: t/new.test.ts > breaks' : 'preflight: green')
 process.exit(red ? 1 : 0)
 E
 cat >plugins/integration-queue/src/landing-preflight-main.ts <<'E'
@@ -793,24 +804,61 @@ stamps() { ls "$T" | grep -c '^stamp-'; }
 statics() { wc -l <"$T/static" | tr -d ' '; }
 fi
 if want preflight; then
-out=$(remote preflight); rc=$?
+out=$(remote preflight --full); rc=$?
 check "green: tests and static checks ran, each step is named, and the stamp names the line's tree" '[ $rc = 0 ] && [ "$(ran new.test)" = 1 ] && grep -q "^--at-once [1-9]" "$T/static" && echo "$out" | grep -q "^fix fmt" && [ "$(cat "$T/stamp-$(git rev-parse "HEAD^{tree}")")" = unit,preflight ] && [ "$(readlink "$T/a/d/lanes/1/link")" = t/one.test.ts ]'
-tested=$(git rev-parse --short=12 refs/remotes/origin/main); touch "$T/move-main"; remote preflight >/dev/null; rc=$?; once=$(statics); before=$(stamps); remote preflight --fresh >/dev/null; again=$?; rm "$T/move-main"
+tested=$(git rev-parse --short=12 refs/remotes/origin/main); touch "$T/move-main"; remote preflight --full >/dev/null; rc=$?; once=$(statics); before=$(stamps); remote preflight --full --fresh >/dev/null; again=$?; rm "$T/move-main"
 check "the same command again takes the answers, and --fresh runs both again" '[ $rc = 0 ] && [ $once = 1 ] && [ "$(statics)" = 2 ] && [ "$(ran new.test)" = 2 ]'
-check "green, but main moved while it ran: exit 0, no stamp, and the last line says green, on which main, and not to run it again" '[ $again = 0 ] && tail -1 "$T/err" | grep -q "green: every check passed on line .* merged onto main@origin $tested.*No stamp.*moved to $(git rev-parse --short=12 refs/remotes/origin/main).*No need to run it again" && [ "$(stamps)" = "$before" ]'
+check "green, but main moved while it ran: exit 0, no stamp, and the last line says green, on which main, and not to run it again" '[ $again = 0 ] && tail -1 "$T/err" | grep -q "green on line .* merged onto main@origin $tested.*No stamp.*moved to $(git rev-parse --short=12 refs/remotes/origin/main).*No need to run it again" && [ "$(stamps)" = "$before" ]'
 line=$(git rev-parse HEAD); git checkout -q --detach HEAD~1 && echo '// theirs' >t/new.test.ts && git add -A && git commit -qm theirs && git update-ref refs/remotes/origin/main HEAD && git checkout -q "$line"
-count=$(statics); remote preflight >/dev/null; rc=$?
+count=$(statics); remote preflight --full >/dev/null; rc=$?
 check "a line that conflicts with main stops before anything is sent, with the files and the next command" '[ $rc != 0 ] && grep -q "conflicts with main@origin .* in: t/new.test.ts$" "$T/err" && grep -q "jj rebase" "$T/err" && [ "$(statics)" = "$count" ]'
 fi
 if want preflight-red; then
 git checkout -q --detach refs/remotes/origin/main && : >main-only && git add -A && git commit -qm main && git update-ref refs/remotes/origin/main HEAD && git checkout -q "$line"
-before=$(stamps); out=$(remote preflight); rc=$?
-check "green alone but red on today's main: red, the step's errors and both commits shown, no stamp" 'grep -q "no stamp for line $(git rev-parse --short=12 HEAD) merged onto main@origin $(git rev-parse --short=12 refs/remotes/origin/main)" "$T/err" && [ $rc = 1 ] && [ ! -e main-only ] && echo "$out" | grep -q "error TS2" && echo "$out" | grep -q "test:remote -- preflight --fresh" && grep -q "no stamp" "$T/err" && [ "$(stamps)" = "$before" ]'
+before=$(stamps); out=$(remote preflight --full); rc=$?
+check "green alone but red on today's main: red, the step's errors and both commits shown, no stamp" 'grep -q "no stamp for line $(git rev-parse --short=12 HEAD) merged onto main@origin $(git rev-parse --short=12 refs/remotes/origin/main)" "$T/err" && [ $rc = 1 ] && [ ! -e main-only ] && echo "$out" | grep -q "error TS2" && echo "$out" | grep -q "test:remote -- preflight --full --fresh" && grep -q "no stamp" "$T/err" && [ "$(stamps)" = "$before" ]'
 git update-ref refs/remotes/origin/main HEAD~1; echo '// RED' >t/new.test.ts; git add -A && git commit -qm red
-out=$(remote preflight); rc=$?
+out=$(remote preflight --full); rc=$?
 check "a red test beside green static checks leaves no stamp" '[ $rc = 1 ] && echo "$out" | grep -q "✗ t/new.test.ts > is red" && echo "$out" | grep -q "^Green: 1 files, 0 tests" && [ "$(stamps)" = "$before" ]'
-touch "$T/off-a"; count=$(statics); echo '// off' >t/new.test.ts; git add -A && git commit -qm off; remote preflight --fresh >/dev/null; rc=$?; rm "$T/off-a"
+touch "$T/off-a"; count=$(statics); echo '// off' >t/new.test.ts; git add -A && git commit -qm off; remote preflight --full --fresh >/dev/null; rc=$?; rm "$T/off-a"
 check "no host answers: refused, and it never runs here" '[ $rc != 0 ] && grep -q "never runs on this machine" "$T/err" && [ "$(statics)" = "$count" ] && [ "$(stamps)" = "$before" ]'
+fi
+if want preflight-small; then
+small() { wc -l <"$T/small" | tr -d ' '; }
+out=$(remote preflight); rc=$?
+check "the small check is one run on the line merged onto main, reads what the line changed, and stamps itself as small" '[ $rc = 0 ] && [ "$(small)" = 1 ] && grep -q "^--small --base HEAD^ --concurrency [1-9] mod.ts,t/new.test.ts$" "$T/small" && [ ! -e "$T/static" ] && [ ! -e "$T/ran" ] && [ "$(cat "$T/stamp-$(git rev-parse "HEAD^{tree}")")" = precheck ]'
+rm "$T"/stamp-*
+git checkout -q --detach refs/remotes/origin/main && : >main-only && git add -A && git commit -qm main && main=$(git rev-parse HEAD) && git checkout -q "$line"
+git update-ref refs/remotes/origin/main "$main"; out=$(remote preflight); rc=$?
+check "red: its errors and the command that repeats it, and no stamp" '[ $rc = 1 ] && echo "$out" | grep -q "t/new.test.ts > breaks" && echo "$out" | grep -q "test:remote -- preflight --fresh" && [ "$(stamps)" = 0 ]'
+git update-ref refs/remotes/origin/main "$main~1"
+# Nothing serves the queue yet, so each of these commands waits. The first one's line is edited and asked again meanwhile.
+ask() { NOTRECODE_TEST_DETACHED_LAUNCHER=: node "$HERE/tooling/test-remote/main.ts" preflight "$@" >"$T/$name.out" 2>"$T/$name.err"; }
+sent_by() { for _ in $(seq 1 400); do grep -qE '^[0-9a-f]{16}$' "$T/$1.out" 2>/dev/null && break; sleep 0.05; done; grep -m1 -E '^[0-9a-f]{16}$' "$T/$1.out"; }
+echo '// v2' >t/new.test.ts; git commit -qam v2; name=older; ask --full & older=$!; first=$(sent_by older)
+for _ in $(seq 1 400); do grep -q "this waits until it ends" "$T/older.err" && break; sleep 0.05; done; full=$(grep -cE '^[0-9a-f]{16}$' "$T/older.out")
+echo '// v3' >t/new.test.ts; git commit -qam v3; name=newer; ask & newer=$!; second=$(sent_by newer)
+wait $older; rc=$?; waiting=$(cat "$T"/a/d/runs/*/state | grep -c waiting)
+check "a new preflight of a workspace takes the place of every run of its older one, small or full" '[ $full = 2 ] && [ $rc = 2 ] && grep -q "$first never ran: it was replaced by $second" "$T/older.err" && [ $waiting = 1 ] && [ "$(state "$second")" = waiting ]'
+serve; wait $newer; rc=$?
+check "and the new one runs, answers and stamps" '[ $rc = 0 ] && [ "$(stamps)" = 1 ] && [ ! -e "$T/static" ]'
+name=full; echo '// v4' >t/new.test.ts; git commit -qam v4; ask --full & full=$!; sent_by full >/dev/null
+for _ in $(seq 1 400); do grep -q "this waits until it ends" "$T/full.err" && break; sleep 0.05; done; waiting=$(cat "$T"/a/d/runs/*/state | grep -c waiting); serve; wait $full; rc=$?
+check "the runs of one full preflight never replace each other" '[ $waiting = 2 ] && [ $rc = 0 ]'
+fi
+if want one-tree; then
+hosts a=a,b=b
+of() { local owner=$1; shift; NOTRECODE_TEST_DETACHED_OWNER=$owner queue "$@"; }
+runs() { ls -d "$T"/[ab]/d/runs/*/ 2>/dev/null | wc -l | tr -d ' '; }
+echo '// tree' >t/one.test.ts; whole=$(of p unit t/one.test.ts t/two.test.ts); part=$(of q unit t/two.test.ts); rc=$?
+check "files that a waiting run of the same tree holds are not sent again, on any host" '[ $rc = 0 ] && [ "$part" = "$whole" ] && [ "$(runs)" = 1 ] && grep -q "joining that run" "$T/err"'
+more=$(of q unit t/two.test.ts t/three.test.ts)
+check "a file it does not hold makes another run" '[ "$more" != "$whole" ] && [ "$(runs)" = 2 ]'
+echo '// other tree' >t/one.test.ts; other=$(of q unit t/two.test.ts)
+check "and so does another tree" '[ "$other" != "$whole" ] && [ "$(runs)" = 3 ]'
+echo '// at once' >t/one.test.ts; before=$(runs)
+for n in 1 2 3; do NOTRECODE_TEST_DETACHED_OWNER=at-once-$n NOTRECODE_TEST_DETACHED_LAUNCHER=: node "$HERE/tooling/test-remote/main.ts" submit unit t/one.test.ts >"$T/at-once-$n" 2>&1 & all="${all:-} $!"; done; wait $all
+check "three commands that ask at the same moment send it once" '[ "$(runs)" = $((before + 1)) ] && [ "$(cat "$T"/at-once-* | grep -cE "^[0-9a-f]{16}$")" = 3 ]'
 fi
 if want record; then
 # Two system tests: one records an image, a new file and a shared text file, the other nothing.

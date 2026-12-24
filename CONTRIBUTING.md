@@ -47,7 +47,9 @@ green, or name each red that is already red on main (run the check on main to co
 2. `node --run preflight`: every static step a landing gate runs, each to its end, one verdict naming every red step.
    It runs static checks only, no tests, and typechecks the affected packages like the gate (falling back to the whole
    repository only when a change sits outside every package). It runs locally with no secrets or extra setup, so it is
-   the default for contributors. `node --run test:remote -- preflight` runs it on a fleet worker.
+   the default for contributors. `node --run test:remote -- preflight --full` runs it on a fleet worker,
+   with the gate's tests; without `--full` it is the small check before a line is queued (typecheck, lint of the changed
+   files, at most ten nearby unit files). The gate runs its whole selection either way.
 3. Test batches, whole-repository typechecks and land gates go to the fleet, never local on the M4 orchestrator:
    `node --run test:remote -- unit --changed --typecheck` (or `unit <files>`, `typecheck`, `preflight`). The workers
    come from the untracked `.notrecode/test-workers.json` (`{ "workers": [{ "name": "w", "ssh": "you@w" }] }`);

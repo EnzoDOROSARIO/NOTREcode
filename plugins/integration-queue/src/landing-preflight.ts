@@ -5,8 +5,8 @@ import { LandingWriteFailed } from './contracts.ts'
 
 /**
  * The preflight stamp: `node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the
- * workspace it ran from when the static steps and the gate's test plan were green, and the enqueue reads it back before
- * it queues the line in the ledger. The key is the tree the landing would test: the line merged onto main@origin. The
+ * workspace it ran from when the small check before the queue was green (`--full`: every static step and the gate's test
+ * plan), and the enqueue reads it back before it queues the line in the ledger. The key is the tree the landing would test: the line merged onto main@origin. The
  * enqueue merges the line onto today's main@origin and accepts only a stamp for that exact tree, so a stamp main moved
  * past is stale by construction, and a line that would spend a landing slot to learn what the fleet can say in minutes
  * is caught at the door.
@@ -25,6 +25,7 @@ const PreflightStamp = Schema.Struct({
   plan: Schema.String,
   /** A hash of `pnpm-lock.yaml`, `.node-version` and `package.json`. */
   toolchain: Schema.String,
+  /** `precheck` for the small check; `preflight`, with `unit` when it had test files, for the full one. */
   steps: Schema.Array(Schema.String),
   at: Schema.String,
 })
@@ -48,7 +49,8 @@ const git = (input: { readonly spawner: Spawner; readonly cwd: string; readonly 
     Effect.orElseSucceed(() => Option.none<string>()),
   )
 
-type Verdict = { readonly _tag: 'Fresh' } | { readonly _tag: 'Refused'; readonly message: string }
+/** `full`: the stamp is of the full preflight, which ran everything the check command would. */
+type Verdict = { readonly _tag: 'Fresh'; readonly full: boolean } | { readonly _tag: 'Refused'; readonly message: string }
 
 const refused = (message: string): Verdict => ({ _tag: 'Refused', message })
 
@@ -74,7 +76,7 @@ const check = Effect.fn('preflight stamp check')(function* (input: CheckInput) {
   if (Option.isNone(stamp) || stamp.value.tree !== merged.value)
     return refused(`no green preflight for ${input.id} on ${onMain} (merged tree ${merged.value.slice(0, 12)}): stale preflight, rerun`)
 
-  return { _tag: 'Fresh' } satisfies Verdict
+  return { _tag: 'Fresh', full: stamp.value.steps.includes('preflight') } satisfies Verdict
 })
 
 type Mode = 'off' | 'shadow' | 'enforce'
@@ -116,8 +118,9 @@ const runCheck = Effect.fn('preflight check command')(function* (input: { readon
 })
 
 /**
- * The enqueue's preflight step. A fresh stamp passes. With `LANDQ_PREFLIGHT_COMMAND` set the line is checked now and a red
- * one is refused with every red named; without it a line with no stamp is refused (enforce), logged (shadow) or let
+ * The enqueue's preflight step. A fresh stamp of the full preflight passes. With `LANDQ_PREFLIGHT_COMMAND` set any other
+ * line is checked now, also one the small check stamped, and a red one is refused with every red named. Where that command
+ * is not set or gives no answer, a fresh stamp of the small check passes, and a line with no stamp is refused (enforce), logged (shadow) or let
  * through (off). Answers the notices of a green check, and keeps them in the queue's log.
  */
 export const preflightIntake = Effect.fn('fleet queue preflight')(function* (
@@ -130,7 +133,7 @@ export const preflightIntake = Effect.fn('fleet queue preflight')(function* (
   const mode = modeOf(yield* Config.option(Config.String('LANDQ_PREFLIGHT_STAMP')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
   if (mode === 'off') return []
   const verdict = yield* check(input)
-  if (verdict._tag === 'Fresh') return []
+  if (verdict._tag === 'Fresh' && verdict.full) return []
   const command = Option.getOrElse(
     yield* Config.option(Config.String('LANDQ_PREFLIGHT_COMMAND')).pipe(Effect.orElseSucceed(() => Option.none<string>())),
     () => '',
@@ -151,6 +154,10 @@ export const preflightIntake = Effect.fn('fleet queue preflight')(function* (
   if (checked?._tag === 'Green') {
     for (const notice of checked.notices) yield* log(`notice: ${notice}`)
     return checked.notices
+  }
+  if (verdict._tag === 'Fresh') {
+    if (checked !== undefined) yield* log(`not checked: ${checked.why}; queued on its small check`)
+    return []
   }
   const hint = `Run \`${stampCommand}\` in the workspace of ${input.id}, then enqueue again.`
   if (mode === 'enforce') return yield* new LandingWriteFailed({ message: verdict.message, hint })

@@ -62,7 +62,8 @@ and send its kickoff prompt with `notre threads send <id> -`. Do not create redu
    changed source, the evidence is missing or stale, or a relevant check failed. Checks that need a fleet host run
    through `node --run test:remote` (never a local vitest, typecheck or lint batch on the orchestration machine).
 4. Completed, described revisions that pass their checks land through the remote landing queue in one entry:
-   bookmark the stack's tip with a fleet branch name, run `node --run test:remote -- preflight`, then
+   bookmark the stack's tip with a fleet branch name, run `node --run test:remote -- preflight` (the small check; the gate runs
+   the rest, so no `--full`), then
    `notre landing enqueue <id12> <bookmark>`. Rely on the queue lock and its `landed` / `parked` verdict; never
    poll it. A parked landing is fixed in its workspace and requeued once with all its reds fixed together.
 5. Keep active, incomplete, undescribed, conflicted or failing work isolated, and continue with independent

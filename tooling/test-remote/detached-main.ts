@@ -1,9 +1,11 @@
 import { SshUseNotes } from '@notrecode/host/ssh-use-notes'
-import { Clock, Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema, Semaphore, Stream, Terminal } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schedule, Schema, Semaphore, Stream, Terminal } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { Host } from '@notrecode/host'
 import { HostRoster } from '../../plugins/fleet/src/host-roster.ts'
+import { acquireLock, pidIsAlive } from '../fleet-lead/lock.ts'
 import { configuredWorkers } from './configured.ts'
 import { sshArgs } from './connection.ts'
 import {
@@ -11,6 +13,7 @@ import {
   freerHost,
   slowedByGate,
   hasPlace,
+  heldBy,
   type HostStatus,
   joins,
   newestParts,
@@ -54,7 +57,8 @@ export const detachedUsage = [
   '       node --run test:remote -- log <id> [lines] [--grep <regex>]   what it wrote so far, also while it runs or when green (40 lines)',
   '       node --run test:remote -- stop <id>',
   '       node --run test:remote -- ls [--all]                   per host: load, memory, disk, room, what runs, and your runs; --all names every run',
-  'The same files on the same tree run once: a second request gets the first answer. --fresh runs them again.',
+  'The same files on the same tree run once: a second request gets the first answer, also when they are part of a larger run',
+  'that has not ended. --fresh runs them again.',
   'Two commands of one workspace may wait on a host; a third is refused: put its files into one run with theirs.',
   'A newer version of the same change (jj change id) replaces the run of the older one that has not started, when it asks for all its files.',
   '--keep-older (submit, run) keeps both, for a proof on two versions.',
@@ -86,8 +90,15 @@ const askSilentAgain = '5 seconds'
 const flags: ReadonlySet<string> = new Set(['--fresh', '--keep-older', '--main-red', '--urgent'])
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
 const silentRounds = 3
+/** So long one command of this machine waits for another that sends the same tree. After it, it sends: twice the work, never none. */
+const sendingLimit = '1 minute'
 /** One job over the whole tree: the name stands where a test run lists its files. */
-const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'preflight'])
+const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'precheck', 'preflight'])
+/** `preflight` for the small check too: the word the reader typed, with what makes it the full one. */
+const preflightWords: ReadonlyMap<string, string> = new Map([
+  ['precheck', 'preflight'],
+  ['preflight', 'preflight --full'],
+])
 /** tooling/typecheck's own default; the host gives it fewer when it has less room. */
 const wholeTreeWorkers = 4
 /** A system file drives browsers and served processes, each beside its own worker. */
@@ -253,6 +264,8 @@ interface Moves {
   /** `status` for this request: what the host has, seen by its owner. */
   readonly status: ReadonlyArray<string>
   readonly landing: boolean
+  /** The snapshot it tests. */
+  readonly sha: string
   readonly put: (
     host: HostStatus,
     part: Part,
@@ -337,7 +350,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   // takes the name, and one that is there is not written again: a run is still collected from a host whose disk is full.
   const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} exit 0 if (-s $ARGV[0]||0)==length $d; my $t="$ARGV[0].$$"; (open(F,">",$t) && print(F $d) && close(F) && rename($t,$ARGV[0])) or do { my $why=$!; unlink $t; die "The queue script could not be written there, so nothing ran: $why\\n" }' ${String(script.length)} "$R/${scriptName}"`
   // One empty file per host that is off, for every workspace of this machine: each call to it costs the whole connect time.
-  const off = path.join(env.cache === '' ? path.join(env.userHome, '.cache') : env.cache, 'notrecode', 'test-remote', 'off')
+  const shared = path.join(env.cache === '' ? path.join(env.userHome, '.cache') : env.cache, 'notrecode', 'test-remote')
+  const off = path.join(shared, 'off')
   const callBytes = Effect.fnUntraced(function* (
     worker: RemoteWorker,
     args: ReadonlyArray<string>,
@@ -449,7 +463,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         `[${part.workerId}] ${part.state} rc=${String(part.exitCode ?? '-')} ${String(part.wanted.length)} files, ${String(part.workers)} workers; queued ${span(at('submitted'), at('picked'))}, sync ${span(at('picked'), at('synced'))}, first file ${span(at('synced'), first)}, tests ${span(first, at('ended'))}; load ${part.load}`,
       )
       // A green preflight still says which steps the lander will regenerate.
-      if (verdict._tag === 'Red' || verdict._tag === 'Incomplete' || (verdict._tag === 'Green' && part.project === 'preflight'))
+      if (verdict._tag === 'Red' || verdict._tag === 'Incomplete' || (verdict._tag === 'Green' && preflightWords.has(part.project)))
         for (const line of shown.has(shownAs(id, part.workerId)) ? [] : part.log) yield* Console.log(line)
     }
     for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
@@ -500,7 +514,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     const note = project === 'unit' ? (known ?? reports.find(part => part.note !== '')?.note ?? '') : ''
     const redFiles = [...new Set(verdict.reds.map(red => red.split(' > ')[0] ?? red))]
     const repeat = [
-      `node --run test:remote -- ${project === 'preflight' ? '' : 'run '}${project} --fresh`,
+      `node --run test:remote -- ${preflightWords.get(project) ?? `run ${project}`} --fresh`,
       ...(wholeTree.has(project) ? [] : redFiles.length === 0 || redFiles.length > repeatFiles ? ['<test files>'] : redFiles),
     ].join(' ')
     yield* Console.log(
@@ -645,7 +659,33 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
       )
     })
-  const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '', owner = env.owner) {
+  /** What a workspace's preflight is a newer version of: its last one, whatever change it stood on then. */
+  const versionOf = 'runs' in asked && asked.merged !== undefined ? 'preflight' : line
+  const { pid } = yield* Host
+  /**
+   * One command of this machine at a time asks the hosts about a tree and sends it: two that asked together would both hear
+   * that nobody has it, and send it twice. A lock that cannot be had never stops a run.
+   */
+  const oneSender = Effect.fn('detached one sender')(function* <A, E, R>(sha: string, run: Effect.Effect<A, E, R>) {
+    const folder = path.join(shared, 'sending')
+    const held = yield* fs.makeDirectory(folder, { recursive: true }).pipe(
+      Effect.andThen(
+        acquireLock({ lock: path.join(folder, sha.slice(0, 2)), pid, token: request, isAlive: pidIsAlive }).pipe(
+          Effect.catchTag(['LockBusy', 'LockHolderCorrupt'], () => Effect.succeed(null)),
+          Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: answer => answer !== null }),
+        ),
+      ),
+      Effect.timeout(sendingLimit),
+      Effect.orElseSucceed(() => null),
+    )
+    // Another command may be looking at the lock just then, which refuses the release for a moment.
+    const release = held === null ? Effect.void : held.release.pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 40 }), Effect.ignore)
+
+    return yield* run.pipe(Effect.ensuring(release))
+  })
+  /** The runs this command sent or joined: a later part of it never takes them for an older version. */
+  const own = new Set<string>()
+  const sendAlone = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '', owner = env.owner) {
     const fresh = words.includes('--fresh')
     const landing = landingWorkspace || words.includes('--main-red')
     const rank = landing ? 'landing' : words.includes('--urgent') ? 'urgent' : '-'
@@ -668,8 +708,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       utf8.encode([snapshot.sha, project, ...(recording === '' ? [] : [recording]), ...files].join('\n')),
     )).slice(0, 16)
     const fileList = utf8.encode(`${files.join('\n')}\n`)
-    const changeLine = words.includes('--keep-older') ? '-' : line
-    const status = ['status', id, snapshot.base, from, request, project, changeLine, rank]
+    const changeLine = words.includes('--keep-older') ? '-' : versionOf
+    // What a recording run rewrites comes back to the workspace that asked, so it joins no other's run.
+    const sameTree = recording === '' ? snapshot.sha : '-'
+    const status = ['status', id, snapshot.base, from, request, project, changeLine, rank, sameTree]
     const synced = yield* Clock.currentTimeMillis
     for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
     const hosts: Array<HostStatus> = []
@@ -699,6 +741,23 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       })
     const asked = yield* Clock.currentTimeMillis
     let moves: Moves | undefined
+    let answering = id
+    const raise = (run: string) =>
+      rank === '-'
+        ? Effect.void
+        : everyWorker(pauses.kept, worker => call(worker, ['raise', run, rank])).pipe(
+            Effect.flatMap(answers =>
+              Effect.forEach(
+                answers,
+                (answer, at) =>
+                  answer._tag === 'Success' && answer.success.trim() === 'raised'
+                    ? Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''}: it still waited and moves up, as ${rank}`)
+                    : Effect.void,
+                { discard: true },
+              ),
+            ),
+          )
+    const larger = heldBy({ hosts, files: files.length })
     const sentFile = path.resolve(sentFolder, id)
     const sentTo = (yield* fs.readFileString(sentFile).pipe(Effect.orElseSucceed(() => ''))).split('\n')
     const holder = silent.find(workerId => sentTo.includes(workerId))
@@ -708,13 +767,14 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       )
     else if (joins({ hosts, files: files.length, fresh })) {
       yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
-      if (rank !== '-')
-        for (const [at, answer] of (yield* everyWorker(pauses.kept, worker => call(worker, ['raise', id, rank]))).entries())
-          if (answer._tag === 'Success' && answer.success.trim() === 'raised')
-            yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''}: it still waited and moves up, as ${rank}`)
+      yield* raise(id)
+    } else if (larger !== undefined) {
+      yield* Console.error(`[remote] ${larger} is on its way with these files on the same tree: joining that run, so its answer names its other files too`)
+      yield* raise(larger)
+      answering = larger
     } else {
       // A host that says nothing here only leaves the older version where it is: `replacedBy` wants every part of it seen.
-      const replaced = replacedBy([...hosts, ...others.flatMap(answer => (answer._tag === 'Success' ? [answer.success] : []))])
+      const replaced = replacedBy([...hosts, ...others.flatMap(answer => (answer._tag === 'Success' ? [answer.success] : []))]).filter(run => !own.has(run))
       const free = landing ? hosts : hosts.filter(host => hasPlace(host, replaced))
       if (free.length === 0)
         return yield* new DetachedFailure({
@@ -769,7 +829,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         note: note === '' ? '-' : Base64Url.encode(note),
         recording: recording === '' ? '-' : recording,
         request,
-        line,
+        line: versionOf,
         rank,
         status,
         sentAt: yield* Clock.currentTimeMillis,
@@ -791,15 +851,17 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (answers.some(answer => answer._tag === 'Success' && answer.success.trim() === 'replaced'))
           yield* Console.error(`[remote] ${old} was an older version of this change and had not started: this run replaces it (--keep-older keeps both)`)
       }
-      moves = { id, attempt, status, landing, parts, put }
+      moves = { id, attempt, status, landing, sha: snapshot.sha, parts, put }
     }
+    own.add(answering)
     yield* Console.error(
       `[remote] ${String(snapshot.changed)} changed paths; snapshot ${String(synced - startedAt)} ms, hosts ${String(asked - synced)} ms, submit ${String((yield* Clock.currentTimeMillis) - asked)} ms`,
     )
-    yield* Console.log(id)
+    yield* Console.log(answering)
 
-    return { id, moves }
+    return { id: answering, moves }
   })
+  const send = (...sending: Parameters<typeof sendAlone>) => oneSender(sending[0].sha, sendAlone(...sending))
   /**
    * Follows the parts just sent until each has started, and sends one that still waits to a host where it would start
    * sooner: a queue is only a guess when a run is sent. Taken back first, because a run started twice costs a host more
@@ -838,7 +900,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         const freer = freerHost({ from: part.workerId, files: part.files, hosts, landing: moves.landing })
         const here = hosts.find(host => host.workerId === part.workerId)
         if (freer === undefined || here === undefined) continue
-        const moved = yield* Effect.gen(function* () {
+        const move = Effect.gen(function* () {
           const [released, rank = '-'] = (yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim().split(' ')
           if (released !== 'released') return undefined
           yield* Console.error(
@@ -855,6 +917,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             ),
           )
         }).pipe(Effect.uninterruptible)
+        const moved = yield* oneSender(moves.sha, move)
         // It started there between the look and the asking.
         if (moved === undefined) return
         part = { ...part, workerId: moved }
@@ -874,7 +937,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       : undefined
     if (sent !== undefined && pauses.kept.length > 1)
       yield* settle(
-        { id, attempt: sent.attempt, status: sent.status, landing: sent.rank === 'landing', parts: sent.parts, put: putter(sent, []) },
+        { id, attempt: sent.attempt, status: sent.status, landing: sent.rank === 'landing', sha: sent.sha, parts: sent.parts, put: putter(sent, []) },
         until,
         false,
       )
@@ -920,7 +983,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   if ('runs' in asked) {
     const snapshot = yield* snapshotCommit(asked.merged)
     const sent = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
-    const ids = sent.map(run => run.id)
+    const ids = [...new Set(sent.map(run => run.id))]
     yield* Console.error(`[remote] this waits until it ends; if it is cut, nothing is lost: node --run test:remote -- wait <id> (${ids.join(', ')})`)
     const codes = yield* Effect.gen(function* () {
       const until = (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000

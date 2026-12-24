@@ -143,7 +143,10 @@ nothing is recorded and the enqueue stands.
 
 `notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it queues the line in the ledger. A green
 `node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the workspace it ran from. The
-key is the tree the landing would test: `@` merged onto main@origin. The stamp also binds main@origin's commit, a hash of
+key is the tree the landing would test: `@` merged onto main@origin. That run is a small first look: the typecheck, the
+lint of the changed files and at most ten unit files near the change. It loosens nothing: the gate runs its whole
+selection and refuses a red the small check did not see. `preflight --full` runs that selection beforehand, only for who
+asks for it by name. Where `LANDQ_PREFLIGHT_COMMAND` is set, a full stamp passes at once and a small one still asks the command. The stamp also binds main@origin's commit, a hash of
 the check plan (the files `checks.select` picks, every tree guard and the static steps) and a hash of the toolchain
 (`pnpm-lock.yaml`, `.node-version`, `package.json`). The enqueue merges the commit onto today's main@origin in
 `integration-queue.fleet.repo` and accepts only a stamp for that exact tree. Otherwise the answer is "stale preflight,

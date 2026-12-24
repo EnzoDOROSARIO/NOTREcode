@@ -18,12 +18,12 @@ const repository = Effect.gen(function* () {
   const base = yield* commit({ files: { 'a.txt': 'a\n' }, message: 'a' })
   yield* push('main', base)
   const line = yield* commit({ parent: base, files: { 'b.txt': 'line\n' }, message: 'b' })
-  const stamp = (input: { readonly tree: string; readonly base: string }) =>
+  const stamp = (input: { readonly tree: string; readonly base: string }, steps: ReadonlyArray<string> = ['precheck']) =>
     PreflightStamps.write({
       fs,
       path,
       root: repo,
-      stamp: { ...input, plan: 'p', toolchain: 't', steps: ['typecheck', 'unit'], at: '2026-12-13T00:00:00Z' },
+      stamp: { ...input, plan: 'p', toolchain: 't', steps, at: '2026-12-13T00:00:00Z' },
     })
   const queue = path.join(repo, 'land-queue.txt')
   /** `check` answers for `LANDQ_PREFLIGHT_COMMAND`. */
@@ -117,6 +117,23 @@ describe('the enqueue preflight stamp', () => {
         yield* repo.intake({}, always({ code: 1 }))
         yield* repo.intake({}, always({ code: 255 }))
         assert.strictEqual((yield* repo.shadowLog).split('not checked: ').length - 1, 2)
+      }),
+    ),
+  )
+
+  it.live('asks the check command about a line with the small stamp, and not about one with the full stamp', () =>
+    run(
+      Effect.gen(function* () {
+        const repo = yield* repository
+        const tree = yield* repo.treeOf(repo.line)
+        const red = always({ code: 1, stdout: 'red: rules: one the small check does not run\n' })
+        yield* repo.stamp({ tree, base: repo.base })
+        assert.include((yield* Effect.flip(repo.intake(enforce, red))).message, 'l-line was not queued, 1 red: rules: one the small check')
+        // A command that gives no answer leaves the small stamp, which is what enforce asks for.
+        yield* repo.intake(enforce, always({ code: 255 }))
+        assert.include(yield* repo.shadowLog, 'queued on its small check')
+        yield* repo.stamp({ tree, base: repo.base }, ['unit', 'preflight'])
+        yield* repo.intake(enforce, red)
       }),
     ),
   )

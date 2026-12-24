@@ -166,7 +166,7 @@ const program = Effect.gen(function* () {
     yield* Orchestrator.refuseWholeRepo({
       cwd: (yield* Path.Path).resolve(import.meta.dirname, '..', '..'),
       what: 'lint',
-      fleet: 'node --run test:remote -- preflight',
+      fleet: 'node --run test:remote -- preflight --full',
       scoped: 'node --run lint:changed',
       allowLocal: args.includes('--allow-local'),
     })

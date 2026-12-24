@@ -15,7 +15,7 @@ machine with no worker configured, `--allow-local` and `NOTRECODE_TEST_REMOTE_AL
 (`tooling/test-remote/orchestrator.ts`).
 
 `node --run lint` refuses only its whole-tree steps (oxlint without a file list, knip) and prints
-`node --run test:remote -- preflight`; `node --run lint:changed` stays local. `node --run check` sends its typecheck step
+`node --run test:remote -- preflight --full`; `node --run lint:changed` stays local. `node --run check` sends its typecheck step
 to the fleet on such a machine (`node --run test:remote -- typecheck`) and reports that command's result, so it is never
 green for a typecheck it did not run.
 

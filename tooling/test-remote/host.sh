@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The host half of a detached test run: `ssh <host> bash -s -- <verb> …` with disk.sh and this file on stdin (detached.ts sends them).
-#   status ID BASE OWNER REQUEST PROJECT LINE LANDING  what this host has: room, queue, whether ID exists, the newest commit
-#                                     it can diff from, which runs of OWNER wait, and which of them ID is a newer version of
+#   status ID BASE OWNER REQUEST PROJECT LINE RANK SHA  what this host has: room, queue, whether ID exists, the newest commit
+#                                     it can diff from, which runs of OWNER wait, which of them ID is a newer version of, and
+#                                     which runs on their way hold the same files of the same tree (SHA, or - for no such look)
 #   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT …  a run; the file list and the git pack follow on fd 0
 #   raise ID landing|urgent           a run that still waits here takes this rank
 #   replace ID BY                     ends a run that still waits, because BY is a newer version of it
@@ -23,7 +24,7 @@ lanes=${NOTRECODE_TEST_DETACHED_LANES:-3}
 cap=${NOTRECODE_TEST_DETACHED_CAP_SECONDS:-600}
 worker_mb=${NOTRECODE_TEST_DETACHED_WORKER_MB:-900}
 reserve_mb=${NOTRECODE_TEST_DETACHED_RESERVE_MB:-1500}
-# What a typecheck, a preflight or a run with browsers and servers takes at its height, whatever its workers.
+# What a typecheck, a precheck, a preflight or a run with browsers and servers takes at its height, whatever its workers.
 heavy_mb=${NOTRECODE_TEST_DETACHED_HEAVY_MB:-3000}
 # So long the memory a run has not taken yet is kept for it: it installs and starts before it grows.
 grow_seconds=${NOTRECODE_TEST_DETACHED_GROW_SECONDS:-60}
@@ -301,7 +302,8 @@ waiting_of() { # OWNER REQUEST
   done
 }
 # The runs that hold an earlier version of the same change for the same owner and project, and whether the files on fd 0 cover
-# this part of them. One that has started is named too: its other parts must stay.
+# this part of them. One that has started is named too: its other parts must stay. A preflight of a workspace (LINE is the word
+# `preflight`) asks about the workspace as it is now, so any older one is covered, small or full.
 older_of() { # ID OWNER PROJECT LINE REQUEST
   local id wanted covered got
   wanted=$(cat)
@@ -309,10 +311,22 @@ older_of() { # ID OWNER PROJECT LINE REQUEST
   for id in $(ids waiting) $(ids running); do
     line_of "$runs/$id/line"; [[ $id != "$1" && $got = "$4" ]] || continue
     line_of "$runs/$id/owner"; [[ $got = "$2" ]] || continue
-    line_of "$runs/$id/project"; [[ $got = "$3" ]] || continue
+    line_of "$runs/$id/project"; [[ $4 = preflight || $got = "$3" ]] || continue
     [[ $(cat "$runs/$id/request" 2>/dev/null) != "$5" ]] || continue
-    covered=yes; [[ -z $(printf '%s\n' "$wanted" | awk 'NR==FNR{have[$0]=1;next} !($0 in have)' - "$runs/$id/files") ]] || covered=no
+    covered=yes; [[ $4 = preflight || -z $(printf '%s\n' "$wanted" | awk 'NR==FNR{have[$0]=1;next} !($0 in have)' - "$runs/$id/files") ]] || covered=no
     echo "older $id $(state_of "$id") $covered $(wc -l <"$runs/$id/files" | tr -d ' ') $(cat "$runs/$id/whole")"
+  done
+}
+# The runs on their way that test the same tree and hold some of the files on fd 0: how many, of which attempt.
+same_tree() { # ID PROJECT SHA
+  local id wanted count got
+  wanted=$(cat)
+  [[ $3 = - ]] && return 0
+  for id in $(ids waiting) $(ids running); do
+    line_of "$runs/$id/sha"; [[ $id != "$1" && $got = "$3" ]] || continue
+    line_of "$runs/$id/project"; [[ $got = "$2" && ! -s $runs/$id/recording && ! -e $runs/$id/stop ]] || continue
+    count=$(printf '%s\n' "$wanted" | awk 'NR==FNR{want[$0]=1;next} $0 in want{n++} END{print n+0}' - "$runs/$id/files")
+    [[ $count = 0 ]] || echo "same $id $(cat "$runs/$id/attempt") $count"
   done
 }
 # Seconds before a run sent now would start here: the work that waits before it, each at the workers it asked for, and with
@@ -452,6 +466,8 @@ run_one() { # ID LANE WORKERS, in its own session
     local compiled=; [[ $project = unit || $project = system ]] && compiled=$(module_cache "$lane")
     command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" ${compiled:+"--fsModuleCachePath=$compiled"} --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
     [[ $project = typecheck ]] && command=(node tooling/typecheck/main.ts --all --allow-local)
+    # The snapshot is one commit on main, so its parent is what the change is read against.
+    [[ $project = precheck ]] && command=(node tooling/preflight/quick.ts --small --base 'HEAD^' --concurrency "$workers")
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local -a limited; limited=()
     [[ -s $dir/limit ]] && limited=(bash "$0" _limited "$(cat "$dir/limit")")
@@ -469,8 +485,8 @@ run_one() { # ID LANE WORKERS, in its own session
       alarm $m; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$dir/stop" "${command[@]}"
     rc=$?; end_marked "$mark_of_run"
     [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended at the $(cat "$dir/limit") MB a run may take beside a landing gate: not a red test, send it again"
-    # These two have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
-    if [[ $project = typecheck || $project = preflight ]] && [[ $rc = [01] ]]; then
+    # These have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
+    if [[ $project = typecheck || $project = precheck || $project = preflight ]] && [[ $rc = [01] ]]; then
       printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))" || rc=73
     fi
   fi
@@ -723,7 +739,7 @@ report() { # ID
   grep -a -o '@@notre-file .*' "$dir/log" 2>/dev/null
   # A preflight says what each step answered: up to 40 lines for each of its eight when red, one for each when green.
   local tail=120
-  [[ $(cat "$dir/project") = preflight ]] && tail=400
+  [[ $(cat "$dir/project") = pre* ]] && tail=400
   if [[ -f $dir/rc && $(cat "$dir/rc") = 0 ]]; then if [[ $tail = 400 ]]; then tail=10; else tail=0; fi; fi
   if [[ -f $dir/rc && $tail != 0 ]]; then echo '@@log'; grep -a -v '@@notre-file' "$dir/log" | tail -n "$tail" | cut -c1-400; fi
   # An empty log is an answer too, not a failed command.
@@ -771,6 +787,7 @@ case $verb in
     # The requested files arrive on fd 0; the times this host recorded for them go back.
     wanted=$(cat); touch "$root/durations.tsv"
     printf '%s\n' "$wanted" | older_of "${1:-}" "${3:-}" "${5:-}" "${6:--}" "${4:-}"
+    printf '%s\n' "$wanted" | same_tree "${1:-}" "${5:-}" "${8:--}"
     printf '%s\n' "$wanted" | awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
     exit 0;;
   submit)
@@ -832,7 +849,7 @@ case $verb in
     [[ $(state_of "$1") = done ]] || start_drain
     # A run still waiting may have been submitted to a process that has ended since, or that is of an older version.
     before=$(state_of "$1")
-    if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != preflight ]]; then
+    if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != pre* ]]; then
       [[ $(state_of "$1") != waiting ]] || watch_state "$1" "$end" '^waiting$'
       # Whole lines only. `rc` is looked at before the read, so the lines written up to it are never missed.
       perl -MTime::HiRes=sleep -e "$reader"' $| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";

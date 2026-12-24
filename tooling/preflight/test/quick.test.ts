@@ -40,6 +40,33 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(steps.find(step => step.name === 'rules')?.command, ['node', 'rules.ts'])
   })
 
+  it('runs the unit files it is given instead of the rule tests, and names their reds, one out of time too', () => {
+    const steps = (nearby: ReadonlyArray<string>) => QuickPreflight.steps({ changed: ['plugins/x/src/a.ts'], deleted: [], nearby })
+    const small = steps(['plugins/x/test/a.test.ts'])
+    assert.include(small.find(step => step.name === 'tests')?.command, 'plugins/x/test/a.test.ts')
+    for (const step of ['typecheck', 'fmt'])
+      assert.include(
+        small.map(each => each.name),
+        step,
+      )
+    for (const list of [small, steps([])])
+      assert.notInclude(
+        list.map(step => step.name),
+        'rules',
+      )
+    assert.notInclude(
+      steps([]).map(step => step.name),
+      'tests',
+    )
+    const late = ' FAIL  |unit| plugins/x/test/a.test.ts > one\nError: Test timed out in 10000ms.\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n'
+    const verdict = QuickPreflight.verdictOf({ outcomes: [outcome('typecheck'), outcome('tests', 1, late)], millis: 5 })
+    assert.isFalse(verdict.green)
+    assert.deepStrictEqual(verdict.reds, ['tests: plugins/x/test/a.test.ts > one (out of time)'])
+    assert.isTrue(QuickPreflight.verdictOf({ outcomes: [outcome('typecheck'), outcome('tests', 0, passed)], millis: 5 }).green)
+    assert.isTrue(QuickPreflight.verdictOf({ outcomes: [outcome('typecheck')], millis: 5 }).green)
+    assert.deepStrictEqual(QuickPreflight.verdictOf({ outcomes: [outcome('tests')], millis: 5 }).reds, ['tests: no test ran'])
+  })
+
   it('names every red at once, and each failing rule test', () => {
     const rules =
       ' FAIL  |unit| tooling/a.test.ts > one\n FAIL  |unit| tooling/b.test.ts > two\n Test Files  2 failed | 38 passed (40)\n      Tests  2 failed | 308 passed (310)\n'
@@ -109,7 +136,11 @@ describe('the quick preflight', () => {
     const [generated = '', slow = ''] = QuickPreflight.uncovered([outcome('rules'), outcome('typecheck')])
     assert.match(generated, /^not checked: regen, map /u)
     assert.match(slow, /^not checked: .*render-parity/u)
-    assert.deepStrictEqual(QuickPreflight.uncovered([outcome('regen'), outcome('map')]), [slow])
+    assert.deepStrictEqual(QuickPreflight.uncovered([outcome('rules'), outcome('regen'), outcome('map')]), [slow])
+    assert.match(
+      QuickPreflight.uncovered([outcome('tests')]).join('\n'),
+      /^not checked: every other test, .*regen, map; the landing gate runs its whole selection$/u,
+    )
     const rules = QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [] }).find(step => step.name === 'rules')?.command ?? []
     for (const part of ['render-parity', 'render-parity-runs', 'render-parity-triggers']) assert.notInclude(rules, `apps/cli/test/${part}.test.ts`)
     assert.include(rules, 'plugins/ui-kit/test/kit-reuse.test.ts')

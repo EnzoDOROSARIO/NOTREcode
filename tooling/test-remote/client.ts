@@ -69,18 +69,26 @@ const gatePlan = Effect.fn('remote tests preflight plan')(function* (root: strin
   return { files, guards, note, left, seconds }
 })
 
-/** Every static landing check and the gate's test plan, on the line merged onto main@origin: the tree its stamp names. */
+/** The small check chooses its files on the host (`tooling/preflight/nearby.ts`), so nothing is selected here. */
+const smallPlan = { files: [], guards: [], note: undefined, left: undefined, seconds: {} }
+
+/**
+ * What a line passes before it is queued, on the line merged onto main@origin: the tree its stamp names. The small check,
+ * or with `--full` every static landing check and the gate's test plan. On 2026-12-24 the full one, then the only one,
+ * took half of the hosts' time, for checks the gate then ran again.
+ */
 const preflight = Effect.fn('remote tests preflight')(function* (input: { readonly request: TestRequest; readonly root: string }) {
   const { root } = input
   const path = yield* Path.Path
   // Read before anything else: a line that conflicts with main stops here, and one edited during the run cannot borrow its verdict.
   const line = yield* PreflightStamp.merge(root)
   const tested = `line ${line.commit.slice(0, 12)} merged onto main@origin ${line.base.slice(0, 12)}`
-  const plan = yield* gatePlan(root)
-  yield* Console.error(plan.note)
+  const full = input.request.full === true
+  const plan = full ? yield* gatePlan(root) : smallPlan
+  if (plan.note !== undefined) yield* Console.error(plan.note)
   yield* Console.error(`[preflight] testing ${tested}`)
-  const identity = yield* PreflightStamp.identify({ root, plan, line })
-  const files = yield* PreflightStamp.present({ root, tree: identity.tree, files: plan.files })
+  const identity = yield* PreflightStamp.identify({ root, plan: { ...plan, steps: full ? PreflightStamp.fullSteps : ['precheck'] }, line })
+  const files = plan.files.length === 0 ? plan.files : yield* PreflightStamp.present({ root, tree: identity.tree, files: plan.files })
   if (files.length < plan.files.length)
     yield* Console.error(`[preflight] ${String(plan.files.length - files.length)} of them no longer exist on main@origin and are left out`)
   const code = yield* detached({ runs: queuedRuns({ ...input.request, files }, plan.seconds), note: plan.left, merged: identity }).pipe(
@@ -90,15 +98,15 @@ const preflight = Effect.fn('remote tests preflight')(function* (input: { readon
   )
   if (plan.left !== undefined) yield* Console.log(plan.left)
   if (code === 0) {
-    const written = yield* PreflightStamp.write({ root, identity, steps: files.length === 0 ? ['preflight'] : ['unit', 'preflight'] })
+    const written = yield* PreflightStamp.write({ root, identity, steps: !full ? ['precheck'] : files.length === 0 ? ['preflight'] : ['unit', 'preflight'] })
     yield* Console.error(
       written.stamp === undefined
-        ? `[preflight] green: every check passed on ${tested}. No stamp, because main@origin moved to ${written.movedTo.slice(0, 12)} meanwhile. No need to run it again: queue the line, its gate tests it on the new main (only an enqueue with LANDQ_PREFLIGHT_STAMP=enforce asks for a new run).`
+        ? `[preflight] green on ${tested}. No stamp, because main@origin moved to ${written.movedTo.slice(0, 12)} meanwhile. No need to run it again: queue the line, its gate tests it on the new main (only an enqueue with LANDQ_PREFLIGHT_STAMP=enforce asks for a new run).`
         : `[preflight] green: stamped ${path.relative(root, written.stamp)}`,
     )
   } else
     yield* Console.error(
-      `[preflight] no stamp for ${tested}: a red that main has too comes from main. After a fix run the same command again; to repeat it on this same tree: node --run test:remote -- preflight --fresh`,
+      `[preflight] no stamp for ${tested}: a red that main has too comes from main. After a fix run the same command again; to repeat it on this same tree: node --run test:remote -- preflight${full ? ' --full' : ''} --fresh`,
     )
 
   return code

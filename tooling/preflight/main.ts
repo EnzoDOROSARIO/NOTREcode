@@ -7,7 +7,7 @@ import { preflightSteps } from './steps.ts'
 
 /**
  * `node --run preflight`: every static check a landing gate runs, at once, each to its end, and one verdict that names
- * every red step. `node --run test:remote -- preflight` runs it on a fleet host, on the line merged onto main@origin, so a
+ * every red step. `node --run test:remote -- preflight --full` runs it on a fleet host, on the line merged onto main@origin, so a
  * line is checked in about two minutes without a landing slot and without loading the machine that sent it.
  *
  * Why (2026-12-13): 30 of the day's 68 refused landings were red on a static step, and 12 of those repeated a step the
@@ -19,7 +19,7 @@ import { preflightSteps } from './steps.ts'
  * (`brokenFeatures`): a title or a file that does not exist is nobody's to regenerate, whatever else is red.
  *
  * Its typecheck step is this machine's (`stepsFor`): the fleet's whole-repository check where the machine sends its checks
- * to the fleet, the local affected check everywhere else. A preflight started by `node --run test:remote -- preflight`
+ * to the fleet, the local affected check everywhere else. A preflight started by `node --run test:remote -- preflight --full`
  * runs ON a worker, where no worker list is configured and CI is set: it checks its own tree and never hands the step to
  * another host.
  */

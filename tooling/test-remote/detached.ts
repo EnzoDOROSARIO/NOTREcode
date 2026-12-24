@@ -23,8 +23,8 @@ interface OlderPart {
 
 /** What a submit says to someone about to check the whole tree before a handover: the landing gate does that anyway. It refuses nothing. */
 export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined =>
-  !input.landing && (input.project === 'typecheck' || input.project === 'preflight')
-    ? `[remote] a handover needs no ${input.project}: the landing gate runs it. Run it only after a change to a type or contract other packages use, or after a rebase with conflicts in code`
+  !input.landing && ['typecheck', 'precheck', 'preflight'].includes(input.project)
+    ? `[remote] a handover needs no ${input.project === 'typecheck' ? 'typecheck' : 'preflight'}: the landing gate runs it. Run it only after a change to a type or contract other packages use, or after a rebase with conflicts in code`
     : undefined
 
 /** What one host answered to `status`: its room now, what it already has, and the times it recorded. */
@@ -55,6 +55,8 @@ export interface HostStatus {
   /** So many commands of one owner may wait there. */
   readonly waitingLimit: number
   readonly older: ReadonlyArray<OlderPart>
+  /** Other runs on their way that test the same tree, with how many of the requested files their part here holds. */
+  readonly sameTree: ReadonlyArray<{ readonly id: string; readonly attempt: number; readonly files: number }>
 }
 
 export const parseStatus = (workerId: string, text: string): HostStatus => {
@@ -62,11 +64,13 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
   const durations = new Map<string, number>()
   const waiting: Array<{ readonly id: string; readonly request: string }> = []
   const older: Array<OlderPart> = []
+  const sameTree: Array<HostStatus['sameTree'][number]> = []
   for (const line of text.split('\n')) {
     const [key = '', ...rest] = line.split(' ')
     const [id = '', second = '', covered, files, whole] = rest
     if (key === 'mine') waiting.push({ id, request: second })
     else if (key === 'older') older.push({ id, waiting: second === 'waiting', covered: covered === 'yes', files: Number(files), whole: Number(whole) })
+    else if (key === 'same') sameTree.push({ id, attempt: Number(second), files: Number(covered) })
     else if (key === 'ms') durations.set(rest.slice(1).join(' '), Number(rest[0]))
     else fields.set(key, rest.join(' '))
   }
@@ -97,6 +101,7 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
     waiting,
     waitingLimit: fields.has('waiting-limit') ? count('waiting-limit') : Number.POSITIVE_INFINITY,
     older,
+    sameTree,
   }
 }
 
@@ -145,6 +150,22 @@ export const joins = (input: { readonly hosts: ReadonlyArray<HostStatus>; readon
     parts.every(part => part.joinable && part.attempt === parts[0]?.attempt) &&
     !(input.fresh && parts.every(part => part.ended))
   )
+}
+
+/**
+ * The run on its way that already holds every requested file on the same tree, whoever sent it: a request joins it, so the
+ * hosts test no file of one tree twice. Parts of an older attempt do not count. The one with the lowest id, so that two
+ * requests choose alike.
+ */
+export const heldBy = (input: { readonly hosts: ReadonlyArray<HostStatus>; readonly files: number }): string | undefined => {
+  const parts = input.hosts.flatMap(host => host.sameTree)
+
+  return [...new Set(parts.map(part => part.id))].sort().find(id => {
+    const mine = parts.filter(part => part.id === id)
+    const newest = Math.max(...mine.map(part => part.attempt))
+
+    return mine.filter(part => part.attempt === newest).reduce((sum, part) => sum + part.files, 0) >= input.files
+  })
 }
 
 export interface Part {
@@ -398,7 +419,7 @@ const lostResults: ReadonlyMap<number | undefined, string> = new Map([
 /** Why an ended part says nothing about the change, or `undefined` when its exit code is that of the tests. */
 export const withoutResult = (part: PartReport): string | undefined => (part.state === 'done' ? lostResults.get(part.exitCode) : undefined)
 
-/** Vitest reports a count of tests for each file, a typecheck and a preflight do not. Files with counts and no test that ran prove nothing. */
+/** Vitest reports a count of tests for each file, a typecheck, a precheck and a preflight do not. Files with counts and no test that ran prove nothing. */
 const ranNoTest = (finished: ReadonlyArray<FileReport>): boolean => {
   const counted = finished.filter(result => result.passed !== undefined)
 

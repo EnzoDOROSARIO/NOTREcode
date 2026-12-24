@@ -1,7 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
 import { sshArgs } from '../connection.ts'
-import { freerHost, hasPlace, joins, ownRuns, parseReport, parseStatus, planParts, replacedBy, slowedByGate, verdictOf, wholeTreeNotice } from '../detached.ts'
+import {
+  freerHost,
+  hasPlace,
+  heldBy,
+  joins,
+  ownRuns,
+  parseReport,
+  parseStatus,
+  planParts,
+  replacedBy,
+  slowedByGate,
+  verdictOf,
+  wholeTreeNotice,
+} from '../detached.ts'
 import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
@@ -128,9 +141,14 @@ describe('a run that still waits', () => {
 
 describe('a check of the whole tree before a handover', () => {
   it('is told that the gate runs it, with the two cases that still need it', () => {
-    for (const project of ['typecheck', 'preflight']) {
+    // The small check is asked for as `preflight` too: its own name would tell the reader nothing.
+    for (const [project, called] of [
+      ['typecheck', 'typecheck'],
+      ['precheck', 'preflight'],
+      ['preflight', 'preflight'],
+    ] as const) {
       const notice = wholeTreeNotice({ project, landing: false }) ?? ''
-      assert.include(notice, `needs no ${project}`)
+      assert.include(notice, `needs no ${called}`)
       assert.include(notice, 'type or contract other packages use')
       assert.include(notice, 'rebase with conflicts in code')
       assert.notInclude(notice, '\n')
@@ -179,6 +197,16 @@ describe('joining the run the hosts already hold', () => {
   it('repeats an ended run when asked for a fresh one, and never one that still runs', () => {
     assert.isFalse(joins({ hosts: [part('one', 4)], files: 4, fresh: true }))
     assert.isTrue(joins({ hosts: [part('one', 4, ['known waiting', 'joinable yes'])], files: 4, fresh: true }))
+  })
+
+  it('takes a run on its way that holds every asked file, and none that lacks one or whose newest try does', () => {
+    const held = (asked: number, ...hosts: ReadonlyArray<ReadonlyArray<string>>) =>
+      heldBy({ hosts: hosts.map((lines, at) => status(String(at), 1, lines)), files: asked })
+    assert.strictEqual(held(2, ['same r1 1 2']), 'r1')
+    assert.strictEqual(held(3, ['same r1 1 2'], ['same r1 1 1']), 'r1', 'its parts on two hosts')
+    assert.isUndefined(held(3, ['same r1 1 2'], ['same r2 1 2']), 'two runs that each hold a part')
+    assert.isUndefined(held(2, ['same r1 1 1'], ['same r1 2 1']), 'a part of an older try')
+    assert.isUndefined(held(1, []))
   })
 
   it('names the tool a host lacks', () => {
@@ -332,6 +360,8 @@ const parts = {
   changed: 1,
   preflight: 4,
   'preflight-red': 3,
+  'preflight-small': 5,
+  'one-tree': 4,
   record: 5,
   nightly: 3,
   versions: 2,
@@ -369,6 +399,8 @@ const slow = new Set([
   'verbs',
   'preflight',
   'newest',
+  'preflight-small',
+  'one-tree',
 ])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.

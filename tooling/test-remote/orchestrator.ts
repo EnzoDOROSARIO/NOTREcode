@@ -53,7 +53,7 @@ const typecheckStep = (fleet: boolean): ReadonlyArray<string> => (fleet ? ['node
 
 /**
  * Whether a typecheck this tool runs belongs to the fleet: workers configured and no opt-in (CI, --allow-local,
- * NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1). The CI half matters for `node --run test:remote -- preflight`, which runs ON a
+ * NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1). The CI half matters for `node --run test:remote -- preflight --full`, which runs ON a
  * worker where `test:remote` exports CI and no worker list is configured: that preflight check its own tree and never
  * hands the step to another host.
  */

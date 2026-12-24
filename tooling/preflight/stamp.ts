@@ -70,14 +70,14 @@ type Line = Effect.Success<ReturnType<typeof merge>>
 const identify = Effect.fn('preflight identify')(function* (input: {
   readonly root: string
   readonly line: Line
-  readonly plan: { readonly files: ReadonlyArray<string>; readonly guards: ReadonlyArray<string> }
+  readonly plan: { readonly files: ReadonlyArray<string>; readonly guards: ReadonlyArray<string>; readonly steps: ReadonlyArray<string> }
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
   const text = (value: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(value))
   const file = (name: string) => fs.readFile(path.join(input.root, name)).pipe(Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes)))
-  const plan = { files: [...input.plan.files].sort(), guards: [...input.plan.guards].sort(), steps: preflightSteps.map(step => step.name) }
+  const plan = { files: [...input.plan.files].sort(), guards: [...input.plan.guards].sort(), steps: input.plan.steps }
   const toolchain = [yield* file('pnpm-lock.yaml'), yield* file('.node-version'), yield* file('package.json')].join('\n')
 
   return {
@@ -142,4 +142,7 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
   return { movedTo: undefined, stamp }
 })
 
-export const PreflightStamp = { merge, identify, present, write }
+/** The static steps of the full preflight, for the plan its stamp names. */
+const fullSteps = preflightSteps.map(step => step.name)
+
+export const PreflightStamp = { fullSteps, merge, identify, present, write }
