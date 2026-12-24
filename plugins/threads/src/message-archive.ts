@@ -191,7 +191,7 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
       const lines = yield* readColdSegment({ ...recorded.value, file: path.value.join(directory, recorded.value.file) })
       const rows = yield* Effect.forEach(lines, line => decodeLine(line))
       yield* transaction(
-        Effect.andThen(
+        Effect.all([
           Effect.forEach(
             rows,
             row => sql`INSERT OR IGNORE INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
@@ -199,7 +199,10 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
             { discard: true },
           ),
           sql`DELETE FROM thread_cold_messages WHERE thread_id = ${thread}`,
-        ),
+          // A read of the turns under way when the messages moved kept them without those messages: they are worked out again.
+          sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`,
+          sql`DELETE FROM thread_turn_reads WHERE thread_id = ${thread}`,
+        ]),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
       yield* fs.value.remove(path.value.join(directory, recorded.value.file), { force: true })
       yield* Effect.logInfo(`threads: restored ${rows.length} message(s) of ${thread} from ${recorded.value.file}`)

@@ -10,6 +10,7 @@ import { messagesList, threadsArchive, threadsPurge, threadsPurgeable, threadsSe
 import { threadsArchiveMessages } from '../src/message-archive-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makeMessageArchive } from '../src/message-archive.ts'
+import { makeThreadTurns } from '../src/thread-turns.ts'
 import { createThread, database, send, texts, watchMessages } from './harness.ts'
 
 /** The database file plus the file system the archive writes beside it. */
@@ -64,6 +65,23 @@ describe('threads.archiveMessages', () => {
       const { kernel, thread } = yield* archivedMonthAgo
       yield* kernel.invoke(threadsArchiveMessages, { apply: true })
       assert.strictEqual(yield* hotMessages(thread), 1)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsTurns, { thread })).turns.map(turn => turn.label),
+        ['alpha-cold-marker', 'beta 🧊 é', 'gamma newest'],
+      )
+    }).pipe(Effect.provide(onDisk)),
+  )
+
+  it.effect('shows every turn again after messages moved away while its turns were being read', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* archivedMonthAgo
+      yield* kernel.invoke(threadsArchiveMessages, { apply: true })
+      // A read that began before the move: past the restore, it finds only the newest message left.
+      const underWay = yield* makeThreadTurns(yield* SqlClient.SqlClient)({ thread })
+      assert.deepStrictEqual(
+        underWay.map(turn => turn.label),
+        ['gamma newest'],
+      )
       assert.deepStrictEqual(
         (yield* kernel.invoke(threadsTurns, { thread })).turns.map(turn => turn.label),
         ['alpha-cold-marker', 'beta 🧊 é', 'gamma newest'],
