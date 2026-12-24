@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { vi } from 'vitest'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { newThreadRouteKey } from '../src/ui/new-thread-route.ts'
 
 /**
@@ -11,11 +11,17 @@ import { newThreadRouteKey } from '../src/ui/new-thread-route.ts'
 
 const pick = { agent: 'codex', model: 'codex/gpt-6-sol', effort: 'high', account: 'codex-work', accountName: 'Codex Work' }
 
-/** A page start: the modules load once, against what this browser keeps. */
+let pageStarts = 0
+
+/**
+ * A page start: the module runs again, against what this browser keeps. Only that one, under a query of its own: resetting
+ * every module (`vi.resetModules`) gave the files after this one in its worker a second `ComposerEditor`, while the page
+ * they share kept the first one registered.
+ */
 const loaded = async () => {
-  vi.resetModules()
-  await import('../src/ui/new-thread-route.ts')
-  const { composerSeat } = await import('@notrecode/web-plugin/composer-route')
+  pageStarts += 1
+  const page = `../src/ui/new-thread-route.ts?page-start=${pageStarts}`
+  await import(/* @vite-ignore */ page)
 
   return composerSeat
 }
@@ -23,8 +29,9 @@ const loaded = async () => {
 describe('the model this browser keeps for its new threads', () => {
   it('reaches a plugin that reads it as the page loads, before any new-thread page opens', async () => {
     globalThis.localStorage.setItem(newThreadRouteKey, JSON.stringify(pick))
-    const composerSeat = await loaded()
-    assert.deepStrictEqual(composerSeat.newThread.current(), pick, 'a reload that shows no new-thread page still publishes it')
+    // The seat is the worker's: another file may have published on it.
+    composerSeat.newThread.publish(null)
+    assert.deepStrictEqual((await loaded()).newThread.current(), pick, 'a reload that shows no new-thread page still publishes it')
     globalThis.localStorage.removeItem(newThreadRouteKey)
   })
 
