@@ -73,8 +73,13 @@ export const watchInView = (
       const onScroll = (event: Event) => {
         if (event.target === scrollerOf()) schedule()
       }
-      // A new mark or a target drawn moves the line too, without a scroll: one read per frame at most.
-      const changed = new MutationObserver(schedule)
+      // A new mark or a target drawn moves the line too, without a scroll: one read per frame at most. The rest of the
+      // page (a thread list whose rows change while agents write) moves nothing here, and a read measures every target.
+      const changed = new MutationObserver(records => {
+        const scroller = scrollerOf()
+        const ours = (target: Node) => anchor.contains(target) || target.contains(anchor) || scroller?.contains(target) === true
+        if (records.some(record => ours(record.target))) schedule()
+      })
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           document.addEventListener('scroll', onScroll, { capture: true, passive: true })
