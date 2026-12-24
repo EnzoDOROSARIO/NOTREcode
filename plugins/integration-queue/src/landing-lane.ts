@@ -669,7 +669,16 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       )
       const branches = lines.map(line => line.branch)
       const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
-      const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop, refill: input.refill, stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha })
+      const command = LaneGate.command({
+        token,
+        host,
+        mode,
+        branches,
+        workItems,
+        regateDrop,
+        refill: input.refill,
+        stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha,
+      })
       yield* stopPending
       const launched = yield* detached.launch(base, command, out)
       if (launched !== 0) {
