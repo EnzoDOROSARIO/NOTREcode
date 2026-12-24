@@ -29,6 +29,7 @@ import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { WorkspaceLeftovers } from './leftover-actions.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
+import { fileVerdicts, memoryVerdicts } from './landed-verdicts.ts'
 import { makeRecipeStore, makeStore, migrationLedger, migrations } from './store.ts'
 import { startContributions } from './start.ts'
 import {
@@ -120,6 +121,11 @@ export interface WorkspaceOptions {
    * `~/.notrecode/cache/vcs-snapshots`; a test passes a scratch folder.
    */
   readonly snapshotDirectory?: string | undefined
+  /**
+   * The file that keeps which commits main already holds under another id, so the first history read after a restart does
+   * not compare them all again. Unset keeps the answers in memory only.
+   */
+  readonly landedVerdictsFile?: string | undefined
   /** The `jj` executable; `jj` on `PATH` by default. */
   readonly command?: string
   /** Ordinary JJ commands time out after 60 s by default. Workspace checkout waits for JJ to exit. */
@@ -195,6 +201,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
       const store = makeStore(sql)
+      // One set of answers for the History view, Land and the workspace list: each pair of commits is compared once.
+      const landedVerdicts = options.landedVerdictsFile === undefined ? memoryVerdicts() : yield* fileVerdicts({ fs, path }, options.landedVerdictsFile)
       const messageAnchors = yield* messageAnchorContributions({ store })
       // The jj config files that tag a commit made in an agent's own shell: one directory per generation, removed with it,
       // and never inside a workspace, where a commit would snapshot it. A machine that cannot make one keeps every other
@@ -280,6 +288,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           workspacesDirectory: options.workspacesDirectory,
           autoWorkspace: options.autoWorkspace,
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
+          landedVerdicts,
           pullRequests,
         }),
         // The landing board: every project's workspaces, what each needs to land, and a project's Land all.
@@ -311,7 +320,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...WorkspaceLeftovers.land({ jj }),
         ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
-        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true, snapshotDirectory: options.snapshotDirectory }),
+        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true, snapshotDirectory: options.snapshotDirectory, landedVerdicts }),
         // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and workspace never depends on the layout package.
         contributeEach({

@@ -78,6 +78,8 @@ import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
 import { gitVcsBackend } from './vcs-git.ts'
 import { jjUnpushed, jjVcsBackend } from './vcs-jj.ts'
+import { makeLandedCopies } from './landed-copies.ts'
+import type { LandedVerdicts } from './landed-verdicts.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -131,6 +133,8 @@ export interface WorkspaceDependencies {
   readonly autoWorkspace: AutoWorkspace | undefined
   /** A setup command still running after this long is killed. Default 10 min. */
   readonly setupTimeoutMs: number
+  /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
+  readonly landedVerdicts?: LandedVerdicts | undefined
   /** `thread.pullRequest.*`: absent keeps publishing off; a `secret:ALIAS` and the transport publish through. */
   readonly pullRequests?:
     | {
@@ -193,11 +197,12 @@ export const workspaceContributions = ({
   workspacesDirectory,
   autoWorkspace,
   setupTimeoutMs,
+  landedVerdicts,
   pullRequests,
 }: WorkspaceDependencies): ReadonlyArray<Contribution | EachContribution> => {
   // The VCS seam: one backend per VCS, chosen per repository. A workspace's lifecycle (create, remove, integrate, stack)
   // stays with its own backend; every read and snapshot below goes through these two objects instead of branching.
-  const jjBackend = jjVcsBackend(jj)
+  const jjBackend = jjVcsBackend(jj, makeLandedCopies(jj, undefined, landedVerdicts))
   const gitBackend = gitVcsBackend(git)
   const vcsOf = (vcs: WorkspaceRepo['vcs']): VcsBackend => (vcs === 'jj' ? jjBackend : gitBackend)
 

@@ -11,6 +11,7 @@ import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { makeBaseTitles, makeLandedCopies } from './landed-copies.ts'
+import type { LandedVerdicts } from './landed-verdicts.ts'
 import { layoutGraph } from './vcs-graph.ts'
 import { vcsSourceContributions } from './vcs-source.ts'
 import {
@@ -325,6 +326,8 @@ export interface VcsHistoryDependencies {
   readonly jjBackend: boolean
   /** The `vcs.snapshot` cache folder; undefined reads `NOTRECODE_HOME`, else `~/.notrecode`. */
   readonly snapshotDirectory?: string | undefined
+  /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
+  readonly landedVerdicts?: LandedVerdicts | undefined
 }
 
 /**
@@ -333,7 +336,15 @@ export interface VcsHistoryDependencies {
  * workspace, else the thread's project folder, else this installation's workspace root (`workspace.root`), and runs the
  * system's CLI there through the plugin's own runners (bounded output, a timeout, one span per command).
  */
-export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshotDirectory }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
+export const vcsHistoryContributions = ({
+  jj,
+  git,
+  fs,
+  path,
+  jjBackend,
+  snapshotDirectory,
+  landedVerdicts,
+}: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
   const notFound = (target: string, message: string, hint: string) => new VcsRepositoryNotFound({ path: target, message, hint })
 
   /** An absolute project folder the thread was started in, or undefined (no thread, no folder, a label). */
@@ -476,7 +487,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
 
   // The panel refreshes often and the trunk rarely moves, so the trunk's titles are read once per move.
   const baseTitlesOf = makeBaseTitles(jj)
-  const landedCopiesOf = makeLandedCopies(jj, baseTitlesOf)
+  const landedCopiesOf = makeLandedCopies(jj, baseTitlesOf, landedVerdicts)
 
   /**
    * The current view with the landed copies left out (`landedCopies`): read past `limit` when copies leave, so the view

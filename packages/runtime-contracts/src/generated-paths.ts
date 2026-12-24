@@ -82,6 +82,7 @@ const sizeBudgetFiles: ReadonlyArray<string> = [
 
 const captureStampsDir = 'apps/web/artifacts/capture-stamps'
 const captureStampsFile = 'apps/web/artifacts/capture-stamps.json'
+const capturePattern = /\.(?:png|webp|snap)$/iu
 const generatedPatterns = [/(^|\/)generated\//, /\.gen\.[^/]+$/]
 
 const within = (file: string, root: string) => file === root || file.startsWith(`${root}/`)
@@ -96,10 +97,21 @@ export class GeneratedPaths {
     GeneratedPaths.isRegeneratedPath(file) || generatedPatterns.some(pattern => pattern.test(file))
 
   /** A picture, capture stamp or snapshot main retakes after a push. */
-  static readonly isCapturePath = (file: string): boolean => /\.(?:png|webp|snap)$/iu.test(file) || file.startsWith(`${captureStampsDir}/`)
+  static readonly isCapturePath = (file: string): boolean => capturePattern.test(file) || file.startsWith(`${captureStampsDir}/`)
 
   /** Every generated or derived path: the lander restores it, and a landed-copy check ignores its changes. */
   static readonly isGeneratedPath = (file: string): boolean => GeneratedPaths.isGeneratedOutputPath(file) || isDerivedPath(file)
+
+  /** What `isGeneratedPath` rests on, as text: an answer kept on disk names it, so a changed list or pattern drops the answer. */
+  static readonly rule = [
+    ...generatedPaths,
+    ...recordedPaths,
+    ...sizeBudgetFiles,
+    captureStampsDir,
+    captureStampsFile,
+    capturePattern,
+    ...generatedPatterns,
+  ].join('\n')
 }
 
 /** Evidence, captures and size budgets: paths a landed copy may fold without changing the candidate's source change. */

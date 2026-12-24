@@ -1,6 +1,7 @@
 import { GeneratedPaths } from '@notrecode/runtime-contracts/generated-paths'
 import { Effect, Option, Schema } from 'effect'
 import type { Jj } from './jj.ts'
+import { comparisonsAtOnce, type LandedVerdicts, memoryVerdicts } from './landed-verdicts.ts'
 
 /** One revision a landed-copy read asks about: its commit id (a prefix is enough) and its first description line. */
 export interface LandedCopyCandidate {
@@ -26,26 +27,21 @@ const diffTemplate =
     jjEscapedQuote,
   )
 
-const filesOf = (diff: string): ReadonlyArray<ChangedFile> => Option.match(decodeChangedFiles(diff), { onNone: () => [], onSome: files => files })
-
 interface LogRow {
   readonly commitId: string
   readonly diff: string
   readonly files: ReadonlyArray<ChangedFile>
 }
 
+/** The rows of a `rowsOf` read. A line that does not decode is left out: its commit was not read, so nothing is concluded from it. */
 const logRows = (output: string): ReadonlyArray<LogRow> =>
   output
     .split('\n')
     .filter(line => line.length > 0)
-    .map(line => {
+    .flatMap(line => {
       const fields = line.split('\t')
       const diff = fields.at(-1) ?? ''
-      return {
-        commitId: fields[0] ?? '',
-        diff,
-        files: filesOf(diff),
-      }
+      return Option.toArray(Option.map(decodeChangedFiles(diff), files => ({ commitId: fields[0] ?? '', diff, files })))
     })
 
 /** What a base holds: the commits it points at, and the ids of every commit below them by first description line. */
@@ -58,8 +54,6 @@ export interface BaseTitles {
 const basesKept = 4
 /** How much one read may return. The default keeps the last 64 KB and drops the rest, which hid copies in a large repository. */
 const maxOutputBytes = 64 * 1024 * 1024
-/** How many commits' changed files, and how many compared pairs, stay in memory. */
-const rowsKept = 2_000
 
 /** Adds an entry and drops the oldest ones past `kept`; adding a known key again makes it the newest. */
 const keep = <K, V>(map: Map<K, V>, key: K, value: V, kept: number) => {
@@ -133,49 +127,55 @@ const changeOnPaths = (files: ReadonlyArray<ChangedFile>, paths: ReadonlySet<str
  * evidence, captures, screenshots, size budgets) are ignored, and so are paths only the copy changed (a folded
  * regeneration or a copy-only edit). A generated-only candidate requires the whole change to match, never an empty
  * source-path set. A title alone never counts: work that only shares a title stays to land. A commit id names its
- * content, so a commit's changed files and each interdiff are read once while they are among the last
- * `kept`; a rewritten commit has a new id and is read again.
+ * content, so each pair of commits is compared once while `verdicts` keeps the answer; a rewritten commit has a new id
+ * and is compared again.
  */
-export const makeLandedCopies = (jj: Jj, baseTitles = makeBaseTitles(jj), kept = rowsKept) => {
-  const sameChange = new Map<string, boolean>()
-  const rowsById = new Map<string, LogRow>()
-
-  /** The changed files of each commit, asked from jj only for the ids not kept. A prefix finds its commit too. */
+export const makeLandedCopies = (jj: Jj, baseTitles = makeBaseTitles(jj), verdicts: LandedVerdicts = memoryVerdicts()) => {
+  /** The changed files of each commit. A prefix finds its commit too. */
   const rowsOf = (cwd: string, ids: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const known = ids.flatMap(id => rowsById.get(id) ?? [])
-      const missing = [...new Set(ids)].filter(id => !rowsById.has(id))
-      const read =
-        missing.length === 0
-          ? []
-          : logRows(
-              yield* jj.text(['log', '--no-graph', '-r', missing.join(' | '), '-T', String.raw`commit_id ++ "\t" ++ ${diffTemplate} ++ "\n"`], {
-                cwd,
-                ignoreWorkingCopy: true,
-                maxOutputBytes,
-              }),
-            )
-      const rows = new Map([...known, ...read].map(row => [row.commitId, row]))
-      for (const row of rows.values()) keep(rowsById, row.commitId, row, kept)
+      const rows = logRows(
+        yield* jj.text(['log', '--no-graph', '-r', [...new Set(ids)].join(' | '), '-T', String.raw`commit_id ++ "\t" ++ ${diffTemplate} ++ "\n"`], {
+          cwd,
+          ignoreWorkingCopy: true,
+          maxOutputBytes,
+        }),
+      )
+      const byId = new Map(rows.map(row => [row.commitId, row]))
 
-      return (id: string): LogRow | undefined => rows.get(id) ?? read.find(row => row.commitId.startsWith(id))
+      return (id: string): LogRow | undefined => byId.get(id) ?? rows.find(row => row.commitId.startsWith(id))
     })
 
-  const interdiffEmpty = (input: { readonly cwd: string; readonly copy: string; readonly candidate: string; readonly paths: ReadonlyArray<string> }) => {
-    const key = `${input.copy}>${input.candidate}\t${input.paths.join('\0')}`
-    const known = sameChange.get(key)
-    if (known !== undefined) return Effect.succeed(known)
-    return jj
+  /** Whether the two changes are equal on `paths`, or undefined when jj could not say. */
+  const interdiffEmpty = (input: { readonly cwd: string; readonly copy: string; readonly candidate: string; readonly paths: ReadonlyArray<string> }) =>
+    jj
       .text(['interdiff', '--summary', '--from', input.copy, '--to', input.candidate, ...input.paths.map(exactFile)], {
         cwd: input.cwd,
         ignoreWorkingCopy: true,
       })
       .pipe(
-        Effect.map(output => output.length === 0),
-        Effect.orElseSucceed(() => false),
-        Effect.tap(same => Effect.sync(() => keep(sameChange, key, same, kept))),
+        Effect.map((output): boolean | undefined => output.length === 0),
+        Effect.orElseSucceed(() => undefined),
       )
-  }
+
+  /** What each of `copies` answers for one candidate, from the changed files first and from jj for the rest. */
+  const compare = (cwd: string, candidate: LogRow, copies: ReadonlyArray<LogRow>) =>
+    Effect.gen(function* () {
+      const paths = sourcePathsOf(candidate.files)
+      const pathSet = new Set(paths)
+      const change = changeOnPaths(candidate.files, pathSet)
+      const equal = copies.find(copy => copy.diff === candidate.diff || (paths.length > 0 && changeOnPaths(copy.files, pathSet) === change))
+      if (equal !== undefined) return [{ copy: equal.commitId, same: true }]
+      const answers = yield* Effect.forEach(copies, copy =>
+        Effect.map(
+          verdicts.compare(copy.commitId, candidate.commitId, interdiffEmpty({ cwd, copy: copy.commitId, candidate: candidate.commitId, paths })),
+          same => ({ copy: copy.commitId, same }),
+        ),
+      )
+
+      // A comparison jj did not finish is no answer: the revision stays to land now, and is compared again next time.
+      return answers.flatMap(({ copy, same }) => (same === undefined ? [] : [{ copy, same }]))
+    })
 
   /** The commit ids, as given, of the `candidates` that `base` holds as copies. `titles` is the base's own, when the caller has them. */
   return Effect.fn('jj landed copies')(function* (options: {
@@ -187,38 +187,40 @@ export const makeLandedCopies = (jj: Jj, baseTitles = makeBaseTitles(jj), kept =
     const candidates = options.candidates.filter(candidate => candidate.subject.trim() !== '')
     if (candidates.length === 0) return new Set<string>()
     const { idsByTitle } = options.titles ?? (yield* baseTitles({ cwd: options.cwd, base: options.base }))
-    const copyIdsOf = (candidate: LandedCopyCandidate) => idsByTitle.get(candidate.subject.trim()) ?? []
-    const titled = candidates.filter(candidate => copyIdsOf(candidate).length > 0)
-    if (titled.length === 0) return new Set<string>()
+    const landed = new Set<string>()
+    const open: Array<{ readonly commitId: string; readonly copies: ReadonlyArray<string> }> = []
+    for (const { commitId, subject } of candidates) {
+      const answers = yield* Effect.forEach(idsByTitle.get(subject.trim()) ?? [], copy => Effect.map(verdicts.known(copy, commitId), same => ({ copy, same })))
+      const copies = answers.flatMap(({ copy, same }) => (same === undefined ? [copy] : []))
+      if (answers.some(({ same }) => same === true)) landed.add(commitId)
+      else if (copies.length > 0) open.push({ commitId, copies })
+    }
+    if (open.length === 0) return landed
     const rowOf = yield* rowsOf(
       options.cwd,
-      titled.flatMap(candidate => [candidate.commitId, ...copyIdsOf(candidate)]),
+      open.flatMap(({ commitId, copies }) => [commitId, ...copies]),
     )
 
-    const landed = yield* Effect.forEach(
-      titled,
-      candidate =>
-        Effect.gen(function* () {
-          const row = rowOf(candidate.commitId)
-          const candidateDiff = row?.diff ?? ''
-          const candidateFiles = row?.files ?? []
-          const sourcePaths = sourcePathsOf(candidateFiles)
-          const sourceSet = new Set(sourcePaths)
-          const matching = copyIdsOf(candidate).flatMap(id => rowOf(id) ?? [])
-          if (matching.some(copy => copy.diff === candidateDiff)) return true
-          if (sourcePaths.length > 0) {
-            const candidateChange = changeOnPaths(candidateFiles, sourceSet)
-            if (matching.some(copy => changeOnPaths(copy.files, sourceSet) === candidateChange)) return true
-          }
-          const same = yield* Effect.forEach(matching, copy =>
-            interdiffEmpty({ cwd: options.cwd, copy: copy.commitId, candidate: candidate.commitId, paths: sourcePaths }),
-          )
-
-          return same.includes(true)
-        }),
-      { concurrency: 4 },
+    const found = yield* Effect.forEach(
+      open,
+      ({ commitId, copies }) => {
+        const row = rowOf(commitId)
+        if (row === undefined) return Effect.succeed([])
+        return Effect.map(
+          compare(
+            options.cwd,
+            row,
+            copies.flatMap(id => rowOf(id) ?? []),
+          ),
+          answers => answers.map(answer => ({ ...answer, candidate: commitId })),
+        )
+      },
+      { concurrency: comparisonsAtOnce },
     )
+    const answers = found.flat()
+    for (const { candidate, same } of answers) if (same) landed.add(candidate)
+    yield* verdicts.add(answers)
 
-    return new Set(titled.flatMap((candidate, index) => (landed[index] === true ? [candidate.commitId] : [])))
+    return landed
   })
 }

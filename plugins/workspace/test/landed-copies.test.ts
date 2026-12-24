@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { makeJj } from '../src/jj.ts'
 import { type LandedCopyCandidate, makeLandedCopies } from '../src/landed-copies.ts'
+import { comparisonsAtOnce, fileVerdicts, memoryVerdicts } from '../src/landed-verdicts.ts'
 
 /**
  * The landed-copy rule on real jj repositories: a same-title copy on the base is landed when its change matches the
@@ -170,7 +171,7 @@ describe.concurrent('landed copies', () => {
   )
 
   it.live(
-    'the kept results have a limit: past it the oldest commits are read again',
+    'the kept answers have a limit: past it the oldest commits are read again',
     () =>
       Effect.gen(function* () {
         const { root, jj, write, commitIdOf } = yield* scratch()
@@ -185,7 +186,7 @@ describe.concurrent('landed copies', () => {
               }),
           },
           undefined,
-          2,
+          memoryVerdicts(1),
         )
         const candidates: Array<LandedCopyCandidate> = []
         for (const name of ['one', 'two']) {
@@ -197,7 +198,7 @@ describe.concurrent('landed copies', () => {
           yield* write(`src/${name}.ts`, name)
           yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
         }
-        // A candidate and its copy fill the two places, so each other title pushes the last one out.
+        // One place, so each other title pushes the last answer out.
         const readsFor = (candidate: LandedCopyCandidate | undefined) =>
           Effect.gen(function* () {
             if (candidate === undefined) return assert.fail('no candidate')
@@ -208,6 +209,54 @@ describe.concurrent('landed copies', () => {
           })
         const [one, two] = candidates
         assert.deepStrictEqual([yield* readsFor(one), yield* readsFor(one), yield* readsFor(two), yield* readsFor(one)], [1, 0, 1, 1])
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'two views opened at once share four comparisons at a time, and compare each pair once',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj, write, commitIdOf } = yield* scratch()
+        const candidates: Array<LandedCopyCandidate> = []
+        // Six titles main holds with another edit, so each needs jj to compare.
+        for (let index = 0; index < 6; index += 1) {
+          const subject = `feat: only the title ${String(index)}`
+          yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+          yield* write('src/app.ts', `const mine = ${String(index)}\n`)
+          candidates.push({ commitId: yield* commitIdOf('@'), subject })
+          yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+          yield* write('src/app.ts', `const landed = ${String(index)}\n`)
+          yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        }
+        let running = 0
+        let most = 0
+        let compared = 0
+        const counted: typeof jj = {
+          ...jj,
+          text: (args, options) =>
+            args[0] !== 'interdiff'
+              ? jj.text(args, options)
+              : Effect.acquireUseRelease(
+                  Effect.sync(() => {
+                    compared += 1
+                    running += 1
+                    most = Math.max(most, running)
+                  }),
+                  () => jj.text(args, options),
+                  () => Effect.sync(() => (running -= 1)),
+                ),
+        }
+        const verdicts = memoryVerdicts()
+        const views = [makeLandedCopies(counted, undefined, verdicts), makeLandedCopies(counted, undefined, verdicts)]
+        const answers = yield* Effect.forEach(views, view => view({ cwd: root, base: 'main', candidates }), { concurrency: 'unbounded' })
+
+        assert.deepStrictEqual(
+          answers.map(answer => [...answer]),
+          [[], []],
+        )
+        assert.strictEqual(compared, candidates.length, 'the second view takes the answers of the first')
+        assert.isAtMost(most, comparisonsAtOnce)
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )
@@ -231,6 +280,73 @@ describe.concurrent('landed copies', () => {
 
         assert.deepStrictEqual([...(yield* landed([candidate]))], [candidate.commitId])
       }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a restarted server answers from the kept file, and compares again when the file is damaged or a comparison failed or was cut',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj, write, commitIdOf } = yield* scratch()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landed-verdicts-' }), 'cache', 'landed-copies.json')
+        // The base edits the line's neighbour before each copy, so the blobs differ and only jj's interdiff can tell.
+        yield* write('src/app.ts', 'const top = 1\n\n\n\nconst app = 1\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        const candidateOf = (subject: string, app: number, landedApp: number, top: number) =>
+          Effect.gen(function* () {
+            yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+            yield* write('src/app.ts', `const top = ${String(top - 1)}\n\n\n\nconst app = ${String(app)}\n`)
+            const commitId = yield* commitIdOf('@')
+            yield* jj.text(['new', 'main', '-m', `top ${String(top)}`], { cwd: root })
+            yield* write('src/app.ts', `const top = ${String(top)}\n\n\n\nconst app = 1\n`)
+            yield* jj.text(['new', '-m', subject], { cwd: root })
+            yield* write('src/app.ts', `const top = ${String(top)}\n\n\n\nconst app = ${String(landedApp)}\n`)
+            yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+            yield* jj.text(['new', 'main', '-m', 'back'], { cwd: root })
+            yield* write('src/app.ts', `const top = ${String(top)}\n\n\n\nconst app = 1\n`)
+            yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+
+            return { commitId, subject }
+          })
+        const landed = yield* candidateOf('feat: landed', 2, 2, 2)
+        const differs = yield* candidateOf('feat: only the title', 3, 4, 3)
+
+        /** What a server started now answers, with the comparisons it asked jj for. */
+        const restarted = (interdiffs: 'answer' | 'fail' | 'cut' = 'answer') =>
+          Effect.gen(function* () {
+            const asked: Array<string> = []
+            const reader = makeLandedCopies(
+              {
+                ...jj,
+                text: (args, options) =>
+                  Effect.suspend(() => {
+                    if (args[0] === 'interdiff' || args.some(arg => arg.includes('self.diff()'))) asked.push(args[0] ?? '')
+                    if (args[0] !== 'interdiff' || interdiffs === 'answer') return jj.text(args, options)
+                    // One byte of room: jj's list of what differs is cut, and its empty answer for an equal change is whole.
+                    return interdiffs === 'cut' ? jj.text(args, { ...options, maxOutputBytes: 1 }) : jj.text(['interdiff', '--no-such-flag'], options)
+                  }),
+              },
+              undefined,
+              yield* fileVerdicts({ fs, path }, file),
+            )
+            const copies = yield* reader({ cwd: root, base: 'main', candidates: [landed, differs] })
+
+            return { copies: [...copies], compared: asked.length }
+          })
+
+        assert.deepStrictEqual(yield* restarted('fail'), { copies: [], compared: 3 }, 'jj could not compare, so both stay to land')
+        assert.deepStrictEqual(yield* restarted('cut'), { copies: [landed.commitId], compared: 3 }, 'the failure was not kept as an answer')
+        assert.deepStrictEqual(yield* restarted(), { copies: [landed.commitId], compared: 2 }, 'the cut comparison was not kept, the whole one was')
+        assert.deepStrictEqual(yield* restarted(), { copies: [landed.commitId], compared: 0 })
+        assert.deepStrictEqual(yield* fs.readDirectory(path.dirname(file)), ['landed-copies.json'], 'no staged file stays behind')
+
+        yield* fs.writeFileString(file, (yield* fs.readFileString(file)).replace('"rule":"1', '"rule":"0'))
+        assert.deepStrictEqual(yield* restarted(), { copies: [landed.commitId], compared: 3 }, 'answers of another rule do not count')
+        yield* fs.writeFileString(file, '{ cut')
+        assert.deepStrictEqual(yield* restarted(), { copies: [landed.commitId], compared: 3 })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )
 })

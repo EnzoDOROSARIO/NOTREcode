@@ -23,6 +23,7 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
       return yield* workspacePlugin({
         pullRequests: config.pullRequests,
         trailerDirectory: `${home}/shell-trailers`,
+        landedVerdictsFile: `${home}/cache/landed-copies.json`,
         liveStores: Option.getOrUndefined(Option.map(userHome, found => ({ home, userHome: found }))),
         autoWorkspace:
           project === null
