@@ -68,6 +68,13 @@ const rulesJudge = (rule: (input: typeof decideAsk.input.Type) => Effect.Effect<
 /** An agent calling from inside a turn of `thread`, as the agent loop calls its tools. */
 export const agentIn = (thread: string): Invocation => agent('agent:default', { onBehalfOf: alice.participant, scope: { thread }, correlationId: 'agent-test' })
 
+/** A CLI agent (Claude Code, Codex) calling from inside a turn of `thread`, as notrecode's MCP server scopes its calls. */
+export const mcpIn = (thread: string | undefined): Invocation => ({
+  participant: { id: 'mcp:claude-code', kind: 'mcp', onBehalfOf: alice.participant },
+  scope: thread === undefined ? {} : { thread },
+  correlationId: 'mcp-test',
+})
+
 /** The round a request answers, read from the newest `<goal_round>` prompt; 0 outside a round. */
 export const roundOf = (request: ModelRequest): number => {
   const prompt = request.messages.findLast(message => message.role === 'user' && message.content.includes('<goal_round>'))

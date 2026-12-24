@@ -221,6 +221,11 @@
         {
           "kind": "unit",
           "file": "plugins/goals/test/goals.test.ts",
+          "test": "a CLI agent’s turn, which calls through the MCP tools, edits, pauses and resumes its own thread’s goal; another thread’s is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
           "test": "a paused goal starts no round when a turn ends; resuming it starts one"
         },
         {

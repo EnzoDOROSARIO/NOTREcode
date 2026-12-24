@@ -27,7 +27,7 @@ import {
   goalsResume,
   goalsUpdate,
 } from '../src/index.ts'
-import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
+import { afterTool, agentIn, goalWhere, mcpIn, roundOf, runEnded, session, supervise } from './harness.ts'
 
 const externalTurnKind = 'agent.external.goals-test'
 
@@ -430,6 +430,49 @@ describe('goals', () => {
                 ['agent:default', 'agent:default', 'alice'],
                 'goal_events record the own-thread agent as the actor',
               )
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a CLI agent’s turn, which calls through the MCP tools, edits, pauses and resumes its own thread’s goal; another thread’s is refused',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              // Full access lets the client's writes through, so its calls reach the goal's own check.
+              yield* kernel.invokeEncoded('config.set', { key: 'approvals.mode', value: 'full-access' })
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'cli agent' })
+              const other = yield* kernel.invoke(threadsCreate, { title: 'other thread' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the widget.', start: false })
+              const own = mcpIn(thread.id)
+
+              for (const stranger of [mcpIn(other.id), mcpIn(undefined)]) {
+                const update = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, objective: 'Hijacked.' }).pipe(withInvocation(stranger)))
+                const pause = yield* Effect.flip(kernel.invoke(goalsPause, { id: goal.id }).pipe(withInvocation(stranger)))
+                const resume = yield* Effect.flip(kernel.invoke(goalsResume, { id: goal.id }).pipe(withInvocation(stranger)))
+                assert.deepStrictEqual([update._tag, pause._tag, resume._tag], ['GoalsRefused', 'GoalsRefused', 'GoalsRefused'])
+              }
+
+              const updated = yield* kernel.invoke(goalsUpdate, { id: goal.id, objective: 'Ship the widget and its tests.' }).pipe(withInvocation(own))
+              assert.strictEqual(updated.objective, 'Ship the widget and its tests.')
+              const doneWhen = [{ _tag: 'Checks' as const }]
+              const conditions = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, doneWhen }).pipe(withInvocation(own)))
+              assert.strictEqual(conditions._tag, 'GoalsRefused', 'the completion conditions stay with a person')
+              const paused = yield* kernel.invoke(goalsPause, { id: goal.id, reason: 'waiting on review' }).pipe(withInvocation(own))
+              assert.strictEqual(paused.phase, 'paused')
+              const resumed = yield* kernel.invoke(goalsResume, { id: goal.id }).pipe(withInvocation(own))
+              assert.strictEqual(resumed.phase, 'active')
+              yield* kernel.invoke(goalsPause, { id: goal.id, reason: 'enough for today' })
             }),
           })
         }),

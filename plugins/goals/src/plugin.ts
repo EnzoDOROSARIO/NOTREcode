@@ -706,14 +706,15 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
 
       /**
        * Who may steer a goal: a person, or the agent of the goal's own thread (owner, 2026-12-21), recorded as the
-       * actor of the change in `goal_events`.
+       * actor of the change in `goal_events`. A CLI agent (Claude Code, Codex) calls through notrecode's MCP server, so
+       * its turn arrives as `mcp`; the server sets the thread from the owner's own credential, never from the call.
        */
       const mayManage = (action: string, stored: StoredGoal) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           const participant = invocation.participant
           if (isPerson(participant)) return invocation
-          if (participant.kind === 'agent' && invocation.scope.thread === stored.goal.threadId) return invocation
+          if ((participant.kind === 'agent' || participant.kind === 'mcp') && invocation.scope.thread === stored.goal.threadId) return invocation
           return yield* refused(
             `only a person or the agent of goal ${stored.goal.id}'s thread may ${action} it (${participant.id} is ${participant.kind} on ${invocation.scope.thread === undefined ? 'no thread' : `thread ${invocation.scope.thread}`})`,
             'Call it from an agent turn of the goal’s thread, or ask the user to do it.',
