@@ -519,6 +519,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           ),
         )
 
+      /** Records one row and delivers it; undefined, and nothing delivered, when its key is already recorded. */
       const record = (input: {
         readonly participant: ParticipantRef
         readonly thread: string | null
@@ -558,6 +559,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const anchored = input.anchor === undefined ? row : { ...row, anchor: input.anchor }
           const item = input.from === undefined ? anchored : { ...anchored, from: input.from }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
+          if (change === undefined) return undefined
           yield* publish(change)
           // A route the caller named (a settings surface's test notice) is that test's own; every other row is the
           // inbox's own interruption, which the person's rules and quiet hours decide like any event's.
@@ -1714,7 +1716,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 route: input.route ?? null,
                 dedupeKey: `notification:${WallClock.randomId()}`,
                 notify: true,
-              }),
+              }).pipe(
+                Effect.flatMap(item =>
+                  item === undefined
+                    ? Effect.fail(new InboxStorageFailure({ message: 'the notification was not recorded', hint: 'Send it again.' }))
+                    : Effect.succeed(item),
+                ),
+              ),
             ),
         }),
         contribute(notificationsTerminal).impl({
@@ -1744,7 +1752,9 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                       body,
                       url: null,
                       source: input.source,
-                      dedupeKey: `terminal:${WallClock.randomId()}`,
+                      dedupeKey: `terminal:${
+                        notification.key === undefined ? WallClock.randomId() : JSON.stringify([input.source.kind, input.source.id, notification.key])
+                      }`,
                       notify: true,
                     })
                   },
@@ -1752,7 +1762,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 ),
               )
 
-              return { items }
+              return { items: items.filter(item => item !== undefined) }
             }),
         }),
         contribute(inboxReadCommitted).impl({
