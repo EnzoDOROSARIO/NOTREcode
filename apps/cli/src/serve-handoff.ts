@@ -92,12 +92,38 @@ const drainPoll = Schedule.spaced('250 millis')
 
 const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
 
-/** The runs this process holds a live lease on; none when the runs plugin is off, so nothing is waited for. */
-const driving = (kernel: KernelShape) =>
-  kernel.invokeEncoded('runs.driving', {}).pipe(
+/** The run ids `operation` answers; none when the runs plugin is off. Any other failure stays one: it never means "no runs". */
+const runIdsOf = (kernel: KernelShape, operation: string) =>
+  kernel.invokeEncoded(operation, {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
     Effect.map(answer => answer.runIds),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    Effect.catch(error =>
+      error._tag === 'ResolutionError' && error.kind === 'UnknownOperation' ? Effect.succeed<ReadonlyArray<string>>([]) : Effect.fail(error),
+    ),
+  )
+
+/** The runs this process holds a live lease on; it fails when they cannot be read. */
+const readDriven = (kernel: KernelShape) => runIdsOf(kernel, 'runs.driving')
+
+/** The runs this process holds a live lease on, for a report: a failed read names none. The drain never decides on it. */
+const driving = (kernel: KernelShape) => readDriven(kernel).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
+const reasonOf = (error: Effect.Error<ReturnType<typeof runIdsOf>>) =>
+  error._tag === 'OperationDenied' || error._tag === 'ApprovalRequired' ? error.reason : error.message || error._tag
+
+/**
+ * Asks every run this server drives to stop at its next step (`runs.handover`) and answers the runs it drove. None when
+ * that failed, asked again a few times for a busy database: what runs is then unknown, not nothing, and the caller drains.
+ */
+const handOverRuns = (kernel: KernelShape) =>
+  runIdsOf(kernel, 'runs.handover').pipe(
+    Effect.retry({ schedule: drainPoll, times: 4 }),
+    Effect.asSome,
+    Effect.catch(error =>
+      Effect.logWarning(
+        `serve: could not ask the runs to stop at their next step (${reasonOf(error)}); this server keeps finishing them until they end or the drain cap passes`,
+      ).pipe(Effect.annotateLogs({ error: error._tag }), Effect.as(Option.none<ReadonlyArray<string>>())),
+    ),
   )
 
 /**
@@ -133,7 +159,8 @@ const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } 
  * Waits until this server drives nothing but the CLI turns it handed over, or the cap passed (`capped`): the caller's
  * scope then closes, which stops every CLI whose turn was not handed over. A keeper turn can start after the first
  * handover (a recovery watch adopting a released run), so each read hands over again, and so does the end of the drain.
- * `handed` names the runs handed over.
+ * `handed` names the runs handed over. A read that fails says nothing about the runs, so the drain reads again until one
+ * answers or the cap passes, and logs the first failure only.
  */
 const drain = Effect.fn('serve drain')(function* (options: {
   readonly kernel: KernelShape
@@ -142,17 +169,49 @@ const drain = Effect.fn('serve drain')(function* (options: {
 }) {
   const handed = new Set(options.handed)
   const mark = (ids: ReadonlySet<string>) => ids.forEach(id => handed.add(id))
+  const warned = yield* Ref.make(false)
+  const read = readDriven(options.kernel).pipe(
+    Effect.asSome,
+    Effect.catch(error =>
+      Effect.gen(function* () {
+        if (!(yield* Ref.getAndSet(warned, true)))
+          yield* Effect.logWarning(
+            `serve: could not read which runs this server still drives (${reasonOf(error)}); it keeps draining until a read answers`,
+          ).pipe(Effect.annotateLogs({ error: error._tag }))
+
+        return Option.none<ReadonlyArray<string>>()
+      }),
+    ),
+  )
   const left = yield* handOverOnce(options.kernel).pipe(
     Effect.orElseSucceed(() => new Set<string>()),
     Effect.tap(ids => Effect.sync(() => mark(ids))),
-    Effect.andThen(driving(options.kernel)),
-    Effect.map(ids => ids.filter(id => !handed.has(id))),
-    Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
+    Effect.andThen(read),
+    Effect.repeat({ schedule: drainPoll, until: ids => Option.isSome(ids) && ids.value.every(id => handed.has(id)) }),
     Effect.timeoutOption(options.cap),
   )
   mark(yield* handOver(options.kernel))
 
   return { capped: Option.isNone(left), handed }
+})
+
+/**
+ * The end of a hand-off: stops every run at its next step and waits for what is left. `announce` hears how many runs are
+ * left first, or none when the handover failed and nobody knows; only a known zero skips the drain.
+ */
+const finishRuns = Effect.fn('serve finish runs')(function* <E, R>(options: {
+  readonly kernel: KernelShape
+  readonly handed: ReadonlySet<string>
+  readonly cap: Duration.Duration
+  readonly announce: (left: Option.Option<number>) => Effect.Effect<void, E, R>
+}) {
+  // The runs this server was driving when it handed over, not what a fresh read finds once they released their
+  // leases at the step boundary: that read answered 0 while three turns were mid-step (2026-12-15 11:47).
+  const left = Option.map(yield* handOverRuns(options.kernel), ids => ids.filter(id => !options.handed.has(id)).length)
+  yield* options.announce(left)
+  if (Option.contains(left, 0)) return { capped: false }
+
+  return { capped: (yield* drain(options)).capped }
 })
 
 const portOf = (url: string) => new URL(url).port
@@ -307,13 +366,6 @@ const whenHandedOff = (options: {
       // rejoin there. Without it the draining server kept the port and every worker for the whole drain.
       const fleet = yield* Effect.forkChild(options.kernel.invokeEncoded('fleet.handover', { timeoutMs: Duration.toMillis(cap) }).pipe(Effect.ignore))
       const handed = yield* handOver(options.kernel)
-      // The runs this server was driving when it handed over, not what a fresh read finds once they released their
-      // leases at the step boundary: that read answered 0 while three turns were mid-step (2026-12-15 11:47).
-      const handover = yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
-        Effect.orElseSucceed((): typeof DrivingRuns.Type => ({ runIds: [] })),
-      )
-      const own = handover.runIds.filter(id => !handed.has(id))
       const successorVersion = Option.flatMap(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())), record =>
         Option.fromNullishOr(record.version),
       )
@@ -324,12 +376,15 @@ const whenHandedOff = (options: {
         // A restart that serves forgets the one that failed before it.
         yield* RestartFailures.clear(home).pipe(Effect.ignore)
       }
-      const finishing = `finishing the current step of ${String(own.length)} run(s) before exiting (at most ${Duration.format(cap)})`
-      yield* options.out.status(
-        alone ? finishing : `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; ${finishing}`,
-      )
-      if (own.length === 0) return yield* Fiber.join(fleet)
-      const drained = yield* drain({ kernel: options.kernel, handed, cap })
+      const announce = (left: Option.Option<number>) => {
+        const what = Option.match(left, { onNone: () => 'the runs it still drives', onSome: count => `the current step of ${String(count)} run(s)` })
+        const finishing = `finishing ${what} before exiting (at most ${Duration.format(cap)})`
+
+        return options.out.status(
+          alone ? finishing : `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; ${finishing}`,
+        )
+      }
+      const drained = yield* finishRuns({ kernel: options.kernel, handed, cap, announce })
       if (drained.capped) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
       return yield* Fiber.join(fleet)
     }
@@ -444,6 +499,7 @@ export const serveHandoff = {
   handOver,
   driving,
   drain,
+  finishRuns,
   whenHandedOff,
   recoverUnclaimed,
   startBackgroundWhenTrusted,
