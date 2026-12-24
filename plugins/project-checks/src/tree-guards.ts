@@ -127,6 +127,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // How every SQL statement of the sources searches: one that reads a whole growing table is refused.
   'tooling/sql-plans/test/sql-plans.test.ts',
   'tooling/tree-rules/test/tree-rules.test.ts',
+  // A folder the root tsconfig does not list has no typecheck: a script failed four ways unseen until 2026-12-24.
+  'tooling/typecheck/test/coverage.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',
   // Builds: the bundler reads the modules, the test process never imports them.

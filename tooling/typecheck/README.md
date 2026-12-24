@@ -35,6 +35,12 @@ No per-package `tsconfig.json` is committed. The root `tsconfig.json` holds the 
 Files imported from sibling packages enter the program through their imports and report diagnostics only inside the
 scope.
 
+## Every source is listed
+
+The whole-repository run reads the root `include` list and what those files import, nothing else. A source outside it is
+named in `uncovered.ts` with its reason, and `test/coverage.test.ts`, a tree guard every landing runs, fails on any
+other one: add a new folder to `include` and fix its errors. An exception that holds no unlisted file fails too.
+
 ## Affected scope
 
 Changed files against `origin/main` (or `NOTRECODE_TYPECHECK_BASE`) map to their deepest owning package, closed over
@@ -71,8 +77,8 @@ Every other run keeps its state, which pays when one file changes between two ru
 
 1. **Project references and `tsrs -b`.** tsrs supports `composite`, `references` and `--build`, but `composite` forces
    declaration emit, which adds declaration diagnostics the noEmit check never reports, makes the whole-repository gate
-   pay emit for every package, and needs per-package include lists the root include does not have (`plugins/*/ui` and
-   `packages/ui-scenes` enter through imports). The mapping, if adopted: one composite project per package plus an
+   pay emit for every package, and needs per-package include lists the root include does not have (`packages/ui-scenes`
+   enters through imports). The mapping, if adopted: one composite project per package plus an
    `outside` unit for `tooling/` and root files, `references` along workspace dependencies, a solution config over the
    changed packages and their dependents.
 2. **`isolatedDeclarations`** is deferred (owner, 2026-12-17). Measured on cachyos with tsc 7.0.2: kernel 81 TS9xxx

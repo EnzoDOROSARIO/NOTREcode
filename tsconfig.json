@@ -12,6 +12,7 @@
     "docs/test",
     "docs/guide",
     "plugins/*/scripts",
+    "plugins/*/ui",
     "plugins/*/src",
     "plugins/*/test",
     "apps/*/src",
