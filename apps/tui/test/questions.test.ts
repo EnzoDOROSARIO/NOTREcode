@@ -78,7 +78,8 @@ describe('the agent question card', () => {
 
           yield* term.type('Ask me one thing')
           yield* term.press('return')
-          const card = yield* frames.until(asked)
+          // The card and the turn's route line arrive as two reads, in either order: the snapshot needs both.
+          const card = yield* frames.until(seen => asked(seen) && seen.text.includes('Answered on'))
           assert.include(card.text, 'Agent asks')
           assert.include(card.text, '[1] SQLite')
           assert.include(card.text, '[2] Postgres')
