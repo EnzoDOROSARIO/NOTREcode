@@ -41,6 +41,7 @@ const resolved = (options: WorkstreamOptions) =>
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), instructionsBase, workstreamPlugin(options)])
       const { documents } = yield* kernel.invoke(instructionsResolve, { cwd: root })
+
       return documents
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'workstream.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

@@ -31,11 +31,13 @@ const detaching = Effect.fn(function* (detachAfterMs: number) {
           Effect.gen(function* () {
             const { participant } = yield* CurrentInvocation
             yield* Queue.offer(queued, { threadId: input.threadId, text: input.text, by: participant })
+
             return {}
           }),
       }),
     ]),
   })
+
   return { ...(yield* workspace({ tools: { shell: { detachAfterMs } }, plugins: [loop] })), queued }
 })
 

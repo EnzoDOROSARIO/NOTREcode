@@ -470,6 +470,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     const inTurn = invocation.participant.kind === 'agent' && invocation.scope.thread !== undefined
     if (!inTurn || after === 0 || input.onTimeout === 'kill' || (yield* AwaitedResult)) return undefined
     const own = timeoutOf(input.timeoutMs, undefined)
+
     return own !== undefined && own <= after ? undefined : after
   })
 
@@ -502,6 +503,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             const outcome: Outcome = { status: start.job.status, exitCode: start.job.exitCode }
             yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
             if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
+
             return { _tag: 'Completed', ...outcome, ...output(tails) } as const
           })
           if (Option.isSome(yield* settle(waitMs))) return yield* completed
@@ -510,6 +512,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
               const running = runningJobs()
               if (running >= limits.shellMaxBackgroundJobs) return { kept: false as const, running }
               yield* keepJob(start)
+
               return { kept: true as const, running }
             }),
           )
@@ -533,6 +536,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             if (failure !== undefined && !(yield* Deferred.isDone(start.spawned))) return yield* failure
 
             yield* keepJob(start)
+
             return { _tag: 'Started', jobId: start.job.id } as const
           }),
         )

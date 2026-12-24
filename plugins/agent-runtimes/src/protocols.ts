@@ -915,6 +915,12 @@ const claudeDefaultCompactWindow = 200_000
 /** What Claude Code keeps free below its compaction window (`/context`'s "Autocompact buffer", 2.1.346): it compacts past the rest. */
 const claudeAutoCompactBuffer = 33_000
 
+/** What the Claude CLI reads to move a long command out of the turn; empty when it is not to. */
+interface ClaudeDetachEnvironment {
+  readonly CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS?: string
+  readonly BASH_DEFAULT_TIMEOUT_MS?: string
+}
+
 /**
  * Claude Code's token diet, applied to the runtime's resolved protocol: built-in Agent/Task subagents off by default (their
  * 5-minute cache rewrites a 300–500k-token prompt after an idle gap; delegation goes through notrecode's agent.delegate),
@@ -948,7 +954,7 @@ export class ClaudeCliPolicy {
    * the default follows the session's own limit. The CLI moves only the main conversation's commands, so with its own
    * subagents on that default would let one of theirs hold for hours, and it stays the CLI's.
    */
-  static detaching(options: ClaudeCliPolicyOptions): Readonly<Record<string, string>> {
+  static detaching(options: ClaudeCliPolicyOptions): ClaudeDetachEnvironment {
     const after = options.claudeDetachAfterMs ?? claudeDefaultDetachAfterMs
     if (after === 0) return {}
     return {
