@@ -608,6 +608,16 @@ export const workstreamAsksGet = defineOperation({
   error: WorkstreamFailure,
 })
 
+export const workstreamAsksWatch = defineOperation({
+  id: 'workstream.asks.watch',
+  kind: 'subscription',
+  description:
+    'The id of every ask in the work files and among the captured asks: now, then again each time an ask is added or removed, whoever wrote it. What a page that drew an id as plain text follows to learn that it became an ask; workstream.asks.get reads one. Read-only.',
+  input: Schema.Struct({ root: Root }),
+  output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+  error: WorkstreamFailure,
+})
+
 /**
  * Where a piece of work is on its way to the main line, derived and never typed: the same five for items and asks. An
  * item is landed once a `Work-Done` names it on trunk; an ask once one of its `rev:` commits is on trunk.
@@ -1029,6 +1039,7 @@ export const operations = [
   workstreamUnlink,
   workstreamThread,
   workstreamAsksGet,
+  workstreamAsksWatch,
   workstreamAsksCapture,
   workstreamAsksExport,
   workstreamAsksStale,

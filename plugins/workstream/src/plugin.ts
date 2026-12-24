@@ -12,9 +12,10 @@ import { Written } from '@notrecode/outside-sync/contracts'
 import { SyncStore } from '@notrecode/outside-sync/store'
 import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
+import { settled } from '@notrecode/runtime-contracts/settled'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Array, Clock, Effect, FileSystem, Option, Path, Result, Schedule, Schema, Semaphore } from 'effect'
+import { Array, Clock, Deferred, Effect, FileSystem, Option, Path, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
@@ -30,6 +31,7 @@ import {
   workstreamAsksList,
   workstreamAsksMerge,
   workstreamAsksStale,
+  workstreamAsksWatch,
   type ThreadWork,
   type WorkBackend,
   workstreamBackendPull,
@@ -329,6 +331,11 @@ const exposures = exposeTools({
           },
         ],
       },
+    },
+    {
+      _tag: 'Internal',
+      operation: 'workstream.asks.watch',
+      reason: 'subscription: a page follows which ids are asks; workstream.asks.list is the exposed read',
     },
     {
       _tag: 'Internal',
@@ -1032,6 +1039,63 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return { files, ...found }
         }).pipe(Effect.provideContext(services))
 
+      /**
+       * Every ask's id under `root`, then again when the set changed. It follows the files rather than our own writes: an
+       * ask is also saved by another process, by a hand edit of a plan and by a landing. Nothing is read between changes.
+       */
+      const askIds = (root: string) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const captured = yield* capturedPath(root)
+            const kept = captured === null ? [] : [path.dirname(captured)]
+            // The first capture makes this folder, and a folder that does not exist yet cannot be watched.
+            for (const folder of kept) yield* fs.makeDirectory(folder, { recursive: true }).pipe(Effect.mapError(asksFileFailure))
+            const planned = yield* Effect.filter(
+              roots.map(each => path.join(root, each)),
+              folder => Effect.orElseSucceed(fs.exists(folder), () => false),
+            )
+            const folders = yield* Effect.forEach([...planned, ...kept], folder => Effect.map(Deferred.make<void>(), ready => ({ folder, ready })))
+            const edits = Stream.mergeAll(
+              folders.map(({ folder, ready }) => fs.watch(folder, { recursive: true, onReady: () => Deferred.doneUnsafe(ready, Effect.void) })),
+              { concurrency: 'unbounded' },
+            ).pipe(
+              Stream.filter(event => event.path.endsWith('.md')),
+              Stream.mapError(asksFileFailure),
+              Stream.map(() => undefined),
+            )
+            // The first read waits for the watchers, so no ask is saved between the two unseen.
+            const watching = Stream.fromEffect(Effect.forEach(folders, ({ ready }) => Deferred.await(ready), { discard: true }))
+            const ids = askFiles
+              .same(root, Effect.map(askSources(root), workFiles))
+              .pipe(Effect.map(files => files.flatMap(file => file.asks.map(ask => ask.id)).toSorted()))
+
+            return Stream.merge(edits, watching).pipe(
+              settled({ quiet: '100 millis', atMost: '1 second' }),
+              // A read that failed says nothing about the ids; the next edit reads again.
+              Stream.mapEffect(() => Effect.option(ids)),
+              Stream.filter(Option.isSome),
+              Stream.map(found => ({ ids: found.value })),
+              Stream.changesWith((a, b) => a.ids.join() === b.ids.join()),
+            )
+          }),
+        ).pipe(Stream.provideContext(services))
+
+      const pluginScope = yield* Effect.scope
+      const followed = new Map<string, Stream.Stream<{ readonly ids: ReadonlyArray<string> }, WorkstreamFailure>>()
+
+      /** One set of file watchers per repository however many pages follow it, and none while no page does. */
+      const sharedAskIds = (root: string) =>
+        Effect.gen(function* () {
+          const known = followed.get(root)
+          if (known !== undefined) return known
+          const shared = yield* Stream.share(askIds(root), { capacity: 1, strategy: 'sliding', replay: 1 })
+          followed.set(root, shared)
+
+          return shared
+        }).pipe(Scope.provide(pluginScope))
+
       /** Writes `ask` over the lines `locateAsk` found it on; every other line of the file stays. */
       const rewriteAsk = (input: { readonly root: string; readonly found: { readonly ask: AskLine; readonly path: string }; readonly ask: AskLine }) =>
         Effect.gen(function* () {
@@ -1449,6 +1513,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const found = yield* locateAsk(root, input.id)
               return yield* viewOfAsk({ root, files: found.files, ask: found.ask, path: found.path, messages: input.messages })
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks get')),
+        }),
+        contribute(workstreamAsksWatch).impl({
+          name: 'files',
+          strength: 'default',
+          run: input => Stream.unwrap(Effect.flatMap(rootOf(input.root), sharedAskIds)),
         }),
         contribute(workstreamAsksCapture).impl({
           name: 'jj',

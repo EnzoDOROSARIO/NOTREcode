@@ -1,12 +1,12 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
 import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'
-import { Clock, Effect, Schema } from 'effect'
-import { workstreamAsksGet } from '../contracts.ts'
+import { Clock, Effect, Predicate, Schedule, Schema, Stream } from 'effect'
+import { workstreamAsksGet, workstreamAsksWatch } from '../contracts.ts'
 import { AskState } from '../markdown.ts'
 import { workPanel } from '../ui-metadata.ts'
 
@@ -35,6 +35,8 @@ export const Message = UiSchema.TaggedEnum({
   Params: { askId: Schema.String, code: Schema.Boolean },
   Resolved: { found: Found },
   Missing: {},
+  /** The id this chip drew as text is an ask now. */
+  Saved: {},
   Clicked: {},
   RequestedOpen: {},
   RequestedClose: {},
@@ -46,7 +48,10 @@ export class ReadParams extends Command.Service<ReadParams>()('ask-chip/ReadPara
   )
 }
 
-/** How long a page takes "no such ask" as the answer: an ask written under an id the page already drew shows after this at worst. */
+/**
+ * How long a page takes "no such ask" as the answer. `savedAsk` ends it the moment the ask is saved, so this only bounds
+ * the wait of a page that cannot follow the asks.
+ */
 const missFor = 10 * 60_000
 
 /**
@@ -101,6 +106,31 @@ export class Resolve extends Command.Service<Resolve>()('ask-chip/Resolve', { ar
   )
 }
 
+/** Refused or not served: the page will never follow the asks, so it stops trying. */
+const unserved = (error: unknown) => isNotExposed(error) || Predicate.isTagged(error, 'UnknownOperation')
+
+/**
+ * Says when `askId`, which the server called no ask, is one: the page forgets that answer and the chip asks again. Every
+ * chip of a page shares one `workstream.asks.watch`, kept a minute after the last one left the screen, so scrolling opens none.
+ */
+export const savedAsk = (askId: string) =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      Effect.succeed(
+        client.stream(workstreamAsksWatch, {}, { replay: 'latest', linger: { key: 'ask-chips', duration: '1 minute' } }).pipe(
+          Stream.retry(Schedule.spaced('30 seconds').pipe(Schedule.while(({ input }) => !unserved(input)))),
+          Stream.catch(() => Stream.empty),
+          Stream.filter(({ ids }) => ids.includes(askId)),
+          Stream.map(() => {
+            missesOf(client).delete(askId)
+
+            return Message.Saved()
+          }),
+        ),
+      ),
+    ),
+  )
+
 const styles = {
   open: css.class({ color: 'fg-muted' }),
   moving: css.class({ color: 'accent' }),
@@ -119,17 +149,19 @@ const marks = {
   declined: { glyph: '✕', tone: styles.declined, word: 'declined' },
 } satisfies Record<AskState, { readonly glyph: string; readonly tone: string; readonly word: string }>
 
-const Model = Schema.Struct({ askId: Schema.String, code: Schema.Boolean, found: Schema.NullOr(Found), open: Schema.Boolean })
+const Model = Schema.Struct({ askId: Schema.String, code: Schema.Boolean, found: Schema.NullOr(Found), missing: Schema.Boolean, open: Schema.Boolean })
 
 const Def = Html.component({ name: 'AskChip', model: Model, message: Message, events: IslandEvents })
 
 export const AskChipNoDeps = Def.make({
-  init: $ => $.set({ askId: '', code: false, found: null, open: false }).run(ReadParams.make()),
+  init: $ => $.set({ askId: '', code: false, found: null, missing: false, open: false }).run(ReadParams.make()),
+  subscriptions: $ => [$.model.missing && Subscription.make('saved', $.model.askId, savedAsk)],
   update: {
-    Params: ($, { askId, code }) => (askId === '' ? $ : $.evolve({ askId, code }).run(Resolve.make({ askId }))),
-    Resolved: ($, { found }) => $.evolve({ found }),
+    Params: ($, { askId, code }) => (askId === '' ? $ : $.evolve({ askId, code, missing: false }).run(Resolve.make({ askId }))),
+    Resolved: ($, { found }) => $.evolve({ found, missing: false }),
     // An ask already drawn keeps its chip when a later read fails: only a first read that finds nothing leaves the text.
-    Missing: $ => $,
+    Missing: $ => $.evolve({ missing: $.model.found === null }),
+    Saved: $ => $.run(Resolve.make({ askId: $.model.askId })),
     Clicked: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: workPanel.id, params: { item: $.model.askId } })),
     RequestedOpen: $ => $.evolve({ open: true }).run(Resolve.make({ askId: $.model.askId })),
     RequestedClose: $ => $.evolve({ open: false }),

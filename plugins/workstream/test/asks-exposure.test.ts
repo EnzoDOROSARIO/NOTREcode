@@ -34,6 +34,9 @@ const asks = [
   'workstream.asks.merge',
 ] as const
 
+/** Declared internal by the plugin: a page follows it, and an agent reads `workstream.asks.list`. */
+const pageOnly = ['workstream.asks.watch']
+
 describe('the ask operations on every channel', () => {
   it.effect('are registry operations and exposed tools, so MCP and the palette carry each one', () =>
     Effect.gen(function* () {
@@ -55,7 +58,7 @@ describe('the ask operations on every channel', () => {
             .filter(operation => operation.id.startsWith('workstream.asks.'))
             .map(operation => operation.id)
             .sort(),
-          [...asks].sort(),
+          [...asks, ...pageOnly].sort(),
         )
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
