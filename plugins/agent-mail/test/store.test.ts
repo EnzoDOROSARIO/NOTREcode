@@ -44,14 +44,35 @@ describe('the agent mail store', () => {
       )
       yield* store.read({ id: 'was-read', runId: null, at: 3_000 })
 
-      const waiting = yield* store.waitingIn(['t1'])
+      const sql = yield* SqlClient.SqlClient
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string') statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      const queued = yield* store.queuedFor(['t1']).pipe(Effect.provideService(Tracer.Tracer, recording))
+      const posted = yield* store.postedUnread(['t1']).pipe(Effect.provideService(Tracer.Tracer, recording))
 
-      assert.deepStrictEqual(waiting.map(found => [found.id, found.state]).toSorted(), [
-        ['in-queue', 'queued'],
-        ['not-posted', 'queued'],
-        ['posted', 'delivered'],
-      ])
-      assert.deepStrictEqual(yield* store.waitingIn([]), [])
+      assert.deepStrictEqual(queued.map(found => found.id).toSorted(), ['in-queue', 'not-posted'])
+      assert.deepStrictEqual(posted, [{ id: 'posted', thread: 't1', messageSeq: 1 }])
+      assert.deepStrictEqual(yield* store.queuedFor([]), [])
+      assert.deepStrictEqual(yield* store.postedUnread([]), [])
+
+      // 2026-12-24: every mail these threads ever got was read, bodies included: 1.4 s for one list of subagents.
+      const plans = yield* Effect.forEach(statements, (statement, index) =>
+        sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, index === 0 ? ['t1', 'thread:t1'] : ['t1']),
+      )
+      assert.deepStrictEqual(
+        plans.map(plan => plan.map(step => step.detail)),
+        [['SCAN agent_mail USING INDEX agent_mail_queued'], ['SEARCH agent_mail USING COVERING INDEX agent_mail_unread (thread=?)']],
+      )
     }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

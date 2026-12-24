@@ -87,6 +87,21 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Counting what each subagent has not read walked every mail its thread ever got, bodies included. The few mails still
+    // under way are kept apart: posted and unread, and not posted yet.
+    // migration-guard-allow: the same one read of the table as 006 and 007 above, twice; both indexes hold few rows
+    id: '008-agent-mail-under-way',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`CREATE INDEX agent_mail_unread ON agent_mail (thread, message_seq, id, state, to_kind) WHERE state = 'delivered' AND to_kind != 'human'`,
+          sql`CREATE INDEX agent_mail_queued ON agent_mail (to_address, thread) WHERE state = 'queued' AND to_kind != 'human'`,
+        ],
+        { discard: true },
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -119,6 +134,10 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const Counted = Schema.Struct({ count: Schema.Number })
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Counted))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+/** A posted mail no turn has read; one posted before messages were numbered here has no `messageSeq`, and stays unread. */
+const PostedUnread = Schema.Struct({ id: Schema.String, thread: Schema.String, messageSeq: Schema.NullOr(Schema.Number) })
+type PostedUnread = typeof PostedUnread.Type
+const decodePosted = Schema.decodeUnknownEffect(Schema.Array(PostedUnread))
 const MailboxRow = Schema.Struct({ thread: Schema.String })
 const decodeMailbox = Schema.decodeUnknownEffect(Schema.Array(MailboxRow))
 
@@ -278,21 +297,30 @@ export const makeStore = Effect.gen(function* () {
           Effect.mapError(storage('read mail')),
         )
 
-  /** The mails sent to these threads that no turn is known to have read: not posted yet, or posted and unread. */
-  const waitingIn = (threads: ReadonlyArray<string>) =>
+  /** The mails sent to these threads that wait to be posted. */
+  const queuedFor = (threads: ReadonlyArray<string>) =>
     threads.length === 0
       ? Effect.succeed<ReadonlyArray<Mail>>([])
       : Effect.flatMap(
-          sql`SELECT * FROM agent_mail WHERE state = 'delivered' AND to_kind != 'human' AND ${sql.in('thread', threads)}
-            UNION ALL SELECT * FROM agent_mail WHERE state = 'queued' AND to_kind != 'human' AND (${sql.in('thread', threads)} OR ${sql.in(
-              'to_address',
-              threads.map(thread => `thread:${thread}`),
-            )})`,
+          // The `+` keeps SQLite off the indexes by thread and by address, which hold every mail ever sent there.
+          sql`SELECT * FROM agent_mail WHERE state = 'queued' AND to_kind != 'human' AND (+${sql.in('thread', threads)} OR +${sql.in(
+            'to_address',
+            threads.map(thread => `thread:${thread}`),
+          )})`,
           decodeRows,
         ).pipe(
           Effect.map(rows => rows.map(toMail)),
           Effect.mapError(storage('read waiting mail')),
         )
+
+  /** The mails posted to these threads that no turn is known to have read. Answered by `agent_mail_unread` alone. */
+  const postedUnread = (threads: ReadonlyArray<string>) =>
+    threads.length === 0
+      ? Effect.succeed<ReadonlyArray<PostedUnread>>([])
+      : Effect.flatMap(
+          sql`SELECT id, thread, message_seq AS messageSeq FROM agent_mail WHERE state = 'delivered' AND to_kind != 'human' AND ${sql.in('thread', threads)}`,
+          decodePosted,
+        ).pipe(Effect.mapError(storage('read unread mail')))
 
   /** Mails that wait in their thread's message queue, as far as this table knows (`settle` looks for their posts). */
   const waiting = (ids: ReadonlyArray<string>) =>
@@ -425,7 +453,8 @@ export const makeStore = Effect.gen(function* () {
     answered,
     failed,
     unread,
-    waitingIn,
+    queuedFor,
+    postedUnread,
     receipt,
     sentSince,
     rateRefusedSince,

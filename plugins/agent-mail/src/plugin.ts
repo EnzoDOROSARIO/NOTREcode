@@ -40,7 +40,7 @@ import {
   type RecipientKind,
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
-import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
+import { makeStore, type MailFilter, type NewMail, type Store, type Unread } from './store.ts'
 import { mailCallCards, mailMentionSource, mailToolViews, messagesPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
@@ -386,13 +386,11 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
        * The durable read check, for what no live event reported (`wake: false`, a turn in another process, a restart): a
        * mail is read once a step message in its thread says the step's prompt reached the mail (`promptThrough ≥ seq`).
        */
-      const settle = (found: ReadonlyArray<Mail>) =>
+      const settleRead = (unread: ReadonlyArray<Unread>) =>
         Effect.gen(function* () {
-          const mails = yield* settleQueued(found)
-          const unread = yield* store.unread(mails.filter(mail => mail.state === 'delivered').map(mail => mail.id))
-          if (unread.length === 0) return mails
-          const kernel = yield* Kernel
           const settled = new Set<string>()
+          if (unread.length === 0) return settled
+          const kernel = yield* Kernel
           const threads = [...new Set(unread.map(mail => mail.thread))]
           yield* Effect.forEach(threads, thread =>
             Effect.gen(function* () {
@@ -413,6 +411,15 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               )
             }),
           )
+
+          return settled
+        })
+
+      /** The mails with what `settleQueued` and `settleRead` found out about them. */
+      const settle = (found: ReadonlyArray<Mail>) =>
+        Effect.gen(function* () {
+          const mails = yield* settleQueued(found)
+          const settled = yield* settleRead(yield* store.unread(mails.filter(mail => mail.state === 'delivered').map(mail => mail.id)))
           if (settled.size === 0) return mails
           return yield* Effect.forEach(mails, mail =>
             settled.has(mail.id)
@@ -422,6 +429,21 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 )
               : Effect.succeed(mail),
           )
+        })
+
+      /** How many mails each of these threads was sent and no turn has read, posted or not. */
+      const unreadCounts = (threads: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          // Queued first: a mail posted between the two reads is then in both, and counts once by its id.
+          const queued = (yield* settleQueued(yield* store.queuedFor(threads))).filter(mail => mail.state === 'queued')
+          const posted = yield* store.postedUnread(threads)
+          const read = yield* settleRead(posted.flatMap(({ messageSeq, ...mail }) => (messageSeq === null ? [] : [{ ...mail, messageSeq }])))
+          const waiting = new Map([
+            ...queued.map(mail => [mail.id, mail.thread ?? mail.to.slice('thread:'.length)] as const),
+            ...posted.filter(mail => !read.has(mail.id)).map(mail => [mail.id, mail.thread] as const),
+          ])
+
+          return Map.groupBy(waiting, ([, thread]) => thread)
         })
 
       /** Posts the mail to a thread and wakes its turn; resolves the follower with what to watch for. */
@@ -1138,13 +1160,8 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           contribute(agentChildren).finalize({
             name: 'agent-mail-unread',
             map: output =>
-              store.waitingIn(output.map(child => child.threadId)).pipe(
-                Effect.flatMap(settle),
-                Effect.map(mails => {
-                  const waiting = mails.filter(mail => mail.state === 'queued' || mail.state === 'delivered')
-                  const unread = Map.groupBy(waiting, mail => mail.thread ?? mail.to.slice('thread:'.length))
-                  return output.map(child => ({ ...child, unreadMail: unread.get(child.threadId)?.length ?? 0 }))
-                }),
+              unreadCounts(output.map(child => child.threadId)).pipe(
+                Effect.map(unread => output.map(child => ({ ...child, unreadMail: unread.get(child.threadId)?.length ?? 0 }))),
                 Effect.catch(error => Effect.as(Effect.logWarning('agent mail: the unread count of subagents could not be read', error), output)),
               ),
           }),

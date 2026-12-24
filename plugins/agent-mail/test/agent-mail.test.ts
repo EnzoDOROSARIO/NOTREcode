@@ -4,6 +4,7 @@ import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@n
 import { agentSteer } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueResume } from '@notrecode/agent-loop/queue'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
+import { agentChildren, type ChildStatus } from '@notrecode/delegation/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -162,6 +163,41 @@ const rulesJudge = (options: { readonly asked: Ref.Ref<ReadonlyArray<string>>; r
     ]),
   })
 
+/** Lists these threads as subagents, where the delegation plugin would: agent mail adds what each has not read. */
+const childrenOf = (threads: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'agent-mail-test-children',
+    version: '0.0.0',
+    operations: [agentChildren],
+    setup: Effect.succeed([
+      contribute(agentChildren).impl({
+        name: 'listed',
+        strength: 'default',
+        run: () => Effect.map(Ref.get(threads), ids => ids.map(childAt)),
+      }),
+    ]),
+  })
+const childAt = (threadId: string): ChildStatus => ({
+  threadId,
+  runId: 'run',
+  agent: null,
+  title: 'child',
+  depth: 1,
+  parentThreadId: 'parent',
+  task: '',
+  state: 'completed',
+  reported: true,
+  result: null,
+  triggerId: null,
+  runState: null,
+  account: null,
+  model: null,
+  lastMessageAt: null,
+  current: 'finished',
+  waitingOn: null,
+  lastStepAt: null,
+})
+
 const session = <A, E>(
   options: {
     readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
@@ -171,6 +207,7 @@ const session = <A, E>(
     readonly notice?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly refuse: boolean }
     readonly judge?: { readonly asked: Ref.Ref<ReadonlyArray<string>>; readonly verdict: string }
     readonly steers?: Steers
+    readonly children?: Ref.Ref<ReadonlyArray<string>>
   },
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
 ) =>
@@ -228,6 +265,7 @@ const session = <A, E>(
         ...(options.notice === undefined ? [] : [noticeGate(options.notice)]),
         ...(options.judge === undefined ? [] : [rulesJudge(options.judge)]),
         ...(options.steers === undefined ? [] : [busyOnce(options.steers)]),
+        ...(options.children === undefined ? [] : [childrenOf(options.children)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -456,6 +494,35 @@ describe('agent mail', () => {
           assert.isNotNull((yield* Fiber.join(reading)).readAt, 'marking the inbox item read reads the message')
         }),
       ),
+    // Boots the local runtime and runs one scripted turn.
+    15_000,
+  )
+
+  it.live(
+    'a subagent’s unread count holds the mails no turn has read, and none once a turn read them',
+    () =>
+      Effect.gen(function* () {
+        const children = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* session(
+          { pingPong: false, children },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+            const other = yield* kernel.invoke(threadsCreate, { title: 'nobody wrote to it' })
+            yield* Ref.set(children, [child.id, other.id])
+            const counts = Effect.map(kernel.invoke(agentChildren, {}), rows => rows.map(row => row.unreadMail))
+            const tell = (body: string) => kernel.invoke(agentsSend, { to: `thread:${child.id}`, body, wake: false })
+
+            yield* tell('FYI: one.')
+            yield* tell('FYI: two.')
+            assert.deepStrictEqual(yield* counts, [2, 0])
+            yield* kernel.invoke(agentRun, { threadId: child.id, agent: 'beta', wait: true })
+            assert.deepStrictEqual(yield* counts, [0, 0], 'the turn read both')
+            yield* tell('FYI: three.')
+            assert.deepStrictEqual(yield* counts, [1, 0])
+          }),
+        )
+      }),
     // Boots the local runtime and runs one scripted turn.
     15_000,
   )
