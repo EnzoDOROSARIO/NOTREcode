@@ -1,7 +1,7 @@
 import type { WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Clock, Effect, Option, Ref, Schema } from 'effect'
+import { Clock, Effect, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import type { InstallationCheck } from './contracts.ts'
 import {
   AccountRows,
@@ -47,10 +47,22 @@ const words = (error: WireError | Schema.SchemaError): string => {
   return (message.split('\n')[0] ?? '').slice(0, 200) || error._tag
 }
 
+/**
+ * The answer, or nothing once the patience is over. A read that is given up on is interrupted without waiting for its
+ * end: a program it started can take longer to stop than the whole check may last.
+ */
+const inTime = Effect.fn('catch-up source read')(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
+  const reading = yield* Effect.forkDetach(effect)
+
+  return yield* Fiber.join(reading).pipe(Effect.timeoutOption(patience), Effect.ensuring(Effect.sync(() => reading.interruptUnsafe())))
+})
+
 /** One peer operation, read by id: every source is optional, and one that fails or is slow is unknown. */
 const read = Effect.fnUntraced(function* <S extends Schema.Top & { readonly DecodingServices: never }>(input: {
   readonly operation: string
   readonly input: unknown
+  /** `first`: the operation is a stream, and its first element is the answer. */
+  readonly take?: 'first'
   readonly schema: S
   readonly source: string
   /** The facts this read answers for, by key prefix: they are kept from the last check when it fails. */
@@ -60,10 +72,15 @@ const read = Effect.fnUntraced(function* <S extends Schema.Top & { readonly Deco
   const kernel = yield* Kernel
   const unknown = (reason: string): Reading => ({ facts: [], unknown: [{ source: input.source, keys: input.keys, reason }] })
 
-  return yield* kernel.invokeEncoded(input.operation, input.input).pipe(
+  const answered =
+    input.take === 'first'
+      ? kernel.streamEncoded(input.operation, input.input).pipe(Stream.runHead, Effect.map(Option.getOrElse(() => null)))
+      : kernel.invokeEncoded(input.operation, input.input)
+
+  return yield* answered.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(input.schema)),
     Effect.map((answer): Reading => ({ facts: input.facts(answer), unknown: [] })),
-    Effect.timeoutOption(patience),
+    inTime,
     Effect.map(Option.getOrElse(() => unknown(`${input.operation} did not answer in ${patience.replace(' millis', ' ms')}`))),
     Effect.catch(error => Effect.succeed(unknown(words(error)))),
   )
@@ -80,7 +97,7 @@ const machines = Effect.gen(function* () {
     .invokeEncoded('host.targets', {})
     .pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(MachineTargets)),
-      Effect.timeoutOption(patience),
+      inTime,
       Effect.map(Option.map(answer => answer.targets)),
       Effect.mapError(words),
       Effect.result,
@@ -95,8 +112,12 @@ const machines = Effect.gen(function* () {
       if (target.connected === false) return Effect.succeed<Reading>({ facts: [InstallationFacts.offline(key, target.name)], unknown: [] })
 
       return read({
-        operation: 'host.metrics',
-        input: target.id !== undefined ? { worker: target.id } : target.host !== undefined ? { host: target.host } : {},
+        // This machine through the status bar's reading: the full one lists every process, seconds on a busy machine.
+        ...(target.id !== undefined
+          ? { operation: 'host.metrics', input: { worker: target.id } }
+          : target.host !== undefined
+            ? { operation: 'host.metrics', input: { host: target.host } }
+            : { operation: 'host.status', input: {}, take: 'first' as const }),
         schema: MachineReading,
         source: 'machines',
         keys: `machine:${key}`,
@@ -111,15 +132,17 @@ const machines = Effect.gen(function* () {
   return merge(readings)
 })
 
-const askReading = (input: { readonly needsYou: true } | { readonly stage: ReadonlyArray<'queued'> }) =>
-  read({ operation: 'workstream.asks.list', input, schema: AskRows, source: 'asks', keys: 'ask:', facts: answer => InstallationFacts.asks(answer.rows) })
-
-/** The asks nobody started and the ones that wait for the owner; an ask that is both is one line. */
-const asks = Effect.gen(function* () {
-  const both = merge(yield* Effect.all([askReading({ needsYou: true }), askReading({ stage: ['queued'] })], { concurrency: 2 }))
-  const facts = [...new Map(both.facts.toReversed().map(fact => [fact.key, fact])).values()].toReversed()
-
-  return { facts, unknown: both.unknown.slice(0, 1) } satisfies Reading
+/**
+ * The asks nobody started and the ones that wait for the owner, from one read: the list filters for both at once or for
+ * neither, and each read walks every project's work files.
+ */
+const asks = read({
+  operation: 'workstream.asks.list',
+  input: { stage: ['queued', 'in-progress', 'built'] },
+  schema: AskRows,
+  source: 'asks',
+  keys: 'ask:',
+  facts: answer => InstallationFacts.asks(answer.rows),
 })
 
 const readInstallation = Effect.fn('catch-up installation read')(function* (thread: string | undefined) {

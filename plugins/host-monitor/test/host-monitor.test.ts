@@ -175,7 +175,9 @@ describe('host-monitor', () => {
     Effect.gen(function* () {
       const lone = yield* boot()
       const alone = yield* lone.invoke(hostTargets, {})
-      const hostname = (yield* lone.invoke(hostMetrics, {})).host.name
+      const reading = yield* lone.invoke(hostMetrics, {})
+      assert.lengthOf(reading.history, 1, 'naming this machine takes no full reading: that lists every process')
+      const hostname = reading.host.name
       assert.deepStrictEqual(
         alone.targets,
         [{ _tag: 'Local', name: hostname.split('.')[0] ?? hostname }],

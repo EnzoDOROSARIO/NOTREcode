@@ -24,7 +24,8 @@ the thread still opens on its "Since you left" line, without the row.
    landings, main (red, green or not fully checked), each machine's load and free disk, account quota, the thread's live
    subagents, and the owner's asks nobody started or that wait for a decision. Levels decide a change, not raw numbers
    (load `fine`/`busy`/`overloaded`, free disk under 50 GB `low`, quota under 20% `low`). A source that fails or takes over
-   1.5 s is listed as unknown. The last check is kept in memory: after a restart the first one lists everything.
+   1.5 s is listed as unknown, and the check does not wait for it to stop. This machine is read through `host.status`, which
+   lists no process, and the asks through one read, so the check stays usable on a busy machine. The last check is kept in memory: after a restart the first one lists everything.
 
 ## How it plugs in
 

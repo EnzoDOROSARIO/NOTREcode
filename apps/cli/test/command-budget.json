@@ -162,8 +162,8 @@
       "bytes": 0
     },
     "catch-up installation": {
-      "spawns": 9,
-      "bytes": 291642
+      "spawns": 4,
+      "bytes": 42156
     },
     "catch-up recap": {
       "spawns": 0,
@@ -1191,10 +1191,6 @@
     "host metrics": {
       "dimensions": ["bytes"],
       "why": "it samples the whole process table, whose size is the machine's, not the read's"
-    },
-    "catch-up installation": {
-      "dimensions": ["bytes"],
-      "why": "it reads this machine's full reading with the whole process table in it, whose size is the machine's, not the read's"
     },
     "host limits": {
       "dimensions": ["bytes"],

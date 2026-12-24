@@ -297,7 +297,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
             freeMemoryBytes: host.freeMemoryBytes,
           }))
         const tailnet = Option.flatMap(yield* kernel.invokeEncoded('tailscale.machines', {}).pipe(Effect.option), decodeTailnetSelf)
-        const name = Option.isSome(tailnet) ? tailnet.value.self.name : shortName((yield* sampler.current).metrics.host.name)
+        const name = Option.isSome(tailnet) ? tailnet.value.self.name : shortName((yield* host.hostname) ?? 'this machine')
 
         return { targets: [{ _tag: 'Local', name } satisfies HostTarget, ...paired, ...workers] }
       })

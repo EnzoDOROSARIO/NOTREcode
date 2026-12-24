@@ -64,7 +64,14 @@ export const AgentRows = Schema.Array(
   }),
 )
 export const AskRows = Schema.Struct({
-  rows: Schema.Array(Schema.Struct({ key: Schema.String, title: Schema.String, attention: Schema.NullOr(Schema.Struct({ action: Schema.String })) })),
+  rows: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      title: Schema.String,
+      stage: Schema.String,
+      attention: Schema.NullOr(Schema.Struct({ action: Schema.String })),
+    }),
+  ),
 })
 
 const gigabyte = 1_000_000_000
@@ -164,8 +171,12 @@ export class InstallationFacts {
     })
   }
 
+  /** The asks that wait for the owner, then the ones nobody started; an ask somebody works on is not news here. */
   static asks(rows: (typeof AskRows.Type)['rows']): ReadonlyArray<Fact> {
-    return rows.map(row => ({
+    const waiting = rows.filter(row => row.attention !== null)
+    const untouched = rows.filter(row => row.attention === null && row.stage === 'queued')
+
+    return [...waiting, ...untouched].map(row => ({
       key: `ask:${row.key}`,
       source: 'asks',
       value: row.attention === null ? 'open' : 'decide',

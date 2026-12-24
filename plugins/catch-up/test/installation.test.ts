@@ -10,7 +10,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect, Ref, Schema } from 'effect'
+import { Deferred, Effect, Fiber, Ref, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 
 /**
  * `catchUp.installation` over peers that answer, change and fail: the second check says only what changed, and a source
@@ -32,6 +33,7 @@ const peers = {
   targets: peer('host.targets'),
   metrics: peer('host.metrics'),
   accounts: peer('accounts.list'),
+  status: defineOperation({ id: 'host.status', kind: 'stream', description: 'A peer the check reads.', input: Schema.Json, output: Schema.Json, error: Down }),
   asks: peer('workstream.asks.list'),
 }
 
@@ -39,7 +41,14 @@ const account = (percent: number) => [
   { account: { id: 'claude-a' }, quota: { state: 'known', exhausted: percent === 0 }, left: { session: { percent }, week: { percent: 80 } } },
 ]
 
+const ask = (key: string, stage: string, waits: boolean) => ({ key, title: key, stage, attention: waits ? { action: 'decide' } : null })
+
 const setup = Effect.gen(function* () {
+  const askReads = yield* Ref.make(0)
+  /** While set, the landing queue starts, never answers and takes for ever to stop. */
+  const stuck = yield* Ref.make(false)
+  const started = yield* Deferred.make<void>()
+  const release = yield* Deferred.make<void>()
   const session = yield* Ref.make(60)
   const down = yield* Ref.make(false)
   const peersPlugin = definePlugin({
@@ -48,12 +57,25 @@ const setup = Effect.gen(function* () {
     operations: Object.values(peers),
     setup: Effect.succeed([
       contribute(peers.main).impl({ name: 'main', run: () => Effect.succeed({ sha: '8f3a2c1d9e0f1234', status: 'green', reds: [] }) }),
-      contribute(peers.queue).impl({ name: 'queue', run: () => Effect.succeed([{ bookmark: 'l-old', status: 'pushed', lander: null }]) }),
+      contribute(peers.queue).impl({
+        name: 'queue',
+        run: () =>
+          Effect.gen(function* () {
+            if (yield* Ref.get(stuck)) {
+              yield* Deferred.succeed(started, undefined)
+              yield* Effect.uninterruptible(Deferred.await(release))
+            }
+
+            return [{ bookmark: 'l-old', status: 'pushed', lander: null }]
+          }),
+      }),
       contribute(peers.history).impl({ name: 'history', run: () => Effect.succeed({ rows: [] }) }),
       contribute(peers.targets).impl({ name: 'targets', run: () => Effect.succeed({ targets: [{ _tag: 'Local', name: 'laptop' }] }) }),
-      contribute(peers.metrics).impl({
-        name: 'metrics',
-        run: () => Effect.succeed({ host: { cores: 10 }, load: { five: 5 }, disk: { availableBytes: 200_000_000_000 } }),
+      // The full reading lists every process: this machine is read through its status instead.
+      contribute(peers.metrics).impl({ name: 'metrics', run: () => Effect.fail(new Down({ message: 'the full reading was asked for' })) }),
+      contribute(peers.status).impl({
+        name: 'status',
+        run: () => Stream.concat(Stream.succeed({ host: { cores: 10 }, load: { five: 5 }, disk: { availableBytes: 200_000_000_000 } }), Stream.never),
       }),
       contribute(peers.accounts).impl({
         name: 'accounts',
@@ -64,18 +86,25 @@ const setup = Effect.gen(function* () {
             return account(yield* Ref.get(session))
           }),
       }),
-      contribute(peers.asks).impl({ name: 'asks', run: () => Effect.succeed({ rows: [] }) }),
+      contribute(peers.asks).impl({
+        name: 'asks',
+        run: () =>
+          Effect.as(
+            Ref.update(askReads, count => count + 1),
+            { rows: [ask('Untouched', 'queued', false), ask('Under way', 'in-progress', false), ask('Undecided', 'in-progress', true)] },
+          ),
+      }),
     ]),
   })
   const kernel = yield* makeKernelWithBus([threadsPlugin, peersPlugin, catchUpPlugin()])
 
-  return { session, down, check: (full?: boolean) => kernel.invoke(catchUpInstallation, full === undefined ? {} : { full }) }
+  return { session, down, askReads, stuck, started, release, check: (full?: boolean) => kernel.invoke(catchUpInstallation, full === undefined ? {} : { full }) }
 })
 
 describe('catchUp.installation', () => {
   it.effect('lists everything once, then one line while nothing changed', () =>
     Effect.gen(function* () {
-      const { session, check } = yield* setup
+      const { session, askReads, check } = yield* setup
       const first = yield* check().pipe(alice)
       assert.strictEqual(first.state, 'first')
       assert.deepStrictEqual(first.unknown, [])
@@ -84,13 +113,16 @@ describe('catchUp.installation', () => {
         { source: 'landing', text: 'nothing landing, 0 waiting' },
         { source: 'machines', text: 'laptop: load fine (5.0 on 10 cores), free disk fine (200 GB)' },
         { source: 'accounts', text: 'claude-a: session 60% left, week 80% left' },
+        { source: 'asks', text: 'Undecided: waits for the owner’s decision' },
+        { source: 'asks', text: 'Untouched: nobody started it' },
       ])
+      assert.strictEqual(yield* Ref.get(askReads), 1, 'the asks are read once a check: each read walks every project')
       // The same level with another number is not news.
       yield* Ref.set(session, 55)
       const second = yield* check().pipe(alice)
       assert.deepStrictEqual([second.state, second.changes, second.now], ['unchanged', [], []])
       assert.strictEqual((yield* check().pipe(bob)).state, 'first', 'another caller has its own last check')
-      assert.strictEqual((yield* check(true).pipe(alice)).now.length, 4)
+      assert.strictEqual((yield* check(true).pipe(alice)).now.length, 6)
     }).pipe(Effect.provide(database)),
   )
 
@@ -108,6 +140,20 @@ describe('catchUp.installation', () => {
       const back = yield* check().pipe(alice)
       assert.strictEqual(back.state, 'changed')
       assert.deepStrictEqual(back.changes, [{ source: 'accounts', text: 'claude-a: quota spent', before: 'claude-a: session 60% left, week 80% left' }])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a source that is slow to stop never holds the check past its patience', () =>
+    Effect.gen(function* () {
+      const { stuck, started, release, check } = yield* setup
+      yield* Ref.set(stuck, true)
+      const checking = yield* check().pipe(alice, Effect.forkChild)
+      yield* Deferred.await(started)
+      yield* TestClock.adjust('1500 millis')
+      const answer = yield* Fiber.join(checking)
+      assert.deepStrictEqual(answer.unknown, [{ source: 'landing', reason: 'landing.queue did not answer in 1500 ms' }])
+      assert.isTrue(answer.now.some(line => line.source === 'accounts'))
+      yield* Deferred.succeed(release, undefined)
     }).pipe(Effect.provide(database)),
   )
 })
