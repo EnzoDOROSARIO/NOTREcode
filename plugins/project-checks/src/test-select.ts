@@ -830,10 +830,25 @@ const folders = (input: {
   return known
 }
 
-/** A data path's own name as a reader mark, unless every folder has one (`README.md`, `package.json`, `index.ts`). */
-const namedMark = (path: string): ReadonlyArray<Mark> => {
+/** A file name written whole: not the end of a longer one (`agent-main.ts`), but also right after an escape (`\\nmain.ts`). */
+const wholeName = (base: string) => new RegExp(`(?<!(?<!\\\\)[\\w.-])${escaped(base)}(?![\\w-])`, 'u')
+
+/** What marks the readers of one changed path: in any source, and in the sources of its own folder (`beside`). */
+type Marked = { readonly path: string; readonly marks: ReadonlyArray<Mark>; readonly beside?: { readonly folder: string; readonly mark: Mark } }
+
+/**
+ * A data path's own name as a reader mark, unless every folder has one (`README.md`, `package.json`, `index.ts`).
+ * `main.ts` is the entry of some fifty programs: whoever starts one from another folder spells the program's folder too.
+ * Without it an edit of `tooling/test-select/main.ts` had 631 of 728 left-out files behind it, for the name alone (2026-12-24).
+ */
+const namedMark = (path: string): Marked => {
   const base = path.slice(path.lastIndexOf('/') + 1)
-  return genericNames.has(base) || base === 'package.json' || base === 'index.ts' ? [] : [[literal(base), readsCheckout]]
+  if (genericNames.has(base) || base === 'package.json' || base === 'index.ts') return { path, marks: [] }
+  const mark: Mark = [wholeName(base), readsCheckout]
+  const folder = folderOf(path)
+  if (base !== 'main.ts' || folder === '.') return { path, marks: [mark] }
+  const own = folder.slice(folder.lastIndexOf('/') + 1)
+  return { path, marks: [[...mark, new RegExp(`['"\`/]${escaped(own)}['"\`/]`, 'u')]], beside: { folder, mark } }
 }
 
 /**
@@ -1020,7 +1035,7 @@ const ownModule = (root: string, module: string) => module.startsWith(`${root.re
 const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly root: string
   readonly records: Recorded
-  readonly marks: ReadonlyArray<{ readonly path: string; readonly marks: ReadonlyArray<Mark> }>
+  readonly marks: ReadonlyArray<Marked>
   /** The changed programs (`ProgramReaders`): the module that names one is often not the one that starts it. */
   readonly programs: ReadonlyArray<string>
   /** With a trace, the in-process reads are known: only a source that reads out of the trace's sight counts. */
@@ -1040,10 +1055,15 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   for (const module of loadedModules) if (ownModule(input.root, module)) sources.add(module)
   // Per source, the changed paths one of whose marks it carries.
   const marked = new Map<string, ReadonlyArray<string>>()
-  const markedBy = (text: string) =>
-    input.traced && !untraced.test(text)
-      ? []
-      : input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
+  const markedBy = (source: string, text: string) => {
+    if (input.traced && !untraced.test(text)) return []
+    const carries = (mark: Mark) => mark.every(pattern => pattern.test(text))
+    const inside = (folder: string) => source.startsWith(`${absolute(input.root, folder)}/`)
+
+    return input.marks
+      .filter(entry => entry.marks.some(carries) || (entry.beside !== undefined && inside(entry.beside.folder) && carries(entry.beside.mark)))
+      .map(entry => entry.path)
+  }
   // Per source, the changed programs it names, and the sources that can start a process.
   const names = ProgramReaders.namesPrograms({ changed: input.programs, text: file => input.text(absolute(input.root, file)) })
   const naming = new Map<string, ReadonlySet<string>>()
@@ -1058,9 +1078,9 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
         const text = yield* input.text(source)
         if (untraced.test(text)) spawning.add(source)
         const starts = Array.isReadonlyArrayNonEmpty(input.programs) && namesCheckout(text) && (yield* names({ path: relative(source), code: text })).size > 0
-        if (!starts && Array.isReadonlyArrayEmpty(markedBy(text))) return
+        if (!starts && Array.isReadonlyArrayEmpty(markedBy(source, text))) return
         const code = yield* codeOf({ path: source, text })
-        const paths = markedBy(code)
+        const paths = markedBy(source, code)
         if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
         if (starts && namesCheckout(code)) naming.set(source, yield* names({ path: relative(source), code }))
       }),
@@ -1421,7 +1441,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   const naming = yield* pathReaders({
     root,
     records: records.value.files,
-    marks: fallbacks.map(path => ({ path, marks: namedMark(path) })),
+    marks: fallbacks.map(namedMark),
     programs: [],
     traced: false,
     // The trace may predate the path, so it cannot vouch that nobody reads it.
@@ -1449,7 +1469,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   // which no trace sees.
   const marks = [
     ...changes.filter(change => marked(change.path)).map(change => ({ path: change.path, marks: readerMarks(change.path, inertFieldsOf.get(change.path)) })),
-    ...dataPaths.map(path => ({ path, marks: namedMark(path) })),
+    ...dataPaths.map(namedMark),
   ].filter(entry => entry.marks.length > 0)
   const programs = dataPaths.filter(ProgramReaders.isProgram)
   const readers = yield* pathReaders({

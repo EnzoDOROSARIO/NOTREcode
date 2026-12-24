@@ -40,6 +40,15 @@ const sources = {
   // Hands the program's own path to a helper, which finds the checkout and starts it.
   'queue/parts.ts': `import { ChildProcess } from 'effect/process'\nexport const stubIn = (name) => ChildProcess.make('bash', [new URL(name, import.meta.url).pathname])\n`,
   'queue/test/handed.test.ts': `import { stubIn } from '../parts.ts'\nstubIn('./test/note.sh')\n`,
+  // Four ways to name one `main.ts`: by its path, by its folder as an argument, beside it, and at the end of a command line.
+  'queue/pick/main.ts': `export const picked = 1\n`,
+  'queue/test/pathed.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', ['queue/pick/main.ts', process.cwd()])\n`,
+  'queue/test/joined.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', [join(import.meta.dirname, '..', 'pick', 'main.ts')])\n`,
+  'queue/pick/test/beside.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', [new URL('../main.ts', import.meta.url).pathname])\n`,
+  'queue/test/escaped.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('sh', ['-c', 'cd "\\$0"/pick/\\nmain.ts', process.cwd()])\n`,
+  // Starts another folder's `main.ts`, and a program whose name only ends like it.
+  'queue/test/elsewhere.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', ['queue/serve/main.ts', process.cwd()])\n`,
+  'queue/test/longer.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', ['queue/pick/agent-main.ts', process.cwd()])\n`,
   // Starts something else.
   'queue/test/other.test.ts': `import { start } from '../runner.ts'\nstart(['true', import.meta.dirname])\n`,
 }
@@ -54,12 +63,19 @@ const loaded = {
   'queue/test/handed.test.ts': ['queue/parts.ts'],
   'queue/test/other.test.ts': ['queue/runner.ts'],
   'queue/test/tree.test.ts': [],
+  'queue/test/pathed.test.ts': [],
+  'queue/test/joined.test.ts': [],
+  'queue/pick/test/beside.test.ts': [],
+  'queue/test/escaped.test.ts': [],
+  'queue/test/elsewhere.test.ts': [],
+  'queue/test/longer.test.ts': [],
 }
 
 const texts = new Map(Object.entries(sources))
-const read = Object.keys(sources).filter(file => !file.endsWith('.ts'))
+const read = Object.keys(sources).filter(file => !file.endsWith('.ts') || file === 'queue/pick/main.ts')
 
-const modules = Object.keys(sources).filter(file => file.endsWith('.ts'))
+// No test loads the program itself, as no record in the real tree names one that only a child process runs.
+const modules = Object.keys(sources).filter(file => file.endsWith('.ts') && file !== 'queue/pick/main.ts')
 const record = JSON.stringify({
   projects: {
     unit: {
@@ -87,7 +103,7 @@ const selected = Effect.fnUntraced(function* (path: string) {
   })
   assert.strictEqual(answer._tag, 'Selected')
 
-  return answer._tag === 'Selected' ? answer.files.map(file => file.slice('queue/test/'.length, -'.test.ts'.length)) : []
+  return answer._tag === 'Selected' ? answer.files.map(file => file.slice(file.lastIndexOf('/') + 1, -'.test.ts'.length)) : []
 }, Effect.provide(NodeServices.layer))
 
 describe('the unit files a changed program reaches', () => {
@@ -113,6 +129,14 @@ describe('the unit files a changed program reaches', () => {
   it.effect('leaves the tests of a program further down alone when the one on top changes', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* selected('queue/test/outer.sh'), ['outer', 'tree'])
+    }),
+  )
+
+  // 2026-12-24: 631 of 728 tests a gate left out stood behind `tooling/test-select/main.ts` because a module they load spells
+  // another `main.ts` or a longer name, and with that reason none was asked whether anything it reads had moved.
+  it.effect('follows a main.ts to the tests that name its folder or sit beside it, not to those that start another one', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual((yield* selected('queue/pick/main.ts')).toSorted(), ['beside', 'escaped', 'joined', 'pathed', 'tree'])
     }),
   )
 })
