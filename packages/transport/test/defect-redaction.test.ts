@@ -34,20 +34,24 @@ const unencodableOutput = defineOperation({
 /** `fanout` puts its failure on the shared path: one run feeds every subscriber, and its end goes through the hub. */
 const defectStream = defineOperation({ id: 'test.defect.stream', kind: 'subscription', input: Schema.Struct({}), output: Schema.Number, fanout: true })
 
+/** A subscriber with a source of its own: its defect meets the socket's answer, not the hub's. It dies after one element. */
+const defectOwnStream = defineOperation({ id: 'test.defect.ownStream', kind: 'subscription', input: Schema.Struct({}), output: Schema.Number })
+
 const plugin = definePlugin({
   id: 'defect-fixtures',
   version: '1.0.0',
-  operations: [defectInvoke, defectStream, unencodableOutput],
+  operations: [defectInvoke, defectStream, defectOwnStream, unencodableOutput],
   setup: Effect.succeed([
     contribute(unencodableOutput).impl({ name: 'impl', run: () => Effect.succeed(['goal: clipped on a space ']) }),
     contribute(defectInvoke).impl({ name: 'impl', run: () => dieAtSecret() }),
     contribute(defectStream).impl({ name: 'impl', run: () => Stream.fromEffect(dieAtSecret()) }),
+    contribute(defectOwnStream).impl({ name: 'impl', run: () => Stream.concat(Stream.make(1), Stream.fromEffect(dieAtSecret())) }),
   ]),
 })
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const exposed: Exposure = ['test.defect.invoke', 'test.defect.stream', 'test.defect.output']
+const exposed: Exposure = ['test.defect.invoke', 'test.defect.stream', 'test.defect.ownStream', 'test.defect.output']
 
 /** The id a defect is reported under on the wire: a trace id, or the fallback a server uses outside any span. */
 const correlationId = /^(?:[0-9a-f]{32}|http:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
@@ -79,7 +83,13 @@ const start = Effect.gen(function* () {
   )
 
   const defectLogs = Effect.sync(() =>
-    logged.filter(line => line.message[0] === 'http invoke defect' || line.message[0] === 'shared stream defect' || line.message[0] === 'socket invoke defect'),
+    logged.filter(
+      line =>
+        line.message[0] === 'http invoke defect' ||
+        line.message[0] === 'shared stream defect' ||
+        line.message[0] === 'socket invoke defect' ||
+        line.message[0] === 'socket stream defect',
+    ),
   )
   return { server, defectLogs }
 })
@@ -162,6 +172,43 @@ describe('a defect at the server', () => {
         assert.notInclude(said?.hint ?? '', 'same notrecode version')
       }).pipe(Effect.scoped),
     )
+
+    for (const flow of [
+      { name: 'with flow control', credit: { credit: 8 } },
+      { name: 'without flow control', credit: {} },
+    ])
+      it.effect(`a defect in a stream of its own, ${flow.name}, answers a failure frame after its elements, without its stack, instead of silence`, () =>
+        Effect.gen(function* () {
+          const installation = yield* start
+          const socket = yield* Socket.makeWebSocket(installation.server.wsUrl)
+          const pull = yield* Socket.readerString(socket)
+          const writer = yield* socket.writer
+          yield* writer.write(encodeClientFrame({ _tag: 'Hello', token: 'alice-token', protocol: { min: 2, max: 2 } }))
+          const [welcome] = yield* pull
+          assert.strictEqual((yield* decodeServerFrame(welcome ?? ''))._tag, 'Welcome')
+          yield* writer.write(encodeClientFrame({ _tag: 'Stream', id: 's1', operation: defectOwnStream.id, input: {}, ...flow.credit }))
+          // One pull may carry both frames, or each its own: read until the end of the stream, or silence.
+          const received: Array<string> = []
+          while (!received.some(raw => raw.includes('"Failure"') || raw === 'silence'))
+            received.push(...(yield* pull.pipe(Effect.timeoutOrElse({ duration: '5 seconds', orElse: () => Effect.succeed(['silence']) }))))
+          assert.include(received[0] ?? '', '"Element"', 'what came before the defect is delivered')
+          const raw = received.at(-1) ?? ''
+          assert.include(raw, '"Failure"', 'the subscriber is told')
+          assert.notInclude(raw, secret, 'the frame carries no path from the defect')
+          assert.notInclude(raw, stackFrame, 'the frame carries no stack frame')
+          const frame = yield* decodeServerFrame(raw)
+          const wire =
+            frame._tag === 'Failure'
+              ? Schema.decodeUnknownOption(Schema.Struct({ error: Schema.Struct({ _tag: Schema.Literal('InternalError'), correlationId: Schema.String }) }))(
+                  frame.error,
+                )
+              : Option.none()
+          assert.match(Option.isSome(wire) ? wire.value.error.correlationId : '', correlationId, 'the failure is the InternalError a call reads')
+          const logs = yield* installation.defectLogs
+          assert.strictEqual(logs.length, 1, 'the cause is logged once')
+          assert.include(logs[0]?.cause ?? '', secret, 'the server side keeps the detail')
+        }).pipe(Effect.scoped),
+      )
 
     it.effect('a defect in a shared stream reaches its subscribers without its stack, under a correlation id', () =>
       Effect.gen(function* () {

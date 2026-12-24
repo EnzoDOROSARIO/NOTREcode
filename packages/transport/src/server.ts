@@ -754,16 +754,17 @@ const serveConnection = (options: {
         Stream: stream => admit(stream),
       })
     const start = (frame: Extract<ClientFrame, { readonly operation: string }>, ifNoneMatch: string | undefined) => {
+      // Neither a defect nor an interrupt matches `onFailure`: unanswered, the caller of a read or a stream waits for good.
+      const answered = (cause: Cause.Cause<WireError>) =>
+        Cause.hasDies(cause)
+          ? socketDefect({ operationId: frame.operation, kind: frame._tag === 'Invoke' ? 'invoke' : 'stream', cause })
+          : Cause.hasInterruptsOnly(cause)
+            ? socketInterrupted(frame.operation)
+            : Effect.failCause(cause)
       const effect =
         frame._tag === 'Invoke'
           ? invoke(dispatch, requestOf(frame)).pipe(
-              Effect.catchCause(cause =>
-                Cause.hasDies(cause)
-                  ? socketDefect(frame.operation, cause)
-                  : Cause.hasInterruptsOnly(cause)
-                    ? socketInterrupted(frame.operation)
-                    : Effect.failCause(cause),
-              ),
+              Effect.catchCause(answered),
               Effect.matchEffect({
                 onSuccess: output =>
                   ifNoneMatch === undefined
@@ -772,10 +773,7 @@ const serveConnection = (options: {
                 onFailure: fail(frame.id),
               }),
             )
-          : streamed(frame).pipe(
-              Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? socketInterrupted(frame.operation) : Effect.failCause(cause))),
-              Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }),
-            )
+          : streamed(frame).pipe(Effect.catchCause(answered), Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }))
       return FiberMap.run(
         running,
         frame.id,
@@ -874,13 +872,19 @@ const defectAnswer = Effect.fn('defect answer')(function* (cause: Cause.Cause<un
 })
 
 /**
- * The socket's answer to a defect in an invoke: the same `InternalError` the HTTP caller reads, inside the wire's
- * `OperationFailed`, so the call ends at once instead of leaving its caller waiting on a reply that never comes (a
- * paired server whose output did not encode hung its caller until that caller's own timeout).
+ * The socket's answer to a defect in an invoke, or in a stream with a source of its own (a shared one is answered by its
+ * hub): the same `InternalError` the HTTP caller reads, inside the wire's `OperationFailed`, so the call ends at once
+ * instead of leaving its caller waiting on a reply that never comes (a paired server whose output did not encode hung its
+ * caller until that caller's own timeout).
  */
-const socketDefect = Effect.fn('socket invoke defect')(function* (operationId: string, cause: Cause.Cause<WireError>) {
+const socketDefect = Effect.fn('socket defect')(function* (options: {
+  readonly operationId: string
+  readonly kind: 'invoke' | 'stream'
+  readonly cause: Cause.Cause<WireError>
+}) {
+  const operationId = options.operationId
   const correlationId = yield* defectCorrelationId
-  yield* Effect.logError('socket invoke defect', { operationId, correlationId }, cause)
+  yield* Effect.logError(`socket ${options.kind} defect`, { operationId, correlationId }, options.cause)
   const hint = `Run notre traces get ${correlationId} on the server`
   return yield* Effect.fail(
     new OperationFailed({
