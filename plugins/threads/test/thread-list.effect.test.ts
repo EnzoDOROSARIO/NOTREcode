@@ -6,7 +6,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Component, Subscription } from '@effect/ui'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Stream } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
@@ -37,6 +37,7 @@ import {
   UndoSelected,
   WaitSlowMore,
 } from '../src/ui/thread-list.ts'
+import { rememberLastSections } from '../src/ui/last-sections.ts'
 import { RememberListFolds } from '../src/ui/list-folds.ts'
 import { RememberListDisplay } from '../src/ui/list-display.ts'
 import { ListUrl, ListViews, RememberListViews } from '../src/ui/list-url.ts'
@@ -1699,7 +1700,7 @@ describe('the thread list empty drafts', () => {
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       // The first frame: the draft is counted in the folded group, not under Earlier; the sent thread waits for its facts.
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'draft'))).toBeAbsent()
-      s.expect(Locator.attr('data-thread', 'sent')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'sent'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded', 'false'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.text('1'))).toExist()
       // Folded until opened: the group's own press shows the row there.
@@ -1980,21 +1981,79 @@ describe('the thread list empty drafts', () => {
   )
 
   // Council round 5 (codex-ask13): the first paint said "Loading…" beside a live ask.
-  it.effect('scene: before the facts are read the list holds a quiet skeleton, never Loading…, and no next-page sentinel', () =>
+  // Owner 2026-12-24: grey rows for a minute while the facts read waited for one slow machine; the threads were there in 65 ms.
+  it.effect('scene: a facts read that never answers still shows the threads, said to be not checked, with no count and no Loading…', () =>
     Effect.gen(function* () {
-      const s = yield* loadedScene([thread('asks', 2)], { facts: 'pending' })
-      s.expect(Locator.attr('data-threads-loading')).toHaveAttribute('aria-busy', 'true')
-      s.expect(Locator.text('Loading…')).toBeAbsent()
-      s.subscription(Subscription.keyOf('facts', ['asks', 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      globalThis.localStorage.clear()
+      const s = yield* loadedScene([thread('asks', 2), thread('quiet', 1)], { facts: 'pending' })
+      const unchecked = (id: string) => Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', id))
       s.expect(Locator.attr('data-threads-loading')).toBeAbsent()
+      s.expect(Locator.text('Loading…')).toBeAbsent()
+      s.expect(unchecked('asks')).toExist()
+      s.expect(unchecked('quiet')).toExist()
+      s.expect(Locator.inside(unchecked('asks'), Locator.attr('data-state', 'unchecked'))).toExist()
+      s.expect(Locator.inside(unchecked('asks'), Locator.attr('data-part', 'creator-face-room'))).toExist()
+      s.expect(Locator.attr('data-part', 'section-count')).toBeAbsent()
+      s.expect(Locator.attr('id', 'threads')).toHaveAttribute('aria-busy', 'true')
+      s.expect(Locator.attr('id', 'threads-more')).toBeAbsent()
+      s.subscription(Subscription.keyOf('facts', ['asks,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      s.expect(Locator.attr('data-state', 'unchecked')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('aria-busy', 'true'), Locator.attr('data-thread', 'asks'))).toBeAbsent()
     }),
   )
 
-  it.effect('scene: a row is never drawn under Earlier before its facts are read, so a waiting run lands under Needs you (codex-ask10 #2)', () =>
+  it.effect('scene: after a reload each thread stands where it last stood, said once to be last known, and only a new one is not checked', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.clear()
+      yield* Stream.runDrain(rememberLastSections(JSON.stringify({ asks: 'needs-you', kept: 'pinned', works: 'active', quiet: 'idle', sub: 'child' })))
+      const threads = [thread('fresh', 6), thread('asks', 5), thread('kept', 4), thread('works', 3), thread('quiet', 2), thread('sub', 1)]
+      const s = yield* loadedScene(threads, { facts: 'pending' })
+      const inSection = (section: string, id: string) => Locator.inside(Locator.attr('data-section', section), Locator.attr('data-thread', id))
+      s.expect(inSection('needs-you', 'asks')).toExist()
+      s.expect(inSection('running', 'works')).toExist()
+      s.expect(inSection('earlier', 'quiet')).toExist()
+      s.expect(inSection('earlier', 'fresh')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub')).toBeAbsent()
+      // Every state is still to be read, so every row wears the same mark; only Pinned keeps its count.
+      for (const id of ['fresh', 'asks', 'kept', 'works', 'quiet'])
+        s.expect(Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-state', 'unchecked'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-pinned'), Locator.text('1'))).toExist()
+      assert.strictEqual(Locator.all(s.root, Locator.attr('data-part', 'section-count')).length, 1)
+      // Said once for the whole list, in its foot.
+      s.expect(Locator.attr('data-part', 'list-checking')).toHaveText('Checking status…')
+      assert.strictEqual(Locator.all(s.root, Locator.attr('data-part', 'list-checking')).length, 1)
+      assert.deepStrictEqual(
+        Locator.all(s.root, Locator.attr('data-section')).map(node => node.attrs?.['data-section']),
+        ['needs-you', 'pinned', 'running', 'earlier'],
+      )
+      // The facts win over what was kept: one that finished since leaves Running.
+      s.subscription(
+        Subscription.keyOf('facts', ['asks,fresh,kept,quiet,sub,works', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('asks', false), state: 'waiting', activity: 'Waiting for you', waitingOn: 'question' },
+            { ...fact('fresh', false), state: 'working', activity: 'Thinking' },
+            { ...fact('kept', false), pinned: true },
+            fact('works', false),
+            fact('quiet', false),
+            { ...fact('sub', false), parent: 'quiet' },
+          ],
+        }),
+      )
+      s.expect(inSection('needs-you', 'asks')).toExist()
+      s.expect(inSection('running', 'fresh')).toExist()
+      s.expect(inSection('earlier', 'works')).toExist()
+      s.expect(Locator.attr('data-part', 'list-checking')).toBeAbsent()
+      const kept = { fresh: 'active', asks: 'needs-you', kept: 'pinned', works: 'idle', quiet: 'idle', sub: 'child' }
+      assert.include(s.subscriptions, Subscription.keyOf('last-sections', JSON.stringify(kept)))
+      globalThis.localStorage.clear()
+    }),
+  )
+
+  it.effect('scene: a row under Earlier is marked not checked until its facts are read, so a waiting run lands under Needs you (codex-ask10 #2)', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('asks', 2)], { facts: 'pending' })
-      s.expect(Locator.attr('data-thread', 'asks')).toBeAbsent()
-      s.expect(Locator.attr('data-section', 'earlier')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'asks'), Locator.attr('data-state', 'unchecked'))).toExist()
       s.subscription(
         Subscription.keyOf('facts', ['asks', 0]),
         ThreadListMessage.LoadedFacts({ facts: [{ ...fact('asks', false), state: 'waiting', activity: 'Waiting for you', waitingOn: 'question' }] }),
@@ -3494,7 +3553,7 @@ describe('the thread list reads only what it draws', () => {
 // gaining and losing rows, one row drawn twice, the pinned row's subagents seconds later); folding a row's subagents
 // dropped them and drew them again only once re-read; a subagent group named its parent by a raw id.
 describe('the thread list first paint and subagent toggles', () => {
-  it.effect('scene: holds the skeleton until the rows’ facts and the counts are read, then draws each row once in its place', () =>
+  it.effect('scene: a row stands once, unchecked until its facts are read, and a subagent joins Running only with the counts', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -3509,16 +3568,20 @@ describe('the thread list first paint and subagent toggles', () => {
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       // The read that started before the page landed answers for no row: it says nothing of where they go.
       s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
-      s.expect(Locator.attr('data-threads-loading')).toExist()
-      s.expect(Locator.attr('data-thread', 'quiet')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
+      s.expect(Locator.attr('data-part', 'list-checking')).toHaveText('Checking status…')
       s.subscription(
         Subscription.keyOf('facts', ['lead,quiet,sub', 0]),
         ThreadListMessage.LoadedFacts({
           facts: [{ ...fact('lead', false), pinned: true, subagents: 1 }, { ...fact('sub', false), state: 'working', parent: 'lead' }, fact('quiet', false)],
         }),
       )
-      // Running reads its subagents from the counts: drawn without them, it gains a row a moment later.
-      s.expect(Locator.attr('data-threads-loading')).toExist()
+      // Running reads its subagents from the counts: until then its subagent is listed nowhere, and only Pinned is counted.
+      s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
+      s.expect(Locator.attr('data-thread', 'quiet')).toHaveCount(1)
+      s.expect(Locator.attr('data-thread', 'sub')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'section-count')).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('id', 'section-pinned'), Locator.text('1'))).toExist()
       s.subscription(
         countsKey,
         ThreadListMessage.LoadedCounts({
@@ -3532,9 +3595,30 @@ describe('the thread list first paint and subagent toggles', () => {
     }),
   )
 
+  it.effect('scene: a facts read that asked for no row leaves the rows not checked, also once the counts answered', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.clear()
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.ReadingFacts({ wanted: '', version: 0 }))
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:')) ?? ''
+      s.subscription(countsKey, ThreadListMessage.ReadingCounts())
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('quiet', 1)], next: null, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription(countsKey, ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, sections: { idle: 1 } }) }))
+      s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      const mark = Locator.inside(Locator.attr('data-thread', 'quiet'), Locator.attr('data-state', 'unchecked'))
+      s.expect(mark).toExist()
+      s.expect(Locator.attr('data-part', 'list-checking')).toHaveText('Checking status…')
+      s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false)] }))
+      s.expect(mark).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'list-checking')).toBeAbsent()
+    }),
+  )
+
   // Visual council pictures, 2026-12-24: a page just opened listed all eleven subagents under Running, nine of them waiting,
   // then dropped the nine once their states were read.
-  it.effect('scene: subagents whose states are not read yet hold the skeleton, and the waiting ones are never listed as running', () =>
+  it.effect('scene: subagents whose states are not read yet are not listed, and the waiting ones are never listed as running', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
       const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
@@ -3556,7 +3640,7 @@ describe('the thread list first paint and subagent toggles', () => {
         Subscription.keyOf('active-subagents', 'unanswered,waits,works'),
         ThreadListMessage.LoadedActiveSubagents({ threads: [thread('works', 2), thread('waits', 1), thread('unanswered', 1)], gone: [] }),
       )
-      s.expect(Locator.attr('data-threads-loading')).toExist()
+      s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
       s.expect(Locator.attr('data-thread', 'waits')).toBeAbsent()
       // The read answers for two of them: the one it says nothing of is drawn rather than hidden for good.
       read('unanswered,waits,works', [

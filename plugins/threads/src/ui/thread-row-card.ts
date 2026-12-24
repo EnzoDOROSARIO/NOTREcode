@@ -69,6 +69,8 @@ const turnLine = (input: {
   const endedAt = input.facts?.endedAt ?? null
   const since = startedAt === null ? [] : [TextKit.elapsed({ since: startedAt, now: input.now })]
   const doing = (words: string) => (words === '' ? [] : [words])
+  // Its facts are not read yet, or their read failed: what it does is not known, and the card says so.
+  if (input.facts === undefined) return line('idle', ['Not checked yet'])
   const state = input.facts?.state ?? 'idle'
   if (ThreadSections.stalled({ state, facts: input.facts })) return line('failed', ['Stalled', ...doing(input.facts?.activity ?? ''), ...since])
   if (state === 'working') return line('running', ['Running', ...doing(input.facts?.activity ?? ''), ...since])

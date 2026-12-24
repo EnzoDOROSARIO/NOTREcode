@@ -57,6 +57,11 @@ const usage = (overrides: Partial<RowUsage> = {}): RowUsage => ({
 const parts = (lines: ReadonlyArray<{ readonly part: string; readonly value: string }>) => Object.fromEntries(lines.map(line => [line.part, line.value]))
 
 describe('the thread row hover card lines', () => {
+  it('says a thread is not checked yet while its facts are not read, never that it is idle', () => {
+    const lines = rowCardLines({ thread: thread(), facts: undefined, machine: '', offline: false, usage: undefined, workingBelow: 0, remote: false, now })
+    assert.strictEqual(parts(lines)['state'], 'Not checked yet')
+  })
+
   it('leads with the running turn in its tone, then what runs under it, the model and account, where, and one usage footer', () => {
     const lines = rowCardLines({
       thread: thread(),

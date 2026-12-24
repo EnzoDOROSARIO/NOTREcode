@@ -68,6 +68,18 @@ const style = css.class({
     borderColor: 'fg-muted',
     boxSizing: 'border-box',
   },
+  // Not checked yet: the finished ring's size in four dashes, where the state comes, so nothing moves when it does. The gaps
+  // stand on the diagonals: dashes there read as the corners of a crop mark.
+  '&[data-state="unchecked"]::before': {
+    content: '""',
+    width: '8px',
+    height: '8px',
+    borderRadius: 'full',
+    $raw: {
+      background: 'repeating-conic-gradient(from -30deg, var(--notre-color-fg-muted) 0 60deg, transparent 60deg 90deg)',
+      mask: 'radial-gradient(circle closest-side, transparent calc(100% - 1.75px), black calc(100% - 1.25px))',
+    },
+  },
   '&[data-state="failed"]': { color: 'danger-ink' },
   // A phone's row is read at arm's length: a larger mark, and a waiting thread as a filled dot in the accent, the colour
   // of the unread count too: one colour says "look here" (visual council rounds 2 and 3).

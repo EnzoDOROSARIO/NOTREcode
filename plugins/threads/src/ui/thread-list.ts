@@ -53,6 +53,7 @@ import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ListScope, ListUrl, type ListUrlState, ListViews, RememberListViews, SavedView, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
+import { LastSections, readLastSections, rememberLastSections } from './last-sections.ts'
 import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
 import { ProjectMark } from './project-mark.ts'
 import { ThreadFeed, ThreadFeedState } from './thread-feed.ts'
@@ -1797,6 +1798,46 @@ type DrawnInput = SettleInput &
     readonly hits: ReadonlyArray<ThreadSearchHit>
   }
 
+type StandingInput = Pick<DrawnInput, 'activity' | 'facts' | 'counts' | 'now'> & { readonly painted: boolean; readonly lastSections: LastSections }
+
+/**
+ * Where a row stands before the first reads answered (`painted`), so a page never waits for them to draw its threads
+ * (owner 2026-12-24: a minute of grey rows while one machine was slow). By its facts or its live turn once those say so,
+ * else where it last stood on this device, else with the rest under Earlier. A row whose facts are not read says so by its
+ * mark (`unchecked`), wherever it stands. `child` for a subagent, which its parent draws.
+ */
+const standingOf = (model: StandingInput, thread: Thread, workingBelow: number): ThreadSection | 'child' => {
+  const last = model.lastSections[thread.id]
+  const facts = model.facts[thread.id]
+  if (thread.archivedAt !== null) return 'archived'
+  if ((facts?.parent ?? null) !== null || (model.counts?.activeSubagents ?? []).some(entry => entry.thread === thread.id)) return 'child'
+  const live = model.activity.some(entry => entry.threadId === thread.id)
+  if (facts === undefined && (!live || last === 'pinned' || last === 'child')) return last ?? 'idle'
+  return ThreadSections.sectionOf({ archived: false, state: stateOfModel(model, thread.id), facts, workingBelow })
+}
+
+/** Where each row whose facts are read stands now, as JSON: what this device keeps for the next first paint. `''` before it. */
+const sectionsToKeep = (model: DrawnInput & { readonly painted: boolean }): string => {
+  if (!model.painted) return ''
+  const below = workingBelowOf(model)
+  const facts = settledFacts(model)
+  return JSON.stringify(
+    Object.fromEntries(
+      model.threads.flatMap(thread => {
+        const read = facts[thread.id]
+        if (read === undefined || thread.archivedAt !== null) return []
+        const section = ThreadSections.sectionOf({
+          archived: false,
+          state: stateOfModel(model, thread.id),
+          facts: read,
+          workingBelow: below.get(thread.id) ?? 0,
+        })
+        return [[thread.id, read.parent === null ? section : 'child']]
+      }),
+    ),
+  )
+}
+
 /** Whether a state section is folded: its state group's header folds it, and every group starts open. */
 const sectionFolded = (model: Pick<DrawnInput, 'collapsed'>, section: Section) => {
   const group = stateGroups.find(each => each.sections.includes(section))
@@ -2602,11 +2643,20 @@ const styles = {
     '&[data-waiting]': { visibility: 'hidden' },
   }),
   /** The foot: Archived and its count, one press into the Archived view. */
-  footer: css.class({ flex: 'none', paddingInline: 1, paddingBlock: 0.75, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  footer: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flex: 'none',
+    paddingInline: 1,
+    paddingBlock: 0.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
   footerButton: css.class({
     display: 'flex',
     alignItems: 'center',
-    width: '100%',
+    flex: '1 1 auto',
     minHeight: '28px',
     paddingInline: 1.25,
     border: 0,
@@ -2620,6 +2670,15 @@ const styles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     '&[aria-pressed="true"]': { color: 'fg' },
     phone: { minHeight: '44px' },
+  }),
+  /** Beside Archived while the facts are out, unseen for the first 300 ms: a quick answer flashes nothing. A phone's New thread button floats at the end. */
+  footerChecking: css.class({
+    flex: 'none',
+    animation: 'fade 120ms ease-out 300ms both',
+    paddingInline: 1.25,
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    phone: { marginInlineEnd: '64px' },
   }),
   menuHead: css.class({
     display: 'flex',
@@ -3240,6 +3299,8 @@ const ThreadListDef = Html.component({
     countsReading: Schema.Boolean,
     /** The state sections drew once every first read answered (`firstPaintPending`); later reads move rows in place. */
     painted: Schema.Boolean,
+    /** Where this device last drew each thread, read once: what places a row until its facts are read (`standingOf`). */
+    lastSections: LastSections,
     hits: Schema.Array(ThreadSearchHit),
     searching: Schema.Boolean,
     loadingMore: Schema.Boolean,
@@ -3379,6 +3440,7 @@ const makeThreadList = (compact: boolean) =>
           factsRead: false,
           countsReading: false,
           painted: false,
+          lastSections: readLastSections(),
           hits: [],
           searching: ListUrl.read().q !== '',
           loadingMore: false,
@@ -3445,6 +3507,7 @@ const makeThreadList = (compact: boolean) =>
           : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
         input => readFacts(input, !$.model.painted),
       ),
+      Subscription.make('last-sections', sectionsToKeep($.model), rememberLastSections),
       Subscription.make(
         'thread-pin-marks',
         threadPinMarks.changes.pipe(Stream.map(mark => ThreadListMessage.RemotePinned({ threadId: mark.threadId, pinned: mark.pinned }))),
@@ -4135,8 +4198,10 @@ const makeThreadList = (compact: boolean) =>
           factsAt: Record.filter($.model.factsAt, (at, thread) => at !== factsStale || !read.wanted.split(',').includes(thread)),
         }),
       LoadedFacts: ($, { facts }) => {
-        // Rows known before the first page landed are not the list's: their facts place none of its rows.
-        const coversRows = $.model.firstPage !== undefined
+        // Rows known before the first page landed are not the list's: their facts place none of its rows. A read that asked
+        // for no row says nothing of rows that came while it ran.
+        const askedNone = $.model.factsReading?.wanted === '' && $.model.threads.some(thread => $.model.facts[thread.id] === undefined)
+        const coversRows = $.model.firstPage !== undefined && !askedNone
         const answered = new Set(facts.map(fact => fact.thread))
         const asked = [...$.model.factsMissed, ...($.model.factsReading?.wanted.split(',') ?? [])]
         const read = {
@@ -4414,6 +4479,9 @@ const makeThreadList = (compact: boolean) =>
           return [h.span.attr('data-part', 'row-glyph').attr('data-state', 'background').class(styles.glyph).attr('data-mark', '').children(words)]
         }
         const facts = model.facts[thread.id]
+        if (facts === undefined && !model.painted) {
+          return [h.span.attr('data-part', 'row-glyph').attr('data-state', 'unchecked').class(styles.glyph).attr('data-mark', '').children('Not checked yet')]
+        }
         const own = stateOf(thread.id)
         const state = ThreadSections.throughSubagents({ state: own, done: facts?.done === true, workingBelow: workingUnder(thread.id) }) ? 'subagents' : own
         // Marked done or settled (no write for the settle delay, `threads.settleAfterHours`): both read as Done.
@@ -5836,7 +5904,10 @@ const makeThreadList = (compact: boolean) =>
                   // Who started the row, before its title (owner 2026-12-20), the reader's own rows included: a face takes no
                   // room from the title, and its name is the tip. A row whose face is drawn names nobody beside its title.
                   ...(face === undefined
-                    ? []
+                    ? // Its room is kept while the list still waits, so the title does not move when the face comes.
+                      !model.painted && model.creators && ThreadRow.hostOf(thread.id) === '' && model.creatorFaces[thread.createdBy.id] === undefined
+                      ? [h.span.class(styles.faceSpacer).attr('data-part', 'creator-face-room').attr('aria-hidden', 'true')]
+                      : []
                     : [
                         creatorFace(h, face, model.creatorPictures, {
                           participant: thread.createdBy.id,
@@ -5879,7 +5950,8 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** Whether a parent draws its subagents under it: opened by the person, or running while Expand subagents is on. */
-      const isExpanded = (threadId: string) => opensChildren(model, threadId)
+      // Under the state groups only once painted: a waiting subagent whose state is still to be read would show as running.
+      const isExpanded = (threadId: string) => (model.painted || model.group !== 'state') && opensChildren(model, threadId)
 
       /** A parent's chevron and count (the design's `⌄ 5`): down while its subagents are drawn under it, right while folded. */
       const childToggle = (thread: Thread) => {
@@ -6087,13 +6159,16 @@ const makeThreadList = (compact: boolean) =>
           )
 
       /** The section a row sits in, by `threads.counts`' rules, with the live state a run moved it to since. */
-      const sectionOf = (thread: Thread): Section =>
-        ThreadSections.sectionOf({
+      const sectionOf = (thread: Thread): Section => {
+        const standing = model.painted ? 'child' : standingOf(model, thread, workingUnder(thread.id))
+        if (standing !== 'child') return standing
+        return ThreadSections.sectionOf({
           archived: thread.archivedAt !== null,
           state: stateOf(thread.id),
           facts: model.facts[thread.id] ?? unreadPlacement(model, thread),
           workingBelow: workingUnder(thread.id),
         })
+      }
 
       /** The subagents drawn under a row while it is opened (`isExpanded`): running first, then the latest, `web.subagentsShown` of them. */
       const expandedChildren = (thread: Thread) => (isExpanded(thread.id) ? shownOf(thread.id) : [])
@@ -6345,7 +6420,8 @@ const makeThreadList = (compact: boolean) =>
               .children(
                 h.span.class(classes(styles.sectionTitle, truncate)).children(title),
                 // Earlier is the rest: only the groups that ask for attention count their rows (the design's).
-                ...(key === 'earlier'
+                // Before the facts are read only Pinned keeps its count: a pin rarely changes, what waits or runs does.
+                ...(key === 'earlier' || (!model.painted && key !== 'pinned')
                   ? []
                   : [
                       h.span
@@ -6544,6 +6620,16 @@ const makeThreadList = (compact: boolean) =>
         )
       }
 
+      /** The state groups before the first reads answered: each row where it stands (`standingOf`). */
+      const firstSections = (rows: ReadonlyArray<Thread>, countOf: (sections: ReadonlyArray<Section>, inside: number) => number) => {
+        if (model.group !== 'state') return []
+        const standing = new Map(rows.map(thread => [thread.id, standingOf(model, thread, workingUnder(thread.id))]))
+        return stateGroups.flatMap(group => {
+          const inside = rows.filter(thread => group.sections.some(section => section === standing.get(thread.id)))
+          return inside.length === 0 ? [] : [{ key: group.key, title: group.title, inside, count: countOf(group.sections, inside.length), waits: false }]
+        })
+      }
+
       /** What the plain list draws: its sections or project groups, and the groups below them. */
       const listing = () => {
         // Show and Project read the rows' facts: the states DSH adds over the plain page, any of them, in any project picked.
@@ -6568,7 +6654,7 @@ const makeThreadList = (compact: boolean) =>
         const working = Math.max(atWork.size, counted?.working ?? 0)
         return {
           sections: !model.painted
-            ? []
+            ? firstSections(ordered, countOf)
             : stateGroups.flatMap(group => {
                 const roots = ordered.filter(thread => !subagentIds.has(thread.id) && group.sections.includes(sectionOf(thread)))
                 // A running subagent at any depth joins Active (owner 2026-12-20), or Needs you when it waits on the owner.
@@ -6658,7 +6744,8 @@ const makeThreadList = (compact: boolean) =>
                 .attr('role', 'list')
                 .attr('aria-label', 'Search results')
                 .children(...model.hits.map(hitRow))
-        const stateUnread = model.group === 'state' && !model.painted && listed.sections.length === 0
+        const firstReads = model.group === 'state' && !model.painted
+        const stateUnread = firstReads && listed.sections.length === 0
         const sectionItems = () => {
           if (stateUnread)
             return [
@@ -6679,12 +6766,13 @@ const makeThreadList = (compact: boolean) =>
           .class(styles.groups)
           .attr('role', 'list')
           .attr('aria-label', 'Threads')
+          .attr('aria-busy', firstReads ? 'true' : undefined)
           .children(
             ...sectionItems(),
             ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)),
             ...(model.next === null || stateUnread
               ? []
-              : !model.lastPage.some(id => drawnRows(model).has(id))
+              : firstReads || !model.lastPage.some(id => drawnRows(model).has(id))
                 ? [
                     // The last page drew nothing (its rows sit under a folded section or group): newest first, so the
                     // pages after it would not either, and reaching the end must not read them one after another.
@@ -6901,6 +6989,8 @@ const makeThreadList = (compact: boolean) =>
         if (model.compact) return []
         const inArchive = ListScope.onlyArchived(model.filter)
         const count = model.counts?.archived ?? null
+        // Said once for the whole list, where nothing moves when it goes (Apple Mail's foot).
+        const checking = model.group === 'state' && !searchActive && !model.painted && !model.factsRead && listed.sections.length > 0
         return [
           h.div.class(styles.footer).children(
             h.button
@@ -6911,6 +7001,7 @@ const makeThreadList = (compact: boolean) =>
               .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
               .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? '' : 'archived' }))
               .children(count === null ? 'Archived' : `Archived · ${count}`),
+            ...(checking ? [h.span.class(styles.footerChecking).attr('data-part', 'list-checking').attr('role', 'status').children('Checking status…')] : []),
           ),
         ]
       }

@@ -624,6 +624,22 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '0 0 0 3px color-mix(in srgb, var(--notre-color-warning) 16%, transparent)',
     count: 1,
   },
+  // The dashed ring of a thread not checked yet: four dashes over a token need a gradient and a mask, which no token spells
+  // (a dashed border draws uneven dashes at 8 px).
+  {
+    file: '../../plugins/threads/src/ui/thread-glyph.ts',
+    recipe: 'style.&[data-state="unchecked"]::before',
+    property: 'background',
+    value: 'repeating-conic-gradient(from -30deg, var(--notre-color-fg-muted) 0 60deg, transparent 60deg 90deg)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-glyph.ts',
+    recipe: 'style.&[data-state="unchecked"]::before',
+    property: 'mask',
+    value: 'radial-gradient(circle closest-side, transparent calc(100% - 1.75px), black calc(100% - 1.25px))',
+    count: 1,
+  },
   // The thread list's rows lay several classes on one element; these escapes override the row's own values, which a
   // token class can lose to by stylesheet order (atomic classes resolve by sheet order, not by class order).
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.detail', property: 'marginTop', value: '-4px', count: 1 },
