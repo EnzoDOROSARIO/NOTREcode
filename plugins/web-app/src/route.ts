@@ -1,3 +1,4 @@
+import { processState } from '@notrecode/kernel/process-state'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { DateTime, Effect, Option, type PlatformError, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -134,14 +135,38 @@ const markServed = (html: string): string => {
   return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : `${meta}${html}`
 }
 
+/** The page as it is sent, for a browser that takes gzip and for one that does not. */
+interface SentPage {
+  readonly plain: Uint8Array
+  readonly gzipped: Uint8Array
+}
+
+/**
+ * Each build's page by the file it was made from: a build that replaces that file gets its own. The server makes the
+ * route anew for every request, so the route itself cannot hold them.
+ */
+const sent = processState({ key: '@notrecode/web-app/route#sent', make: () => new WeakMap<CompressedFile, SentPage>() })
+
+/**
+ * The page is decoded, marked and compressed once per build, not per request: each of those streams waits for the event
+ * loop several times, and in a server at work every wait takes as long as whatever runs then.
+ */
+const sentPage = Effect.fn('index make')(function* (asset: CompressedFile) {
+  const plain = new TextEncoder().encode(markServed(new TextDecoder().decode(yield* BuiltFile.decoded('/index.html', asset))))
+  const page: SentPage = { plain, gzipped: yield* BuiltFile.gzip('/index.html', plain) }
+  sent.set(asset, page)
+
+  return page
+})
+
 const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: CompressedFile) {
-  const html = new TextEncoder().encode(markServed(new TextDecoder().decode(yield* BuiltFile.decoded('/index.html', asset))))
-  // Never cached, so every open of the page downloads it: a few kilobytes that gzip cuts to a third in well under a millisecond.
+  const page = sent.get(asset) ?? (yield* sentPage(asset))
+  // Never cached by a browser, so every open of the page downloads it: a few kilobytes that gzip cuts to a third.
   const gzipped = BuiltFile.accepts(request, 'gzip')
 
   return BuiltFile.respond(request, {
     status: 200,
-    body: gzipped ? yield* BuiltFile.gzip('/index.html', html) : html,
+    body: gzipped ? page.gzipped : page.plain,
     contentType: 'text/html; charset=utf-8',
     headers: gzipped ? { ...noStore, 'content-encoding': 'gzip', vary: 'accept-encoding' } : { ...noStore, vary: 'accept-encoding' },
   })

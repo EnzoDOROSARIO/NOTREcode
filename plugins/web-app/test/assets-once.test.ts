@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import type { CompressedFile } from '@notrecode/transport/built-file'
 import { embeddedWebAssets, loadAssetsFrom, loadWebAssets, readAhead, type WebAssets } from '../src/assets-source.ts'
 import { webAppRoute } from '../src/route.ts'
 
@@ -165,6 +166,51 @@ describe('web app assets', () => {
       assert.strictEqual(other.status, 500)
       assert.include(other.body, '/assets/other.js is not base64')
       assert.strictEqual(yield* fileOf(assets, '/assets/app.js'), yield* fileOf(assets, '/assets/app.js'), 'a decoded file is kept')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * Decoding and compressing wait for the event loop several times, which a server at work makes slow. Planted fault: make
+   * the page in every request, as `serveIndex` did.
+   */
+  it.effect('the page is made for its first request, and again only for another build', () =>
+    Effect.gen(function* () {
+      const reads: Array<string> = []
+      const built = Effect.fnUntraced(function* (name: string) {
+        const stream = new Blob([`<html><head></head>${name}</html>`]).stream().pipeThrough(new CompressionStream('brotli'))
+        const brotli = new Uint8Array(yield* Effect.promise(() => new Response(stream).arrayBuffer()))
+        const page: CompressedFile = {
+          get bytes() {
+            reads.push(name)
+            return brotli
+          },
+          coding: 'br',
+          gzip: Effect.die(new Error('the page has its own gzip, made after it is marked')),
+          etag: `W/"${name}"`,
+        }
+
+        return new Map([['/index.html', Effect.succeed(page)]]) satisfies WebAssets
+      })
+      const build = yield* Ref.make<WebAssets>(yield* built('one'))
+      // The server makes the route anew for every request.
+      const route = Effect.suspend(() => webAppRoute({ assets: Effect.map(Ref.get(build), Option.some) }))
+      const gzipped = Effect.gen(function* () {
+        const request = HttpServerRequest.fromWeb(new Request('http://127.0.0.1/', { headers: { 'accept-encoding': 'gzip, br' } }))
+        const response = HttpServerResponse.toWeb(yield* route.pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)))
+        assert.strictEqual(response.headers.get('content-encoding'), 'gzip')
+        const body = yield* Effect.promise(() => response.arrayBuffer())
+
+        return yield* Effect.promise(() => new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
+      })
+      const first = yield* answer(route, 'http://127.0.0.1/')
+      assert.include(first.body, 'one')
+      assert.deepStrictEqual(yield* answer(route, 'http://127.0.0.1/join'), first)
+      assert.strictEqual(yield* gzipped, first.body)
+      assert.deepStrictEqual(reads, ['one'])
+      yield* Ref.set(build, yield* built('two'))
+      assert.include(yield* gzipped, 'two')
+      assert.include((yield* answer(route, 'http://127.0.0.1/')).body, 'two')
+      assert.deepStrictEqual(reads, ['one', 'two'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
