@@ -18,22 +18,22 @@ coalesced wakes (PC3), Symphony's tracker-driven runs (SY1–SY3) and Grok/OpenA
 
 ## Operations
 
-| Id                                             | Kind         | What                                                                                                                                                                                                                                                |
-| ---------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triggers.create`                              | mutation     | `{ name, source: { type, config }, where?, action, dedupKey?, rateLimit?, once?, enabled?, id? }`; the source validates its config (`triggers.check`). Idempotent on `id`.                                                                          |
-| `triggers.list` / `triggers.get`               | query        | Definitions with `summary` (what the source watches), `fires`, `lastFiredAt`; filter by `enabled` or by the thread a wake targets.                                                                                                                  |
-| `triggers.watch`                               | subscription | How many triggers the same filter finds, again on each one armed, changed, fired or disabled (web only: the thread's Automations row, card and count).                                                                                              |
-| `triggers.update`                              | mutation     | Any field; the source restarts (its cursor resets only when the source changed).                                                                                                                                                                    |
-| `triggers.enable` / `triggers.disable`         | mutation     | Reversible on/off; history stays.                                                                                                                                                                                                                   |
-| `triggers.remove`                              | mutation     | `{ id, confirm: true }` (no default); history stays.                                                                                                                                                                                                |
-| `triggers.fire`                                | mutation     | A test event through the same pipeline; `dryRun: true` reports without acting.                                                                                                                                                                      |
-| `triggers.history`                             | query        | Fires newest first: `fired`, `failed`, `deduped`, `rateLimited`, `loop`, `rejected` (webhook signature), `skipped` (a guard on `triggers.admit`, such as a budget, refused it), `dryRun`, `firing`; each with `reason`, `event`, `result`, `depth`. |
-| `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                                                                                              |
-| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `notre serve`, the REPL (while open) and `notre triggers run` keep it open.                                       |
-| `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                                                                                          |
-| `triggers.admit`                               | query        | Internal, not exposed: asked once per live or test fire, as the trigger's participant, before the action runs. The default admits; a guard (`@notrecode/budgets`) refuses and the fire is `skipped` with its reason.                                |
-| `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.                                                                             |
-| `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                                                                                        |
+| Id                                             | Kind         | What                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `triggers.create`                              | mutation     | `{ name, source: { type, config }, where?, action, dedupKey?, rateLimit?, once?, enabled?, id? }`; the source validates its config (`triggers.check`). Idempotent on `id`.                                                                                                                                             |
+| `triggers.list` / `triggers.get`               | query        | Definitions with `summary` (what the source watches), `fires`, `lastFiredAt`; filter by `enabled` or by the thread a wake targets.                                                                                                                                                                                     |
+| `triggers.watch`                               | subscription | How many triggers the same filter finds, again on each one armed, changed, fired or disabled (web only: the thread's Automations row, card and count).                                                                                                                                                                 |
+| `triggers.update`                              | mutation     | Any field; the source restarts (its cursor resets only when the source changed).                                                                                                                                                                                                                                       |
+| `triggers.enable` / `triggers.disable`         | mutation     | Reversible on/off; history stays.                                                                                                                                                                                                                                                                                      |
+| `triggers.remove`                              | mutation     | `{ id, confirm: true }` (no default); history stays.                                                                                                                                                                                                                                                                   |
+| `triggers.fire`                                | mutation     | A test event through the same pipeline; `dryRun: true` reports without acting.                                                                                                                                                                                                                                         |
+| `triggers.history`                             | query        | Fires newest first: `fired`, `failed`, `deduped`, `rateLimited`, `loop`, `rejected` (webhook signature), `skipped` (a guard on `triggers.admit`, such as a budget, refused it), `ended` (nothing can fire it any more, so it switched itself off), `dryRun`, `firing`; each with `reason`, `event`, `result`, `depth`. |
+| `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                                                                                                                                                                 |
+| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `notre serve`, the REPL (while open) and `notre triggers run` keep it open.                                                                                                          |
+| `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                                                                                                                                                             |
+| `triggers.admit`                               | query        | Internal, not exposed: asked once per live or test fire, as the trigger's participant, before the action runs. The default admits; a guard (`@notrecode/budgets`) refuses and the fire is `skipped` with its reason.                                                                                                   |
+| `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.                                                                                                                                                |
+| `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                                                                                                                                                           |
 
 Marked as exposed tools (CLI `notre tool`, MCP, agents' catalog) when the mcp plugin is loaded; `wake.me` is in the
 default agent's allowlist.
@@ -147,7 +147,7 @@ their file.
 
 Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: `maxDepth` (3), `reconcileIntervalMillis`
 (5000), `restartDelayMillis` (5000), `checkpointIntervalMillis` (5000: how far apart a source's saved positions are while it fires
-nothing), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { enabled, path }`
+nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see nothing move, or fail to look, before it ends), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { enabled, path }`
 (on, `/hooks/`).
 
 ## Design
@@ -191,6 +191,15 @@ nothing), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { en
    outputs (`{{steps.<n>…}}`); a failing step names itself and how many steps already ran. Nothing is rolled back and
    nothing is journaled per step. A workflow that must survive a crash or resume where it stopped is a run kind, started
    with `StartRun`: runs have a journal, retries, skips, child runs and compensation.
+10. **A wait that nothing can end ends itself.** A source sends one event with `ended: true` once its target is finished
+    or gone: a timer whose one instant passed; a `run` trigger whose runs are all over or unknown on two looks a minute
+    apart; and, for a one-time (`once`)
+    trigger only, a `poll` with the same answer for `quietLimitMillis`, a merged pull request, or a command that failed
+    for as long. A target may still be on its way, so a run nothing knows counts only once the trigger is an
+    hour old. A `landing` wait does not end this way: its final verdict is an event of its own, marked `last`. The trigger is switched off with an `ended` row that says why; if it never fired, its thread
+    is told once: as the wake it waited for while the trigger is younger than the quiet limit, else as a message that
+    starts no turn. A standing poll never ends, and an open pull request is waited for however long.
+    An archived thread gets neither a turn nor a message: the row says it is archived, and to restore it and arm a new wake.
 
 ## Tests
 
@@ -214,6 +223,9 @@ nothing), `supervise` (true: `notre serve` runs `triggers.run`), `webhooks: { en
 7. `vcs-source.test.ts`: `vcs.ref` driven by a fake `jj`/`git` in a temp dir (no repository, no network) — a revision that
    stands still fires nothing and each move fires once with the commit it came from; `tool: git` asks `rev-parse --verify
    main@origin^{commit}`; an unreadable `every` is refused by `triggers.check`.
+8. `ended-wake.test.ts`: an archived thread and the same one restored, a spent timer, a cancelled run, an unknown run after its hour and a one-time poll with nothing new
+   for the quiet limit each end and tell their thread once; a standing poll beside it goes on and a moving one stays
+   armed.
 
 ## Open
 
