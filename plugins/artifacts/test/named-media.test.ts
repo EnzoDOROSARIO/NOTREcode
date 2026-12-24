@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Message, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, FileSystem, Schema } from 'effect'
 import { artifactsCopyNamed, artifactsGet, artifactsMedia } from '../src/contracts.ts'
 import { unshownKind } from '../src/message-media.ts'
@@ -22,6 +22,14 @@ const workspaceAt = (root: string) =>
     operations: [workspaceRoot],
     setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ root }) })]),
   })
+
+/** The read roots of a repository whose jj never answers, as when other agents hold its lock. */
+const readRootsNeverAnswer = definePlugin({
+  id: 'test-read-roots',
+  version: '0.0.0',
+  operations: [workspaceReadRoots],
+  setup: Effect.succeed([contribute(workspaceReadRoots).impl({ name: 'test', strength: 'default', run: () => Effect.never })]),
+})
 
 const copies = (message: Message) => message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [part] : []))
 const decodeUnshown = Schema.decodeUnknownSync(Schema.Struct({ items: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })) }))
@@ -121,6 +129,22 @@ describe('pictures an agent names are copied as the message is posted', () => {
       assert.include(reasons[2]?.reason, 'not a picture or a video')
       assert.include(reasons[3]?.reason, 'artifacts.namedMedia.maxBytes')
       assert.include(reasons[4]?.reason, 'does not exist on the server')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a mail that names missing pictures is posted without asking for the other workspaces', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      yield* (yield* FileSystem.FileSystem).makeDirectory(dir.join('ws'), { recursive: true })
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [workspaceAt(dir.join('ws')), readRootsNeverAnswer] })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'shots' }).pipe(withInvocation(alice))
+      const named = ['one.png', 'two.png'].map(each => dir.join('elsewhere', each))
+      const text = named.map(each => `![](${each})`).join(' ')
+      const posted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(
+        unshown(posted).map(each => [each.path, each.reason.includes('does not exist on the server')]),
+        named.map(each => [each, true]),
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -66,6 +66,9 @@ const decodeInlineImage = (value: Schema.Json) =>
     'source' in block ? { data: block.source.data, mediaType: block.source.media_type } : { data: block.data, mediaType: block.mimeType },
   )
 
+/** Why a named file that is not there stays a path. */
+const missing = (named: string) => `${named} does not exist on the server: the agent named a file it did not write, or it was deleted since.`
+
 const isRecord = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** What a part says that may name a file: a text, a tool call's input, a tool's output. */
@@ -140,6 +143,8 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       const invocation = yield* CurrentInvocation
       const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread } })
       const placed = expand(named)
+      // Asked of the disk first: past the workspace, the read roots are listed by jj, which can wait minutes on its lock.
+      if (path.isAbsolute(placed) && !(yield* fs.exists(placed).pipe(Effect.orElseSucceed(() => true)))) return { refused: missing(named) }
       const resolved = yield* resolve(placed, 'read').pipe(inThread, Effect.option)
       if (Option.isSome(resolved) && (yield* isFile(resolved.value.absolute))) return { file: resolved.value.absolute }
       const root = yield* invoke(workspaceRoot, {}).pipe(
@@ -163,7 +168,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       const absolute = path.isAbsolute(placed) ? path.normalize(placed) : root === undefined ? undefined : path.resolve(root, placed)
       if (absolute === undefined) return { refused: `${named} is relative and this thread has no workspace to read it in: name it by its absolute path.` }
       const real = yield* fs.realPath(absolute).pipe(Effect.option)
-      if (Option.isNone(real)) return { refused: `${named} does not exist on the server: the agent named a file it did not write, or it was deleted since.` }
+      if (Option.isNone(real)) return { refused: missing(named) }
       for (const extra of options.extraRoots) {
         const realRoot = yield* fs.realPath(extra).pipe(Effect.option)
         if (Option.isNone(realRoot)) continue
@@ -182,7 +187,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
     Effect.gen(function* () {
       const where = file === named ? named : `${named} (${file})`
       const info = yield* fs.stat(file).pipe(Effect.option)
-      if (Option.isNone(info)) return { refused: `${where} does not exist on the server: the agent named a file it did not write, or it was deleted since.` }
+      if (Option.isNone(info)) return { refused: missing(where) }
       if (info.value.type !== 'File') return { refused: `${named} is a ${info.value.type.toLowerCase()}, not a file.` }
       if (Number(info.value.size) > options.maxBytes)
         return {
