@@ -162,6 +162,13 @@ The build costs 19 to 38 s of CPU on Linux (measured, 4 builds, load 8 to 13), s
 starts in a run (calculated). One file alone costs more CPU than from source, but less wall time. A run that already
 holds a file on `cliBundle`, such as `bundle-pty`, pays no second build.
 
+### Reading a failed browser test
+
+A test that opened its own session (`openSession`) and fails prints `the browser session failed; what it left:` before its home
+is removed: each open page's text, errors and failed requests, the runs, queue and newest messages of the thread it shows, the
+session's newest model calls (`apps/web/test/failure-reads.ts` lists these reads) and the server's last output lines. Tokens, passwords, cookies and the values of secret variables are covered. Read it with `node --run test:remote -- log <id> 2000`. A session a file shares
+(`SessionLayer`) prints nothing: it closes after the last test, whichever of them failed.
+
 ### Writing a fast test
 
 Aim for 50 ms a case and 1 s a file. What a case costs is what it starts, not what it asserts. Medians on a Linux

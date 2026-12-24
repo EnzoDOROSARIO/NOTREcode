@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
-import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { Console, Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { desktop, devServer, openSession, platform } from '@notrecode/web-testing'
+import { desktop, devServer, fill, openSession, platform, press, seeText } from '@notrecode/web-testing'
 
 /**
  * Sessions of one test worker share a server process and a browser (`warm-server.ts`, `workerBrowser`). The first session
@@ -115,5 +115,48 @@ describe('two sessions in one warm server and one browser', () => {
         }),
       180_000,
     )
+
+    for (const server of ['warm', 'own'] as const)
+      it.effect(
+        `a failed session on ${server === 'warm' ? 'the shared process' : 'its own process'} prints its page, its run and its messages, a passed one prints nothing`,
+        () =>
+          Effect.gen(function* () {
+            const printed: Array<string> = []
+            const heard: Console.Console = Object.assign(Object.create(globalThis.console), { error: (text: string) => void printed.push(text) })
+            const record = (failing: boolean) =>
+              Effect.gen(function* () {
+                const session = yield* openSession(script, { server })
+                const page = yield* session.open(desktop)
+                yield* fill(page, '#message-draft', 'Is this kept?')
+                yield* press(page, '#message-draft', 'Enter')
+                yield* seeText(page, '#messages', 'The first session answered.')
+                if (failing) return yield* Effect.fail('the test failed')
+              }).pipe(
+                Effect.scoped,
+                Effect.exit,
+                Effect.provideService(Console.Console, heard),
+                Effect.map(exit => ({ exit, text: printed.splice(0).find(text => text.startsWith('the browser session failed')) })),
+              )
+
+            const passed = yield* record(false)
+            assert.isTrue(Exit.isSuccess(passed.exit))
+            assert.isUndefined(passed.text)
+
+            const failed = yield* record(true)
+            assert.deepStrictEqual(failed.exit, Exit.fail('the test failed'), "the test's own error stays")
+            const text = failed.text ?? ''
+            const partOf = (title: string) => text.split('\n-- ').find(each => each.startsWith(title)) ?? ''
+            assert.include(partOf('page http'), 'The first session answered.')
+            // The answer is drawn a moment before its run ends: which state the row holds is not this test's claim.
+            assert.include(partOf('runs.list'), '"state":"')
+            assert.include(partOf('agent.queue.list'), '"messages":[]')
+            assert.include(partOf('messages.list'), 'Is this kept?')
+            assert.include(partOf('usage.requests'), '"requests":[')
+            assert.include(partOf('server output'), 'stdout: READY')
+            assert.notMatch(text, /unreadable|no answer in time/u)
+          }),
+        // Two sessions, each with a boot, a page and a turn.
+        120_000,
+      )
   })
 })

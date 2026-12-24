@@ -1,16 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type BrowserContext, type BrowserContextOptions, chromium, type Page } from '@playwright/test'
-import { Console, Context, Effect, Fiber, FileSystem, Layer, Option, Path, Record, Schema, Stream } from 'effect'
+import { Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Record, Schema, Stream } from 'effect'
 import { checkout } from './checkout.ts'
 import { devReady as Ready, startDevChild } from './dev-child.ts'
 import { workerBrowser } from './engine.ts'
 import { builtPage } from './built-page.ts'
+import { printFailureRecord } from './failure-record.ts'
 import { seedAt } from './paired.ts'
 import { sessionEnv } from './session-env.ts'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { writeScreenshotReported } from './screenshot-write.ts'
 import { pageLogs, waitStep } from './see.ts'
-import { warmSession } from './warm-server.ts'
+import { outputLines, warmSession } from './warm-server.ts'
 import type { Viewport } from './viewports.ts'
 
 export const platform = NodeServices.layer
@@ -48,8 +49,6 @@ export type Shoot = Layout['shoot']
  */
 export const sessionViteCacheDir = (options: { readonly path: Path.Path; readonly scratch: string }) => options.path.resolve(options.scratch, 'vite-cache')
 
-const devTailLines = 40
-
 /**
  * The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. `dev-child.ts`
  * owns the child: detached, with a finalizer that ends its whole process group however this test ends.
@@ -71,12 +70,12 @@ const startDev = Effect.fn('dev server start')(function* (options: {
     args: options.args,
     env: { NOTRECODE_SCRIPTED_MODEL: options.scriptFile, ...options.env, NOTRECODE_OPEN: '0', NOTRECODE_WEB_VITE_CACHE_DIR: options.viteCacheDir },
   })
-  // The child's last output lines, so a server that dies before READY names its cause in the test's own error.
+  // The child's last output lines, so a server that dies before READY names its cause in the test's own error, and a failed session prints them.
   const tail: Array<string> = []
   const remember = (stream: string) => (text: string) =>
     Effect.sync(() => {
       tail.push(`${stream}: ${text}`)
-      if (tail.length > devTailLines) tail.shift()
+      if (tail.length > outputLines) tail.shift()
     })
   const stderr = yield* child.stderr.pipe(
     Stream.decodeText,
@@ -98,7 +97,7 @@ const startDev = Effect.fn('dev server start')(function* (options: {
     return yield* Effect.die(new Error(`the dev server exited with ${code} before READY; its last output:\n${tail.join('\n')}`))
   }
 
-  return { ...(yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))), pid }
+  return { ...(yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))), pid, output: tail }
 })
 
 /**
@@ -208,8 +207,8 @@ export const devServer = Effect.fn('dev server session')(function* (script: stri
   const args = options.devArgs ?? []
   // A test's own plugin module runs inside the server and may change anything global there: its process serves nobody else.
   if (options.page === 'vite' || options.server === 'own' || options.env?.['NOTRECODE_WEB_PLUGINS'] !== undefined) {
-    const ready = yield* startDev({ paths, home, scriptFile, viteCacheDir: sessionViteCacheDir({ path, scratch }), args, env })
-    return { ready, paths, home, scratch }
+    const { output, ...ready } = yield* startDev({ paths, home, scriptFile, viteCacheDir: sessionViteCacheDir({ path, scratch }), args, env })
+    return { ready, paths, home, scratch, output }
   }
   // A test that wants no model at all (a live install with no account) passes `NOTRECODE_SCRIPTED_MODEL: undefined`.
   const whole: Readonly<Record<string, string | undefined>> = { ...globalThis.process.env, NOTRECODE_SCRIPTED_MODEL: scriptFile, ...env, NOTRECODE_OPEN: '0' }
@@ -222,7 +221,7 @@ export const devServer = Effect.fn('dev server session')(function* (script: stri
   })
   const ready = { ...(yield* Schema.decodeUnknownEffect(Ready)(session.ready)), pid: session.pid }
 
-  return { ready, paths, home, scratch }
+  return { ready, paths, home, scratch, output: session.output }
 })
 
 /**
@@ -248,10 +247,12 @@ interface SessionOptions extends DevServerOptions {
 /**
  * One dev session: the dev process (`devServer`) and the worker's browser (`workerBrowser`) booting concurrently. `open`
  * gives a page at a viewport, connected; page errors are collected for the test's final assertion. Closing the scope
- * closes the session's home and its pages; the process and the browser stay for the worker's next session.
+ * closes the session's home and its pages; the process and the browser stay for the worker's next session. A session whose
+ * scope ends in a failure first prints what it left (`printFailureRecord`). A session a file shares (`SessionLayer`) does
+ * not: its scope ends after the last test and never sees that one of them failed.
  */
 export const openSession = Effect.fn('dev session open')(function* (script: string, options: SessionOptions = {}) {
-  const [{ ready, paths, home }, browser] = yield* Effect.all([devServer(script, options), workerBrowser({ args: options.browserArgs })], {
+  const [{ ready, paths, home, output }, browser] = yield* Effect.all([devServer(script, options), workerBrowser({ args: options.browserArgs })], {
     concurrency: 'unbounded',
   })
 
@@ -348,6 +349,11 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
    * page may not call.
    */
   const invoke = (operation: string, input: Schema.Json) => Effect.flatMap(seeds, seed => seed(operation, input))
+
+  // Added last, so it runs first: the pages are open, the server answers and the home is there.
+  yield* Effect.addFinalizer(exit =>
+    Exit.isSuccess(exit) ? Effect.void : printFailureRecord({ pages: [...contexts].flatMap(context => context.pages()), output, invoke }),
+  )
 
   return { paths, open, openAt, pageErrors, home, invoke }
 })

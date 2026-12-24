@@ -4,6 +4,7 @@ import { parseCLI, type TestProject } from 'vitest/node'
 import { TestLeaks } from '../../../tooling/test-leaks/leaks.ts'
 // The `servedBundleRun` key `provide` writes is declared beside its reader, `servedBundle`.
 import type {} from '@notrecode/web-testing'
+import { failureReads } from './failure-reads.ts'
 
 const prefix = 'notrecode-served-bundle-'
 const ownedName = /^notrecode-served-bundle-(\d+)-/u
@@ -112,6 +113,7 @@ export const setup = async (project: TestProject) => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
   project.provide('servedBundleRun', run)
+  project.provide('failureReads', failureReads)
   const makeShares = async () => {
     const { testFiles } = await project.globTestFiles(askedFiles())
     await Effect.runPromise(cliFor({ run, files: testFiles }).pipe(Effect.provide(NodeServices.layer)))

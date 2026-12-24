@@ -17,14 +17,15 @@ interface WarmServer {
   readonly requests: Queue.Queue<string, Cause.Done>
   /** What it printed on stdout, one line each; ended when the process is gone. */
   readonly lines: Queue.Queue<string, Cause.Done>
-  /** Its last output lines, so a server that dies before READY names its cause in the test's own error. */
+  /** Its last output lines, so a server that dies before READY names its cause in the test's own error, and a failed session prints them. */
   readonly tail: Array<string>
   sessions: number
 }
 
 const shelf: Array<WarmServer> = []
 
-const tailLines = 40
+/** The server output lines a session keeps for its error or its failure record. */
+export const outputLines = 200
 /** A process that served this many sessions, or grew past this size, is replaced: nothing it kept may add up. */
 const sessionsPerProcess = 40
 const residentLimit = 1_200_000_000
@@ -38,7 +39,7 @@ const start = Effect.fn('warm dev server start')(function* (options: { readonly 
   const remember = (text: string) =>
     Effect.sync(() => {
       tail.push(text)
-      if (tail.length > tailLines) tail.shift()
+      if (tail.length > outputLines) tail.shift()
     })
   const child = yield* spawner
     .spawn(
@@ -113,7 +114,7 @@ const release = Effect.fn('warm dev server release')(function* (server: WarmServ
 
 /**
  * One dev session in a warm process: `args` are the dev entry's own besides the home, `env` this session's whole environment. Answers its
- * READY line's text and the process id; closing the scope closes the session, and its home is no longer in use then.
+ * READY line's text, the process id and its last output lines; closing the scope closes the session, and its home is no longer in use then.
  */
 export const warmSession = Effect.fn('warm dev session')(function* (options: {
   readonly entry: string
@@ -132,5 +133,5 @@ export const warmSession = Effect.fn('warm dev session')(function* (options: {
   const ready = yield* answered(server, 'READY')
   if (Option.isNone(ready)) return yield* Effect.die(new Error(`the dev server exited before READY; its last output:\n${server.tail.join('\n')}`))
 
-  return { ready: ready.value, pid: server.pid }
+  return { ready: ready.value, pid: server.pid, output: server.tail }
 })
