@@ -100,7 +100,6 @@ import type { HotUpdatePatch, ServeRestarted, ServeRestartFailed } from '@notrec
 import { makeHotGate } from './hot-gate.ts'
 import { hotIdle, makeHotUpdates } from './hot-state.ts'
 import type { ServerControl, ServerHandoff } from './server.ts'
-import { startServerUptime } from './server-uptime.ts'
 import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
@@ -252,6 +251,7 @@ export interface RuntimeShape {
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('notrecode/runtime/Runtime') {}
 
 const serverModule = Effect.promise(() => import('./server.ts'))
+const serverUptimeModule = Effect.promise(() => import('./server-uptime.ts'))
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -986,6 +986,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             handoff: options.server?.handoff,
           })
           yield* Ref.set(serverRef, Option.some(control))
+          const { startServerUptime } = yield* serverUptimeModule
           const uptime = yield* startServerUptime({ home: paths.home, takeover: options.server?.handoff !== undefined })
           yield* Ref.update(info, current => ({ ...current, uptime: uptime.first }))
           uptimeReloaded = uptime.reloaded.pipe(Effect.flatMap(next => Ref.update(info, current => ({ ...current, uptime: next }))))
