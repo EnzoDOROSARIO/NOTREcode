@@ -97,9 +97,12 @@ describe('rail round 31', () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeVisible(page, `${railItems}[data-tip="Usage"]`, 30_000)
           const heights = yield* Effect.promise(() => page.locator(railItems).evaluateAll(items => items.map(item => item.getBoundingClientRect().height)))
+          yield* paths.shoot(page, 'rail-r31/desktop-01-rail.png')
+          const dark = yield* open({ name: 'dark', width: 1280, height: 800, colorScheme: 'dark' })
+          yield* seeVisible(dark, `${railItems}[data-tip="Usage"]`, 30_000)
+          yield* paths.shoot(dark, 'rail-r31/desktop-08-rail-dark.png')
           // VS Code's activity bar keeps 48 px icon-only items; DSH's labelled rail is denser than our first 48 px with a label.
           assert.isAtMost(Math.max(...heights), 42, `rail items ${heights.join(', ')} px tall`)
-          yield* paths.shoot(page, 'rail-r31/desktop-01-rail.png')
 
           const wide = yield* open({ name: 'wide', width: 1440, height: 900 })
           const [left, right] = yield* organizeTops(wide)

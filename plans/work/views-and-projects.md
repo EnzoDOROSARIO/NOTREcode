@@ -69,6 +69,8 @@ The mockups are on the Doop canvas `0_GiHd9ZvH` ("NOTREcode — Vues & Projets")
 3. The TUI's counterpart of views and bubbles.
 4. Where views and their colours are stored (per installation with a per-device override, VP3) and how a device without the views plugin reads a workspace that has views.
 
+- [ ] The side rail on a touch tablet (768 px and wider): its items are about 40 px tall, under the 44 px a finger needs. A phone draws no rail. Decide whether a touch screen gets 44 px items; the desktop keeps 40 (owner, rail round 31). Found with the rail height fix of 2026-12-24, ask of the orchestrator's mail 4f454367 ^rayt44px
+
 ## 5. References borrowed
 
 Arc Spaces (one colour and one workspace per space), Discord's server column (bubbles, pill, badges), Chrome tab groups (the active tab joined to a coloured band), VS Code Peacock (a coloured bar per workspace), VS Code multi-root (the focused editor chooses the project), Slack's workspace switcher (views in the phone drawer).

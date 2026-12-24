@@ -582,13 +582,14 @@ const styles = {
   folderMini: css.class({ width: '8px', height: '8px', overflow: 'visible', '& > span': { transform: 'scale(0.5)', transformOrigin: '0 0' } }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
   // A view's rail glyph on its plugin's subtle tile, as the launcher and the rail `+` menu draw it (`view-tint.ts`).
+  // 20 px, as a folder's tile: 24 px made every rail item 45 px tall, past the 40 px of owner round 31.
   railTile: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
     flex: 'none',
-    width: '24px',
-    height: '24px',
+    width: '20px',
+    height: '20px',
     borderRadius: 'sm',
     '& svg': { width: '16px', height: '16px' },
   }),
