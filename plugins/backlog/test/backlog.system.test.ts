@@ -104,7 +104,12 @@ describe('web: backlog board', () => {
       'the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, { artifacts: new URL('../artifacts', import.meta.url).pathname })
+          const { paths, open, pageErrors } = yield* openSession(script, {
+            // Start agent opens on Use for new threads, which it reads from the saved settings: the dev server's own scripted
+            // default is not one, and with nothing saved Start waits for a pick.
+            devArgs: ['--default-model', 'scripted/default'],
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `backlog-${viewport.name}-${name}.png`)
