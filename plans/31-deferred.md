@@ -1192,6 +1192,7 @@ From [research/chord-comparison-2026-12-22.md](../research/chord-comparison-2026
 | A cap on how many workers one test shard may lose | DEFERRED | It ends on the coordinator's own machine today. The scheduler cannot tell a shard that killed its worker from a worker that was drained, so a plain cap would fail runs that pass now.                            |
 | `shell.run` says when a command only reads        | DEFERRED | After a crash a harmless command is reported as cut off instead of run again, which costs one model step. Needs a reliable way to know.                                                                           |
 | Rehearsing a plugin edit on recent real inputs    | DEFERRED | Two models proposed it unprompted: run the candidate on the last inputs from the journal, record its writes instead of doing them, and show the agent the difference. Needs recorded inputs with secrets removed. |
+
 ## Fleet runs that feel local (2026-12-23)
 
 | Item                                           | Status   | Why                                                                                                                                                | Date       |
