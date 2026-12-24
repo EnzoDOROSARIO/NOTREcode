@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type Migration, migrate } from '@notrecode/storage'
-import { Clock, Duration, Effect, Latch, Queue, Schema } from 'effect'
+import { Array, Clock, Duration, Effect, Latch, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { DurationBuckets } from './duration-buckets.ts'
 import type { FinishedSpan, SpanExporter } from './tracer-exporter.ts'
@@ -385,6 +385,12 @@ const SpanRow = Schema.Struct({
   startUs: Schema.Number,
   endUs: Schema.Number,
   attributes: Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+  operationId: Schema.NullOr(Schema.String),
+  correlationId: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String),
+  runId: Schema.NullOr(Schema.String),
+  planIdentity: Schema.NullOr(Schema.String),
+  pid: Schema.NullOr(Schema.Int),
 })
 type SpanRow = typeof SpanRow.Type
 
@@ -445,6 +451,25 @@ const summaryOf = (row: SummaryRow): TraceSummary => ({
   planIdentity: row.planIdentity,
   pid: row.pid,
 })
+
+/** The greatest text, or null when every row has none, as SQL's `MAX` answers. */
+const greatest = (values: ReadonlyArray<string | null>) =>
+  values.reduce((most, value) => (most === null || (value !== null && value > most) ? value : most), null)
+
+/** One trace as `list` sums it up, from its spans by start time: the first span without a parent names it, else the first. */
+const summaryFrom = (rows: Array.NonEmptyReadonlyArray<SpanRow>): TraceSummary => {
+  const head = rows.find(row => row.parentSpanId === null) ?? rows[0]
+
+  return summaryOf({
+    ...head,
+    startUs: rows[0].startUs,
+    endUs: rows.reduce((end, row) => Math.max(end, row.endUs), rows[0].endUs),
+    spans: rows.length,
+    errors: rows.filter(row => row.status === 'error').length,
+    thread: greatest(rows.map(row => row.thread)),
+    runId: greatest(rows.map(row => row.runId)),
+  })
+}
 
 /** Depth-first, children by start time; a span whose parent was not stored (retention, another tracer) is a root. */
 const treeOf = (rows: ReadonlyArray<SpanRow>): ReadonlyArray<TraceSpan> => {
@@ -614,7 +639,8 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   })
   yield* Effect.forkScoped(Effect.forever(writeBatch))
 
-  const columns = sql`span_id AS "spanId", trace_id AS "traceId", parent_span_id AS "parentSpanId", name, status, start_us AS "startUs", end_us AS "endUs", attributes`
+  const columns = sql`span_id AS "spanId", trace_id AS "traceId", parent_span_id AS "parentSpanId", name, status, start_us AS "startUs", end_us AS "endUs", attributes,
+    operation_id AS "operationId", correlation_id AS "correlationId", thread, run_id AS "runId", plan_identity AS "planIdentity", pid`
   const spansOf = SqlSchema.findAll({
     Request: Schema.String,
     Result: SpanRow,
@@ -652,16 +678,6 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
         ORDER BY totals.start_us DESC`,
   })
 
-  const summaryOne = SqlSchema.findAll({
-    Request: Schema.String,
-    Result: SummaryRow,
-    execute:
-      traceId => sql`SELECT trace_id AS "traceId", name, operation_id AS "operationId", MIN(start_us) OVER () AS "startUs", MAX(end_us) OVER () AS "endUs",
-          COUNT(*) OVER () AS spans, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) OVER () AS errors, correlation_id AS "correlationId",
-          MAX(thread) OVER () AS thread, MAX(run_id) OVER () AS "runId", plan_identity AS "planIdentity", pid
-        FROM trace_spans WHERE trace_id = ${traceId} ORDER BY parent_span_id IS NOT NULL, start_us LIMIT 1`,
-  })
-
   const list = (query: TraceListQuery) =>
     Effect.andThen(
       flush,
@@ -683,11 +699,10 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     Effect.gen(function* () {
       yield* flush
       const rows = yield* spansOf(traceId).pipe(Effect.mapError(toStoreError))
-      if (rows.length === 0) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
-      const [summary] = yield* summaryOne(traceId).pipe(Effect.mapError(toStoreError))
-      if (summary === undefined) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
+      if (!Array.isReadonlyArrayNonEmpty(rows)) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
 
-      return { ...summaryOf(summary), tree: treeOf(rows) }
+      // The spans have no index on their trace, so a second statement for the summary would walk the whole table again.
+      return { ...summaryFrom(rows), tree: treeOf(rows) }
     })
 
   const exporter: SpanExporter = {
