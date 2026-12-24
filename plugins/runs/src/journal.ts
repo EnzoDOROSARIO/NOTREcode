@@ -1172,16 +1172,21 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     /**
      * Runs recovery could act on that record no project: started before `runs.project` existed (or without a project
      * scope). Recovery adopts the ones whose thread belongs to its project; the rest stay parked for their own project.
+     *
+     * It starts from what is open (open runs, unconsumed signals, unsettled child waits, undecided and unfinished sagas)
+     * and looks those runs up by id: `+project` keeps SQLite off `runs_project`, which holds every finished run that
+     * records no project. Reading those took 6.5 s of each server start (9,800 runs, 2026-12-24).
      */
     legacyRuns: query('legacyRuns')(
       Effect.flatMap(
-        sql`SELECT run_id, thread_id, state FROM runs WHERE project IS NULL AND (
-            state IN ('queued', 'running')
-            OR (state IN ('waiting', 'waitingApproval', 'paused') AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
-            OR (state IN ('failed', 'cancelled') AND compensation IS NULL AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.compensable = 1))
-            OR compensation IN ('pending', 'running')
-            OR (state IN ${sql.in(RunStates.terminal)} AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip'))
-            OR (state = 'waiting' AND EXISTS (SELECT 1 FROM run_waits w JOIN runs c ON w.event = 'run.child:' || c.run_id WHERE w.run_id = runs.run_id AND w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ${sql.in(RunStates.terminal)}))
+        sql`SELECT run_id, thread_id, state FROM runs WHERE +project IS NULL AND run_id IN (
+            SELECT run_id FROM runs WHERE project IS NULL AND state IN ('queued', 'running')
+            UNION ALL SELECT run_id FROM run_signals WHERE consumed_at IS NULL AND kind != 'skip'
+            UNION ALL SELECT run_id FROM runs r WHERE project IS NULL AND state IN ('failed', 'cancelled') AND compensation IS NULL
+              AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = r.run_id AND a.compensable = 1)
+            UNION ALL SELECT run_id FROM runs WHERE compensation IN ('pending', 'running')
+            UNION ALL SELECT p.run_id FROM run_waits w JOIN runs p ON p.run_id = w.run_id JOIN runs c ON c.run_id = substr(w.event, length('run.child:') + 1)
+              WHERE w.kind = 'child' AND w.settled_at IS NULL AND w.event LIKE 'run.child:%' AND p.state = 'waiting' AND c.state IN ${sql.in(RunStates.terminal)}
           ) LIMIT 1000`,
         decodeLegacyRuns,
       ),

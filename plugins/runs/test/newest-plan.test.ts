@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { runsDriving, runsList } from '../src/index.ts'
+import { recoverRuns, runsDriving, runsList } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /** The statement `read` answers from the `runs` table with, and how SQLite plans it. */
@@ -65,6 +68,27 @@ describe('reads of the runs table that name threads', () => {
         like: /json_each.*AS named/su,
       })
       assert.include(plan, 'SEARCH runs USING INDEX runs_thread_kind (thread_id=? AND kind=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+// 2026-12-24: every server start read all 9,800 finished runs that record no project to find six: 6.5 s with nothing else running.
+describe('the runs recovery adopts', () => {
+  it.live('are found from what is still open, not by reading every run without a project', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+
+      const legacy = yield* planOf({
+        db,
+        read: recoverRuns().pipe(
+          Effect.provideService(Kernel, kernel),
+          withInvocation(human('local', { scope: { project: '/pa' }, correlationId: 'test:/pa' })),
+        ),
+        like: /SELECT run_id, thread_id, state FROM runs/u,
+      })
+      const byProjectAlone = legacy.filter(step => /runs_project \(project=\?\)/u.test(step) || /SCAN (?:runs|r|p|c)\b/u.test(step))
+      assert.deepStrictEqual(byProjectAlone, [], legacy.join('\n'))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
