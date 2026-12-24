@@ -170,13 +170,11 @@ describe('web: a delayed mention lookup', () => {
             yield* seeText(page, '#messages', 'Noted: the token reached the turn.')
             yield* installProbe(page)
 
-            // The list the person sees before the race: a bare `@` offers the workspace's files first, and the row they
-            // are about to tap is the first of them.
+            // The list the person sees before the race: a bare `@` offers the workspace's files first.
             yield* fill(page, field, 'read ')
             yield* press(page, field, '@')
             yield* seeFirst(page, `${menu} [data-mention="file"]`)
             yield* shoot('01-open')
-            const row = yield* rowCentre(page, `${menu} [role="option"]`)
 
             // The bare mention's lookup is now the network's, not the page's.
             yield* withhold(page, true)
@@ -191,7 +189,9 @@ describe('web: a delayed mention lookup', () => {
               `the busy list still holds the rows it painted (${viewport.name})`,
             )
             yield* shoot('02-held')
-            // …and taps where the first row was, on rows the edit has retired: the tap inserts nothing.
+            // …and taps the first row, on rows the edit has retired: the tap inserts nothing. Measured now, not when the list
+            // opened: a source the probe does not hold may have shortened the list since, and a tap beside it closes it.
+            const row = yield* rowCentre(page, `${menu} [role="option"]`)
             if (viewport.touch === true) yield* Effect.promise(() => page.touchscreen.tap(row.x, row.y))
             else yield* Effect.promise(() => page.mouse.click(row.x, row.y))
 

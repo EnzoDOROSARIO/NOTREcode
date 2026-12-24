@@ -106,6 +106,14 @@ export class MentionCompletion {
     return index === -1 ? input.next : { ...input.next, active: index }
   }
 
+  /**
+   * Whether the rows an edit left on screen stay through this answer: a quick source that matched nothing while others are
+   * still out would swap them for "Searching…", and the list would shrink and grow back as the slower ones answer. The
+   * last answer always replaces them, so a draft nothing matches still ends on "No match".
+   */
+  static readonly keeps = (input: { readonly shown: MentionList | null; readonly busy: boolean; readonly next: MentionList }): boolean =>
+    input.busy && (input.shown?.rows.length ?? 0) > 0 && input.next.loading === true && input.next.rows.length === 0
+
   /** Whether no row on screen answers the draft in the field yet: the rows are an earlier draft's, or none has arrived. */
   static readonly awaits = (input: { readonly list: MentionList; readonly busy: boolean }): boolean =>
     input.busy || (input.list.loading === true && input.list.rows.length === 0)
@@ -642,9 +650,15 @@ export const compose = (host: Host) =>
           if (event.generation !== generation || event.threadId !== (mode.dataset.thread ?? '')) continue
           const next = MentionCompletion.arrived({ draft: typed(), answer: event.answer, browse })
           if (next === null) {
-            close()
+            // The person typed on and that edit is still in the queue: it asks again, and its own answer replaces the
+            // rows. Closing here would reopen the list empty one event later. Only a draft with no mention closes it.
+            if (browse || MentionCompletion.asked(typed()) === null) close()
+            // The dropped answer spoke for this draft: a field that comes back to it asks again.
+            else speaking = null
             continue
           }
+          // The rows stay busy: no key acts on them, and a held Enter or Tab still waits for the answer that replaces them.
+          if (MentionCompletion.keeps({ shown: list, busy, next })) continue
           list = MentionCompletion.refilled({ shown: busy ? null : list, next })
           speaking = typed()
           paint(list, generation)
