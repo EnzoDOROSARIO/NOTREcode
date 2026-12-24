@@ -75,13 +75,13 @@ const plan = (input: {
 
 /**
  * The documents plugins contribute for a thread, without the instruction files (`AGENTS.md`, `CLAUDE.md`, rules) every
- * CLI reads itself. Null when they could not be read: the turn then runs on what its session already knows. A kernel
+ * CLI reads itself: `files: false`, so nobody looks for them here. Null when they could not be read: the turn then runs on what its session already knows. A kernel
  * without the instructions plugin contributes nothing.
  */
 const read = Effect.fn('contributed instructions')(function* (input: { readonly threadId: string; readonly cwd: string; readonly as: Invocation }) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation(instructionsResolve.id)))) return []
-  return yield* kernel.invoke(instructionsResolve, { cwd: input.cwd }).pipe(
+  return yield* kernel.invoke(instructionsResolve, { cwd: input.cwd, files: false }).pipe(
     withInvocation({ ...input.as, scope: { ...input.as.scope, thread: input.threadId } }),
     Effect.map(resolved => resolved.documents.filter(document => document.reason._tag === 'Contributed')),
     Effect.catchCause(cause =>

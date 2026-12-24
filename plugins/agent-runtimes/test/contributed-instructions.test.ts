@@ -1,4 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { instructionsPlugin } from '@notrecode/instructions'
+import { instructionsResolve } from '@notrecode/instructions/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, FileSystem } from 'effect'
 import { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol } from '../src/index.ts'
 import { ContributedInstructions } from '../src/contributed-instructions.ts'
 
@@ -64,6 +72,62 @@ describe('what a CLI session is told of the documents plugins contribute', () =>
   it('no document changes nothing: no launch text, no message, no marker', () => {
     assert.deepStrictEqual(plan({ documents: [], stored: null, resumed: false, appends: true }), { system: null, message: null, state: null, changed: false })
   })
+})
+
+describe('reading them for a turn', () => {
+  it.effect('a turn gets what plugins add, and the server looks for none of the files the CLI reads itself', () =>
+    Effect.gen(function* () {
+      const real = yield* FileSystem.FileSystem
+      const cwd = yield* real.makeTempDirectoryScoped({ prefix: 'contributed-' })
+      yield* real.writeFileString(`${cwd}/AGENTS.md`, 'The CLI reads this one.')
+      const calls: Array<string> = []
+      const noted = <A>(name: string, effect: A) => {
+        calls.push(name)
+        return effect
+      }
+      // Every call discovery makes to find and read an instruction file.
+      const counted: FileSystem.FileSystem = {
+        ...real,
+        exists: path => noted('exists', real.exists(path)),
+        stat: path => noted('stat', real.stat(path)),
+        realPath: path => noted('realPath', real.realPath(path)),
+        readDirectory: (path, options) => noted('readDirectory', real.readDirectory(path, options)),
+        readFileString: (path, encoding) => noted('readFileString', real.readFileString(path, encoding)),
+      }
+      const cardsPlugin = definePlugin({
+        id: 'cards',
+        version: '0.0.0',
+        setup: Effect.succeed([
+          contribute(instructionsResolve).finalize({
+            name: 'cards',
+            map: output =>
+              Effect.succeed({
+                ...output,
+                documents: [...output.documents, { ...cards, scope: 'global' as const, reason: { _tag: 'Contributed' as const, plugin: 'cards' } }],
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([instructionsPlugin({ home: '/nonexistent-home', globalRoots: [] }), cardsPlugin]).pipe(
+        Effect.provideService(FileSystem.FileSystem, counted),
+      )
+      calls.length = 0
+      const as = { participant: { id: 'agent:claude-code', kind: 'agent' as const }, scope: {}, correlationId: 'turn' }
+      const documents = yield* ContributedInstructions.read({ threadId: 'thread-1', cwd, as }).pipe(Effect.provideService(Kernel, kernel))
+      assert.deepStrictEqual(
+        documents?.map(document => document.path),
+        ['notrecode:cards'],
+      )
+      assert.deepStrictEqual(calls, [])
+
+      const whole = yield* kernel.invoke(instructionsResolve, { cwd })
+      assert.deepStrictEqual(
+        whole.documents.map(document => document.path.split('/').at(-1)),
+        ['AGENTS.md', 'notrecode:cards'],
+      )
+      assert.isAbove(calls.length, 0, 'the counter sees the file calls of a whole read')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
 
 describe('the way each CLI takes text beside its own system prompt', () => {

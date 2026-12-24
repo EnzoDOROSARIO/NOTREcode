@@ -149,8 +149,14 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
         contributeUi({ plugin: 'instructions', entries: [instructionsPanel] }),
         contribute(instructionsResolve).impl({
           name: 'files',
-          run: input =>
-            run(input).pipe(
+          run: input => {
+            // Plugins add their documents after this (`finalize`), so a caller that wants those alone costs no file call.
+            if (input.files === false)
+              return Effect.succeed({
+                workspaceRoot: input.workspaceRoot === undefined ? input.cwd : path.resolve(input.cwd, input.workspaceRoot),
+                documents: [],
+              })
+            return run(input).pipe(
               Effect.map(found => ({
                 workspaceRoot: found.workspaceRoot,
                 documents: found.entries.flatMap(({ entry, content }): Array<InstructionDocument> => {
@@ -161,7 +167,8 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
                   return [{ path: entry.path, scope: entry.scope, content, reason: entry.reason, hash: entry.hash, ...optional }]
                 }),
               })),
-            ),
+            )
+          },
         }),
         contribute(instructionsList).impl({
           name: 'files',

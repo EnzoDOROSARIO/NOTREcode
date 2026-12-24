@@ -58,6 +58,16 @@ export const ResolveInput = Schema.Struct({
 })
 export type ResolveInput = typeof ResolveInput.Type
 
+const ResolveDocumentsInput = Schema.Struct({
+  ...ResolveInput.fields,
+  files: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'false answers only the documents plugins add, without looking for instruction files: for a harness that reads its files itself. `workspaceRoot` is then the one given, else `cwd`. Default true.',
+    }),
+  ),
+})
+
 const ResolveOutput = Schema.Struct({
   workspaceRoot: Schema.String,
   /** Outermost first: global roots, then the workspace root down to `cwd`, then nested directories by depth. Imports follow their importer. */
@@ -109,7 +119,7 @@ export const instructionsResolve = defineOperation({
   version: '1',
   description:
     'The instruction files (AGENTS.md, CLAUDE.md, rules) that apply to work in a directory and to the files touched so far, outermost first, with their content and why each loaded.',
-  input: ResolveInput,
+  input: ResolveDocumentsInput,
   output: ResolveOutput,
   error: InstructionsError,
 })
