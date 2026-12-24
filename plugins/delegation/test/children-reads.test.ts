@@ -151,7 +151,7 @@ describe("reading a coordinator's children in batches", () => {
     ),
   )
 
-  it.live('finds a failed turn behind the background runs that followed it, in one read for a hundred such children', () =>
+  it.live('finds a failed turn behind the background runs that followed it, in three reads for a hundred such children', () =>
     withKernel((kernel, calls) =>
       Effect.gen(function* () {
         const threads = yield* seed({ children: 100, states: ['completed'], runs: 0 })
@@ -182,7 +182,7 @@ describe("reading a coordinator's children in batches", () => {
           open.map(child => child.runId),
           threads.map(thread => `${thread}-run-0`),
         )
-        assert.strictEqual(calls.length, 2, 'one read for who failed, one for their newest turns')
+        assert.strictEqual(calls.length, 3, 'one read for who failed, one for their last turns, one to search the turns of those still open')
       }),
     ),
   )
