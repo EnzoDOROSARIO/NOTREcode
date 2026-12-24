@@ -90,7 +90,7 @@
         {
           "kind": "unit",
           "file": "plugins/leftovers/test/leftovers.test.ts",
-          "test": "autoReap sweeps only the workspace kinds, each interval, and only what a removal receipt would take"
+          "test": "autoReap sweeps thread workspaces each interval, only what a removal receipt would take, and never a hand-made one"
         }
       ]
     },

@@ -61,6 +61,7 @@ export const makeStatusSampler = Effect.fn('host status sampler make')(function*
     const totalBytes = yield* host.totalMemory
     const text = yield* run('memory', 'vm_stat', [])
     const usedBytes = text._tag === 'Some' ? HostParse.vmStatUsed(text.value) : undefined
+
     return usedBytes === undefined || totalBytes <= 0 ? null : { totalBytes, usedBytes: Math.min(usedBytes, totalBytes) }
   })
 
@@ -97,6 +98,7 @@ export const makeStatusSampler = Effect.fn('host status sampler make')(function*
     Effect.gen(function* () {
       const known = yield* Ref.get(latest)
       const now = yield* Clock.currentTimeMillis
+
       return known !== undefined && now - known.at < options.intervalMs / 2 ? known.reading : yield* take
     }),
   )

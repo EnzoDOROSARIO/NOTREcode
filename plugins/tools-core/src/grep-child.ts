@@ -4,10 +4,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GrepAnswer, GrepRequest } from './grep-search.ts'
 
 /** The child's source file, and the hidden command a bundle or a binary re-enters it with. */
-export const grepEntry: ChildEntry = { file: 'grep-main.ts', hidden: '__grep' }
+const grepEntry: ChildEntry = { file: 'grep-main.ts', hidden: '__grep' }
 
 /** The child gave no answer: it was still searching at the time limit and was killed, or it could not run. */
-export class GrepStopped extends Data.TaggedError('GrepStopped')<{ readonly timedOut: boolean; readonly message: string }> {}
+class GrepStopped extends Data.TaggedError('GrepStopped')<{ readonly timedOut: boolean; readonly message: string }> {}
 
 /** One search in a process of its own, ended at `timeoutMs` or when the caller stops waiting. */
 export type GrepChild = (input: { readonly request: GrepRequest; readonly timeoutMs: number }) => Effect.Effect<GrepAnswer, GrepStopped>

@@ -20,8 +20,7 @@ const metrics: HostStatusReading = {
 
 describe('the host status feed', () => {
   it('a reading is news only when a value the items show reads differently', () => {
-    const shown = metrics
-    const same = (next: HostStatusReading) => HostStatusFeed.sameShown(shown, next)
+    const same = (next: HostStatusReading) => HostStatusFeed.sameShown(metrics, next)
     assert.isTrue(same({ ...metrics, cpuPercent: 34.6, load: { one: 9, five: 9, fifteen: 9 } }), '35% stays 35%, and load is only the tooltip')
     assert.isTrue(same({ ...metrics, memory: { totalBytes: 32 * gib, usedBytes: 21.45 * gib } }), '21 GB stays 21 GB')
     assert.isFalse(same({ ...metrics, cpuPercent: 36 }), '35% to 36%')

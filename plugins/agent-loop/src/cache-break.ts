@@ -26,6 +26,12 @@ const historyHashes = (messages: ReadonlyArray<unknown>, upTo: number) => {
   return { whole: ContentHash.short(']', open), kept }
 }
 
+/** One step's fingerprint, and the section that broke the cache since the step before it. */
+interface CacheBreakReading {
+  readonly prefix: StepPrefix
+  readonly section: CacheBreakSection | undefined
+}
+
 /**
  * What a step sent, hashed per section, and which section moved first since the step before it. A provider serves its
  * cache from the longest prefix two requests share, so the first section that differs is the one that cost the miss.
@@ -43,7 +49,7 @@ export class CacheBreak {
     readonly request: CacheRequest
     /** Whether a compaction marker was posted above the previous step. */
     readonly compactedSince: boolean
-  }): { readonly prefix: StepPrefix; readonly section: CacheBreakSection | undefined } => {
+  }): CacheBreakReading => {
     const { previous, request } = input
     const history = historyHashes(request.messages, previous?.messages ?? 0)
     const prefix: StepPrefix = {

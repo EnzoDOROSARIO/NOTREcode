@@ -189,7 +189,7 @@ export interface StatementPlan {
  * the test the day it is written, however small the test's table is. The SQL client names each statement on its span, so
  * nothing in the product knows it is being watched.
  */
-export const statementPlans = Effect.fn('test statementPlans')(function* <A, E, R>(
+export const statementPlans = Effect.fn('test statement plans')(function* <A, E, R>(
   sql: SqlClient.SqlClient,
   work: Effect.Effect<A, E, R>,
   about: (statement: string) => boolean,

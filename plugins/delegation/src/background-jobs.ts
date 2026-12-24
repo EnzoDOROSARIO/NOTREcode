@@ -58,8 +58,8 @@ const exitOf = (summary: string, status: string): string => {
 /** The line Claude Code ends a foreground command's result with when it moved it (2.1.354), after the output so far. */
 const movedLine = /(?:^|\n)Command [^\n]{0,80}moved to the background \(ID: /u
 
-const wasMoved = (output: unknown): boolean =>
-  Option.match(decodePrinted(output), {
+const wasMoved = (output: Option.Option<typeof Printed.Type>): boolean =>
+  Option.match(output, {
     onNone: () => false,
     onSome: printed => ('text' in printed ? movedLine.test(printed.text) : printed.content.some(block => movedLine.test(block.text ?? ''))),
   })
@@ -88,7 +88,7 @@ const of = (messages: ReadonlyArray<Message>, now: number, followed: boolean): R
   for (const message of messages)
     for (const part of message.parts) {
       if (part._tag !== 'ToolResult') continue
-      if (wasMoved(part.output)) moved.add(part.callId)
+      if (wasMoved(decodePrinted(part.output))) moved.add(part.callId)
       const ended = decodeEnded(part.output)
       if (Option.isSome(ended)) ends.set(part.callId, { status: ended.value.status, summary: ended.value.summary ?? '', at: message.at })
     }

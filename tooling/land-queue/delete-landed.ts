@@ -101,6 +101,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
           Effect.gen(function* () {
             // The fetch may have read a newer push than the listing: only the commit that was judged may go.
             const judged = yield* git(['rev-parse', `refs/remotes/${remote}/${name}`])
+
             return judged.stdout.trim() === sha && (yield* git(['update-ref', `refs/landed/${name}`, sha])).ok
           }),
       )
