@@ -1,3 +1,4 @@
+import * as NodeHttpServerRequest from '@effect/platform-node/NodeHttpServerRequest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { McpGatewayServers } from '@notrecode/agent-runtimes'
@@ -14,7 +15,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { shellGuard } from '@notrecode/tools-core/contracts'
 import { layerStaticTokens, makeNodeHttpServer, makeTransportApp } from '@notrecode/transport'
 import { Effect, FileSystem, Layer, Option, Path, Redacted, Ref, Schema, Stream } from 'effect'
-import { FetchHttpClient, HttpEffect, HttpServer } from 'effect/http'
+import { FetchHttpClient, HttpEffect, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const token = 'test-token-owner'
@@ -121,14 +122,16 @@ describe("a launched session's Bash hook while a notre serve runs", () => {
 })
 
 describe("a launched session's Bash hook as a shell script", () => {
-  it.live(
-    'asks the serve over curl without booting the CLI, posts nothing after a call that holds no slot, and boots only once no serve answers',
-    () =>
+  // `sh` is bash on macOS and Arch, which opens the connection itself; dash (Debian, Ubuntu) cannot and posts with curl.
+  it.live.each(['/bin/sh', '/bin/dash'])(
+    'asks the serve without booting the CLI or the curl on PATH, posts nothing after a call that holds no slot, and boots only once no serve answers (%s)',
+    shell =>
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          if (!(yield* fs.exists(shell))) return
           const kernel = yield* servedKernel
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'launched-shell-hook-script-' })
           const route = yield* httpMount({
@@ -151,10 +154,16 @@ describe("a launched session's Bash hook as a shell script", () => {
           // Stands in for the CLI hook (`notre agent-runtimes shell-hook`): it records that it ran, which a boot would cost.
           const fallback = path.join(home, 'cli-hook.sh')
           yield* fs.writeFileString(fallback, '#!/bin/sh\ncat >/dev/null\necho booted >> "$NOTRECODE_HOME/cli-hook.log"\n', { mode: 0o755 })
-          const command = McpGatewayServers.for({ home, host: { execPath: fallback, script: undefined }, shellHook: true }).shellHook ?? ''
+          const command = McpGatewayServers.for({ home, host: { execPath: fallback, script: undefined }, shellHook: true }).shellHookScript ?? ''
+          // A curl first on PATH is often a wrapped, slower one: the hook leaves it alone.
+          const bin = path.join(home, 'bin')
+          yield* fs.makeDirectory(bin)
+          yield* fs.writeFileString(path.join(bin, 'curl'), '#!/bin/sh\necho used >> "$HOOK_HOME/path-curl.log"\nexit 7\n', { mode: 0o755 })
           const hook = (event: 'PreToolUse' | 'PostToolUse', toolUseId: string, bash: string) =>
             spawner.string(
-              ChildProcess.make('/bin/sh', ['-c', command], {
+              ChildProcess.make(shell, ['-c', command], {
+                env: { PATH: `${bin}:/usr/bin:/bin`, HOOK_HOME: home },
+                extendEnv: true,
                 stdin: {
                   stream: Stream.make(
                     new TextEncoder().encode(
@@ -194,11 +203,52 @@ describe("a launched session's Bash hook as a shell script", () => {
             reasonOf(yield* hook('PreToolUse', 'call-5', `echo '"hook_event_name":"PostToolUse"' && jj bookmark set main -r @`)),
             'would move local main',
           )
+          // The length sent counts bytes, so neither long nor non-ASCII text cuts the command the guard reads.
+          assert.include(reasonOf(yield* hook('PreToolUse', 'call-6', `echo ${'é𝄞'.repeat(20_000)} && jj bookmark set main -r @`)), 'would move local main')
+          assert.isFalse(yield* fs.exists(path.join(home, 'path-curl.log')))
           assert.isFalse(yield* fs.exists(path.join(home, 'cli-hook.log')))
 
+          // A serve that restarts in the middle of a call hangs up before its answer, or inside it. Neither lets the command
+          // past: the CLI hook is asked, and its refusal is the one printed.
+          const refusal = JSON.stringify({
+            hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'would move local main' },
+          })
+          yield* fs.writeFileString(fallback, `#!/bin/sh\ngrep -q "bookmark set main" && echo '${refusal}'\necho booted >> "$NOTRECODE_HOME/cli-hook.log"\n`)
+          const booted = Effect.map(fs.readFileString(path.join(home, 'cli-hook.log')), log => log.trim().split('\n').length)
+          const asked = yield* Ref.make(0)
+          const dying = (app: Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest>) =>
+            Effect.gen(function* () {
+              const restarting = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+              yield* restarting.serve(
+                Effect.andThen(
+                  Ref.update(asked, count => count + 1),
+                  app,
+                ),
+              )
+              yield* record(HttpServer.formatAddress(restarting.address))
+              assert.include(reasonOf(yield* hook('PreToolUse', 'call-7', 'jj bookmark set main -r @')), 'would move local main')
+            }).pipe(Effect.scoped)
+          yield* dying(
+            Effect.map(HttpServerRequest.HttpServerRequest, request => {
+              NodeHttpServerRequest.toIncomingMessage(request).socket.destroy()
+
+              return HttpServerResponse.empty()
+            }),
+          )
+          assert.deepStrictEqual([yield* Ref.get(asked), yield* booted], [1, 1])
+          yield* dying(Effect.succeed(HttpServerResponse.stream(Stream.make(new TextEncoder().encode('{"hook')), { headers: { 'content-length': '400' } })))
+          assert.deepStrictEqual([yield* Ref.get(asked), yield* booted], [2, 2])
+
+          // The next call finds the serve at its new address and asks it again.
+          const restarted = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+          yield* restarted.serve(route.app)
+          yield* record(HttpServer.formatAddress(restarted.address))
+          assert.include(reasonOf(yield* hook('PreToolUse', 'call-8', 'jj bookmark set main -r @')), 'would move local main')
+          assert.strictEqual(yield* booted, 2)
+
           yield* record('http://127.0.0.1:1')
-          assert.strictEqual(yield* hook('PreToolUse', 'call-6', 'echo hi'), '')
-          assert.strictEqual(yield* fs.readFileString(path.join(home, 'cli-hook.log')), 'booted\n')
+          assert.strictEqual(yield* hook('PreToolUse', 'call-9', 'echo hi'), '')
+          assert.strictEqual(yield* booted, 3)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,

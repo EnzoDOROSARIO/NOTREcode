@@ -24,6 +24,8 @@ export const McpGatewayServer = Schema.Struct({
    * installation), so a command the CLI runs itself meets the guards `shell.run` applies. Absent when the setting is off.
    */
   shellHook: Schema.optionalKey(Schema.String),
+  /** The `sh` script inside `shellHook`, for a CLI that starts a hook from an argument list and so skips one shell. */
+  shellHookScript: Schema.optionalKey(Schema.String),
   /** Which Codex homes a launch trusts `shellHook` in on its own: every home (absent), or only the homes notrecode made. */
   shellHookTrust: Schema.optionalKey(Schema.Literals(['allHomes', 'notrecodeHomes'])),
   /** Reach the running serve's `/mcp` directly from a CLI that speaks Streamable HTTP, instead of one stdio child per session. */

@@ -15,7 +15,7 @@ const refusedStatus = 401
 /**
  * `POST <prefix>` with the owner token on the first line and the hook's stdin after it: the launched session's shell hook
  * (`shellHookScript`) runs `runShellHook` here, in the serve that holds the one lease map, so the hook itself is a shell
- * script and curl instead of a CLI boot. The token travels in the body because a header would put it on curl's argv.
+ * script instead of a CLI boot. The token travels in the body because a header would put it on curl's argv.
  */
 const shellHookRoute = (options: {
   readonly kernel: KernelShape

@@ -76,10 +76,14 @@ const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Str
 const shellQuote = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
 /**
- * The launched session's Bash hook as `/bin/sh` and curl, since a CLI boot per hook event cost ~0.45 s: it posts the owner
+ * The launched session's Bash hook as one `/bin/sh`, since a CLI boot per hook event cost ~0.45 s: it posts the owner
  * token (`secret:SERVER_OWNER`, the file `notre serve` mints) and the hook's stdin to the home's running serve
- * (`http-mount.ts`), and runs `fallback` (the CLI hook, which boots) only when no serve answers. A Pre whose claim holds a
- * spawn slot leaves a marker named by its tool call id; a Post without one has nothing to give back and posts nothing.
+ * (`http-mount.ts`), and runs `fallback` (the CLI hook, which boots) only when no serve answers. A `sh` that is bash (macOS,
+ * Arch, Fedora) opens the connection itself, because every process it starts is added to each command an agent runs; any
+ * other `sh`, or an address that is not plain http, posts with curl: the system's by full path (a wrapped one first on PATH
+ * starts slower), without the person's `.curlrc`. An answer cut short counts as none, so a refusal is never read as a pass.
+ * A Pre whose claim holds a spawn slot leaves a marker named by its tool call id; a Post without one has nothing to give
+ * back and posts nothing.
  * Only an unescaped `"hook_event_name":"Post` counts as a Post: the same text inside a command arrives escaped.
  */
 const shellHookScript = (options: { readonly home: string; readonly fallback: ReadonlyArray<string> }) => {
@@ -87,7 +91,11 @@ const shellHookScript = (options: { readonly home: string; readonly fallback: Re
   return [
     `h=${shellQuote(options.home)}`,
     'm="$h/servers/shell-hook"',
-    'in=$(cat)',
+    // Lengths are counted in bytes, and a serve that hangs up mid-request is a failed request, not the end of the hook.
+    'LC_ALL=C; trap "" PIPE',
+    // bash and zsh read the input themselves; dash, and Linux when the input is a socket, read nothing here and need `cat`.
+    '{ in=$(</dev/stdin); } 2>/dev/null',
+    '[ -n "$in" ] || in=$(cat)',
     'post=',
     'case $in in *"\\"hook_event_name\\":\\"Post"*) post=1;; esac',
     'id=${in#*"\\"tool_use_id\\":\\""}',
@@ -100,9 +108,21 @@ const shellHookScript = (options: { readonly home: string; readonly fallback: Re
     'u=${j#*"\\"url\\":\\""}',
     'u=${u%%"\\""*}',
     'if [ -n "$j" ] && [ -n "$t" ]; then',
-    'out=$(printf "%s\\n%s" "$t" "$in" | curl -s --max-time 5 --data-binary @- -w "%{http_code}" "$u/agent-runtimes/shell-hook")',
+    'a=${u#http://}; code=; body=; up=',
+    'case $BASH_VERSION:$u in ?*:http://*[!0-9.a-z:-]*) ;; ?*:http://*:[0-9]*) {',
+    'up=1',
+    'printf "POST /agent-runtimes/shell-hook HTTP/1.0\\r\\nHost: %s\\r\\nContent-Type: text/plain\\r\\nContent-Length: %s\\r\\n\\r\\n%s\\n%s" "$a" "$((${#t}+${#in}+1))" "$t" "$in" >&3',
+    'n=; IFS=" " read -r -t 5 v code v <&3',
+    'while IFS= read -r -t 5 v <&3; do v=${v%?}; case $v in "") break;; [Cc]ontent-[Ll]ength:*) n=${v##*[!0-9]};; esac; done',
+    'IFS= read -r -t 5 -d "" body <&3',
+    '[ "${#body}" = "${n:-0}" ] || code=',
+    '} 2>/dev/null 3<>"/dev/tcp/${a%:*}/${a##*:}";; esac',
+    'if [ -z "$up" ]; then',
+    'c=/usr/bin/curl; [ -x "$c" ] || c=curl',
+    'out=$(printf "%s\\n%s" "$t" "$in" | "$c" -q -s --max-time 5 --data-binary @- -w "%{http_code}" "$u/agent-runtimes/shell-hook")',
     'code=${out#"${out%???}"}',
     'body=${out%???}',
+    'fi',
     'if [ "$code" = 200 ]; then [ -n "$body" ] && printf "%s\\n" "$body"; exit 0; fi',
     `if [ "$code" = 201 ]; then [ -n "$id" ] && ${mark}; exit 0; fi`,
     'fi',
@@ -149,8 +169,8 @@ export class McpGatewayServers {
     // The same line for every turn of this installation: Codex trusts a hook by the hash of its command, so a thread or run
     // id in it would ask for trust again on each turn. The guard is installation-wide and needs neither.
     const script = shellHookScript({ home: options.home, fallback: [...notre, 'agent-runtimes', 'shell-hook'] })
-    const shellHook = `/bin/sh -c ${shellQuote(script)}`
-    return options.shellHookTrust === 'notrecodeHomes' ? { ...server, shellHook, shellHookTrust: options.shellHookTrust } : { ...server, shellHook }
+    const hook = { shellHook: `/bin/sh -c ${shellQuote(script)}`, shellHookScript: script }
+    return options.shellHookTrust === 'notrecodeHomes' ? { ...server, ...hook, shellHookTrust: options.shellHookTrust } : { ...server, ...hook }
   }
 
   /** `for` the CLI this process runs as. */

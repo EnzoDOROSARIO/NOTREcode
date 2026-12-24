@@ -1,5 +1,5 @@
 // What one Bash hook event of a launched Claude Code or Codex session costs: the hook `McpGatewayServers.for` hands the
-// CLI (`/bin/sh` and curl against the home's running serve) against the CLI hook it falls back to
+// CLI (`/bin/sh` against the home's running serve) against the CLI hook it falls back to
 // (`notre agent-runtimes shell-hook`, a Node boot). Each sample spawns the hook as the CLI does, `/bin/sh -c <hook>`, feeds it
 // one PreToolUse or PostToolUse stdin for `echo hi`, and times spawn → exit.
 //

@@ -956,8 +956,10 @@ describe('the shell hook a CLI turn is handed', () => {
   it('goes in a per-launch Claude Code --settings: Bash checked before it runs, its slot given back after', () => {
     const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: gateway })
     const settings = JSON.parse(args[args.indexOf('--settings') + 1] ?? 'null')
-    assert.deepStrictEqual(settings.hooks.PreToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: hookCommand, onFailure: 'block' }] }])
-    assert.deepStrictEqual(settings.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: hookCommand }] }])
+    // An argument list: Claude Code starts `/bin/sh` itself, without a shell around it.
+    const hook = { type: 'command', command: '/bin/sh', args: ['-c', gateway.shellHookScript] }
+    assert.deepStrictEqual(settings.hooks.PreToolUse, [{ matcher: 'Bash', hooks: [{ ...hook, onFailure: 'block' }] }])
+    assert.deepStrictEqual(settings.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [hook] }])
     assert.deepStrictEqual(settings.hooks.PostToolUseFailure, settings.hooks.PostToolUse)
   })
 

@@ -1,8 +1,8 @@
 # Launched-session Bash hook latency
 
 A Claude Code or Codex session notrecode launches runs its PreToolUse and PostToolUse hook around every Bash call, so
-the hook's own time is added to each command. This bench times the hook process from spawn to exit, for the shell and
-curl script `McpGatewayServers.for` builds and for the CLI hook it falls back to.
+the hook's own time is added to each command. This bench times the hook process from spawn to exit, for the shell
+script `McpGatewayServers.for` builds and for the CLI hook it falls back to.
 
 ```sh
 node apps/cli/src/main.ts serve --port 0      # with NOTRECODE_HOME=<scratch home>, in another shell
@@ -15,6 +15,22 @@ script exits without a request, the case of every command that took no spawn slo
 
 ## Numbers
 
+Apple M4, Node 24.21.0, load average 5.7, a scratch serve of the installed `notre`, 2026-12-24. `sh` is bash and opens the
+connection itself, with no `curl` and no `cat`.
+
+| Hook                              | Median   | p95      | Min      | Max       |
+| --------------------------------- | -------- | -------- | -------- | --------- |
+| shell script, Pre                 | 14.2 ms  | 19.5 ms  | 13.4 ms  | 20.9 ms   |
+| shell script, Post (no slot held) | 13.4 ms  | 15.2 ms  | 12.5 ms  | 16.2 ms   |
+| CLI hook, Pre (fallback)          | 377.4 ms | 514 ms   | 365.2 ms | 540.7 ms  |
+| CLI hook, Post (fallback)         | 446.3 ms | 906.3 ms | 349.6 ms | 1716.8 ms |
+
+The bench runs the one-line form Codex gets, a shell that starts a shell; Claude Code starts the script itself. One trivial
+command in a real Claude Code 2.1.354 session with a stub model, from the end of the model's message to the next request,
+median of 9: 27.5 ms with no hook, 103.6 ms with the curl hook, 42.5 ms with this one.
+
+### Before: `curl`
+
 Apple M4, Node 24.21.0, load average 3.2, a scratch serve from this workspace, 2026-12-18.
 
 | Hook                              | Median   | p95       | Min      | Max       |
@@ -24,5 +40,5 @@ Apple M4, Node 24.21.0, load average 3.2, a scratch serve from this workspace, 2
 | CLI hook, Pre (before)            | 499.9 ms | 1504.6 ms | 424.3 ms | 1693.1 ms |
 | CLI hook, Post (before)           | 414.3 ms | 589.4 ms  | 402.6 ms | 601.4 ms  |
 
-The serve answers the request itself in about 1–6 ms (`curl` to `/invoke/shell.guard`); the rest of the script's time
+The serve answers the request itself in about 1–6 ms (`curl` to `/invoke/shell.guard`); the rest of that script's time
 is the `sh`, `curl` and `find` processes. The CLI hook's time is the Node boot and the CLI bundle.

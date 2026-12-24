@@ -538,9 +538,11 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     a short `/bin/sh` script that asks `shell.guard`: a command that moves local `main` or runs past its spawn limit
     is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one). The script
     reads the home's `servers/served.json` and the owner token (`secrets/SERVER_OWNER`, file backend) and POSTs the
-    event with `curl` to the serve's `/agent-runtimes/shell-hook` mount, so every call claims from that serve's one
-    lease map (about 38 ms a Pre event, `verification/bench/shell-hook`). A Pre that took a slot (answer 201) leaves a
-    marker under `servers/shell-hook/`; a Post with no marker exits without a request (about 16 ms). With no serve
+    event to the serve's `/agent-runtimes/shell-hook` mount, so every call claims from that serve's one lease map
+    (`verification/bench/shell-hook`). A `sh` that is bash (macOS, Arch) opens the connection itself; any other posts
+    with `/usr/bin/curl`, or the `curl` on PATH without one. Claude Code starts the script from an argument list, with no
+    shell around it. An answer cut short by a restart counts as no answer. A Pre that took a slot (answer 201) leaves a
+    marker under `servers/shell-hook/`; a Post with no marker exits without a request. With no serve
     answering, or another secrets backend, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
     of its own (about 0.5–2 s).
     The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config

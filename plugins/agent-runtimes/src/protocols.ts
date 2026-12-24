@@ -621,7 +621,7 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
         }),
         '--allowedTools',
         `mcp__${gateway.name}`,
-        ...(gateway.shellHook === undefined ? [] : ['--settings', JSON.stringify(claudeShellHookSettings(gateway.shellHook))]),
+        ...(gateway.shellHook === undefined ? [] : ['--settings', JSON.stringify(claudeShellHookSettings(gateway.shellHook, gateway.shellHookScript))]),
       ]
 
 /**
@@ -629,10 +629,12 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
  * which stay untouched): the claim before the command, the release after it ends or fails. `onFailure: block` refuses
  * the command when the hook itself cannot run, so a broken guard never lets a command past silently.
  */
-const claudeShellHookSettings = (command: string) => {
-  const release = [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }]
+const claudeShellHookSettings = (line: string, script: string | undefined) => {
+  // With `args` Claude Code starts the program itself instead of a shell that starts it.
+  const hook = script === undefined ? { type: 'command', command: line } : { type: 'command', command: '/bin/sh', args: ['-c', script] }
+  const release = [{ matcher: 'Bash', hooks: [hook] }]
   return {
-    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, onFailure: 'block' }] }], PostToolUse: release, PostToolUseFailure: release },
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ ...hook, onFailure: 'block' }] }], PostToolUse: release, PostToolUseFailure: release },
   }
 }
 
