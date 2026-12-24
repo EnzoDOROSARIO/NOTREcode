@@ -20,7 +20,10 @@ until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export W=$T/work G=$T/x/gates T SETUPDIR LANDER_POLLS=$T/polled
 git init -q -b main "$W" && cd "$W" || exit 1
-mkdir -p apps && : >apps/a.test.ts && : >apps/b.test.ts && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
+mkdir -p apps tooling/land-queue && : >tooling/land-queue/kept && : >apps/a.test.ts && : >apps/b.test.ts
+# Committed like every test a gate reruns: the triage counts no red of a missing file, and takes an untracked one away.
+for f in phone-lock picker-efforts takeover thread-model; do : >"apps/$f.system.test.ts"; done
+git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
 mkdir -p "$G" "$T/x/map" "$T/bin"
 warm_lander_start "$T/lander" || exit 1
 (warm_lander "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
@@ -60,7 +63,7 @@ fake_command "$T/bin" pnpm <<'EOF'
 case "$*" in
   *system-rerun.vitest.json*) # one line per finished file, in the order asked for; the slow one waits for the deadline
     for f in $LAND_RED_FIRST; do
-      echo "$f" >>"$T/order"
+      echo "$f" >>"$T/order"; [ ! -e "$T/edits" ] || echo '// an edit the test takes back at its end' >>apps/a.test.ts
       [ "$f" = "$(cat "$T/slow")" ] && { : >"$T/started.slow"; while [ -d "$T" ] && [ ! -e "$T/go.slow" ]; do sleep 0.1; done; }
       if grep -qx "$f" "$T/red.alone"; then printf ' ❯ |system| %s (1 test | 1 failed) 9ms\n   × works 9ms\n' "$f"; else printf ' ✓ |system| %s (1 test) 9ms\n' "$f"; fi
     done ;;
@@ -147,7 +150,6 @@ if want system; then
 # 3154 (2026-12-23): the rerun of three timed-out system files began with the 97 s one, and the deadline left the two short
 # ones without an answer. Prices from the lander's book; a real red among the finished files stays red.
 L=apps/phone-lock.system.test.ts P=apps/picker-efforts.system.test.ts M=apps/thread-model.system.test.ts
-mkdir -p "$W/tooling/land-queue"; : >"$W/$L"; : >"$W/$P"; : >"$W/$M"
 printf '%s\t97000\n%s\t26000\n%s\t6000\t10000\n' $L $P $M >"$T/book.tsv"
 system_cut() { # system_cut <red alone>: the triage of the three, with the deadline while the slow one runs
   rm -f "$G"/* "$KR" "$FLAKES" "$T/order" "$T/started.slow" "$T/go.slow" "$T/done.gate"; : >"$KR"; touch "$T/go.main" "$T/go.install"
@@ -166,6 +168,43 @@ check "the deadline leaves only the file it interrupted red" '! passed_system &&
 check "that file is named as not triaged" '[ -e "$G/system.untriaged" ] && grep -q "stopped the rerun alone before: $L" "$T/note"'
 system_cut "$P"
 check "a file that failed again before the deadline stays red and is not called untriaged" 'grep -qx "$P > works" "$G/system.new" && ! grep -q "$P" "$T/note" && ! grep -q "$M" "$G/system.new"'
+fi
+
+# system_reds <file>...: the triage of these red system files in the background, L (517 s in the book) and M (6 s).
+L=apps/takeover.system.test.ts M=apps/thread-model.system.test.ts
+system_reds() {
+  clean; : >"$T/red.main"; : >"$T/red.alone"; printf '%s\t516957\n%s\t6000\n' $L $M >"$T/book.tsv"
+  { printf '⎯⎯⎯ Failed Tests %s ⎯⎯⎯\n' $#; printf ' FAIL  %s > works 42ms\n' "$@"; printf ' Test Files  %s failed\n' $#; } >"$G/system.log"
+  echo 1 >"$G/system.rc"
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+    . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; MEMBERS=(one); TESTS=""; TESTNOTE=""; SYSTEM_BOOK=$T/book.tsv
+    triage system; printf "%s\n" "$TESTNOTE" >"$T/note"; red_line system >"$T/red.line"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 9>&- &
+  GATE=$!
+}
+
+if want long; then
+# 3280 (2026-12-24): the rerun alone of a 517 s file started under a cap of 180 s, so it could only be stopped.
+echo none >"$T/slow"
+system_reds $L $M
+check "a file longer than the cap is not started, and a shorter one beside it is" 'ended && [ "$(cat "$T/order")" = "$M" ]'
+check "its red stays the line's, and the shorter one's pass is no pass for it" '! passed_system && [ "$(cat "$G/system.new")" = "$L > works" ] && grep -q "$M > works" "$FLAKES" && ! grep -q "$L" "$FLAKES"'
+check "the note names it with its time" 'grep -q "not rerun, too long.*$L (517s)" "$T/note"'
+system_reds $L
+check "alone it ends the triage at once: main's rerun goes on for the next gate" 'ended && ! passed_system && [ ! -e "$T/order" ] && [ ! -e "$T/ended.main" ] && [ -e "$T/x/main.rerun.pid" ]'
+touch "$T/go.main"
+fi
+
+if want restore; then
+# 3280 (2026-12-24): the hot reload test edits a source file while it runs. Its rerun was stopped, the edit stayed, and the
+# tree rules that ran next refused a clean line for it.
+echo $M >"$T/slow"; : >"$T/edits"
+system_reds $M
+until_ok $START '[ -e "$T/started.slow" ]'
+check "the rerun has edited a source file" '[ -n "$(git -C "$W" status --porcelain)" ]'
+touch "$G/landq.deadline"
+check "a stopped rerun leaves the checkout as the gated commit has it" 'ended && ! passed_system && [ -z "$(git -C "$W" status --porcelain)" ]'
+check "the note names what it left" 'grep -q "restored what the system rerun left changed: $A" "$T/note"'
+touch "$T/go.slow" "$T/go.main"
 fi
 
 if want cap; then

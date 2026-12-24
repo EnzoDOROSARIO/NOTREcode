@@ -153,6 +153,19 @@ describe('system plan', () => {
     assert.deepStrictEqual(SystemPlan.shortestFirst({ files: ['new.system.test.ts', files[2] ?? ''], durations }), [files[2], 'new.system.test.ts'])
   })
 
+  it('splits off a file whose recorded time is over the time left, never one no run timed (line 3280)', () => {
+    const durations = new Map([
+      ['takeover.system.test.ts', [516_957]],
+      ['short.system.test.ts', [180_000]],
+    ])
+    const files = ['short.system.test.ts', 'new.system.test.ts', 'takeover.system.test.ts']
+    assert.deepStrictEqual(SystemPlan.fitting({ files, durations, withinSeconds: 180 }), {
+      files: ['short.system.test.ts', 'new.system.test.ts'],
+      tooLong: [{ file: 'takeover.system.test.ts', seconds: 517 }],
+    })
+    assert.deepStrictEqual(SystemPlan.fitting({ files, durations, withinSeconds: Number.POSITIVE_INFINITY }), { files, tooLong: [] })
+  })
+
   it('folds a gate report into the book, relative to the checkout, keeping the last three runs and the files it did not run', () => {
     const results = JSON.stringify({
       testResults: [{ name: '/w/apps/cli/test/serve.system.test.ts', startTime: 1000, endTime: 4500 }],

@@ -575,8 +575,13 @@ This stub and `test/gate-floor-stub.sh` end with the test run that started them 
 `test/stub-watch.test.ts`).
 
 A red system step reruns its red files alone, shortest first by the same book, so the queue's deadline leaves the fewest
-without an answer: a file the rerun finished is answered, the others stay red and the note names them (line 3154,
+without an answer. A file whose recorded time is over what is left of the cap is not started: its red stays, and the note says
+"not rerun, too long" with its time (line 3280, 2026-12-24: 517 s against 180). A file the rerun finished is answered, the others stay red and the note names them (line 3154,
 2026-12-23: a 97 s file ran first and left no time for two short ones; `test/triage-beside-stub.sh`).
+
+A test may edit a source file on purpose and put it back at its end; a stopped one does not. So the gate restores the
+checkout to the gated commit once the steps have ended and after each rerun, before anything else reads it, and its note
+names the files (line 3280: the hot reload test's edit reached the owed tree rules, which refused a clean line).
 
 ## The system files a gate left out run right after its push
 

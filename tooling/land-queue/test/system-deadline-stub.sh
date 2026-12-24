@@ -55,7 +55,8 @@ printf '%s\n' "\$*" >>"$T/system-runs"
 rc=0
 case " \$* " in
   *bundle-smoke*) sleep "\$(cat "$T/floor-sleep")"; rc=\$(cat "$T/floor-rc"); echo done >>"$T/floor-done" ;;
-  *) [ -f "$T/extra-red" ] && printf ' ❯ |system| reached.system.test.ts (1 test | 1 failed) 3ms\n   ❯ reached (1)\n     × breaks 1ms\n'
+  *) [ -f "$T/extra-edits" ] && echo '// an edit the test takes back at its end' >>guard.test.ts
+     [ -f "$T/extra-red" ] && printf ' ❯ |system| reached.system.test.ts (1 test | 1 failed) 3ms\n   ❯ reached (1)\n     × breaks 1ms\n'
      sleep "\$(cat "$T/extra-sleep")" ;;
 esac
 for f in \$(printf '%s\n' "\$@" | grep '\.test\.ts\$'); do echo " ✓ \$f (1 test) 3ms"; done
@@ -69,6 +70,8 @@ run_gate() { # run_gate → GATERV, GATEFAIL, GATETIME, ELAPSED
     . "$1"
     MEMBERS=(one); BASE='"$BASE_SHA"'; TESTS=" guard.test.ts own.system.test.ts reached.system.test.ts '"${EXTRA_TESTS:-}"'"; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=1; MAX_WORKERS=2
     triage() { :; }
+    # The first reader of the checkout after the steps: what it finds changed (3280, 2026-12-24).
+    boundaries_owed() { git status --porcelain >"'"$T"'/owed-saw"; }
     # What READY and a refusal do with the files this gate left out.
     deferred() { deferred_system_files >"$G/system.deferred"; keep_deferred "$1" "${MEMBERS[@]}"; }
     gates; r=$?; if [ "$r" = 0 ]; then deferred "'"$T"'/landed.list"; else deferred "$(deferred_kept one)"; fi; echo "RC=$r FAILGATE=${FAILGATE:-}" >"'"$T"'/rc"; echo "${GATETIME:-}" >"'"$T"'/gatetime"' _ "$LG" >"$T/out" 2>&1
@@ -83,8 +86,9 @@ set_case() { echo "$1" >"$T/floor-sleep"; echo "$2" >"$T/extra-sleep"; echo "${3
 
 # 1. A slow rest of the plan is cut at the system deadline; the floor ran to completion.
 # The rest would take 300 s and the limit is 100: a loaded host makes the whole gate slow, never the cut.
-set_case 1 300
-LAND_SYSTEM_DEADLINE=3 run_gate
+set_case 1 300; : >"$T/extra-edits"
+LAND_SYSTEM_DEADLINE=3 run_gate; rm "$T/extra-edits"
+check "the edit a stopped system file left is gone before the owed tree rules read the checkout" '[ -f "$T/owed-saw" ] && [ ! -s "$T/owed-saw" ] && grep -q "guard.test.ts" "$G/restored.log"'
 check "the rest of the system plan is stopped at its deadline and the gate lands" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 system file(s)"'
 check "the cut file is on the landing's list, with the line's name" '[ "$(cat "$T/landed.list")" = "$(printf "branch\tone\ncut\treached.system.test.ts")" ]'
 check "the cut came long before the slow rest would have ended" '[ "$ELAPSED" -lt 100 ]'

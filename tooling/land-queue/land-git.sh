@@ -915,6 +915,20 @@ stop_rerun() { # stop_rerun <pid>: the rerun alone and everything it started
   for t in $(proc_tree "$p"); do kill -TERM "$t" 2>/dev/null; done
   kill_group "$p"; wait "$p" 2>/dev/null
 }
+# restore_checkout: the gated commit's own files again, once nothing of this gate runs in the checkout. A test may edit a
+# source file on purpose and put it back at its end; one that was stopped does not (2026-12-24, line 3280: the hot reload test
+# left its edit in packages/runtime/src/hot-plugins.ts, the owed tree rules read it and refused a clean line). A repair would
+# even commit it: derived_fix adds every change. Never from the early triage, which runs beside the steps.
+restore_checkout() { # restore_checkout <what ran before>
+  local left
+  [ -z "${FLOOR_TRIAGING:-}" ] || return 0
+  left=$(git status --porcelain 2>/dev/null)
+  [ -n "$left" ] || return 0
+  printf '%s left:\n%s\n' "$1" "$left" >>"$G/restored.log"
+  git reset -q --hard HEAD && clean_checkout >/dev/null
+  left=$(printf '%s\n' "$left" | cut -c4- | tr '\n' ' ')
+  TESTNOTE="$TESTNOTE; restored what $1 left changed: ${left% }"
+}
 # own_test_files: the test files this line changed, and X.test.ts for a changed X-stub.sh. Not $TESTS, which also holds
 # the reds of the line's earlier refusals: a host's red would refuse such a line for ever. No diff: $TESTS, the strict answer.
 own_test_files() {
@@ -924,7 +938,7 @@ own_test_files() {
 triage() { # triage <gate> (tests|system, or floor while the tests step still runs), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
-  local n=$1 files rr
+  local n=$1 files="" rr
   failing_ids "$n" "$G/$n.log" >"$G/$n.failing" || return 0  # the gate ends as the host's
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   local triage_start; triage_start=$(date +%s); echo "$triage_start" >"$G/$n.triage.start"
@@ -943,7 +957,7 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
   if [ "$n" = tests ] && [ -s "$G/floor.flaky" -o -s "$G/floor.hostred" ]; then
     grep -vxF -f <(cat "$G/floor.flaky" "$G/floor.hostred" 2>/dev/null) "$G/tests.new" >"$G/tests.new.left"; mv "$G/tests.new.left" "$G/tests.new"
   fi
-  : >"$G/$n.flaky"; rm -f "$G/$n.hostred" "$G/$n.hostred.said" "$G/$n.known"
+  : >"$G/$n.flaky"; rm -f "$G/$n.hostred" "$G/$n.hostred.said" "$G/$n.known" "$G/$n.toolong" "$G/$n.held"
   known_flaky "$n"
   if [ -s "$G/$n.flaky" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.flaky" | tr -d ' ') known flake(s) in flakes.txt, no rerun"
@@ -958,8 +972,20 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time ($(triage_stopper)), not rerun alone: $(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')"
   elif [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
-    # Shortest first, so the deadline leaves the fewest files without an answer (3154, 2026-12-23).
-    [ "$n" = system ] && files=$({ timeout 60 node tooling/land-queue/system-plan-main.ts order --book "${SYSTEM_BOOK:-}" -- $files 2>/dev/null || echo "$files"; } | tr '\n' ' ')
+    # Shortest first, so the deadline leaves the fewest files without an answer (3154, 2026-12-23). A file whose recorded time
+    # is over what the cap leaves cannot answer: it is not started, its reds wait in $n.held and stay the line's (3280).
+    if [ "$n" = system ]; then
+      local within=0; [ -n "$TRIAGE_BY" ] && within=$((TRIAGE_BY - $(date +%s)))
+      files=$({ timeout 60 node tooling/land-queue/system-plan-main.ts order --book "${SYSTEM_BOOK:-}" --within "$within" --too-long "$G/$n.toolong" -- $files 2>/dev/null || echo "$files"; } | tr '\n' ' ')
+      if [ -s "$G/$n.toolong" ]; then
+        : >"$G/$n.held"; : >"$G/$n.new.left"
+        awk -F ' > ' -v held="$G/$n.held" -v left="$G/$n.new.left" 'NR == FNR { sub(/\t.*/, ""); long[$0]; next } { print >($1 in long ? held : left) }' "$G/$n.toolong" "$G/$n.new"
+        mv "$G/$n.new.left" "$G/$n.new"
+        TESTNOTE="$TESTNOTE; $n: not rerun, too long for the ${within}s left of the ${TRIAGE_MAX}s cap on triage (LAND_TRIAGE_MAX): $(awk -F '\t' '{ printf "%s%s (%ss)", (NR > 1 ? ", " : ""), $1, $2 }' "$G/$n.toolong")"
+      fi
+    fi
+  fi
+  if [ -n "${files// /}" ]; then
     echo "RERUN_ALONE $n $files"
     # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
     # two tries, and a test is new red only when it failed on every try (rerun-alone.ts, versioned in
@@ -1006,8 +1032,12 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
       [ -s "$G/$n.new" ] && { known_reds_wait; drop_main_reds "$n"; }
     fi
   fi
+  if [ -s "$G/$n.held" ]; then
+    cat "$G/$n.held" >>"$G/$n.new"; drop_main_reds "$n"
+  fi
+  [ -z "${files// /}" ] || restore_checkout "the $n rerun"
   # Out of time, the rerun on main goes on: its answer reaches the known reds, so the next refusal or requeue has it.
-  [ -f "$G/landq.deadline" ] || triage_capped || known_reds_drop
+  [ -f "$G/landq.deadline" ] || triage_capped || [ -s "$G/$n.held" ] || known_reds_drop
   # Every flake is written with today's line, whether the rerun proved it or flakes.txt already knew it. Only the first
   # kind excuses the next gates: a known one's row is marked, so a test that is always red reruns after the window.
   lander triage-flakes "$G" "$n" "$FLAKES" "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")"
@@ -1636,10 +1666,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # A step the host killed is retried once here, before a red test run is triaged (a killed shard's "failures" are the
   # host's, not the line's), and a second death names the host: the queue requeues instead of refusing (2026-12-10).
   [ -f "$G/tests.refused" ] && floor_refused_log
+  restore_checkout "a step"
   for n in $(ask tests host-retry-steps "$G"); do [ "$n" = tests ] && [ -f "$G/tests.refused" ] && continue; host_retry "$n" || true; done
   # Before the verdict: whatever a step left running under this tree is ended here, never carried into the next landing.
   sweep_gate_children >/dev/null 2>&1
   [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"
+  restore_checkout "a step"
   # 2026-12-13: a unit file the map lacks ran on every gate until main-check refreshed the map (201 on a Dec 8 map). The
   # rows this gate's run recorded for such files are folded into the map; rows it already has stay main-check's.
   [ -f tooling/test-select/merge-record.ts ] && [ -d "$MAPDIR" ] \
@@ -1718,6 +1750,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     case ",$excused," in *",$n,"*) continue ;; esac
     red=$(red_line "$n")
     [ -f "$G/$n.untriaged" ] && red="not triaged: out of time: $red"
+    [ -s "$G/$n.held" ] && red="not rerun, too long: $red"
     REDS="${REDS:+$REDS,}$n"
     FAILLINE="${FAILLINE:+$FAILLINE | also red $n: }$red"
   done

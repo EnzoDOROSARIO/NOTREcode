@@ -7,7 +7,7 @@ import { SystemPlan } from './system-plan.ts'
 import { SystemProject } from './system-project.ts'
 
 const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] [--base <commit>] [--prior "<files>"] [--floor <file>] [--untested <file>] [--deferred <file>] -- <system files>
-node tooling/land-queue/system-plan-main.ts order --book <tsv> -- <system files>
+node tooling/land-queue/system-plan-main.ts order --book <tsv> [--within <s>] [--too-long <file>] -- <system files>
 node tooling/land-queue/system-plan-main.ts projects -- <system files>
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 
@@ -16,7 +16,8 @@ plan    prints the files the gate's system step runs, one per line, and writes t
         --prior names files an earlier gate saw red: they run whatever the wall. --floor gets the files the step runs to
         completion, --untested the verdict's clause for own files the wall left out, --deferred every file left out, one
         own<TAB><file> or reached<TAB><file> line each
-order   prints the files shortest first by the book, one per line
+order   prints the files shortest first by the book, one per line. With --within, a file whose recorded time is longer goes
+        to --too-long instead, one <file><TAB><seconds> line each
 projects  prints <vitest project><TAB><file> for each file, as the checkout in the working directory sorts them
 record  folds a system step's vitest JSON report into the book`
 
@@ -120,7 +121,13 @@ const program = Effect.gen(function* () {
   }
   if (command === 'order') {
     const named = SystemPlan.named({ durations, roots: yield* rootsOf(path.resolve('.')), moved: new Map() })
-    const files = SystemPlan.shortestFirst({ files: rest.filter(file => file !== ''), durations: named })
+    const { files, tooLong } = SystemPlan.fitting({
+      files: SystemPlan.shortestFirst({ files: rest.filter(file => file !== ''), durations: named }),
+      durations: named,
+      withinSeconds: number('--within', Number.POSITIVE_INFINITY),
+    })
+    const list = flags.get('--too-long') ?? ''
+    if (list !== '') yield* fs.writeFileString(list, tooLong.map(({ file, seconds }) => `${file}\t${String(seconds)}\n`).join(''))
     if (files.length > 0) yield* Console.log(files.join('\n'))
     return
   }

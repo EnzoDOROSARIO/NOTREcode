@@ -14,6 +14,8 @@ describe.concurrent('triage-beside', () => {
     'takes one red from main and one from the rerun alone': { part: 'both', checks: 3 },
     "ends at the queue's deadline, and an install nobody needs starts no test": { part: 'end', checks: 2 },
     'reruns system files shortest first, and names the one the deadline cut': { part: 'system', checks: 4 },
+    'does not start a system file longer than the cap, and says so': { part: 'long', checks: 4 },
+    'restores the checkout after a stopped rerun': { part: 'restore', checks: 3 },
     "refuses at the cap, and lets main's rerun go on": { part: 'cap', checks: 3 },
     'passes a red recorded on this main with no rerun': { part: 'known', checks: 2 },
     'shares the cap between the steps of one gate': { part: 'steps', checks: 1 },

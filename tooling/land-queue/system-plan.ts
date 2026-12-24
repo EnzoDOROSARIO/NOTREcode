@@ -83,6 +83,21 @@ export class SystemPlan {
     return input.files.toSorted((a, b) => seconds(a) - seconds(b))
   }
 
+  /** Splits off the files whose recorded time is over `withinSeconds`. A file no run timed has no recorded time: it fits. */
+  static fitting(input: {
+    readonly files: ReadonlyArray<string>
+    readonly durations: ReadonlyMap<string, ReadonlyArray<number>>
+    readonly withinSeconds: number
+  }) {
+    const tooLong = input.files.flatMap(file => {
+      const seconds = SystemPlan.price(input.durations.get(file))
+      return seconds === undefined || seconds <= input.withinSeconds ? [] : [{ file, seconds: Math.ceil(seconds) }]
+    })
+    const long = new Set(tooLong.map(({ file }) => file))
+
+    return { files: input.files.filter(file => !long.has(file)), tooLong }
+  }
+
   /** The 75th percentile of the book's prices, what a file no run timed is priced at. */
   static unknownPrice(durations: ReadonlyMap<string, ReadonlyArray<number>>) {
     const prices = [...durations.values()].flatMap(runs => SystemPlan.price(runs) ?? []).sort((a, b) => a - b)
