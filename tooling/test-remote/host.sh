@@ -21,6 +21,10 @@ lanes=${NOTRECODE_TEST_DETACHED_LANES:-3}
 cap=${NOTRECODE_TEST_DETACHED_CAP_SECONDS:-600}
 worker_mb=${NOTRECODE_TEST_DETACHED_WORKER_MB:-900}
 reserve_mb=${NOTRECODE_TEST_DETACHED_RESERVE_MB:-1500}
+# What a typecheck, a preflight or a run with browsers and servers takes at its height, whatever its workers.
+heavy_mb=${NOTRECODE_TEST_DETACHED_HEAVY_MB:-3000}
+# So long the memory a run has not taken yet is kept for it: it installs and starts before it grows.
+grow_seconds=${NOTRECODE_TEST_DETACHED_GROW_SECONDS:-60}
 sample_seconds=${NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS:-1}
 starve_seconds=${NOTRECODE_TEST_DETACHED_STARVE_SECONDS:-20}
 # A run of at most this many recorded seconds is short: it goes before longer ones, until one of those waited for the second.
@@ -120,20 +124,43 @@ young() {
   done
   echo "$young"
 }
-# Whole workers this host has room for now: measured idle CPU and free memory, less the young runs.
+is_heavy() { [[ $1 != unit ]]; } # PROJECT
+# The free memory nothing else needs: less the reserve, and less what the runs that just started have yet to take.
+spare_mb() {
+  local id start now need has kept=0
+  now=$(date +%s)
+  for id in $(ids running); do
+    start=$(cat "$runs/$id/start" 2>/dev/null || echo "$now")
+    [[ $((now - start)) -lt $grow_seconds ]] || continue
+    need=$(( $(cat "$runs/$id/workers" 2>/dev/null || echo 1) * worker_mb ))
+    is_heavy "$(cat "$runs/$id/project")" && [[ $need -lt $heavy_mb ]] && need=$heavy_mb
+    # A run is a session of its own, so its process group is the run.
+    has=$(ps -A -o pgid= -o rss= | awk -v group="$(cat "$runs/$id/pid" 2>/dev/null || echo 0)" '$1==group{s+=$2} END{print int(s/1024)}')
+    [[ $has -lt $need ]] && kept=$((kept + need - has))
+  done
+  echo $(( $(free_mb) - reserve_mb - kept ))
+}
+heavy_runs() { local r; for r in $(ids running); do is_heavy "$(cat "$runs/$r/project")" && return 0; done; return 1; }
+# A heavy run starts only in memory that is free for all of it, and on a host with a file `one-heavy` beside no other one.
+heavy_waits() { # PROJECT
+  is_heavy "$1" || return 1
+  [[ -e $root/one-heavy ]] && heavy_runs && return 0
+  [[ $(spare_mb) -lt $heavy_mb ]]
+}
+# Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
 room() {
-  local idle young mem
+  local idle young mem spare
   # Readings from the last time the queue ran say nothing about now.
   [[ -z $(find "$root/idle" -mmin +1 2>/dev/null) ]] || rm -f -- "$root/idle"
   idle=$(cat "$root/idle" 2>/dev/null | awk '{s+=$1} END{print int((s + 30*(5-NR))/5)}')
   young=$(young)
-  mem=$(( ($(free_mb) - reserve_mb) / worker_mb - young ))
+  spare=$(spare_mb); mem=$((spare / worker_mb))
   local cpu=$(( $(cores) * idle / 100 - young ))
   [[ $mem -lt $cpu ]] && cpu=$mem
   [[ $cpu -lt 0 ]] && cpu=0
   # A landing gate has the host: one worker beside it, and only while the memory is there.
   if gate_runs; then
-    if [[ -z $(ids running) && $(free_mb) -gt $((reserve_mb + worker_mb)) ]]; then cpu=1; else cpu=0; fi
+    if [[ -z $(ids running) && $spare -gt $worker_mb ]]; then cpu=1; else cpu=0; fi
   fi
   echo "$cpu"
 }
@@ -166,7 +193,7 @@ short_seat() { [[ $(cat "$runs/$1/project") = unit ]] && is_short "$1" && seat_f
 seat_free() {
   local r
   for r in $(ids running); do is_short "$r" && return 1; done
-  [[ $(free_mb) -gt $((reserve_mb + worker_mb + $(young) * worker_mb)) ]]
+  [[ $(spare_mb) -gt $worker_mb ]]
 }
 is_landing() { [[ -e $runs/$1/landing ]]; }
 # The runs of an owner that wait here, each with the command it belongs to: a long batch is several runs of one command. A
@@ -221,10 +248,15 @@ ahead() { # short|any ROOM ID LANDING
 }
 # The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
+# A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while the only heavy
+# run a host takes is running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id owner busy r last class now
+  local id owner busy r last class now pass=no
   now=$(date +%s)
+  if [[ -z $(ids running) ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=yes
+  elif [[ -e $root/one-heavy ]] && heavy_runs; then pass=yes; fi
   ids waiting | while read -r id; do
+    [[ $pass = yes ]] && is_heavy "$(cat "$runs/$id/project")" && continue
     owner=$(cat "$runs/$id/owner"); busy=0
     for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
     last=$(cat "$root/served/$owner" 2>/dev/null || echo 0)
@@ -358,7 +390,7 @@ drain() {
       fi
     done
     id=$(next_run)
-    if [[ -z $id && -z $(ids running) ]]; then break; fi
+    if [[ -z $id && -z $(ids running) && -z $(ids waiting) ]]; then break; fi
     if [[ -n $id ]]; then
       lane=; used=" "
       for r in $(ids running); do used="$used$(cat "$runs/$r/lane") "; done
@@ -372,8 +404,9 @@ drain() {
       free=$(room); want=$(cat "$runs/$id/want")
       oldest=$(( $(cat "$runs/$id/order") / 1000 )); waited=$(( $(date +%s) - oldest ))
       # A machine that is always busy (a gate all night) still serves: one worker at low priority, memory permitting.
-      [[ $free -lt 1 && $waited -ge $starve_seconds && $(free_mb) -gt $((reserve_mb + worker_mb)) && $used = " " ]] && free=1
+      [[ $free -lt 1 && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
+      heavy_waits "$(cat "$runs/$id/project")" && free=0
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         take "$id" taken || continue # its client took it back this moment
@@ -446,7 +479,7 @@ summary() {
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
 case $verb in
   status)
-    space=$(room); landing=${7:--}
+    space=$(room); landing=${7:--}; heavy_waits "${5:-unit}" && space=0
     echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}" "$landing")"; echo "ahead-any $(ahead any "$space" "${1:-}" "$landing")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
     command -v flock >/dev/null || echo "lacks flock"

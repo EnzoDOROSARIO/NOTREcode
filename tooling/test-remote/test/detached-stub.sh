@@ -78,7 +78,7 @@ for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t
 mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
 git init -q -b main . && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
 export PATH=$T/bin:$PATH NOTRECODE_TEST_DETACHED_ROOT='$HOME/d' NOTRECODE_TEST_DETACHED_STARVE_SECONDS=0
-export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
+export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_HEAVY_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
 hosts() { export NOTRECODE_TEST_REMOTE_WORKERS=$1; }
 client() { node "$HERE/tooling/test-remote/main.ts" "$@" 2>"$T/err"; }
 remote() {
@@ -95,6 +95,7 @@ ran() { grep -c "$1" "$T/ran" 2>/dev/null || true; }
 # On host a: submit with no process to serve the queue, then serve it one run at a time.
 queue() { NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit "$@"; }
 serve() { local v; for v in "$T"/a/d/host-*.sh; do :; done; env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" NOTRECODE_TEST_DETACHED_LANES=1 "$@" bash "$v" drain; }
+state() { cat "$T/a/d/runs/$1/state"; }
 at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
 
 if want verdict; then
@@ -234,7 +235,6 @@ if want newer; then
 hosts a=a; printf '#!/usr/bin/env bash
 cat "$STUB/change"
 ' >"$T/bin/jj"; chmod +x "$T/bin/jj"; echo aaaa >"$T/change"
-state() { cat "$T/a/d/runs/$1/state"; }
 old=$(queue unit t/one.test.ts t/two.test.ts); echo '// v2' >t/one.test.ts; new=$(queue unit t/one.test.ts t/two.test.ts t/three.test.ts); rc=$?
 check "a newer version of the same change takes the place of the run that still waits, and says so" '[ $rc = 0 ] && [ "$(state "$old")" = done ] && [ "$(state "$new")" = waiting ] && grep -q "$old.*older version" "$T/err"'
 out=$(remote wait "$old" 0); rc=$?
@@ -311,6 +311,40 @@ drained a; id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/two.test
 check "nor one a later submission replaced" '[ "$other" = kept ] && [ "$kept" = waiting ]'
 mv "$T/a/d/runs/$id/state" "$T/a/d/runs/$id/taken"; echo '// next' >t/three.test.ts; remote run unit t/three.test.ts >/dev/null; out=$(remote wait "$id" 20); rc=$?
 check "a run whose queue was killed while it took it is started by the next one" '[ $rc = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
+fi
+
+if want silent; then
+# As above, but a stops answering while the run waits there, and b is back first.
+hosts a=a,b=b; echo 'export NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999' >"$T/env-a"; touch "$T/off-b"
+(NOTRECODE_TEST_DETACHED_WAIT_SECONDS=40 remote run unit t/one.test.ts >"$T/moved"; echo $? >"$T/moved.rc") & moving=$!
+for _ in $(seq 1 400); do ls "$T"/a/d/runs/*/state >/dev/null 2>&1 && break; sleep 0.05; done
+touch "$T/off-a"; rm "$T/off-b"
+for _ in $(seq 1 400); do [ "$(grep -c '^a ' "$T/refused")" -ge 2 ] && break; sleep 0.05; done
+check "a run on a host that stopped answering is not started elsewhere: it may have started there" '[ "$(grep -c "^a " "$T/refused")" -ge 2 ] && ! ls "$T"/b/d/runs/*/state >/dev/null 2>&1'
+rm "$T/off-a"; wait $moving
+check "once the host answers and the run still waits there it moves, and runs once" '[ "$(cat "$T/moved.rc")" = 0 ] && [ "$(ran one.test)" = 1 ] && grep -q "a does not answer" "$T/err" && grep -q "this run goes to b" "$T/err"'
+hosts a=a; id=$(remote submit unit t/two.test.ts); hosts a=a,b=b; touch "$T/off-a"; again=$(remote submit unit t/two.test.ts)
+check "asked for again while its host is silent, it is not started a second time" '[ "$again" = "$id" ] && [ ! -e "$T/b/d/runs/$id" ] && grep -q "may still run there" "$T/err"'
+again=$(remote submit unit --fresh t/two.test.ts); remote wait "$again" 20 >/dev/null
+check "unless --fresh asks for it" '[ "$again" = "$id" ] && [ "$(cat "$T/b/d/runs/$id/rc")" = 0 ]'
+fi
+
+if want memory; then
+# The host's own CPU stays out of these, as in `workers`.
+hosts a=a; mkdir -p "$T/a/d"; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; idle() { printf '100\n100\n100\n100\n100\n' >"$T/a/d/idle"; }
+idle; id=$(NOTRECODE_TEST_DETACHED_HEAVY_MB=99999999 remote submit typecheck); other=$(remote submit unit t/one.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
+check "a typecheck waits until the memory it needs is free, and a small run does not wait for it" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
+remote stop "$id" >/dev/null; drained a
+idle; free=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" status none | awk '$1 == "free-mb" {print $2}')
+export NOTRECODE_TEST_DETACHED_WORKER_MB=$((free * 6 / 10)); id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+echo $(( $(date +%s) - 20 )) >"$T/a/d/runs/$id/start"; other=$(remote submit unit t/two.test.ts)
+now=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" started "$other" 3); touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
+check "the memory a run has not taken yet is not given to the next one" '[ "$now" = waiting ] && [ $rc = 0 ]'
+rm "$T/go"; drained a; export NOTRECODE_TEST_DETACHED_WORKER_MB=1; : >"$T/a/d/one-heavy"; echo '// HOLD' >t/page.system.test.ts
+idle; id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"; heavy=$(remote submit typecheck); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
+check "a host with the file one-heavy starts no typecheck beside a browser test, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
+touch "$T/go"; remote wait "$heavy" 20 >/dev/null; rc=$?
+check "and starts it when that one has ended" '[ $rc = 0 ] && [ "$(at "$heavy" picked)" -ge "$(at "$id" ended)" ]'
 fi
 
 if want live; then

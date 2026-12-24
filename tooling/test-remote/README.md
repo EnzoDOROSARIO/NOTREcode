@@ -65,6 +65,15 @@ Two reads answer what an agent otherwise opens an ssh session for:
   (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones that are not landing runs, until one of those has waited 5 minutes
   (`NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS`): that one is next. On a host with no room, one short unit run at a time still starts,
   with one worker, beside the long ones or a gate, and only while its memory is free. The nightly run never uses the 5 minutes.
+- **A run starts only in memory that is free for it.** A worker counts as 900 MB (`NOTRECODE_TEST_DETACHED_WORKER_MB`), a typecheck, a preflight
+  and a system or acceptance run as at least 3 GB (`NOTRECODE_TEST_DETACHED_HEAVY_MB`), and 1.5 GB always stay free
+  (`NOTRECODE_TEST_DETACHED_RESERVE_MB`). In a run's first 60 s (`NOTRECODE_TEST_DETACHED_GROW_SECONDS`) the memory it has not taken yet is
+  kept for it. When only other programs' memory is in the way, unit runs go on past a heavy one that waits.
+- **One heavy run at a time**, on a host that cannot carry two: `touch ~/.cache/notrecode/test-remote/detached/one-heavy` there. No
+  browser test then runs beside a typecheck; unit files still do.
+- **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
+  again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
+  elsewhere either, unless you say `--fresh`.
 - **A run goes where it starts first.** Each host says how many seconds a short run and any run would wait there, by the times it
   recorded. While a run waits, `run` and the older verbs look again after 3, 5, 10, 20 and then every 30 s, and send it to a host that would start it at
   least 5 s sooner. The first host gives it back with the same rename that starts a run, so it never runs twice. A run sent with

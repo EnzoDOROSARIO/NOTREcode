@@ -64,6 +64,10 @@ const nightlyAtOnce = 4
 const nightlyOwner = 'nightly-main'
 /** Its presence makes this workspace the one that lands: its runs go first and are not counted. Untracked, and nobody else's to write. */
 const landingMark = '.notrecode/landing-runs'
+/** One file per run this workspace sent, naming its hosts: a host that does not answer cannot say that it holds a part. */
+const sentFolder = '.notrecode/test-remote-sent'
+/** Between two calls to a host that stopped answering while a part waited there. */
+const askSilentAgain = '5 seconds'
 /** The one word of `submit` and `run` that is not a file. */
 const flags: ReadonlySet<string> = new Set(['--fresh', '--keep-older'])
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
@@ -529,6 +533,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     const synced = yield* Clock.currentTimeMillis
     for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
     const hosts: Array<HostStatus> = []
+    const silent: Array<string> = []
     for (const [at, outcome] of (yield* everyWorker(pauses.kept, worker =>
       call(worker, status, fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
     )).entries()) {
@@ -537,7 +542,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         yield* Console.error(
           `[remote] ${outcome.success.workerId} has no ${outcome.success.lacks ?? ''}, which its queue needs: install it there (util-linux; on macOS \`brew install ${outcome.success.lacks ?? ''}\`)`,
         )
-      else yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer; the others take its share`)
+      else {
+        silent.push(pauses.kept[at]?.workerId ?? '')
+        yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer; the others take its share`)
+      }
     }
     if (hosts.length === 0)
       return yield* new NoHostTakesIt({
@@ -547,7 +555,14 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       })
     const asked = yield* Clock.currentTimeMillis
     let moves: Moves | undefined
-    if (joins({ hosts, files: files.length, fresh }))
+    const sentFile = path.resolve(sentFolder, id)
+    const sentTo = (yield* fs.readFileString(sentFile).pipe(Effect.orElseSucceed(() => ''))).split('\n')
+    const holder = silent.find(workerId => sentTo.includes(workerId))
+    if (holder !== undefined && !fresh)
+      yield* Console.error(
+        `[remote] nothing was sent: ${holder} was given these files before and does not answer, so they may still run there. \`node --run test:remote -- wait ${id}\` asks it again; --fresh runs them on the other hosts now`,
+      )
+    else if (joins({ hosts, files: files.length, fresh }))
       yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
     else {
       const replaced = replacedBy(hosts)
@@ -594,6 +609,9 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           stdin: utf8.encode(`${revs}\n`),
         })
         const mine = utf8.encode(`${part.files.join('\n')}\n`)
+        // Before it is sent: a connection that breaks on the way back leaves the run there.
+        yield* fs.makeDirectory(path.dirname(sentFile), { recursive: true })
+        yield* fs.writeFileString(sentFile, `${host.workerId}\n`, { flag: 'a' })
         yield* call(
           worker,
           [
@@ -647,17 +665,31 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   /**
    * Follows the parts just sent until each has started, and sends one that still waits to a host where it would start
    * sooner: a queue is only a guess when a run is sent. Taken back first, because a run started twice costs a host more
-   * than a run that moves late; both steps end once begun.
+   * than a run that moves late; both steps end once begun. A host that stops answering may have started its part, so that
+   * part goes nowhere until the host says that it still waits.
    */
   const settle = Effect.fn('detached settle')(function* (moves: Moves, until: number) {
     const follow = Effect.fnUntraced(function* (first: Part) {
       let part = first
+      let silent = false
       for (let round = 0; ; round += 1) {
         const worker = parsed.workers.find(candidate => candidate.workerId === part.workerId)
         const left = Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000)
         if (worker === undefined || left <= 0) return
         const seconds = Math.min(left, lookAgain[Math.min(round, lookAgain.length - 1)] ?? 30)
-        const state = yield* call(worker, ['started', moves.id, String(seconds)])
+        const answer = yield* call(worker, ['started', moves.id, String(seconds)]).pipe(Effect.timeout((seconds + 12) * 1000), Effect.result)
+        if (answer._tag === 'Failure') {
+          if (!silent)
+            yield* Console.error(
+              `[remote] ${part.workerId} does not answer. Its part may have started there, so it is not started elsewhere; ${part.workerId} is asked again until it answers`,
+            )
+          silent = true
+          yield* Effect.sleep(askSilentAgain)
+          continue
+        }
+        if (silent) yield* Console.error(`[remote] ${part.workerId} answers again`)
+        silent = false
+        const state = answer.success
         if (state.trim() !== 'waiting' || pauses.kept.length < 2) return
         const list = utf8.encode(`${part.files.join('\n')}\n`)
         const hosts = (yield* everyWorker(pauses.kept, candidate =>

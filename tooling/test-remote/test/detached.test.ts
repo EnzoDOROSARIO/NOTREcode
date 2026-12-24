@@ -212,6 +212,8 @@ const parts = {
   landing: 3,
   hosts: 8,
   moves: 5,
+  silent: 4,
+  memory: 4,
   live: 4,
   workers: 5,
   limits: 4,
@@ -226,7 +228,7 @@ const parts = {
 
 // These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
 // 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
-const slow = new Set(['verdict', 'gate', 'seat', 'order', 'limit', 'newer', 'landing', 'hosts', 'moves', 'verbs', 'preflight'])
+const slow = new Set(['verdict', 'gate', 'seat', 'order', 'limit', 'newer', 'landing', 'hosts', 'moves', 'silent', 'memory', 'verbs', 'preflight'])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
 const names = Object.entries(parts)
