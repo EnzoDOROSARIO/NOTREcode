@@ -11,7 +11,7 @@ import { capture } from './landing-host-steps.ts'
 export interface CheckoutMove {
   readonly from: string
   readonly to: string
-  /** The queue's own code or the lockfile changed, or nobody can tell: no new batch starts until the checkout moved. */
+  /** The queue's own code or a package it runs with changed, or nobody can tell: no new batch starts until the checkout moved. */
   readonly drain: boolean
   /** The first changed file the move is for, or why it is unknown. */
   readonly changed: string
@@ -22,8 +22,9 @@ export interface CheckoutMove {
  * packages), an older copy lands lines as well as it did a minute before: the lanes go on, and the checkout moves when
  * both happen to be idle.
  */
-const drains = (path: string) =>
-  path === 'pnpm-lock.yaml' || ['plugins/integration-queue/', 'tooling/land-queue/', 'tooling/land-line/'].some(own => path.startsWith(own))
+const drains = (path: string) => ['plugins/integration-queue/', 'tooling/land-queue/', 'tooling/land-line/'].some(own => path.startsWith(own))
+
+const lockfile = 'pnpm-lock.yaml'
 
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? ''
 
@@ -60,6 +61,21 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
     return Option.some(paths)
   })
 
+  let packages: Option.Option<{ readonly from: string; readonly to: string; readonly answer: string }> = Option.none()
+  /**
+   * `same` when the lockfiles of both commits give the consumer the same installed packages, else what differs or why
+   * nobody can tell. Most changes of the lockfile are a package only other plugins use: five of them kept lane 1 idle for
+   * 27 minutes in four hours (2026-12-24).
+   */
+  const packagesBetween = Effect.fnUntraced(function* (from: string, to: string) {
+    if (Option.isSome(packages) && packages.value.from === from && packages.value.to === to) return packages.value.answer
+    const compared = yield* capture('node', [`${input.checkout}/tooling/land-queue/consumer-packages.ts`, from, to])
+    const answer = compared.ok ? lastLine(compared.output) : 'its packages could not be compared'
+    packages = Option.some({ from, to, answer })
+
+    return answer
+  })
+
   /**
    * Whether main changed a file the consumer runs. Main moves with every land: draining for any of them idled one lane for
    * the whole of the other's gate after each land (2026-12-21, lane 1 after 2878). Any doubt counts as a change to drain for.
@@ -73,8 +89,11 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
     if (!changed.ok || Option.isNone(listed)) return Option.some<CheckoutMove>({ from, to, drain: true, changed: 'the changed files could not be read' })
     const touches = (path: string) => listed.value.some(run => (run.endsWith('/') ? path.startsWith(run) : path === run))
 
-    const files = changed.output.split('\n').filter(touches)
-    const own = files.find(drains)
+    const touched = changed.output.split('\n').filter(touches)
+    const installed = touched.includes(lockfile) ? yield* packagesBetween(from, to) : 'same'
+    // A lockfile that gives the queue the same packages is no reason to move: the next move for another file installs it.
+    const files = touched.filter(file => file !== lockfile)
+    const own = installed === 'same' ? files.find(drains) : `${lockfile}: ${installed}`
 
     return Option.map(Option.fromNullishOr(own ?? files[0]), (file): CheckoutMove => ({ from, to, drain: own !== undefined, changed: file }))
   })
@@ -106,7 +125,7 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
     const checkoutAt = (sha: string) => (viaJj ? jj(['rebase', '-r', '@', '-d', sha]) : git(['checkout', '-q', '--detach', sha]))
     const moved = yield* ToCompletion.run(checkoutAt(move.to))
     if (!moved.ok) return Option.some(`move failed: ${lastLine(moved.output)}`)
-    const sameLockfile = (yield* git(['diff', '--quiet', move.from, move.to, '--', 'pnpm-lock.yaml'])).ok
+    const sameLockfile = (yield* git(['diff', '--quiet', move.from, move.to, '--', lockfile])).ok
     const installed = sameLockfile ? Option.none() : Option.some(yield* capture('pnpm', ['-C', input.checkout, 'install', '--frozen-lockfile']))
     if (Option.isNone(installed) || installed.value.ok) {
       // A consumer whose successor did not live keeps running: it hands over again when main moves again, not every minute.

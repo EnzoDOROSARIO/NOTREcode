@@ -168,7 +168,7 @@ describe('the consumer checkout', () => {
     60_000,
   )
 
-  for (const own of ['plugins/integration-queue/src/lane.ts', 'tooling/land-queue/land-git.sh', 'tooling/land-line/run.ts', 'pnpm-lock.yaml'])
+  for (const own of ['plugins/integration-queue/src/lane.ts', 'tooling/land-queue/land-git.sh', 'tooling/land-line/run.ts'])
     it.live(
       `holds new batches back when main changed ${own}, also beside a file the queue only imports`,
       () =>
@@ -183,6 +183,46 @@ describe('the consumer checkout', () => {
           yield* t.push('v2\n')
           const to = yield* t.push('changed\n', own)
           assert.deepStrictEqual(yield* self.behind, Option.some({ from, to, drain: true, changed: own }))
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      60_000,
+    )
+
+  for (const { answer, drain } of [
+    { answer: 'same', drain: false },
+    { answer: 'effect@4.2.2', drain: true },
+    { answer: undefined, drain: true },
+  ])
+    it.live(
+      `${drain ? 'holds new batches back for' : 'does not move for'} a lockfile whose packages read ${answer ?? 'as an error'}`,
+      () =>
+        Effect.gen(function* () {
+          const t = yield* scratch
+          yield* t.push(`console.log('code.ts\\npnpm-lock.yaml')\n`, 'tooling/land-queue/consumer-runs.ts')
+          const script = 'tooling/land-queue/consumer-packages.ts'
+          yield* t.push(
+            `import expected from './expected.json' with { type: 'json' }\nconst asked = process.argv.slice(2).join(' ')\nconsole.log(asked === expected ? '${answer ?? 'same'}' : 'asked about ' + asked)\n${answer === undefined ? 'process.exitCode = 1\n' : ''}`,
+            script,
+          )
+          const checkout = t.path.join(t.directory, 'plain')
+          yield* t.run('git', ['clone', '-q', t.path.join(t.directory, 'origin.git'), checkout])
+          const from = yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD'])
+          const self = yield* makeConsumerCheckout({ checkout })
+
+          const locked = yield* t.push('changed\n', 'pnpm-lock.yaml')
+          const changed = `pnpm-lock.yaml: ${answer ?? 'its packages could not be compared'}`
+          const expected = drain ? Option.some({ from, to: locked, drain, changed }) : Option.none()
+          const stub = t.path.join(checkout, script)
+          const expect = (to: string) => t.fs.writeFileString(t.path.join(t.path.dirname(stub), 'expected.json'), `"${from} ${to}"`)
+          yield* expect(locked)
+          assert.deepStrictEqual(yield* self.behind, expected, 'asked about both commits')
+          const text = yield* t.fs.readFileString(stub)
+          yield* t.fs.writeFileString(stub, `console.log('asked twice')\n`)
+          assert.deepStrictEqual(yield* self.behind, expected, 'the first answer is kept')
+          yield* t.fs.writeFileString(stub, text)
+
+          const both = yield* t.push('v2\n')
+          yield* expect(both)
+          assert.deepStrictEqual(yield* self.behind, Option.some({ from, to: both, drain, changed: drain ? changed : 'code.ts' }))
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       60_000,
     )
