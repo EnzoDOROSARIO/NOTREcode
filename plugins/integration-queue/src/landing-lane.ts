@@ -38,6 +38,18 @@ type GateMode = 'selected' | 'alone'
 /** Opens each section of `LaneGate.redSteps`' answer: no log line or known-reds row starts with it. */
 const redSection = '@@landq-reds '
 
+/** The `checked` of a red whose step was still running: neither its rerun alone nor main has judged it. */
+const uncleared = 'uncleared'
+
+const namedLimit = 5
+
+/** The first reds by id, each cut to stay readable, and how many more there are. */
+const namedReds = (ids: ReadonlyArray<string>) =>
+  `${ids
+    .slice(0, namedLimit)
+    .map(id => id.slice(0, 200))
+    .join(', ')}${ids.length > namedLimit ? ` and ${String(ids.length - namedLimit)} more` : ''}`
+
 interface LaneLimits {
   /** `LANDQ_MAX_SELECTED`: every gate's budget in seconds. */
   readonly budget: number
@@ -194,10 +206,11 @@ export class LaneGate {
    * The lander script that reads what a gate killed at its budget had already seen fail: the gate's main (`main.sha`),
    * whether its rerun on main (`main-rerun.pid`) is alive, the lander's known reds, and per `system` and `tests` step
    * that ended red (an `.rc` other than 0, not one the deadline killed) the lines of its log vitest's summary is made of.
-   * `redsOf` parses the answer.
+   * A step still running, or killed, answers the lines of what it has printed: the floor's log and the rest's for
+   * `tests`. `cleared` holds the reds a rerun alone found green. `redsOf` parses the answer.
    */
   static redSteps(input: { readonly gates: string; readonly knownReds: string }) {
-    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; printf '${redSection}main %s\n${redSection}run %s\n' "$(cat main.sha 2>/dev/null)" "$run"; kr='${input.knownReds}'; [ -n "$kr" ] && [ -f "$kr" ] && printf '${redSection}known\n' && cat "$kr"; e=$(printf '\033'); for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; printf '\n${redSection}step %s\n' "$n"; LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$n.log" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files '; done; true`
+    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; printf '${redSection}main %s\n${redSection}run %s\n' "$(cat main.sha 2>/dev/null)" "$run"; kr='${input.knownReds}'; [ -n "$kr" ] && [ -f "$kr" ] && printf '${redSection}known\n' && cat "$kr"; e=$(printf '\033'); for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; printf '\n${redSection}step %s\n' "$n"; LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$n.log" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files '; done; for n in system tests; do [ -f "$n.cmd" ] || continue; [ -f "$n.rc" ] && [ ! -f "$n.killed" ] && continue; printf '\n${redSection}cleared\n'; cat floor.flaky floor.hostred "$n.flaky" "$n.hostred" 2>/dev/null; l="$n.log"; [ "$n" = tests ] && l='floor.log tests.log tests.cache.err'; printf '\n${redSection}running %s\n' "$n"; for f in $l $([ "$n" = tests ] && ls shards/*.log shards/*.log.batch 2>/dev/null); do [ -f "$f" ] && LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$f" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files |^ +(✓|❯|×|↓) '; done; done; true`
   }
 
   /**
@@ -206,6 +219,8 @@ export class LaneGate {
    * printed), less the ids the known reds hold red on main. `checked` is `yes` only when every id left ran on the gate's
    * own main and passed: the known reds are of that main and check its file (`checked *` never covers a system file).
    * Else `running` while the gate's rerun on main is alive, else `no`. A step left with no id prints nothing.
+   * A step still running answers one `uncleared` row: the reds of the files it finished, less main's and the cleared ones
+   * (2026-12-24, seq 3574: two reds of the floor waited for their rerun alone, and the refusal named none).
    * 2026-12-22 (seq 2903): the mere known-reds file read as checked, and a test main had never run was "not red on main".
    */
   static redsOf(answer: string) {
@@ -220,9 +235,16 @@ export class LaneGate {
     const knownMain = LanderKnownReds.mainOf(known) ?? ''
     const redOnMain = new Set(LanderKnownReds.redIds(known))
     const sameMain = main !== '' && main === knownMain
+    const cleared = new Set(sections.filter(section => section.startsWith('cleared\n')).flatMap(section => section.split('\n')))
 
     return sections
       .flatMap(section => {
+        if (section.startsWith('running ')) {
+          const step = section.slice('running '.length).split('\n', 1)[0] ?? ''
+          const ids = LanderTestLog.finishedRedIds(section).filter(id => !redOnMain.has(id) && !cleared.has(id))
+
+          return ids.length === 0 ? [] : [`${step}\t${String(ids.length)}\t${namedReds(ids)}\t${uncleared}`]
+        }
         if (!section.startsWith('step ')) return []
         const step = section.slice('step '.length).split('\n', 1)[0] ?? ''
         const ids = LanderTestLog.failingIds(section).filter(id => knownMain === '' || !redOnMain.has(id))
@@ -238,7 +260,7 @@ export class LaneGate {
   static redAtBudget(input: { readonly budget: number; readonly host: string; readonly reds: string }) {
     const steps = Array.flatMap(input.reds.split('\n'), line => {
       const [step = '', count = '', first = '', checked = ''] = line.split('\t')
-      if (step === '' || first === '') return []
+      if (step === '' || first === '' || checked === uncleared) return []
       const more = Number(count) > 1 ? `+${String(Number(count) - 1)} more, ` : ''
       const against =
         checked === 'yes' ? 'not red on main' : checked === 'running' ? 'main rerun still running, its result goes to known reds' : 'not checked against main'
@@ -248,6 +270,17 @@ export class LaneGate {
     if (Array.isReadonlyArrayEmpty(steps)) return Option.none<string>()
 
     return Option.some(`red before its ${String(input.budget)} s budget ran out: ${steps.join('; ')}`)
+  }
+
+  /** What a refusal for time adds for the reds of the steps still running: seen, and not judged by a rerun yet. */
+  static notCleared(reds: string) {
+    const steps = reds.split('\n').flatMap(line => {
+      const [step = '', count = '', names = '', checked = ''] = line.split('\t')
+
+      return checked === uncleared ? [`${step} ${count}: ${names}`] : []
+    })
+
+    return steps.length === 0 ? '' : `; red, not cleared: ${steps.join('; ')}`
   }
 
   /** The budget kill's reason: the step it timed out at, that every step had ended with no verdict, or that the steps were unreadable. */
@@ -938,7 +971,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const why =
             ran.over === ''
               ? `lander ${host.name} answered nothing (${ran.code === LaneGate.neverStarted ? 'its gate never started' : `ssh ${String(ran.code)}`})`
-              : ran.over
+              : `${ran.over}${LaneGate.notCleared(ran.reds)}`
           if (ran.over === '') {
             yield* forget
             yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
@@ -947,7 +980,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           // A lone line whose own test went red is refused for it; a batch's red cannot be pinned on one line, so it splits.
           const red = lines.length === 1 ? LaneGate.redAtBudget({ budget: limits.budget, host: host.name, reds: ran.reds }) : Option.none<string>()
           if (Option.isSome(red)) {
-            yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', red.value))
+            yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `${red.value}${LaneGate.notCleared(ran.reds)}`))
             break
           }
           if (Option.isSome(input.spareFailed)) yield* input.spareFailed.value(why)

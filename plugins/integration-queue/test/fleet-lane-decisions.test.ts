@@ -297,6 +297,45 @@ describe('fleet lane decisions', () => {
     ),
   )
 
+  // 2026-12-24 (seq 3574): two reds of the floor waited for their rerun alone when the queue stopped the gate, and the
+  // refusal named none.
+  it.live('past its budget a step still running names its reds as not cleared, less those a rerun found green or main has', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.gate(gate =>
+          Effect.gen(function* () {
+            const write = (name: string, text: string) => t.fs.writeFileString(t.path.join(t.gates, name), text)
+            yield* write('tests.cmd', '')
+            yield* write(
+              'floor.log',
+              [
+                '⎯⎯⎯ Failed Tests 3 ⎯⎯⎯',
+                ' FAIL  |unit| p/a.test.ts > a',
+                ' FAIL  |unit| p/flaky.test.ts > f',
+                ' FAIL  |unit| p/known.test.ts > k',
+                ' Test Files  3 failed (3)',
+                '',
+              ].join('\n'),
+            )
+            yield* write('floor.flaky', 'p/flaky.test.ts > f\n')
+            yield* t.fs.makeDirectory(t.path.join(t.gates, 'shards'))
+            yield* write('shards/m1.log.batch', ' ❯ |unit| p/shard.test.ts (2 tests | 1 failed) 9ms\n   × cut before its summary 4ms\n')
+
+            return yield* forever(gate)
+          }),
+        )
+        yield* t.fs.writeFileString(t.path.join(t.root, 'known-reds.txt'), knownReds(['red p/known.test.ts > k']))
+        yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        const [failed = '', refused = ''] = yield* t.events(6)
+        const named = '; red, not cleared: tests 2: p/a.test.ts > a, p/shard.test.ts > cut before its summary'
+        assert.match(failed, /^host-failed gate over its 600 s budget, timed out at step tests /u)
+        assert.include(failed, named)
+        assert.include(refused, named)
+      }),
+    ),
+  )
+
   // The two cases above run the script and the lane; these hold what one answer decides. A line with no refusal here is
   // told over its budget, as the lone line of `past its budget the gate is told to land what it has` is.
   for (const { name, answer, expected } of [
