@@ -1,11 +1,20 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { threadsGet, ThreadNotFound } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { type ChatEvent, connectLocal, errorHint, type NotrecodeClient, OperationFailed, ResolutionError } from '../src/index.ts'
 import { attempt, greeting, scoped, scratch } from './harness.ts'
 
+/** The first runtime a worker boots loads every built-in, seconds on a loaded host; it is paid here, not by the first case. */
+const firstBoot = Effect.gen(function* () {
+  const dirs = yield* scratch
+  const client = yield* scoped(() => connectLocal({ home: dirs.home, project: null, capabilities: ['models', 'agent-loop'], scripted: [] }))
+  yield* attempt(() => client.participant())
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 describe('connectLocal', () => {
+  beforeAll(() => Effect.runPromise(firstBoot), 60_000)
+
   it('types calls by contract, by namespace and by registered id', () => {
     // Never runs: the assertions are the compiler's (pnpm run typecheck).
     const typed = (client: NotrecodeClient) => [
