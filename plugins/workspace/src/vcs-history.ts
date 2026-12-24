@@ -516,7 +516,8 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
   const jjWorkLog = Effect.fn('vcs log jj work')(function* (root: string, limit: number, recordedOnly: boolean) {
     let readLimit = limit
     for (;;) {
-      const read = yield* jjLog(root, jjWorkRevset, readLimit, recordedOnly)
+      // Only the first read records the working copy; a larger limit asks again about what that one just recorded.
+      const read = yield* jjLog(root, jjWorkRevset, readLimit, recordedOnly || readLimit !== limit)
       const trunk = yield* jjTrunkDescriptions(root)
       // The cached trunk titles narrow the read: only a revision whose title the trunk holds can be a copy.
       const copies = yield* landedCopiesOf({

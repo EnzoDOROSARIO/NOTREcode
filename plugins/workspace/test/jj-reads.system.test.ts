@@ -46,7 +46,48 @@ const countingSpawner = (counter: { count: number }) =>
     ),
   )
 
+/** The real spawner, keeping whether each `jj log` it starts skips the working copy, in order. */
+const loggingSpawner = (skipped: Array<boolean>) =>
+  Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, spawner =>
+      ChildProcessSpawner.make(command => {
+        if (command._tag === 'StandardCommand' && command.args.includes('log')) skipped.push(command.args.includes('--ignore-working-copy'))
+        return spawner.spawn(command)
+      }),
+    ),
+  )
+
 describe('jj reads', () => {
+  it.live(
+    'vcs.log records the working copy with its first command only, also when it reads again past the landed copies',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const skipped: Array<boolean> = []
+        const kernel = yield* workspaceKernel().pipe(Effect.provide(loggingSpawner(skipped)))
+        // The same change twice: on a bookmark, and landed on main under a new commit id.
+        yield* jj.text(['new', 'main', '-m', 'alone'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'alone.txt'), 'alone\n')
+        yield* jj.text(['bookmark', 'create', 'alone', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main', '-m', 'alone'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'alone.txt'), 'alone\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'edit.txt'), 'edit\n')
+
+        // The copy, main's head and the working copy are one more than the limit; without the copy they fit, so it reads on.
+        const read = yield* kernel.invoke(vcsLog, { root, limit: 2 })
+        assert.lengthOf(read.revisions, 2)
+        assert.isFalse(read.revisions.find(revision => revision.workingCopy)?.empty, 'the edit no command had recorded shows')
+        assert.deepStrictEqual(skipped.slice(0, 1), [false], 'the first command records it')
+        assert.notInclude(skipped.slice(1), false, 'and no later one takes the lock')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   it.live(
     'the Changes card of an unchanged workspace reads its revisions and nothing else, and an edit reads it all again',
     () =>
