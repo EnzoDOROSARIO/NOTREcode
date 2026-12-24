@@ -14,7 +14,8 @@ import { RowNotes } from './landing-row-notes.ts'
  * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap and
  * the same selection, and a lone line is refused on its first timeout with the step it timed out at (owner, 2026-12-17:
  * a line that cannot pass its selected gate in the budget is refused, never given a longer gate; 2026-12-18, PR #36: the
- * lone re-gate ran the same selection on the same budget and timed out again, one wasted gate per chunk).
+ * lone re-gate ran the same selection on the same budget and timed out again, one wasted gate per chunk). WITHDRAWN is a
+ * line the lander left out because `cancel` withdrew it while it ran: the ledger ends it as cancelled (`LedgerFormat.settled`).
  */
 
 type Ledger = HostLedger
@@ -174,6 +175,7 @@ export const makeLandingVerdicts = (input: {
         else yield* infra(seq, branch, 'READY from the lander with no push', batch.lander)
       } else if (kind === 'HOST_FAILED') yield* hostFailed(seq, branch, detail, batch.lines.length)
       else if (kind === 'PEER_CONFLICT') yield* peerConflict(seq, branch, detail)
+      else if (kind === 'WITHDRAWN') yield* ledger.append(seq, branch, 'queued', detail)
       else if (kind === 'NO_TIP') yield* ledger.append(seq, branch, 'pushed', 'already on main')
       else if (kind === '') {
         if (batch.over !== '') yield* hostFailed(seq, branch, batch.over, batch.lines.length)

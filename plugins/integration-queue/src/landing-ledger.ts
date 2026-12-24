@@ -1,6 +1,7 @@
 import { Array, Clock, Effect, FileSystem, Option, Order, Path, type PlatformError } from 'effect'
-import { type LandingStatus, LandingQueueBusy, type LandingQueueUnavailable } from './contracts.ts'
+import { type LandingStatus, LandingQueueBusy, type LandingQueueUnavailable, type WithdrawWord } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { LandedOutput } from './landing-push.ts'
 import { StoreModel } from './landing-store-model.ts'
 import { RefusedNote } from './refused.ts'
 
@@ -27,7 +28,14 @@ export type EnqueueResult =
 export type CancelResult =
   | { readonly _tag: 'Cancelled'; readonly row: LedgerRow }
   | { readonly _tag: 'NotQueued'; readonly key: string }
-  | { readonly _tag: 'Running'; readonly row: LedgerRow }
+  /** Its gate runs and is not stopped: a red one never gates the line again, a green one lands it only when it is `replaced`. */
+  | { readonly _tag: 'Withdrawn'; readonly row: LedgerRow; readonly word: WithdrawWord }
+
+/** Who withdrew a line while its gate ran, and with which word. */
+export interface Withdrawal {
+  readonly by: string
+  readonly word: WithdrawWord
+}
 
 type WaitResult =
   | { readonly _tag: 'Ended'; readonly row: LedgerRow }
@@ -46,10 +54,13 @@ export interface LandingLedger<E> {
   readonly file: string
   readonly rows: Effect.Effect<ReadonlyArray<LedgerRow>, E>
   readonly latest: Effect.Effect<ReadonlyArray<LedgerRow>, E>
+  /** The lines withdrawn while their gate ran, by seq. */
+  readonly withdrawn: Effect.Effect<ReadonlyMap<number, Withdrawal>, E>
   readonly append: (seq: number, branch: string, state: LandingStatus, detail: string) => Effect.Effect<LedgerRow, E>
   readonly note: (input: { readonly seq: number; readonly branch: string; readonly detail: string }) => Effect.Effect<void, E>
   readonly enqueue: (branch: string, by: string) => Effect.Effect<EnqueueResult, E | LandingQueueBusy>
-  readonly cancel: (key: string, by: string) => Effect.Effect<CancelResult, E | LandingQueueBusy>
+  /** `word` counts for a line whose gate runs; without one it is held. */
+  readonly cancel: (key: string, by: string, word?: WithdrawWord) => Effect.Effect<CancelResult, E | LandingQueueBusy>
   readonly discard: (input: { readonly seq: number; readonly branch: string; readonly by: string }) => Effect.Effect<LedgerRow, E>
   readonly wait: (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) => Effect.Effect<WaitResult, E>
   readonly withSeqLock: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2 | LandingQueueBusy, R>
@@ -57,6 +68,8 @@ export interface LandingLedger<E> {
 
 /** The ledger the consumer and its host steps write: the file ledger, or the stored one (`fleet.state: storage`). */
 export type HostLedger = LandingLedger<PlatformError.PlatformError | LandingQueueUnavailable>
+
+const withdrawalNote = /^withdrawn \((hold|replaced)\) by (.+)$/u
 
 /** The ledger's text format, as the shell writes and reads it. */
 export class LedgerFormat {
@@ -77,6 +90,34 @@ export class LedgerFormat {
     return Array.flatMap(LandingQueueFiles.parseLedger(text, { raw: true }), event =>
       event.n === null ? [] : [{ seq: event.n, at: event.at, branch: event.bookmark, state: event.state, detail: event.detail }],
     )
+  }
+
+  /** The note `cancel` leaves on a line whose gate runs: a note is no state, so the line stays `running` to every reader. */
+  static withdrawal({ by, word }: Withdrawal) {
+    return `withdrawn (${word}) by ${by}`
+  }
+
+  /** Each line withdrawn while its gate ran: the last such note of a seq counts, so a word can be corrected. */
+  static withdrawals(rows: ReadonlyArray<{ readonly seq: number; readonly state: string; readonly detail: string }>): ReadonlyMap<number, Withdrawal> {
+    const found = new Map<number, Withdrawal>()
+    for (const row of rows) {
+      const note = row.state === 'note' ? withdrawalNote.exec(row.detail) : null
+      if (note !== null) found.set(row.seq, { word: note[1] === 'replaced' ? 'replaced' : 'hold', by: note[2] ?? '' })
+    }
+
+    return found
+  }
+
+  /**
+   * What `append` writes for an event of a withdrawn line: whatever would gate it again or refuse it ends it as cancelled,
+   * naming who withdrew it. Every requeue goes through here (a split, a host failure, a main that moved, a consumer that
+   * restarted), so none of them can gate it again. A push stands: main has the line.
+   */
+  static settled(input: { readonly state: LandingStatus; readonly detail: string; readonly withdrawal: Withdrawal | undefined }) {
+    const { state, detail, withdrawal } = input
+    if (withdrawal === undefined || !(state === 'queued' || state === 'held' || state === 'refused')) return { state, detail }
+
+    return { state: 'cancelled' as const, detail: `${LedgerFormat.withdrawal(withdrawal)} while it ran (${state}: ${detail})` }
   }
 
   /** The last event of every sequence, in sequence order (the shell's `latest`). */
@@ -123,6 +164,26 @@ export class LedgerFormat {
     )
   }
 }
+
+/**
+ * The push guard of a line on `hold` (`makeLandingPush`): the ledger is read right before each push, so a hold the lander
+ * never heard of still counts. A ledger that cannot be read answers held: the batch is gated again, nothing is pushed.
+ */
+export const heldIn =
+  <E>(ledger: Pick<LandingLedger<E>, 'withdrawn' | 'latest'>) =>
+  (output: string, sha: string) =>
+    Effect.all([ledger.withdrawn, ledger.latest]).pipe(
+      Effect.map(([withdrawn, latest]) => {
+        const held = latest.filter(row => row.state === 'running' && withdrawn.get(row.seq)?.word === 'hold')
+
+        return LandedOutput.mayCarry(
+          output,
+          sha,
+          held.map(row => row.branch),
+        )
+      }),
+      Effect.orElseSucceed(() => true),
+    )
 
 /**
  * Waiting on the ledger: reading it takes 10 to 17 ms, looking at its size a few microseconds. The ledger only grows, so a
@@ -197,10 +258,14 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
   const text = fs.readFileString(file)
   const rows = Effect.map(text, LedgerFormat.rows)
   const latest = Effect.map(rows, LedgerFormat.latest)
+  const withdrawn = Effect.map(text, current =>
+    LedgerFormat.withdrawals(LandingQueueFiles.parseLedgerReport(current).lines.map(line => ({ seq: line.n, state: line.state, detail: line.detail }))),
+  )
   /** F7: one file per refused branch, `landq/refused/<branch>.txt`; a refusal writes it, a push or requeue clears it. */
   const clearRefused = (branch: string) => fs.remove(RefusedNote.file({ path, directory: input.directory, branch })).pipe(Effect.ignore)
 
-  const append = Effect.fn('landing ledger append')(function* (seq: number, branch: string, state: LandingStatus, detail: string) {
+  const append = Effect.fn('landing ledger append')(function* (seq: number, branch: string, asked: LandingStatus, said: string) {
+    const { state, detail } = LedgerFormat.settled({ state: asked, detail: said, withdrawal: (yield* withdrawn).get(seq) })
     const at = LedgerFormat.time(yield* Clock.currentTimeMillis)
     const row: LedgerRow = { seq, at, branch, state, detail }
     yield* fs.writeFileString(file, LedgerFormat.line(row), { flag: 'a' })
@@ -263,11 +328,17 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     )
   })
 
-  /** Cancel a queued entry by sequence or branch; a running one finishes its gate (the shell's `cancel`). */
-  const cancel = Effect.fn('landing ledger cancel')(function* (key: string, by: string) {
+  /** Cancel a queued entry by sequence or branch; a running one is withdrawn: its gate goes on, and no later one takes it. */
+  const cancel = Effect.fn('landing ledger cancel')(function* (key: string, by: string, word: WithdrawWord = 'hold') {
     const found = Array.findFirst(yield* latest, row => (String(row.seq) === key || row.branch === key) && open.has(row.state))
     if (Option.isNone(found)) return { _tag: 'NotQueued', key } satisfies CancelResult
-    if (found.value.state === 'running') return { _tag: 'Running', row: found.value } satisfies CancelResult
+    if (found.value.state === 'running') {
+      const { seq, branch } = found.value
+      if ((yield* withdrawn).get(seq)?.word !== word) yield* note({ seq, branch, detail: LedgerFormat.withdrawal({ by, word }) })
+      // Its gate may have ended between the read and the note: a line queued again by then is a queued one.
+      const now = Array.findFirst(yield* latest, row => row.seq === seq && (row.state === 'queued' || row.state === 'held'))
+      if (Option.isNone(now)) return { _tag: 'Withdrawn', row: found.value, word } satisfies CancelResult
+    }
     const row = yield* append(found.value.seq, found.value.branch, 'cancelled', `by ${by}`)
 
     return { _tag: 'Cancelled', row } satisfies CancelResult
@@ -288,5 +359,5 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
 
   const wait = LedgerWait.of({ fs, file, latest })
 
-  return { file, rows, latest, append, note, enqueue, cancel, discard, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
+  return { file, rows, latest, withdrawn, append, note, enqueue, cancel, discard, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
 })

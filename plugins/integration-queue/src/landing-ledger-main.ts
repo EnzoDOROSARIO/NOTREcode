@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { withdrawWords } from './contracts.ts'
 import { type CheckoutMove, launchConsumer, makeConsumerCheckout } from './landing-checkout.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer, runConsumer } from './landing-consumer.ts'
@@ -53,7 +54,8 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh stage <tip-commit-id> <bookmark>   rebase a line onto main, resolve generated conflicts, push it as <bookmark>, enqueue it
             [--repo <workspace>] [--forget-workspace <name>] [--by <who>]
   landq.sh status [--json] [--all]            queued and running entries, the consumer, the lander it picked
-  landq.sh cancel <seq|branch>                cancel a queued entry (a running one finishes its gate)
+  landq.sh cancel <seq|branch> [hold|replaced]  cancel a queued entry; a running one is withdrawn: no later gate takes it,
+                                              and a green one lands it only with the word replaced (default: hold)
   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers
   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
@@ -268,15 +270,19 @@ export const program = Effect.gen(function* () {
   }
   if (command === 'cancel') {
     const key = rest[0]
-    if (key === undefined) return yield* new LedgerUsage({ message: 'usage: landq.sh cancel <seq|branch>', hint: usageHint })
-    const result = yield* ledger.cancel(key, by)
+    const word = Array.findFirst(withdrawWords, known => known === (rest[1] ?? 'hold'))
+    if (key === undefined || Option.isNone(word) || rest.length > 2)
+      return yield* new LedgerUsage({ message: 'usage: landq.sh cancel <seq|branch> [hold|replaced]', hint: usageHint })
+    const result = yield* ledger.cancel(key, by, word.value)
     if (result._tag === 'NotQueued') {
       yield* Console.log(`landq: nothing queued for ${key}`)
       return yield* new LedgerRefused({ hint: 'Name a queued seq or branch: `landq.sh status` lists them.' })
     }
-    if (result._tag === 'Running') {
-      yield* Console.log(`landq: ${String(result.row.seq)} ${result.row.branch} is running its gate; it lands or is refused, then cancel what is left`)
-      return yield* new LedgerRefused({ hint: 'Let the gate finish, then cancel what is still queued.' })
+    if (result._tag === 'Withdrawn') {
+      yield* Console.log(
+        `WITHDRAWN ${String(result.row.seq)} ${result.row.branch} (${result.word}): the gate that runs is not stopped${result.word === 'hold' ? ', and does not land it unless its push already began' : ' and still lands it when green'}; no later gate takes it`,
+      )
+      return
     }
     yield* Console.log(`CANCELLED ${String(result.row.seq)} ${result.row.branch}`)
     return

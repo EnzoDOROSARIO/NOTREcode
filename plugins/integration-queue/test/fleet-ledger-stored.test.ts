@@ -47,7 +47,7 @@ const onDatabase = <A, E, R>(body: Effect.Effect<A, E, R>) =>
 /** The same events, in the same order, on any ledger: what the queue's writers do to one line's life. */
 const script = <E>(ledger: {
   readonly enqueue: (branch: string, by: string) => Effect.Effect<unknown, E>
-  readonly append: (seq: number, branch: string, state: 'running' | 'pushed', detail: string) => Effect.Effect<unknown, E>
+  readonly append: (seq: number, branch: string, state: 'running' | 'pushed' | 'refused', detail: string) => Effect.Effect<unknown, E>
   readonly note: (input: { readonly seq: number; readonly branch: string; readonly detail: string }) => Effect.Effect<void, E>
   readonly cancel: (key: string, by: string) => Effect.Effect<unknown, E>
 }) =>
@@ -58,6 +58,10 @@ const script = <E>(ledger: {
     yield* ledger.note({ seq: 1, branch: 'l-alpha', detail: 'handed over to consumer m4:42' })
     yield* ledger.append(1, 'l-alpha', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')
     yield* ledger.cancel('l-beta', 'astahmer')
+    yield* ledger.enqueue('l-gamma', 'lead')
+    yield* ledger.append(3, 'l-gamma', 'running', 'batch of 1 on m1 (lane 1)')
+    yield* ledger.cancel('l-gamma', 'ada')
+    yield* ledger.append(3, 'l-gamma', 'refused', 'NOT_PUSHED gate=tests')
   })
 
 describe('the fleet ledger in plugin storage (R3b)', () => {
@@ -70,13 +74,14 @@ describe('the fleet ledger in plugin storage (R3b)', () => {
         const plain = w.path.join(w.root, 'plain')
         yield* script(yield* makeLandingLedger({ directory: plain, lockRetryMillis: 1, lockTries: 3, lockStaleMillis: 3_600_000 }))
         assert.strictEqual(yield* w.fs.readFileString(w.ledgerFile), yield* w.fs.readFileString(w.path.join(plain, 'ledger.tsv')))
-        assert.strictEqual((yield* w.lines).length, 6)
+        assert.strictEqual((yield* w.lines).length, 10)
         assert.deepStrictEqual(yield* w.mirror.compare, { agree: true, ordinal: null, file: null, table: null, reason: null })
         assert.deepStrictEqual(
           (yield* w.ledger.latest).map(row => [row.seq, row.branch, row.state]),
           [
             [1, 'l-alpha', 'pushed'],
             [2, 'l-beta', 'cancelled'],
+            [3, 'l-gamma', 'cancelled'],
           ],
         )
       }),
@@ -216,16 +221,16 @@ describe('the fleet ledger in plugin storage (R3b)', () => {
         const w = yield* world
         yield* script(w.ledger)
         const full = yield* w.fs.readFileString(w.ledgerFile)
-        // The export put back from a backup two lines long: the table still holds all six.
+        // The export put back from a backup two lines long: the table still holds all ten.
         yield* w.fs.writeFileString(w.ledgerFile, `${full.split('\n').slice(0, 2).join('\n')}\n`)
         assert.strictEqual((yield* w.mirror.compare).agree, false)
         const reconciled = yield* w.mirror.reconcile
-        assert.strictEqual(reconciled.appended, 4)
+        assert.strictEqual(reconciled.appended, 8)
         assert.deepStrictEqual(reconciled.comparison, { agree: true, ordinal: null, file: null, table: null, reason: null })
         assert.strictEqual(yield* w.fs.readFileString(w.ledgerFile), full)
         // The import resumes on the appended lines instead of replacing the table with the shorter file.
         assert.strictEqual((yield* w.mirror.importNow).replaced, false)
-        assert.deepStrictEqual(yield* w.ledger.enqueue('l-gamma', 'lead'), { _tag: 'Queued', seq: 3, branch: 'l-gamma' })
+        assert.deepStrictEqual(yield* w.ledger.enqueue('l-delta', 'lead'), { _tag: 'Queued', seq: 4, branch: 'l-delta' })
         assert.deepStrictEqual(yield* w.mirror.compare, { agree: true, ordinal: null, file: null, table: null, reason: null })
         // Agreeing already, a second boot appends nothing.
         assert.strictEqual((yield* w.mirror.reconcile).appended, 0)

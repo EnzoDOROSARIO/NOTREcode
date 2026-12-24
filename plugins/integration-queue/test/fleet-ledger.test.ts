@@ -71,7 +71,7 @@ describe('fleet ledger', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('cancels a queued entry by seq or branch, never a running one, and says when nothing is queued', () =>
+  it.live('cancels a queued entry by seq or branch, withdraws a running one, and says when nothing is queued', () =>
     Effect.gen(function* () {
       const { ledger } = yield* fixture
       yield* ledger.enqueue('a', 'me')
@@ -81,7 +81,8 @@ describe('fleet ledger', () => {
       const running = yield* ledger.cancel('2', 'me')
       const nothing = yield* ledger.cancel('zz', 'me')
       assert.strictEqual(byBranch._tag === 'Cancelled' ? byBranch.row.detail : '', 'by me')
-      assert.strictEqual(running._tag, 'Running')
+      assert.strictEqual(running._tag, 'Withdrawn')
+      assert.deepStrictEqual([...(yield* ledger.withdrawn)], [[2, { word: 'hold', by: 'me' }]])
       assert.deepStrictEqual(nothing, { _tag: 'NotQueued', key: 'zz' })
       assert.deepStrictEqual(
         (yield* ledger.latest).map(row => row.state),
@@ -89,6 +90,27 @@ describe('fleet ledger', () => {
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  for (const state of ['queued', 'refused', 'pushed'] as const)
+    it.live(`a line withdrawn while it ran and then ${state} ends ${state === 'pushed' ? 'pushed' : 'cancelled, naming who withdrew it'}`, () =>
+      Effect.gen(function* () {
+        const { ledger } = yield* fixture
+        yield* ledger.enqueue('a', 'me')
+        yield* ledger.append(1, 'a', 'running', 'batch of 4 on m1 (lane 1) mode=selected')
+        yield* ledger.cancel('a', 'bob', 'replaced')
+        yield* ledger.cancel('a', 'ada')
+        yield* ledger.cancel('a', 'cleo')
+        yield* ledger.append(1, 'a', state, 'what the gate said')
+        const last = (yield* ledger.latest)[0]
+        assert.deepStrictEqual(
+          [last?.state, last?.detail],
+          state === 'pushed' ? ['pushed', 'what the gate said'] : ['cancelled', `withdrawn (hold) by ada while it ran (${state}: what the gate said)`],
+        )
+        // The branch is free again: its next line is a new one, which nothing withdrew.
+        assert.deepStrictEqual(yield* ledger.enqueue('a', 'me'), { _tag: 'Queued', seq: 2, branch: 'a' })
+        assert.strictEqual((yield* ledger.latest)[1]?.state, 'queued')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
 
   it.live('waits on a live sequence lock and takes over one left by a writer that died', () =>
     Effect.gen(function* () {

@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  */
 
 /** Why a verified commit was not pushed: the shell's PUSH_WHY words, which the ledger and the requeue read. */
-type PushWhy = 'no-push-repo' | 'cannot-fetch-origin' | 'main-moved' | 'push-refused' | 'fetch-failed' | 'token-mismatch' | 'lock-taken'
+type PushWhy = 'line-held' | 'no-push-repo' | 'cannot-fetch-origin' | 'main-moved' | 'push-refused' | 'fetch-failed' | 'token-mismatch' | 'lock-taken'
 
 interface VerifyResult {
   /** 0 every LANDED commit pushed, 1 some not (`why`), 2 nothing to push (the lander refused the batch). */
@@ -69,6 +69,17 @@ export class LandedOutput {
     return LandedOutput.shas(output).filter(sha => verdicts.some(line => line.includes(` ${sha} gate`)))
   }
 
+  /**
+   * Whether this LANDED commit may carry one of these lines: its READY verdicts say which it has, and one that no verdict
+   * names (a gate that died between the two lines) may have any of them.
+   */
+  static mayCarry(output: string, sha: string, branches: ReadonlyArray<string>) {
+    if (Array.isReadonlyArrayEmpty(branches)) return false
+    const verdicts = output.split('\n').filter(line => line.startsWith('VERDICT ') && line.includes(' READY ') && line.includes(` ${sha} gate`))
+
+    return Array.isReadonlyArrayEmpty(verdicts) || verdicts.some(line => branches.some(branch => line.startsWith(`VERDICT agent-imp-${branch} `)))
+  }
+
   /** Every LANDED token, joined as the shell joins them (`sort -u | tr -d ' \n'`). */
   static token(output: string) {
     const tokens = Array.dedupe(Array.flatMap(output.split('\n'), line => Array.fromNullishOr(/^LANDED (\S+)/u.exec(line)?.[1])))
@@ -94,6 +105,11 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   /** The consumer's pid: a push lock is ours only while the consumer lock still names it. */
   readonly consumerPid: string
   readonly alive: (pid: string) => Effect.Effect<boolean>
+  /**
+   * Whether this verified commit carries a line withdrawn with `hold`, read right before its push: such a commit is never
+   * pushed, and its batch is gated again without the line (`heldIn`).
+   */
+  readonly held: (output: string, sha: string) => Effect.Effect<boolean>
   /** Seconds between fetch attempts grow by this step (15 s: m1 drops ssh for seconds at a time). */
   readonly fetchBackoffSeconds?: number
   readonly pushWaitSeconds?: number
@@ -214,6 +230,14 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return error
   })
 
+  /** A commit already on main stays pushed whatever was held since: this repository pushed it, so it can say so itself. */
+  const heldBack = Effect.fnUntraced(function* (output: string, sha: string) {
+    if (published.has(sha) || !(yield* input.held(output, sha))) return false
+    yield* inRepo(['fetch', '-q', '--no-tags', 'origin', 'main'])
+
+    return !(yield* inRepo(['merge-base', '--is-ancestor', sha, 'origin/main'])).ok
+  })
+
   /**
    * `push_verified`: a push without force is the proof that main is an ancestor of the commit (git refuses it otherwise,
    * and origin moves main only from the commit git compared with), so main is read only to say why a push failed. When
@@ -249,7 +273,7 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
       acquire('early', tries - 1),
       busy =>
         Effect.gen(function* () {
-          if (Option.isSome(busy) || !(yield* ours(token)) || Option.isSome(yield* pushVerified(sha))) return false
+          if (Option.isSome(busy) || !(yield* ours(token)) || (yield* heldBack(output, sha)) || Option.isSome(yield* pushVerified(sha))) return false
           published.add(sha)
 
           return true
@@ -271,7 +295,11 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
     for (const sha of shas) {
       const fetchError = published.has(sha) ? Option.none<string>() : yield* fetchVerified(remote, sha)
-      const why = Option.isNone(fetchError) ? yield* pushVerified(sha) : Option.some<PushWhy>('fetch-failed')
+      const why = Option.isSome(fetchError)
+        ? Option.some<PushWhy>('fetch-failed')
+        : (yield* heldBack(output, sha))
+          ? Option.some<PushWhy>('line-held')
+          : yield* pushVerified(sha)
       if (Option.isNone(why)) pushed.push(sha)
       else if (Option.isNone(failed)) {
         failed = why

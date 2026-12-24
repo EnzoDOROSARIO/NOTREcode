@@ -12,7 +12,7 @@ import { tellHostReds } from './landing-host-reds.ts'
 import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
-import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import { heldIn, LedgerFormat, type HostLedger } from './landing-ledger.ts'
 import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { makeNextPush } from './next-push.ts'
@@ -778,6 +778,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           consumerPid: input.pid,
           alive: pid => local(Effect.map(capture('kill', ['-0', pid]), answer => answer.ok)),
           pushWaitSeconds: config.limits.pushWait,
+          held: heldIn(ledger),
         })
         const landing = yield* makeLandingLane({
           directory: config.directory,

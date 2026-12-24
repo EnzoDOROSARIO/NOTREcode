@@ -102,6 +102,7 @@ describe('fleet status', () => {
       ['typecheck: a.ts(1,2): error TS1: no | tests: new reds 2, b.test.ts > c'],
     )
     assert.deepStrictEqual(split('BATCH_FAILED gate=gates ; bisecting 2 into 1+1'), ['gates'])
+    assert.deepStrictEqual(split('BATCH_FAILED gate=lint a.ts:1 no-x: bad; gating 3 again without 1 withdrawn'), ['lint: a.ts:1 no-x: bad'])
   })
 
   it.effect('counts how often a line lost its push, in text and JSON, and says nothing of a line that lost none', () =>

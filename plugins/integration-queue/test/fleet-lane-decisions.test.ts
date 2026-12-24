@@ -5,7 +5,7 @@ import { Array, Clock, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path,
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
 import { LandingQueueFiles } from '../src/landing-fleet.ts'
-import { makeLandingLedger } from '../src/landing-ledger.ts'
+import { heldIn, makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
 import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
 import { makeNextPush, type NextPush } from '../src/next-push.ts'
@@ -90,6 +90,7 @@ const fixture = Effect.gen(function* () {
         lane,
         consumerPid: consumer,
         alive: () => Effect.succeed(true),
+        held: heldIn(ledger),
       })
 
       return yield* makeLandingLane({
@@ -102,8 +103,8 @@ const fixture = Effect.gen(function* () {
         host: { name: 'host-a', config: '/l/lander.conf', command: 'gate', ssh: 'host-a', local: true },
         limits,
         gates: detached,
-        // The deadline and the kill of the lander's lock holder are recorded, never run: no real gate can be ended here.
-        run: remote => Effect.sync(() => sent.push(remote) < 0),
+        // The deadline and the kill of the lander's lock holder are recorded as taken, never run: no real gate can be ended here.
+        run: remote => Effect.sync(() => sent.push(remote) > 0),
         read: remote =>
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', remote], { stdin: 'ignore' }))
@@ -571,6 +572,62 @@ describe('fleet lane decisions', () => {
       const refused = LaneGate.redAtBudget({ budget: limits.budget, host: 'host-a', reds: LaneGate.redsOf(redAnswer(answer)) })
       assert.strictEqual(Option.getOrUndefined(refused), expected)
     })
+
+  it.live('a line withdrawn while its batch is gated is named to the lander once, and a host failure requeues only the others', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const batch = ['l-a', 'l-b', 'l-c', 'l-d'].map((branch, index) => ({ seq: index + 1, branch }))
+        yield* Effect.forEach(batch, line => t.ledger.append(line.seq, line.branch, 'running', 'batch of 4 on host-a (lane 1)'))
+        yield* t.gate(gate =>
+          Effect.gen(function* () {
+            yield* t.ledger.cancel('l-c', 'ada').pipe(Effect.orDie)
+            yield* gate.wait(limits.pollSeconds * 5)
+            yield* Effect.forEach(gate.branches, branch => gate.print(`VERDICT agent-imp-${branch} HOST_FAILED the disk is full`))
+
+            return 0
+          }),
+        )
+        yield* (yield* t.lane()).land('selected', batch)
+        const told = t.sent.filter(remote => remote.includes('.withdrawn'))
+        assert.strictEqual(told.length, 1, told.join('\n'))
+        assert.include(told[0], 'hold l-c')
+        assert.notInclude(told[0], 'l-a')
+        assert.deepStrictEqual(
+          (yield* t.ledger.latest).map(row => row.state),
+          ['queued', 'queued', 'cancelled', 'queued'],
+        )
+      }),
+    ),
+  )
+
+  for (const word of ['hold', 'replaced'] as const)
+    it.live(`a green batch with a line withdrawn as ${word} pushes ${word === 'hold' ? 'nothing of it and requeues the others' : 'every line'}`, () =>
+      live(
+        Effect.gen(function* () {
+          const t = yield* fixture
+          yield* t.repositories
+          const before = yield* t.main
+          const batch = ['l-a', 'l-b'].map((branch, index) => ({ seq: index + 1, branch }))
+          yield* Effect.forEach(batch, line => t.ledger.append(line.seq, line.branch, 'running', 'batch of 2 on host-a (lane 1)'))
+          yield* t.gate(gate =>
+            Effect.gen(function* () {
+              const sha = yield* t.commit('main', 'both')
+              // Too late for the lander to hear of it: only the queue's own look before the push can stop it.
+              yield* t.ledger.cancel('l-b', 'ada', word).pipe(Effect.orDie)
+              yield* gate.print(`LANDED ${gate.token} ${sha}`)
+              yield* Effect.forEach(gate.branches, branch => gate.print(`VERDICT agent-imp-${branch} READY (git batch of 2) ${sha} gate 2m`))
+
+              return 0
+            }),
+          )
+          yield* (yield* t.lane()).land('selected', batch)
+          const states = (yield* t.ledger.latest).map(row => row.state)
+          assert.deepStrictEqual(states, word === 'hold' ? ['queued', 'cancelled'] : ['pushed', 'pushed'])
+          assert.strictEqual((yield* t.main) === before, word === 'hold')
+        }),
+      ),
+    )
 
   it.live('past its budget a batch with a red step still splits: the red cannot be pinned on one line', () =>
     live(

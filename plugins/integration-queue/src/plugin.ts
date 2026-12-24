@@ -1044,7 +1044,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       /**
        * Cancels one fleet line where it is, under the settle permit. A line with no stored seq may still be in the ledger
        * (a crash after the queue write): its `entry=<id>` row is looked up first. A queued line is cancelled; one already
-       * gating or pushed is followed and settles with its verdict, never as cancelled.
+       * gating is withdrawn there and followed, as a pushed one is: both settle with their verdict.
        */
       const cancelLine = (kernel: KernelShape, line: FleetLine) =>
         Effect.gen(function* () {
@@ -1054,10 +1054,10 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           const ledger = yield* ledgerOf(landingDeps)
           const cancelled = yield* ledger.cancel(String(seq), `thread-${entry.thread}`)
           if (cancelled._tag === 'Cancelled') return yield* settle(entry, { status: 'cancelled', note: `cancelled in the fleet queue (seq ${String(seq)})` })
-          if (cancelled._tag === 'Running')
+          if (cancelled._tag === 'Withdrawn')
             return yield* noteWait(
               entry,
-              `the fleet is gating seq ${String(seq)}: a running gate cannot be stopped from the ledger, so the entry settles with its verdict`,
+              `withdrawn while the fleet gates seq ${String(seq)}: that gate is not stopped, a green one does not land it unless its push already began, no later gate takes it, and the entry settles with the verdict`,
             )
           const settled = yield* settleFromVerdict(kernel, { ...line, entry, seq })
           if (isSettled(settled.status)) return settled

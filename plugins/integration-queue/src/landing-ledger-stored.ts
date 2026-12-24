@@ -1,5 +1,5 @@
 import { Array, Clock, Effect, FileSystem, Option, Path } from 'effect'
-import type { LandingQueueUnavailable } from './contracts.ts'
+import type { LandingQueueUnavailable, WithdrawWord } from './contracts.ts'
 import { isStatus } from './landing-fleet.ts'
 import {
   type CancelResult,
@@ -45,9 +45,11 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
     Effect.map(found => found.flatMap(asRow)),
   )
   const latest = Effect.map(rows, LedgerFormat.latest)
+  const withdrawn = mirror.importNow.pipe(Effect.andThen(mirror.rows), Effect.map(LedgerFormat.withdrawals))
   const clearRefused = (branch: string) => fs.remove(RefusedNote.file({ path, directory: input.directory, branch })).pipe(Effect.ignore)
 
-  const append = Effect.fn('landing ledger stored append')(function* (seq: number, branch: string, state: LedgerRow['state'], detail: string) {
+  const append = Effect.fn('landing ledger stored append')(function* (seq: number, branch: string, asked: LedgerRow['state'], said: string) {
+    const { state, detail } = LedgerFormat.settled({ state: asked, detail: said, withdrawal: (yield* withdrawn).get(seq) })
     const at = LedgerFormat.time(yield* Clock.currentTimeMillis)
     const written = yield* mirror.write({ seq, at, branch, state, detail })
     // A branch that is queued again or pushed has no sticky refusal to read (F7): its note goes with the state.
@@ -79,12 +81,18 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
     )
   })
 
-  const cancel = Effect.fn('landing ledger stored cancel')(function* (key: string, by: string) {
+  const cancel = Effect.fn('landing ledger stored cancel')(function* (key: string, by: string, word: WithdrawWord = 'hold') {
     return yield* files.withSeqLock(
       Effect.gen(function* () {
         const found = Array.findFirst(yield* latest, row => (String(row.seq) === key || row.branch === key) && open.has(row.state))
         if (Option.isNone(found)) return { _tag: 'NotQueued', key } satisfies CancelResult
-        if (found.value.state === 'running') return { _tag: 'Running', row: found.value } satisfies CancelResult
+        if (found.value.state === 'running') {
+          const { seq, branch } = found.value
+          if ((yield* withdrawn).get(seq)?.word !== word) yield* note({ seq, branch, detail: LedgerFormat.withdrawal({ by, word }) })
+          // Its gate may have ended between the read and the note: a line queued again by then is a queued one.
+          const now = Array.findFirst(yield* latest, row => row.seq === seq && (row.state === 'queued' || row.state === 'held'))
+          if (Option.isNone(now)) return { _tag: 'Withdrawn', row: found.value, word } satisfies CancelResult
+        }
         const row = yield* append(found.value.seq, found.value.branch, 'cancelled', `by ${by}`)
 
         return { _tag: 'Cancelled', row } satisfies CancelResult
@@ -108,6 +116,7 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
     file: files.file,
     rows,
     latest,
+    withdrawn,
     append,
     note,
     enqueue,

@@ -664,7 +664,7 @@ describe('landing writes', () => {
   )
 
   it.live(
-    'a line gating its gate cannot be discarded: the refusal says when, and the ledger is left alone',
+    'dropping a line whose gate runs withdraws it: the line stays running, and the ledger notes who withdrew it',
     () =>
       withQueue(({ kernel, fleet }) =>
         Effect.gen(function* () {
@@ -680,10 +680,10 @@ describe('landing writes', () => {
             ].join('\n'),
           )
           const before = yield* fs.readFileString(fleet.ledger)
-          const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-gating' }).pipe(withInvocation(alice)))
-          assert.strictEqual(error._tag, 'LandingNotFound')
-          assert.include(error.message, 'running its gate')
-          assert.include(error.hint, 'Discard it once it settles')
+          const left = yield* kernel.invoke(landingDrop, { bookmark: 'l-r124-gating', withdraw: 'replaced' }).pipe(withInvocation(alice))
+          assert.strictEqual(left.find(entry => entry.bookmark === 'l-r124-gating')?.status, 'running')
+          const after = yield* fs.readFileString(fleet.ledger)
+          assert.match(after.slice(before.length), /^70\t[^\t]+\tl-r124-gating\tnote\twithdrawn \(replaced\) by \S+\n$/u)
           // Already discarded: the answer names the way back rather than repeating the queue's "not in the queue".
           yield* fs.writeFileString(fleet.ledger, `${before}70\t2026-12-21 09:05:00\tl-r124-gating\tcancelled\tdiscarded by=thread-9f1c2d3e\n`)
           const twice = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-gating' }).pipe(withInvocation(alice)))

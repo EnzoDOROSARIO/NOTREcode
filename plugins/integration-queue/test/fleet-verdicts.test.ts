@@ -79,6 +79,26 @@ describe('fleet verdicts', () => {
     ),
   )
 
+  it.effect('ends a line the lander left out as cancelled, naming who withdrew it, and lands the rest', () =>
+    run(
+      Effect.gen(function* () {
+        const { ledger, verdicts, events } = yield* fixture(true)
+        yield* Effect.forEach(lines, line => ledger.append(line.seq, line.branch, 'running', 'batch of 4 on host-a (lane 1)'))
+        yield* ledger.cancel('l-c', 'ada')
+        const output = lines
+          .map(line => `VERDICT agent-imp-${line.branch} ${line.branch === 'l-c' ? 'WITHDRAWN left out of the next gate' : 'PUSHED sha'}\n`)
+          .join('')
+        yield* verdicts.record({ output, lines, pushWhy: '', over: '', lander: 'host-a' })
+        const withdrawn = yield* events(3)
+        assert.strictEqual(withdrawn.at(-1), 'cancelled withdrawn (hold) by ada while it ran (queued: left out of the next gate)')
+        assert.deepStrictEqual(
+          (yield* ledger.latest).map(row => row.state),
+          ['pushed', 'pushed', 'cancelled', 'pushed'],
+        )
+      }),
+    ),
+  )
+
   it.effect('names a red of one host in the pushed row, inside its 300 characters', () =>
     run(
       Effect.gen(function* () {

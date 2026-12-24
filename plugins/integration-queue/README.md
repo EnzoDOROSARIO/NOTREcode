@@ -295,7 +295,11 @@ stage <tip> <bookmark>             rebase the line at commit <tip> onto main@ori
   [--repo <ws>] [--forget-workspace <name>] [--by <who>]
                                    (src/landing-staging.ts, tooling/land-line/README.md), push it as <bookmark>,
                                    then enqueue it as above; exit 1 unreadable tip, 2 a real conflict, 4 push refused
-cancel <seq|branch> [--by <who>]   `CANCELLED <seq> <branch>`; exit 1 when nothing is queued or it is running
+cancel <seq|branch> [hold|replaced] [--by <who>]
+                                   `CANCELLED <seq> <branch>`; `WITHDRAWN <seq> <branch>` for a running one: its gate
+                                   goes on, a green one lands it only with `replaced` (default: `hold`),
+                                   no later gate of its batch takes it,
+                                   and it ends `cancelled`; exit 1 when nothing is queued
 wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown entry, 2 on timeout
 status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in
                                    --json carries its last gate record's `repro` and `tail`
@@ -321,7 +325,7 @@ place.
 `landing.queue` lists the lines the ledger alone holds open after the file's own lines, each with `by` (who queued it)
 and `reds`, because `landq.sh enqueue` writes no file line. `landing.requeue <bookmark>` appends a queued event under
 the line's last owner, as `enqueue` would; `landing.drop` also cancels the line in the ledger as `cancel` does (a
-running one finishes its gate), so a dropped file line does not come back as a ledger-only one. The Landing panel's Requeue and Drop call these two.
+running one is withdrawn, on `hold` unless `withdraw` says `replaced`), so a dropped file line does not come back as a ledger-only one. The Landing panel's Requeue and Drop call these two.
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 

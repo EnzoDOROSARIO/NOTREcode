@@ -1827,7 +1827,7 @@ keep_gate_logs() {
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
-  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-host' -o -name '*-batch' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-held' -o -name '*-host' -o -name '*-batch' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
   echo "$a"
 }
 
@@ -1946,11 +1946,37 @@ record_split() {
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
 # host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
 # nothing to push with.
+# withdrawn <branch>: 0 when `landq.sh cancel` withdrew the line while this batch ran. The queue names such lines beside this
+# gate's own files, by its token (`LaneGate.withdraw`), so the names of an older batch never count. on_hold: withdrawn with
+# the word `hold`, so a green gate must not land it either; `replaced` may still land.
+withdrawn() { [ -n "${LANDQ_TOKEN:-}" ] && grep -qxF -e "hold $1" -e "replaced $1" "${LANDER_GATES%/}-attach/$LANDQ_TOKEN.withdrawn" 2>/dev/null; }
+any_on_hold() { local b; for b in "$@"; do [ -n "${LANDQ_TOKEN:-}" ] && grep -qxF -e "hold $b" "${LANDER_GATES%/}-attach/$LANDQ_TOKEN.withdrawn" 2>/dev/null && return 0; done; return 1; }
+
+# keep_wanted <branch>...: KEPT = the lines still wanted; each withdrawn one gets its last verdict here. A gate that already
+# runs is never stopped for one.
+keep_wanted() {
+  local b; KEPT=()
+  for b in "$@"; do
+    if withdrawn "$b"; then echo "VERDICT agent-imp-$b WITHDRAWN left out of the next gate"; else KEPT+=("$b"); fi
+  done
+}
+
 land() { # land <branch>...
-  stage "$@"
+  keep_wanted "$@"
+  [ ${#KEPT[@]} = 0 ] && return
+  stage "${KEPT[@]}"
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates && lines_in_tip; then
     deferred_system_files >"$G/system.deferred"
+    # A green gate with a held line in it lands nothing: its commit carries that line. The others are gated again without it.
+    if any_on_hold "${MEMBERS[@]}"; then
+      keep_gate_logs held >/dev/null
+      gate_record "VERDICT agent-imp-${MEMBERS[0]} HELD (git batch of ${#MEMBERS[@]}) $(git rev-parse HEAD) $GATETIME$TESTNOTE" 2>/dev/null | grep '^GATE_RECORD '
+      keep_wanted "${MEMBERS[@]}"
+      echo "BATCH_HELD green, not landed; gating ${#KEPT[@]} again without $(( ${#MEMBERS[@]} - ${#KEPT[@]} )) withdrawn"
+      [ ${#KEPT[@]} = 0 ] || land "${KEPT[@]}"
+      return
+    fi
     keep_gate_logs ready >/dev/null
     sha=$(git rev-parse HEAD)
     PRECHECKNOTE=""
@@ -1987,7 +2013,8 @@ land() { # land <branch>...
   if [ ${#MEMBERS[@]} = 1 ]; then
     deferred_system_files >"$G/system.deferred"
     keep_deferred "$(deferred_kept "${MEMBERS[0]}")"
-    regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
+    # A withdrawn line leaves no reds for a later line of its name: the ledger ends it as cancelled.
+    regate_on && ! withdrawn "${MEMBERS[0]}" && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
       --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
     A=$(keep_gate_logs refused)
     local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} ${BISECT_FROM:+culprit-of-batch=$BISECT_FROM }gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
@@ -2006,10 +2033,17 @@ land() { # land <branch>...
   # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
   # Each passing half prints its own LANDED, which the queue pushes at once; await_pushed gates the next half on top of it.
   local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
-  # The outermost batch's size: the line bisection isolates says it sank it, early enough to survive the ledger's 300-character cut.
-  BISECT_FROM=${BISECT_FROM:-${#MEMBERS[@]}}
   keep_gate_logs batch >/dev/null
   record_split
+  # A batch that lost a line is gated again whole: the line that left may have been its only red one.
+  keep_wanted "${ms[@]}"
+  if [ ${#KEPT[@]} -lt ${#ms[@]} ]; then
+    echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; gating ${#KEPT[@]} again without $(( ${#ms[@]} - ${#KEPT[@]} )) withdrawn"
+    [ ${#KEPT[@]} = 0 ] || land "${KEPT[@]}"
+    return
+  fi
+  # The outermost batch's size: the line bisection isolates says it sank it, early enough to survive the ledger's 300-character cut.
+  BISECT_FROM=${BISECT_FROM:-${#MEMBERS[@]}}
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
   LANDED_SHA=""
   land "${ms[@]:0:$half}"

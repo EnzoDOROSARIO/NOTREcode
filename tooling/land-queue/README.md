@@ -7,7 +7,7 @@ consumer, an owned lock and one state per entry. Nobody waits to enqueue.
 landq.sh enqueue <branch>... [--by <who>]   # prints QUEUED <seq> <branch>; starts the consumer if none runs
 landq.sh stage <tip-commit> <bookmark>      # rebase, resolve, push and enqueue one line (tooling/land-line)
 landq.sh status [--json] [--all]            # entries, the consumer, the lander it picked and the ones it skipped
-landq.sh cancel <seq|branch>                # a queued entry; a running one finishes its gate first
+landq.sh cancel <seq|branch> [hold|replaced] # a queued entry; a running one is withdrawn (default: hold)
 landq.sh wait <seq> [--timeout <s>]         # block until pushed, refused or cancelled
 landq.sh run                                # the consumer (exits at once when a live one holds the lock)
 landq.sh unlock                             # drop a lock whose owner is gone, unreachable or silent for 5 min
@@ -23,7 +23,12 @@ verdict or sat in its own wait.
    (tab-separated). An entry's state is its last event: `queued`, `running`, `pushed`, `refused` (with the lander's
    reason), `host-failed` (requeued, at most twice; a timeout halves a batch and refuses a lone line at once),
    `cancelled`. Re-enqueueing a queued or running branch returns its
-   seq.
+   seq. `cancel` on a running entry leaves a `note` row, `withdrawn (<word>) by <who>`: the gate that runs goes on, a red
+   batch is gated again without the line, nothing requeues it, and it ends `cancelled`, not `refused`. With `replaced` (a
+   corrected version is queued) a green gate still lands it. With `hold`, also the default (it is wrong or unproven), a
+   green gate pushes nothing that has the line in it, and the rest of the batch is gated again; only a push that already
+   began when the hold came still lands it. A second `cancel` with the other word corrects the first.
+   Queue its corrected version under another branch name.
 2. **One consumer, a heartbeat, budgets.** `consumer.lock/owner` holds `<pid> <host> <start epoch> landq run` and
    `consumer.lock/heartbeat` is rewritten every 60 s beside the landing. The lock is taken over at once when its pid is
    gone or its host does not answer, and after 5 min without a heartbeat. However a consumer takes the lock, takeover or

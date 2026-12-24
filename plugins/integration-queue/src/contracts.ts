@@ -879,13 +879,26 @@ export const landingReorder = defineOperation({
   error: LandingError,
 })
 
+/**
+ * Why a running line is withdrawn (lead, 2026-12-24). `hold`: it is wrong or unproven, so a green gate must not push it.
+ * `replaced`: a corrected version is queued, so it may still land when its gate is green.
+ */
+export const withdrawWords = ['hold', 'replaced'] as const
+export type WithdrawWord = (typeof withdrawWords)[number]
+
 export const landingDrop = defineOperation({
   id: 'landing.drop',
   kind: 'mutation',
   description:
-    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (dropping a line the consumer already popped is refused, so a live gate is never pulled from under it). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one finishes its gate. Runs only when the user asked.',
+    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: its gate finishes, no later gate takes it, and a green gate lands it only when `withdraw` is `replaced`. Runs only when the user asked.',
   input: Schema.Struct({
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to drop, by its bookmark.' }),
+    withdraw: Schema.optionalKey(
+      Schema.Literals(withdrawWords).annotate({
+        description:
+          'For a line whose gate runs: `hold` (the default: it is wrong or unproven, so a green gate does not land it) or `replaced` (a corrected version is queued, so a green gate still lands it).',
+      }),
+    ),
   }),
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,

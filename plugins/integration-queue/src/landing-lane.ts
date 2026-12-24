@@ -4,6 +4,7 @@ import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { HookRules } from './landing-detach.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import type { WithdrawWord } from './contracts.ts'
 import type { HostLedger, LedgerRow } from './landing-ledger.ts'
 import { LandedOutput, type makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
@@ -112,6 +113,12 @@ interface LaneInput {
   readonly ssh?: string | undefined
   /** The gates on this lander; `scriptedGates` unless a test runs them in-process. */
   readonly gates?: DetachedGates | undefined
+}
+
+/** A line of a running batch someone withdrew, and whether a green gate may still land it (`WithdrawWord`). */
+interface WithdrawnLine {
+  readonly word: WithdrawWord
+  readonly branch: string
 }
 
 /** The lane's text rules. */
@@ -261,7 +268,7 @@ export class LaneGate {
    * launch exits `neverStarted`, so nothing starts later unowned.
    */
   static launch(base: string, command: string, looks = 400) {
-    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" "$b.pid" && { nohup bash -c 'echo $$ >"$1.pid"; bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >"$b.out" 2>&1 </dev/null & g=$! n=0; while [ ! -s "$b.pid" ] && kill -0 "$g" 2>/dev/null && [ $n -lt ${String(looks)} ]; do sleep 0.05; n=$((n+1)); done; [ -s "$b.pid" ] || { kill -KILL -- "-$g" 2>/dev/null; rm -f "$b.pid"; false; }; } || exit ${String(LaneGate.neverStarted)}`
+    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" "$b.pid" "$b.withdrawn" && { nohup bash -c 'echo $$ >"$1.pid"; bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >"$b.out" 2>&1 </dev/null & g=$! n=0; while [ ! -s "$b.pid" ] && kill -0 "$g" 2>/dev/null && [ $n -lt ${String(looks)} ]; do sleep 0.05; n=$((n+1)); done; [ -s "$b.pid" ] || { kill -KILL -- "-$g" 2>/dev/null; rm -f "$b.pid"; false; }; } || exit ${String(LaneGate.neverStarted)}`
   }
 
   /**
@@ -325,9 +332,18 @@ export class LaneGate {
     return `for f in ${dir}/[0-9]*-${pid}-[0-9]*-[0-9]*.pid; do [ -f "$f" ] || continue; ${LaneGate.stopAndClear('"${f%.pid}"')}; done; true`
   }
 
+  /**
+   * Names the withdrawn lines of a running gate to its lander, one `<word> <branch>` per line in `<base>.withdrawn`:
+   * land-git.sh reads it before it stages the next gate of the batch, and leaves them out, and when a gate is green, which
+   * then lands nothing if a line in it is on `hold`. The gate that runs is not touched.
+   */
+  static withdraw(base: string, withdrawn: ReadonlyArray<WithdrawnLine>) {
+    return `b=${base}; printf '%s\\n' ${withdrawn.map(({ word, branch }) => LaneGate.quote(`${word} ${branch}`)).join(' ')} >"$b.withdrawn.tmp" && mv "$b.withdrawn.tmp" "$b.withdrawn"`
+  }
+
   /** Removes a detached gate's files once its verdicts are recorded. */
   static clear(bases: ReadonlyArray<string>) {
-    return bases.map(base => `b=${base}; rm -f "$b.out" "$b.rc" "$b.rc.tmp" "$b.pid"`).join('; ')
+    return bases.map(base => `b=${base}; rm -f "$b.out" "$b.rc" "$b.rc.tmp" "$b.pid" "$b.withdrawn"`).join('; ')
   }
 
   /** The exit `launch` gives when no gate started on the lander: its folder cannot be written, or the gate died at once. */
@@ -446,6 +462,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
 
   const attachBase = (token: string) => Effect.map(henv('LANDER_GATES'), gates => LaneGate.attachBase(gates, token))
 
+  /** The lines of a batch withdrawn so far; a ledger that cannot be read names none, and the next look asks again. */
+  const withdrawnOf = (lines: ReadonlyArray<BatchLine>) =>
+    ledger.withdrawn.pipe(
+      Effect.map(withdrawn => Array.flatMap(lines, ({ seq, branch }) => Array.fromNullishOr(withdrawn.get(seq)).map(({ word }) => ({ word, branch })))),
+      Effect.orElseSucceed((): ReadonlyArray<WithdrawnLine> => []),
+    )
+
   /** What the lander says of the detached gate this token started: `unknown` when it did not answer. */
   const probe = Effect.fn('landing lane probe')(function* (token: string) {
     const answer = yield* detached.probe(yield* attachBase(token))
@@ -557,6 +580,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         let gateStarted = started
         let finished = 0
         let deadlineAt = 0
+        let told = ''
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a poll: each tick reads the gate's state after the previous one
         while (true) {
           yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
@@ -571,6 +595,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
+          // Only a batch gates again; a lander that did not take the names is told at the next look.
+          const withdrawn = lines.length > 1 ? yield* withdrawnOf(lines) : []
+          const names = withdrawn.map(({ word, branch }) => `${word} ${branch}`).join('\n')
+          if (names !== told && (yield* input.run(inBash(LaneGate.withdraw(base, withdrawn))))) told = names
           // A gate that finished after the deadline (a batch split by an untriaged red) starts its halves on a fresh budget.
           const count = LaneGate.finishedGates(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
           if (count > finished) {
@@ -763,7 +791,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* appendLog(out)
         // A bisected batch whose later half pushed: the pushed lines are on main, the rest requeue without a retry spent.
         const partial = verified.pushed.length > 0
-        if (why === 'main-moved' && !regated && !partial) {
+        // A batch with a withdrawn line is not gated again in place: its other lines requeue, and the ledger ends that one.
+        if (why === 'main-moved' && !regated && !partial && Array.isReadonlyArrayEmpty(yield* withdrawnOf(lines))) {
           regated = true
           yield* each(lines, line =>
             ledger.append(line.seq, line.branch, 'running', `re-gating on new main (lane ${String(input.lane)}, the other lane pushed first)`),
@@ -774,9 +803,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           continue
         }
         // Two verify failures in a row refuse instead of spinning on a lander whose output never matches the batch. A main
-        // that moved is no such failure: the lines were green and another lane's push came first, so it never counts.
+        // that moved is no such failure: the lines were green and another lane's push came first, so it never counts. Nor is
+        // a line held while its gate ran: the others requeue without it.
         if (partial) yield* remove(verifyFails)
-        else if (why !== 'main-moved') {
+        else if (why !== 'main-moved' && why !== 'line-held') {
           const before = Number((yield* fs.readFileString(verifyFails).pipe(Effect.orElseSucceed(() => '0'))).trim())
           const failures = (Number.isInteger(before) && before > 0 ? before : 0) + 1
           yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)

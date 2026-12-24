@@ -119,7 +119,7 @@ export class LandingStatusView {
       .split('\n')
       .filter(line => line.startsWith('BATCH_FAILED'))
       .map(line => {
-        const reds = line.replace(/^BATCH_FAILED gate=/u, '').replace(/; bisecting \d+ into \d+\+\d+$/u, '')
+        const reds = line.replace(/^BATCH_FAILED gate=/u, '').replace(/; (?:bisecting \d+ into \d+\+\d+|gating \d+ again without \d+ withdrawn)$/u, '')
 
         return reds
           .split(' | also red ')

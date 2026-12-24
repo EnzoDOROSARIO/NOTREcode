@@ -54,6 +54,8 @@ const fixture = Effect.gen(function* () {
       yield* fs.makeDirectory(path.join(queue, 'consumer.lock'), { recursive: true })
       yield* fs.writeFileString(path.join(queue, 'consumer.lock', 'owner'), `${pid} host 0 run\n`)
     })
+  /** The branches on hold now: a test puts one there while its commit waits for the push. */
+  const holds = new Set<string>()
   const push = (pid: string, alive: (pid: string) => boolean = () => true, lane = 1) =>
     makeLandingPush({
       directory: queue,
@@ -62,6 +64,7 @@ const fixture = Effect.gen(function* () {
       lane,
       consumerPid: pid,
       alive: holder => Effect.succeed(alive(holder)),
+      held: (output, sha) => Effect.sync(() => LandedOutput.mayCarry(output, sha, [...holds])),
     })
 
   return {
@@ -78,6 +81,7 @@ const fixture = Effect.gen(function* () {
     originMain,
     own,
     push,
+    holds,
   }
 })
 
@@ -110,6 +114,36 @@ describe('fleet push', () => {
         assert.strictEqual(yield* originMain, sha)
         yield* pusher.end(token)
         assert.isFalse(yield* pusher.ours(token))
+      }),
+    ),
+  )
+
+  it.live('pushes no commit that carries a held line, early or at the end, and pushes the others', () =>
+    live(
+      Effect.gen(function* () {
+        const { sha, originMain, own, push, lander, holds } = yield* fixture
+        yield* own('100')
+        const pusher = yield* push('100')
+        const token = yield* pusher.begin(7, 'host-a', 'l-x l-y', 900)
+        const before = yield* originMain
+        const landed = `LANDED ${token} ${sha}`
+        const output = `${landed}\nVERDICT agent-imp-l-x READY (git batch of 2) ${sha} gate 2m\nVERDICT agent-imp-l-y READY (git batch of 2) ${sha} gate 2m`
+        holds.add('l-y')
+        assert.isFalse(yield* pusher.publish(output, sha, token, lander))
+        const held = yield* pusher.verify(output, token, lander)
+        assert.deepStrictEqual([held.code, held.pushed, Option.getOrUndefined(held.why)], [1, [], 'line-held'])
+        assert.include(held.output, 'agent-imp-l-x READY')
+        // No verdict says which lines the commit has: it may have the held one.
+        assert.strictEqual((yield* pusher.verify(landed, token, lander)).code, 1)
+        assert.strictEqual(yield* originMain, before)
+        holds.clear()
+        holds.add('l-other')
+        assert.strictEqual((yield* pusher.verify(output, token, lander)).code, 0)
+        // Held after its push: main has it, and the ledger must say so.
+        holds.add('l-y')
+        const late = yield* push('100')
+        assert.strictEqual((yield* late.verify(output, token, lander)).code, 0)
+        assert.strictEqual(yield* originMain, sha)
       }),
     ),
   )

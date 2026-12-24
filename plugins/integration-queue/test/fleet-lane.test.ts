@@ -4,7 +4,7 @@ import { Array, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Pa
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { vi } from 'vitest'
 import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
-import { makeLandingLedger } from '../src/landing-ledger.ts'
+import { heldIn, makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
 import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
 import { makeNextPush } from '../src/next-push.ts'
@@ -128,6 +128,7 @@ const fixture = Effect.gen(function* () {
         alive: () => Effect.succeed(true),
         pushWaitSeconds: 1,
         fetchBackoffSeconds: 0,
+        held: heldIn(ledger),
       })
 
       return yield* makeLandingLane({

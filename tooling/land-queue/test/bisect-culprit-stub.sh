@@ -57,6 +57,45 @@ check "the row names every line, the red step and the kept output" 'echo "$kept"
 check "the row is not printed" '! echo "$row" | grep -q "^GATE_RECORD "'
 split 1 >/dev/null
 check "a precheck leaves no row" '[ ! -s "$S/gates.jsonl" ]'
+# A line withdrawn while its batch is gated: the queue's file names it during the gate WHEN, by the token of FILE. The lines
+# of BAD are red; a running gate is never stopped for a withdrawn line.
+attach=$S/gates-attach; mkdir -p "$attach"
+withdraw() { # withdraw <gate number> <line> <token of the file> <red lines> <batch...>
+  rm -f "$attach"/*.withdrawn "$S/regate"
+  WHEN=$1 LINE=$2 FILE=$attach/$3.withdrawn BAD=$4 LANDQ_TOKEN=now LAND_SOURCE_ONLY=1 bash -c "
+    . '$LG'
+    N=0
+    stage() { MEMBERS=(\"\$@\"); echo \"STAGE \$*\"; }; lines_in_tip() { :; }
+    gates() { N=\$((N + 1)); [ \$N = \$WHEN ] && echo \"\${WORD:-hold} \$LINE\" >\"\$FILE\"
+      GATETIME=gate; TESTNOTE=; FRAMESNOTE=; local m; for m in \"\${MEMBERS[@]}\"; do case \" \$BAD \" in *\" \$m \"*) FAILGATE=tests FAILLINE=red; REDS=tests; return 1 ;; esac; done; return 0; }
+    keep_gate_logs() { echo \"\$G\"; }; record_split() { :; }; gate_record() { :; }; kr_drop_passed() { :; }; kr_reds() { :; }
+    regate_on() { :; }; regate() { echo \"\$*\" >>'$S/regate'; }; regate_rerun_steps() { :; }; log_tail() { :; }; repro_command() { :; }
+    git() { echo deadbeef; }
+    land \$*
+  " withdraw "${@:5}" 2>&1
+}
+stages() { echo "$1" | grep '^STAGE ' | tr '\n' ';'; }
+w=$(withdraw 1 c now c a b c d)
+check "a batch of four with one withdrawn is gated again as three" '[ "$(stages "$w")" = "STAGE a b c d;STAGE a b d;" ]'
+check "the three land in that one gate" '[ "$(echo "$w" | grep -c "READY (git batch of 3)")" = 3 ]'
+check "the withdrawn line ends withdrawn, not refused" '[ "$(echo "$w" | grep "VERDICT agent-imp-c ")" = "VERDICT agent-imp-c WITHDRAWN left out of the next gate" ]'
+check "the split names its red step and what it gates again" 'echo "$w" | grep -q "^BATCH_FAILED gate=tests red; gating 3 again without 1 withdrawn$"'
+w=$(withdraw 2 d now a a b c d)
+check "withdrawn while the first half is gated, it is left out of the second half" '[ "$(stages "$w")" = "STAGE a b c d;STAGE a b;STAGE a;STAGE b;STAGE c;" ]'
+w=$(withdraw 1 c now "" a b c d)
+check "a green batch with a held line lands nothing of it: the others are gated again" '[ "$(stages "$w")" = "STAGE a b c d;STAGE a b d;" ]'
+check "one commit is announced, from the gate without the held line" '[ "$(echo "$w" | grep -c "^LANDED ")" = 1 ] && [ "$(echo "$w" | grep -c "READY (git batch of 3)")" = 3 ]'
+check "the held line ends withdrawn, never ready" '[ "$(echo "$w" | grep "VERDICT agent-imp-c ")" = "VERDICT agent-imp-c WITHDRAWN left out of the next gate" ]'
+w=$(withdraw 1 a now "" a)
+check "a lone held line that is green lands nothing" '! echo "$w" | grep -q "^LANDED " && echo "$w" | grep -q "^VERDICT agent-imp-a WITHDRAWN"'
+w=$(WORD=replaced withdraw 1 c now "" a b c d)
+check "a green gate lands a replaced line that was in it" 'echo "$w" | grep -q "VERDICT agent-imp-c READY (git batch of 4)"'
+w=$(withdraw 1 c older c a b c d)
+check "the names of another gate's token count for nothing" '[ "$(stages "$w")" = "STAGE a b c d;STAGE a b;STAGE c d;STAGE c;STAGE d;" ]'
+w=$(withdraw 1 a now a a)
+check "a lone withdrawn line leaves no reds for a later line of its name" 'echo "$w" | grep -q "^VERDICT agent-imp-a NOT_PUSHED" && ! grep -q "^record" "$S/regate" 2>/dev/null'
+w=$(withdraw 9 a now a a)
+check "a lone refused line still leaves its reds" 'grep -q "^record --branch a " "$S/regate"'
 [ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
