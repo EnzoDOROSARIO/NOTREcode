@@ -7,8 +7,9 @@ fits as a whole: most need their own database or service, and the one that runs 
 own our tables and is ten months old.
 
 The trial supports it: Syncular moves about the same bytes as ours, and costs 535 kB gzipped in the page (see
-[The trial](#the-trial)). The answer stays provisional because no council has reviewed it and several engines were not
-studied (see [What is not checked](#what-is-not-checked)). Nothing in the product changes on the strength of this note.
+[The trial](#the-trial)). A council of two agrees on keeping the engine (see [The council](#the-council-2026-12-24)). The
+answer stays provisional because several engines were not studied, and **the answer on the three parts stays provisional
+until each is measured** (see [What is not checked](#what-is-not-checked)). Nothing in the product changes on the strength of this note.
 
 ## What we need
 
@@ -111,6 +112,31 @@ directions; the [README](../poc/sync-engines/README.md) has the deflated sizes, 
 The trial also exposed a fault of ours: when a stream fails unexpectedly on the server, the page seems never to be told
 and waits (backlog `r3a8`; read in the code, no test yet).
 
+## The council, 2026-12-24
+
+Two rounds, two seats: Claude Opus 5.6 and GPT 6.3 Astra. **The Flash seat was empty** (not run). Both read a neutral
+brief that called the engine "System X", from an empty folder.
+
+| Question       | Round 1                         | Round 2                                       | Standing                                  |
+| -------------- | ------------------------------- | --------------------------------------------- | ----------------------------------------- |
+| The engine     | Keep, both                      | Keep, both                                    | Keep; scores 7 and 8 of 10 in both rounds |
+| Page catalogs  | Opus simplify, GPT keep         | Keep, both, if a permission change drops them | Provisional: keep                         |
+| Stored pages   | Remove unless a test rescues it | Remove unless use, speed and access all pass  | Provisional: remove, nothing removed yet  |
+| Followed reads | Opus keep, GPT simplify         | Keep, both, for fresh views, not fewer calls  | Provisional: keep                         |
+
+What the code says about their arguments:
+
+1. **"Not modified" does not cover a thread's older pages.** It covers the four catalogs and the agent list, so a stored
+   page saves the whole trip. A fast result there is close to arithmetic; how often it happens is the real question.
+2. **A stored page is drawn before the access check.** Where an organization exists, only threads the reader started are
+   kept, so the known case is a reader seeing their own thread once more after making it private. A guard added later that
+   hides part of a message would not reach a stored page either (read in the code, not tested).
+3. **Messages are only added or deleted, never edited**, which removes most of the staleness Opus feared.
+4. **Not known:** whether a permission change drops the kept catalogs. A new plugin generation does.
+
+What settles each part is in the plan: [web-sync-engine](../plans/work/web-sync-engine.md), items `^w5tcatgs`, `^w5tpages`
+and `^w5tfresh`. The numbers there are judgements of the seats and this note, not product requirements.
+
 ## Ideas worth taking
 
 1. **One tab leads** (Syncular, LiveStore). Already deferred here; the second-tab step costs 33.4 kB, so it stays
@@ -123,6 +149,8 @@ and waits (backlog `r3a8`; read in the code, no test yet).
 
 1. The trial ran once, on a shared host, without a browser. Syncular's worker, its storage in the page and its second tab
    were not exercised, and our side used a small in-memory thread instead of the threads plugin.
-2. The outside rounds and the council that `megacook` asks for have not run; subagents were not allowed that night.
+2. The council had two seats, without Flash, and `megacook`'s outside rounds (`ask-rephrased`) have not run.
 3. The table of our own parts rests on one run each, recorded by another thread, on short synthetic sessions.
 4. The candidates marked "not studied" could still hold a fit. Instant, Jazz and RxDB come first.
+5. Server time per read. "Not modified" saves bytes only: the server computes the answer in full each time (read in the
+   code). Opus would doubt the engine if the 95th percentile of a read passed 200 ms at real load.

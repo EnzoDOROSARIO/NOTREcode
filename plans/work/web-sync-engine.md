@@ -418,5 +418,43 @@ Next, small and paying: the next writes onto the overlay (archive, rename, mark 
 
 [The note](../../research/sync-engine-compare-2026-12-23.md) says keep ours, provisionally. Both lines come from ask `n31anv3z`.
 
-- [ ] Finish the comparison: council and outside rounds, a test of its own purpose for page catalogs, stored pages and followed reads (or remove them), a repeat of the scroll-up case, and Instant, Jazz and RxDB (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
+- [ ] Finish the comparison: outside rounds, server time per read, a repeat of the scroll-up case, and Instant, Jazz and RxDB (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
 - [ ] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp
+
+### What settles the three parts (council of 2026-12-24, provisional until measured)
+
+"Not modified" and shared reads stay on in every run; only the named part is switched. Scratch home, on the fleet. Nothing
+is removed before the lead has seen the result. The numbers are judgements of the council and the note.
+
+**Page catalogs**
+
+1. Speed: on a loaded page with a 150 ms round trip, open a panel that waits for a catalog, 100 times with and 100 without
+   them, from click to drawn.
+2. Correctness: change a participant's permissions 100 times without touching a plugin.
+3. **Keep** when the median is at least 50 ms faster and no catalog is outdated after 1 s.
+4. **Remove** when it is less than 50 ms faster, or when a permission change leaves an old catalog and cannot be made to
+   drop it.
+
+**Stored pages**
+
+1. Use: over two weeks of ordinary use, count (numbers only) the older-page reads and those answered from the device.
+2. Speed: read three older pages, reload, scroll up again, at 150 ms and 5 Mbps, 30 runs each way.
+3. Correctness: between the read and the reload, delete the thread, archive its oldest part, make it private, and add a
+   guard that hides part of a message.
+4. **Keep** when at least 20 % of those reads come from the device (GPT's floor was 10 %), the 95th percentile is at least
+   200 ms faster, and no page is drawn that the server would not give now.
+5. **Remove** when any of the three fails. By the code, the private and guard cases fail today: a check before drawing has
+   to come first, and its cost counts in the speed.
+
+**Followed reads**
+
+1. Freshness: change a setting on a second device 100 times, 20 of them during a reconnect of the first and some while a
+   read is in flight. Count views still old 1 s after the change, or after the reconnect for those 20, with and without them.
+2. Use: replay the recorded page session and count settings and account reads.
+3. **Keep** when no view is old with them, and either some are without them or they save at least 20 % of those reads.
+4. **Remove** when no view is old either way and they save less than 20 %. A view that is old with them is a fault to fix
+   first.
+
+- [ ] Page catalogs: run the speed and permission cases above; keep at 50 ms faster with none outdated, else remove (ask n31anv3z) ^w5tcatgs
+- [ ] Stored pages: count their use for two weeks, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page, else remove (ask n31anv3z) ^w5tpages
+- [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh
