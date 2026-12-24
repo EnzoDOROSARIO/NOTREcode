@@ -184,7 +184,14 @@ describe('a CLI runtime’s turn is a goal turn', () => {
                 id: 'goals-test-list-count',
                 version: '0.0.0',
                 setup: Effect.succeed([
-                  contribute(runsList).around({ name: 'count-lists', wrap: next => input => Effect.andThen(Ref.update(lists, count => count + 1), next(input)) }),
+                  contribute(runsList).around({
+                    name: 'count-lists',
+                    wrap: next => input =>
+                      Effect.andThen(
+                        Ref.update(lists, count => count + 1),
+                        next(input),
+                      ),
+                  }),
                 ]),
               }),
             ],
