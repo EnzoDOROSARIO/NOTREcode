@@ -492,7 +492,7 @@ describe('the subagents under a turn', () => {
         id: 'run-x',
         threadId: 'child-x',
         name: 'plums',
-        retryBlockedBy: 'A cancelled run cannot be retried: delegate the task again.',
+        retryBlockedBy: 'A cancelled run cannot be retried: ask the agent of this thread to delegate the task again.',
       }
       const s = yield* loaded([delegated, crashed, cancelled])
       const body = (id: string) => Locator.attr('id', `turn-subagent-body-${id}`)
@@ -504,7 +504,7 @@ describe('the subagents under a turn', () => {
       s.expect(Locator.inside(body('run-b'), Locator.attr('data-part', 'retry-reason'))).toBeAbsent()
       s.expect(Locator.inside(body('run-x'), Locator.attr('data-part', 'retry'))).toBeAbsent()
       s.expect(Locator.inside(body('run-x'), Locator.attr('data-part', 'retry-reason'))).toHaveText(
-        'A cancelled run cannot be retried: delegate the task again.',
+        'A cancelled run cannot be retried: ask the agent of this thread to delegate the task again.',
       )
       s.click(Locator.inside(body('run-b'), Locator.attr('data-part', 'retry')))
       s.expectHas(RetryTurnSubagent.make({ id: 'run-b' }))
@@ -844,7 +844,7 @@ describe('the subagents under a turn', () => {
         name: 'apples',
         result: 'Failed',
         detail: null,
-        retryBlockedBy: 'Its run is gone: delegate the task again.',
+        retryBlockedBy: 'It never started, or its record was removed: ask the agent of this thread to delegate the task again.',
         redoneBy: { id: 'run-a', threadId: 'child-a' },
       }
       const s = yield* loaded([gone, delegated, crashed])

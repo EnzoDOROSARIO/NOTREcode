@@ -1375,8 +1375,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               : reading.laterFailed
                 ? 'A later turn failed: open its thread to retry it.'
                 : Option.match(run, {
-                    onNone: () => 'Its run is gone: delegate the task again.',
-                    onSome: found => (found.state === 'failed' ? null : 'A cancelled run cannot be retried: delegate the task again.'),
+                    onNone: () => 'It never started, or its record was removed: ask the agent of this thread to delegate the task again.',
+                    onSome: found =>
+                      found.state === 'failed' ? null : 'A cancelled run cannot be retried: ask the agent of this thread to delegate the task again.',
                   })
           const messages = yield* recentMessages(input.row.child_thread, newest => modelIn(newest) !== null && (!settled || answerIn(newest) !== null))
           const answer = settled ? (answerIn(messages)?.text ?? null) : null
