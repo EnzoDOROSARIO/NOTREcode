@@ -50,6 +50,8 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    what its files cost there (`ShardPlan.late`): its run is ended, the free host runs the files, and the line says
    `helper lost: cachyos after 0 files (0m41s late with 27 files, run again on m1)`. Before this, gate 3283 (2026-12-24)
    waited 104 s for 27 files on a host with a full disk queue, and the gate's deadline then left them untested.
+   A file such a host ended red before it was cut stays red, though it passes in the second run: the log names it in a
+   failure summary, and the gate triages it like any other red.
 3. **Trees.** The lander runs its shard in `<tree>`. A remote host gets the tree by `rsync` (no `node_modules`, no
    `.git`) into `<SHARD_REMOTE_ROOT>/shard-<tag>`, the queue beside it in
    `<SHARD_REMOTE_ROOT>/shard-<tag>.queue`, and installs from the lockfile against its own pnpm store

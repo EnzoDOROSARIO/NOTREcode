@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { LanderTestLog } from '@notrecode/integration-queue/lander-test-log'
 import { Clock, Console, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
 import { HostCommands } from './host-commands.ts'
@@ -42,7 +43,7 @@ import { ShardSkips } from './shard-skips.ts'
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
  * (`ShardPlan.claim`). A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
  * when no host is left each of them tries the rest once more. So does a helper whose batch is late while another host has
- * nothing left to run (`ShardPlan.late`): its run is ended first, so no file has two verdicts. `--record` keeps one run per host (the static split) and merges every shard's
+ * nothing left to run (`ShardPlan.late`): its run is ended first, and the files it ended red stay red. `--record` keeps one run per host (the static split) and merges every shard's
  * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
  * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
  * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
@@ -808,7 +809,10 @@ const program = Effect.gen(function* () {
         const ended = yield* Clock.currentTimeMillis
         const completed = late === '' && ShardPlan.complete({ log: batchContent, expected: taken.length + away.length })
         const header = completed ? `${String(taken.length + away.length)} files` : '(did not complete)'
-        yield* writeText(log, `=== batch ${String(batch)} ${h} ${header}\n${batchContent}`, true)
+        // A file it did end red stays red, whatever its second run says: the summary it never printed names it for the triage.
+        const cutReds = completed ? [] : LanderTestLog.finishedRedIds(batchContent)
+        if (cutReds.length > 0) red = true
+        yield* writeText(log, `=== batch ${String(batch)} ${h} ${header}\n${batchContent}\n${LanderTestLog.cutSummary(cutReds)}`, true)
         finished = Math.floor(ended / 1000)
         running.delete(h)
         if (!completed) {

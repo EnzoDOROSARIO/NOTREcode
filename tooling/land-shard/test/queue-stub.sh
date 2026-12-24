@@ -84,6 +84,13 @@ if [ -n "${FAKE_FLOOR:-}" ]; then
   fi
 fi
 : >"$FAKE_ROOT/ran-$host"
+# Case 3f: a helper with work left after the others ended theirs, inside the time its files cost it.
+if [ -e "$FAKE_ROOT/last-$host" ]; then
+  for _ in $(seq 1 400); do [ "$(awk '{ for (i = 2; i <= NF; i++) print $i }' "$FAKE_ROOT/calls" | sort -u | wc -l)" -ge 7 ] && break; sleep 0.05; done
+  sleep 1
+fi
+# Case 3e: the first file ends red before the batch hangs, as Vitest reports a file that ended.
+[ -e "$FAKE_ROOT/hangs-red-$host" ] && { echo "${files[0]}" >"$FAKE_ROOT/hung-red"; printf ' ❯ |unit| %s (2 tests | 1 failed) 12ms\n   ✓ holds 3ms\n   × it works 9ms\n' "${files[0]}"; }
 [ -e "$FAKE_ROOT/hangs-$host" ] && { echo $$ >"$FAKE_ROOT/hung-pid"; exec sleep 60; }
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 rm "$FAKE_ROOT/drops-$host" 2>/dev/null && { echo "Killed"; exit 137; }
@@ -149,14 +156,32 @@ if part late; then
 # one of them runs those files, and the run over there is ended. Times in ms, or the plan would allow it minutes.
 cp "$S/host-durations.json" "$S/host-durations.whole"
 node -e 'const fs = require("fs"); const at = process.argv[1]; const all = JSON.parse(fs.readFileSync(at, "utf8")); for (const { files } of Object.values(all.projects)) for (const file of Object.values(files)) file.duration /= 1000; fs.writeFileSync(at, JSON.stringify(all))' "$S/host-durations.json"
-rm -f "$S/ran-emi"; touch "$S/hangs-emi" "$S/emi-first"; out=$S/run3d; : >"$S/calls"
-SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc3d=$?; rm -f "$S/hangs-emi" "$S/emi-first" "$S/ran-emi"
-mv "$S/host-durations.whole" "$S/host-durations.json"
-check "late helper: exit 0, long before its batch would have ended" '[ "$rc3d" = 0 ]'
-check "every file it held finished on another host, once" '[ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]'
+late() { # late <out>: emi hangs on its first batch → the run's exit code
+  rm -f "$S/ran-emi" "$S/hung-pid"; touch "$S/hangs-emi" "$S/emi-first"; : >"$S/calls"
+  SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; rm -f "$S/hangs-emi" "$S/emi-first" "$S/ran-emi"
+}
+once_elsewhere() { [ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]; }
+counted() { grep -oE " [0-9]+w [0-9]+f " "$1/shards.note" | awk '{ sub("f", "", $2); n += $2 } END { print n }'; } # files the note counts, over every host
+out=$S/run3d; late "$out"
+check "late helper: exit 0, long before its batch would have ended" '[ "$(cat "$out.rc")" = 0 ]'
+check "every file it held finished on another host, once" 'once_elsewhere'
 check "the note names it, how late it was and who ran its files" 'grep -Eq "^helper lost: emi after 0 files \(0m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
 gone=0; for _ in $(seq 1 100); do kill -0 "$(cat "$S/hung-pid")" 2>/dev/null || { gone=1; break; }; sleep 0.05; done
 check "its run was ended over there" '[ "$gone" = 1 ]'
+
+# 3e. A red counts from either side: from a file the late helper had ended, and from the run that took its files over.
+touch "$S/hangs-red-emi"; out=$S/run3e; late "$out"; rm -f "$S/hangs-red-emi"; hung=$(cat "$S/hung-red")
+check "a file the late helper ended red refuses, though it is green elsewhere" '[ "$(cat "$out.rc")" = 1 ]'
+check "the merged log names that red test once" '[ "$(grep -cF " FAIL  $hung > it works" "$out/tests.log")" = 1 ]'
+check "its files still ran once elsewhere, and the note counts each once" 'once_elsewhere && [ "$(counted "$out")" = 7 ]'
+for f in $FAKE_FILES; do printf 'local %s\ncachyos %s\n' "$f" "$f"; done >"$S/rules"; out=$S/run3g; late "$out"; : >"$S/rules"
+check "a red of the run that took the files over refuses" '[ "$(cat "$out.rc")" = 1 ] && grep -q "^helper lost: emi" "$out/lost.note"'
+mv "$S/host-durations.whole" "$S/host-durations.json"
+
+# 3f. A healthy helper that is only the last to end keeps its files: the others are free and idle, and it is not late.
+rm -f "$S/ran-emi"; touch "$S/last-emi" "$S/emi-first"; out=$S/run3f; run "$out"; rm -f "$S/last-emi" "$S/emi-first" "$S/ran-emi"
+check "a healthy helper keeps its files: exit 0, nobody is named lost" '[ "$(cat "$out.rc")" = 0 ] && [ ! -e "$out/lost.note" ]'
+check "each file ran once, some on that helper, and the note counts seven" '[ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && grep -q "^emi " "$S/calls" && [ "$(counted "$out")" = 7 ]'
 fi
 
 if part dropped; then
