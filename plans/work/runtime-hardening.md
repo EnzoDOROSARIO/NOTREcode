@@ -273,5 +273,6 @@ sandbox than it applies; the run waits with the reason and the command that runs
 
 ## A turn left by a terminal that ended: what is left (2026-12-24)
 
+- [ ] A Claude session keeper killed between the note of a pending background task (`watchBackground`) and the server's attach leaves its `claude` running, because the server knows no pid to stop: read in the code, not proven; `claude-live.system.test.ts` was red once on it on cachyos (2026-12-24, load 19, green alone). First a test that holds the attach, then the fix ^k7vd3xqe
 - [x] A question a terminal's turn was waiting on is asked again by the live server within a minute after that terminal is killed, not only at the server's next start; proved with a killed command beside a running server ^t6wd4mqe
 - [x] When a request asked again after its terminal died is answered, the end of that turn is announced like any other (inbox, followers) ^v4hn8qzd
