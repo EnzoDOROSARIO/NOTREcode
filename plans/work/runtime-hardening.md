@@ -239,6 +239,7 @@ decided in [09-decisions.md](../09-decisions.md); how others do it is in
 - [ ] One real OpenCode turn with a message sent during its command, and one with "Send now": only the stand-in program was used (left out of `c5r8km4d`) ^h6tq3wzn
 - [ ] One real Antigravity (`agy`) turn that leaves a command running, and its row seen in a browser on desktop and phone: only the stand-in program was used (left out of `a6g3tn9x`) ^k7p3wd9z
 - [ ] One real turn each with Copilot and Vibe, a command of 6 minutes: does the turn wait, is the command killed, is its end told (part of `4j6j3qc0`) ^v2s9yb6j
+- [ ] A run of `claude-live.system.test.ts` leaves two or three keepers with their stand-in CLI working, ended only by the test-leaks guard: 6 processes on plain main (2026-12-24, run `ca60975f7420bda8`), though every test but one calls `reapedAtEnd`. Name the tests and end what they start ^r7hx3nqc
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
 - [ ] A plan step that waits for a named event after its declared work was cut off says so where the event is awaited; today only an approval does (left out of t4wc8rk3) ^cw7he4rn
 - [ ] An approval asked after a step's declared work failed, not cut off, says what failed before a person approves it (left out of t4wc8rk3) ^d3fa9kpx
