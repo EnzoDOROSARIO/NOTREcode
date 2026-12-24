@@ -17,7 +17,10 @@ describe('what the landing consumer runs', () => {
           // Reached through package names and several imports deep: the closure crosses packages and does not stop at the first.
           'packages/kernel/src/bounded-output.ts',
           'packages/kernel/src/hints.ts',
-          'tooling/land-queue/',
+          'tooling/land-queue/landq.sh',
+          'tooling/land-queue/land-git.sh',
+          'tooling/land-queue/consumer-runs.ts',
+          'tooling/land-line/resolve.ts',
           'pnpm-lock.yaml',
         ]) {
           assert.include(runs, file)
@@ -26,6 +29,12 @@ describe('what the landing consumer runs', () => {
         for (const file of ['apps/tui/src/app/commands.ts', 'plugins/backlog/src/mentions.ts', 'plugins/cli-repl/src/repl-loop.ts']) {
           assert.notInclude(runs, file)
         }
+        // Listed as whole folders, these drained lane 1 for a push that changed nothing the consumer runs (2026-12-24).
+        const quiet = /^tooling\/(land-queue|land-line)\/($|test\/|.*\.md$)/
+        assert.deepStrictEqual(
+          runs.filter(file => quiet.test(file)),
+          [],
+        )
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )
