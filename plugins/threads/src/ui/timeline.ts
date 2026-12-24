@@ -114,6 +114,19 @@ export type AuthorName = typeof AuthorName.Type
 export const Coauthor = Schema.Struct({ id: Schema.String, name: Schema.String, authorName: Schema.optionalKey(AuthorName) })
 export type Coauthor = typeof Coauthor.Type
 
+/** What became of the files a message names, on the row that draws its text. */
+const namedMediaFields = {
+  /**
+   * The copies its message carries of the files the text names (`AttachmentRef.named`), path as written → `artifact:`
+   * uri: the page draws the copy where the text names the path, served over HTTP.
+   */
+  media: Schema.Record(Schema.String, Schema.String),
+  /** Why a file the text names was not copied (the artifacts plugin's `artifacts.unshown-media` part), by path. */
+  unshown: Schema.Record(Schema.String, Schema.String),
+  /** The pixel size of each copy that has one, by `artifact:` uri: the page reserves the picture's box before it loads. */
+  sizes: Schema.Record(Schema.String, Schema.Struct({ width: Schema.Number, height: Schema.Number })),
+}
+
 /** One row the timeline draws, as data: what `timelineItems` answers and the Effect UI timeline decodes. */
 export const TimelineItem = Schema.Union([
   Schema.TaggedStruct('User', {
@@ -137,6 +150,8 @@ export const TimelineItem = Schema.Union([
     posted: Schema.optionalKey(Schema.Boolean),
     /** The others who typed it with its author, from the part the drafts plugin records on a co-typed send. */
     coauthors: Schema.optionalKey(Schema.Array(Coauthor)),
+    /** Another agent's mail: the copies of the files it names and why the others have none, as `Prose` carries them. */
+    named: Schema.optionalKey(Schema.Struct(namedMediaFields)),
   }),
   Schema.TaggedStruct('Prose', {
     key: Schema.String,
@@ -150,15 +165,7 @@ export const TimelineItem = Schema.Union([
     over: Schema.optionalKey(Schema.Boolean),
     /** When it was posted; `0` for the streamed preview. */
     at: Schema.Number,
-    /**
-     * The copies its message carries of the files the text names (`AttachmentRef.named`), path as written → `artifact:`
-     * uri: the page draws the copy where the text names the path, served over HTTP.
-     */
-    media: Schema.Record(Schema.String, Schema.String),
-    /** Why a file the text names was not copied (the artifacts plugin's `artifacts.unshown-media` part), by path. */
-    unshown: Schema.Record(Schema.String, Schema.String),
-    /** The pixel size of each copy that has one, by `artifact:` uri: the page reserves the picture's box before it loads. */
-    sizes: Schema.Record(Schema.String, Schema.Struct({ width: Schema.Number, height: Schema.Number })),
+    ...namedMediaFields,
     /** The workspace revision its message was written against (`workspace.anchor`): a file it names opens as it was then. */
     anchor: Schema.optionalKey(MessageAnchor),
   }),
@@ -369,6 +376,12 @@ const unshownOf = (message: ThreadMessage): ReadonlyArray<{ readonly path: strin
         )
       : []
   })
+
+/**
+ * A bare name no file on the server ever had (`saved as image.png`): words, not a picture to open or to ask for again. The
+ * artifacts plugin says so in the reason it records.
+ */
+const isNoFile = (item: { readonly path: string; readonly reason: string }) => !item.path.includes('/') && item.reason.includes('does not exist on the server')
 
 /** A message's copies of the files its text names, and why the others were not copied. */
 const namedMediaOf = (message: ThreadMessage) => ({
@@ -614,6 +627,7 @@ const postedRows = (input: PostedInput) => {
           quotes,
           at: message.at,
           ...(coauthors.length === 0 ? {} : { coauthors }),
+          ...(isHuman ? {} : { named: namedMediaOf(message) }),
         })
       }
       continue
@@ -1073,6 +1087,7 @@ export class TimelineRead {
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
+  static readonly isNoFile = isNoFile
   /** The call the running turn is in, or the one it is parked on (`SteerWait`). */
   static readonly inFlight = callInFlight
   /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */

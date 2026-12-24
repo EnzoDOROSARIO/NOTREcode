@@ -1,6 +1,8 @@
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { Config, Context, Effect, FileSystem, Layer, Option, Path, type PlatformError } from 'effect'
 import { FsFailure, PathOutsideWorkspace, workspaceReadRoots, workspaceRoot } from './contracts.ts'
+import { isHomeSecret, isSecretFile } from './secret-files.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 
 /**
@@ -18,14 +20,20 @@ export interface Resolved {
   readonly relative: string
 }
 
-/** `write` (the default) stays inside the workspace root; `read` also reaches the folders `workspace.readRoots` names. */
-export type Access = 'read' | 'write'
+/**
+ * `write` (the default) stays inside the workspace root; `read` also reaches the folders `workspace.readRoots` names, but
+ * their `.tmp` only for the owner and what the owner started (`callerRootedAtOwner`): a guest or a paired device never
+ * browses what other agents left there. `named` is a `read` of the one file an agent's message names, for whoever reads
+ * that message; `foreign` is the same for a message of another installation, whose `.tmp` stays closed even when the
+ * owner opens it: the copy lands in a thread that installation reads.
+ */
+export type Access = 'read' | 'write' | 'named' | 'foreign'
 
 /**
  * Resolves a tool path against the calling thread's workspace root. The lexical check refuses `..` and foreign absolute
  * paths; the real-path check refuses a symbolic link (also a dangling one) that leads outside the root. A `read` outside
- * the root is accepted inside a read root, except under a hidden folder at its top (`~/.ssh`) or in a `.env` file; its
- * `relative` is then the absolute path, since no workspace path names it. `~` and `~/…` name the user's home, as in a
+ * the root is accepted inside a read root, except under a hidden folder at its top (`~/.ssh`, not `.tmp`) or in a
+ * `.env` file; its `relative` is then the absolute path, since no workspace path names it. `~` and `~/…` name the user's home, as in a
  * shell, so a path an agent writes the way a person would still resolves.
  */
 /**
@@ -39,10 +47,16 @@ export const insideRoot = (path: Path.Path, root: string, absolute: string): str
 
 /**
  * A path under a read root or a volume that stays closed: a hidden folder or file at its top, or a `.env` file anywhere.
+ * `.tmp` is open, as agents keep their pictures and reports there; a hidden folder inside it is not, nor a file that holds
+ * a credential, as agents also run test homes there.
  * The one guard `fs.read` and `fs.open` share, so opening any file cannot become a way around the file tools.
  */
-export const isClosedRelative = (path: Path.Path, relative: string) =>
-  (relative !== '.' && relative.startsWith('.')) || /^\.env(?:\..*)?$/u.test(path.basename(relative))
+export const isClosedRelative = (path: Path.Path, relative: string) => {
+  const [top = '', ...rest] = relative.split('/')
+  const hidden =
+    top === '.tmp' ? rest.some(segment => segment.startsWith('.')) || isSecretFile(relative) || isHomeSecret(rest) : relative !== '.' && top.startsWith('.')
+  return hidden || /^\.env(?:\..*)?$/u.test(path.basename(relative))
+}
 
 export const makeResolver = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -53,7 +67,7 @@ export const makeResolver = Effect.gen(function* () {
       path: input,
       root,
       hint:
-        access === 'read'
+        access !== 'write'
           ? `Use a path inside ${root} or inside a folder \`notre config search tools.readRoots\` names (none by default); a hidden folder at its top and .env files stay closed.`
           : `Use a path inside ${root}; paths are relative to the workspace root. Only reads reach other folders: ask the user to run this outside the workspace if it is really needed.`,
     })
@@ -81,14 +95,11 @@ export const makeResolver = Effect.gen(function* () {
       return real === undefined ? undefined : path.join(real, path.basename(absolute))
     })
 
-  /** A path under a read root that stays closed: a hidden folder or file at its top, or a `.env` file anywhere. */
-  const closed = (relative: string) => isClosedRelative(path, relative)
-
   /**
    * The read root that holds what `absolute` really names (a link inside the workspace counts where it leads), or
    * `undefined`; only asked once the workspace root said no, so a call inside the workspace never pays for it.
    */
-  const inReadRoot = (absolute: string) =>
+  const inReadRoot = (absolute: string, access: Access) =>
     Effect.gen(function* () {
       const roots = yield* invoke(workspaceReadRoots, {}).pipe(
         Effect.map(answer => answer.roots),
@@ -97,11 +108,13 @@ export const makeResolver = Effect.gen(function* () {
       if (roots.length === 0) return undefined
       const real = yield* realOfNearest(absolute).pipe(Effect.orElseSucceed(() => undefined))
       if (real === undefined) return undefined
+      const scratch = access === 'named' || (access === 'read' && (yield* callerRootedAtOwner))
       for (const readRoot of roots) {
         const realRoot = yield* Effect.option(fs.realPath(readRoot))
         if (realRoot._tag === 'None') continue
         const relative = inside(realRoot.value, real)
-        if (relative !== undefined && !closed(relative)) return { root: realRoot.value, absolute: real, relative: absolute } satisfies Resolved
+        if (relative === undefined || isClosedRelative(path, relative) || (!scratch && relative.split('/')[0] === '.tmp')) continue
+        return { root: realRoot.value, absolute: real, relative: absolute } satisfies Resolved
       }
 
       return undefined
@@ -121,7 +134,7 @@ export const makeResolver = Effect.gen(function* () {
     const absolute = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(root, expanded)
     const relative = inside(root, absolute)
     const elsewhere = Effect.gen(function* () {
-      const target = access === 'read' ? yield* inReadRoot(absolute) : undefined
+      const target = access === 'write' ? undefined : yield* inReadRoot(absolute, access)
       if (target === undefined) return yield* outside(input, root, access)
 
       return target

@@ -1072,6 +1072,21 @@ describe('the pictures an answer names', () => {
     assert.deepStrictEqual(prose.media, { '/tmp/a.png': 'artifact:sha256:aa' })
     assert.deepStrictEqual(prose.unshown, { '/root/b.png': 'outside' })
   })
+
+  it('maps them in another agent’s mail too', () => {
+    const [mail] = rows(
+      input({
+        messages: [
+          message(1, agent, [
+            { _tag: 'Text', text: 'Message mail-1 from agent:lead:\n\nSee /tmp/a.png\n\nAnswer it with agents_send { "replyTo": "mail-1", "body": "…" }.' },
+            { _tag: 'AttachmentRef', uri: 'artifact:sha256:aa', mediaType: 'image/png', name: 'a.png', named: '/tmp/a.png' },
+          ]),
+        ],
+      }),
+    )
+    assert(mail?._tag === 'User')
+    assert.deepStrictEqual(mail.named?.media, { '/tmp/a.png': 'artifact:sha256:aa' })
+  })
 })
 
 describe('a CLI turn’s tool rows', () => {

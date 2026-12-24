@@ -1995,12 +1995,12 @@ export const Timeline = TimelineDef.make({
           return known?.chip === true && known.found ? [chipView({ kind: scheme, target: value, start: 0, end: 0 })] : null
         },
         image: (image, label) => {
-          // A name the server could not find on disk (`image.png` in prose) is words, not a picture to open.
-          if (named.unshown[image.uri] !== undefined) return label
+          const refused = named.unshown[image.uri]
+          if (refused !== undefined && TimelineRead.isNoFile({ path: image.uri, reason: refused })) return label
           index += 1
           const uri = resolved(image.uri)
           // A read that already failed shows on the link itself; its card still says why.
-          const broken = facts.unreadable[uri] !== undefined
+          const broken = problemOf(uri, refused) !== undefined
           return [
             triggerOf(domId(`${id('image-ref')}-${itemKey}-${index}`))
               .attr('role', 'button')
@@ -2028,6 +2028,12 @@ export const Timeline = TimelineDef.make({
     }
 
     /**
+     * Why a picture is not there: what its last read said (a refused path is tried again as its thread opens), else, until
+     * it is drawn, the reason recorded when its message was posted.
+     */
+    const problemOf = (uri: string, refused: string | undefined) => facts.unreadable[uri] ?? (sourceOf(facts, uri) === '' ? refused : undefined)
+
+    /**
      * `![alt](path)` in an answer: the picture itself (a press opens the gallery), or a video with its controls, served
      * over HTTP from the copy its message carries. While it loads, a quiet box names it; when it cannot be shown, the
      * box says why and what to do (golden rule 11); a streaming answer waits for its message before loading anything.
@@ -2036,8 +2042,7 @@ export const Timeline = TimelineDef.make({
       const name = embed.alt === '' ? embed.name : embed.alt
       const size = named.sizes[uri]
       const box = size === undefined && embed.kind === 'video' ? reservedBox(videoRatio, false) : reservedBox(size, true)
-      // The server's reason first: it knows why it could not copy the file, the page only that its own read failed.
-      const problem = named.unshown[embed.uri] ?? facts.unreadable[uri]
+      const problem = problemOf(uri, named.unshown[embed.uri])
       if (problem !== undefined)
         return h.span
           .class(styles.embedProblem)
@@ -2927,7 +2932,7 @@ export const Timeline = TimelineDef.make({
                                 // An agent's mail is an agent's answer: Markdown, as its own thread draws it.
                                 ...(mail === null
                                   ? userTextNodes(text, item.files, refsOf(item.key, triggerOf))
-                                  : markdownNodes(h, text, { ...refsOf(item.key, triggerOf), breaks: true })),
+                                  : markdownNodes(h, text, { ...refsOf(item.key, triggerOf, { ...noNamedMedia, ...item.named }), breaks: true })),
                               ),
                           ]),
                       ...(belowText.length === 0 ? [] : [filesView(belowText)]),

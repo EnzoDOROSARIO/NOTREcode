@@ -13,6 +13,7 @@
     "./grep-main": "./src/grep-main.ts",
     "./patch": "./src/patch.ts",
     "./reveal": "./src/reveal.ts",
+    "./secret-files": "./src/secret-files.ts",
     "./sandbox-settings": "./src/sandbox-settings.ts",
     "./workspace": "./src/workspace.ts",
     "./notification": "./src/notification.ts",

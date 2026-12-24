@@ -844,7 +844,7 @@ describe('a picture an answer shows in place', () => {
           shown({
             text: 'Saved as image.png, before in shots/before.png.',
             media: { 'shots/before.png': copy },
-            unshown: { 'image.png': 'image.png is not in this thread’s workspace.' },
+            unshown: { 'image.png': 'image.png does not exist on the server.' },
           }),
         ],
         thumbs: { [copy]: served },
@@ -857,13 +857,16 @@ describe('a picture an answer shows in place', () => {
   it.effect('a path that was not copied says why and what to do, and a streaming answer waits for its message', () =>
     Effect.gen(function* () {
       const reason = '/root/x.png is outside this thread’s workspace: ask the agent to save it under /tmp.'
-      // The server's reason wins over the page's own read of the path (the gallery reads what a message names).
-      const refused = yield* opened('t-embed-refused', {
-        items: [shown({ text: '![](/root/x.png)', unshown: { '/root/x.png': reason } })],
-        unreadable: { '/root/x.png': 'fs.readImage is not exposed by this server' },
-      })
+      const item = shown({ text: '![](/root/x.png)', unshown: { '/root/x.png': reason } })
+      const refused = yield* opened('t-embed-refused', { items: [item] })
       refused.expect(Locator.attr('data-part', 'embed-problem')).toHaveText(`/root/x.png${reason}`)
       refused.expect(Locator.tag('img')).toBeAbsent()
+      // It is tried again as the thread opens: the newer reason wins, and once it loads it is drawn.
+      const still = yield* opened('t-embed-still', { items: [item], unreadable: { '/root/x.png': 'The file is gone.' } })
+      still.expect(Locator.attr('data-part', 'embed-problem')).toHaveText('/root/x.pngThe file is gone.')
+      const now = yield* opened('t-embed-now', { items: [item], thumbs: { '/root/x.png': served } })
+      now.expect(Locator.attr('data-part', 'embed-problem')).toBeAbsent()
+      now.expect(Locator.tag('img')).toHaveAttribute('src', served)
       const streaming = yield* opened('t-embed-live', { items: [shown({ text: '![shot](/tmp/a.png)', live: true })], thumbs: { '/tmp/a.png': 'data:x' } })
       streaming.expect(Locator.attr('data-part', 'embed-loading')).toHaveText('shot')
       streaming.expect(Locator.tag('img')).toBeAbsent()

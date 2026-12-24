@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { ConfigProvider, Effect, Fiber, Option } from 'effect'
 import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
@@ -67,7 +67,7 @@ describe('fs.read', () => {
     }),
   )
 
-  it.live('reads a file of a read root by its absolute path, but never its hidden top folders, a .env file or a write', () =>
+  it.live('reads a file of a read root by its absolute path, but never its hidden top folders but .tmp, a .env file or a write', () =>
     Effect.gen(function* () {
       const { fs, path } = yield* workspace()
       const other = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-other-project-' })
@@ -76,6 +76,18 @@ describe('fs.read', () => {
       yield* fs.writeFileString(path.join(other, 'project/img/piece.txt'), 'piece')
       yield* fs.writeFileString(path.join(other, 'project/.env'), 'TOKEN=x')
       yield* fs.writeFileString(path.join(other, '.ssh/id_ed25519'), 'key')
+      yield* fs.makeDirectory(path.join(other, '.tmp/shots/.keys'), { recursive: true })
+      yield* fs.writeFileString(path.join(other, '.tmp/shots/note.txt'), 'note')
+      yield* fs.writeFileString(path.join(other, '.tmp/shots/.keys/id'), 'key')
+      yield* fs.writeFileString(path.join(other, '.tmp/.env'), 'TOKEN=x')
+      // A test home an agent ran in its scratch folder: the server's password and key, a stored secret, the database.
+      const home = ['servers/served.json', 'servers/key', 'secrets/OPENAI', 'notrecode.sqlite', 'codex/auth.json', 'cert.pem'].map(
+        name => `.tmp/qa/home/${name}`,
+      )
+      for (const name of home) {
+        yield* fs.makeDirectory(path.join(other, path.dirname(name)), { recursive: true })
+        yield* fs.writeFileString(path.join(other, name), 'x')
+      }
       const { kernel, root } = yield* workspace({ tools: { readRoots: [`${other}/`] } })
       yield* fs.symlink(path.join(other, 'project'), path.join(root, 'linked'))
       assert.deepStrictEqual(yield* kernel.invoke(workspaceReadRoots, {}), { roots: [other] })
@@ -84,7 +96,14 @@ describe('fs.read', () => {
       const read = yield* kernel.invoke(fsRead, { path: piece })
       assert.strictEqual(read.content, '1: piece')
       assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'linked/img/piece.txt' })).content, '1: piece')
-      for (const target of [path.join(other, '.ssh/id_ed25519'), path.join(other, 'project/.env'), path.join(other, '..', 'elsewhere.txt')]) {
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: path.join(other, '.tmp/shots/note.txt') })).content, '1: note')
+      // A paired device or a token reaches what it did before, not the scratch files agents left in the other folder.
+      const asDevice = Effect.provideService(CallerGrant, new Set([fsRead.id]))
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: piece }).pipe(asDevice)).content, '1: piece')
+      const scratch = yield* Effect.flip(kernel.invoke(fsRead, { path: path.join(other, '.tmp/shots/note.txt') }).pipe(asDevice))
+      assert.strictEqual(scratch._tag, 'PathOutsideWorkspace')
+      const closed = ['.ssh/id_ed25519', 'project/.env', '.tmp/.env', '.tmp/shots/.keys/id', ...home, '../elsewhere.txt']
+      for (const target of closed.map(name => path.join(other, name))) {
         const error = yield* Effect.flip(kernel.invoke(fsRead, { path: target }))
         assert.isTrue(error._tag === 'PathOutsideWorkspace' && error.hint.includes('readRoots'), target)
       }

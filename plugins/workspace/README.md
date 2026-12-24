@@ -29,7 +29,7 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 It also contributes an `impl` of `@notrecode/tools-core`'s `workspace.root` (query), so `fs.*`, `shell.run` and any other
 tool that asks for the workspace root run inside the calling thread's workspace. A `finalize` on `workspace.readRoots`
 adds the other workspaces of that repository (`jj workspace list`), so a read (and a link preview in the thread) reaches
-a file a helper left in its own workspace; the read roots' closed hidden folders and `.env` files still apply, and writes
+a file a helper left in its own workspace; the read roots' closed hidden folders (all but `.tmp`) and `.env` files still apply, and writes
 and the shell stay in the thread's workspace.
 
 The thread header's workspace chip has a Land button beside it ("↑ N to land", hidden at 0), the turn that finished with work to land offers the same Land, and the Workspaces board has one per row: each queues the thread through `landing.enqueue` after a confirmation that lists the revisions about to move, then says the entry the queue took — or the refusal, in the queue's own words. The palette and agents reach the same write through the `page.workspace.land` command (human-only, destructive), and `notre landing enqueue --thread <id>` does it from a terminal. `workspaces.integrate` stays the primitive a landing runs; nothing exposes it as a tool, a command or a palette row.

@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { type Message, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, FileSystem, Schema } from 'effect'
 import { artifactsCopyNamed, artifactsGet, artifactsMedia } from '../src/contracts.ts'
@@ -356,6 +356,96 @@ describe('a bare or relative name resolves where the thread’s agent meant it',
       yield* fs.writeFile(dir.join('thread', 'later.png'), pngBytes())
       const stored = yield* kernel.invoke(artifactsCopyNamed, { thread: thread.id, seq: posted.seq, named: 'later.png' }).pipe(withInvocation(alice))
       assert.strictEqual(stored.mediaType, 'image/png')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** A thread in `mine/` whose repository has another workspace, `theirs/`, as the workspaces plugin answers both. */
+const siblingFixture = Effect.gen(function* () {
+  const dir = yield* scratch
+  const fs = yield* FileSystem.FileSystem
+  const shots = dir.join('theirs', '.tmp', 'responsive', 'red')
+  yield* fs.makeDirectory(dir.join('mine'), { recursive: true })
+  yield* fs.makeDirectory(shots, { recursive: true })
+  const kernel = yield* artifactsKernel({
+    scratch: dir,
+    artifacts: { namedMedia: { extraRoots: [] } },
+    providers: [
+      definePlugin({
+        id: 'test-sibling-workspaces',
+        version: '0.0.0',
+        operations: [workspaceRoot, workspaceReadRoots],
+        setup: Effect.succeed([
+          contribute(workspaceRoot).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ root: dir.join('mine') }) }),
+          contribute(workspaceReadRoots).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ roots: [dir.join('theirs')] }) }),
+        ]),
+      }),
+    ],
+  })
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'shots' }).pipe(withInvocation(alice))
+
+  return { dir, fs, kernel, thread, shots }
+})
+
+// Owner 2026-12-24: a mail named another agent's `.tmp/…/red/all-desktop.png` and every picture in it was refused.
+describe('a picture in another workspace of the same repository', () => {
+  it.live('under its .tmp folder is copied, each name under the folder the mail wrote', () =>
+    Effect.gen(function* () {
+      const { fs, kernel, thread, shots } = yield* siblingFixture
+      yield* fs.writeFile(`${shots}/all-desktop.png`, pngBytes())
+      yield* fs.writeFile(`${shots}/all-phone.png`, pngBytes())
+      const text = `Pictures, in ${shots.slice(0, -'red'.length)}:\n- side by side: red/all-desktop.png and red/all-phone.png`
+      const posted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(unshown(posted), [])
+      assert.deepStrictEqual(
+        copies(posted).map(ref => ref.named),
+        ['red/all-desktop.png', 'red/all-phone.png'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('stays closed behind a link out of the folder and in any other hidden folder', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread, shots } = yield* siblingFixture
+      yield* fs.makeDirectory(dir.join('private'))
+      yield* fs.makeDirectory(dir.join('theirs', '.notes'))
+      yield* fs.makeDirectory(dir.join('theirs', '.tmp', '.keys'))
+      yield* fs.writeFile(dir.join('private', 'out.png'), pngBytes())
+      yield* fs.writeFile(dir.join('theirs', '.notes', 'a.png'), pngBytes())
+      yield* fs.writeFile(dir.join('theirs', '.tmp', '.keys', 'b.png'), pngBytes())
+      yield* fs.symlink(dir.join('private', 'out.png'), `${shots}/linked.png`)
+      const named = [`${shots}/linked.png`, dir.join('theirs', '.notes', 'a.png'), dir.join('theirs', '.tmp', '.keys', 'b.png')]
+      const posted = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: named.map(each => `![](${each})`).join(' ') }] })
+        .pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(copies(posted), [])
+      assert.deepStrictEqual(
+        unshown(posted).map(each => each.path),
+        named,
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('is the picture alone for a paired device, and nothing for an agent of another installation', () =>
+    Effect.gen(function* () {
+      const { fs, kernel, thread, shots } = yield* siblingFixture
+      const file = `${shots}/later.png`
+      const parts = [{ _tag: 'Text' as const, text: `![](${file})` }]
+      const posted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(mcpAgent))
+      yield* fs.writeFile(file, pngBytes())
+      const asDevice = Effect.provideService(CallerGrant, new Set([artifactsCopyNamed.id, messagesList.id]))
+      const copied = yield* kernel.invoke(artifactsCopyNamed, { thread: thread.id, seq: posted.seq, named: file }).pipe(withInvocation(alice), asDevice)
+      assert.strictEqual(copied.mediaType, 'image/png', 'the thread names it, so its reader sees it')
+      const other = yield* kernel
+        .invoke(artifactsCopyNamed, { thread: thread.id, seq: posted.seq, named: `${shots}/other.png` })
+        .pipe(withInvocation(alice), asDevice, Effect.flip)
+      assert.include(other.message, 'does not name', 'nothing else of that folder')
+
+      const peer: Invocation = { participant: { id: 'agent:far', kind: 'agent', installation: 'did:key:zFar' }, scope: {}, correlationId: 'corr-far' }
+      const far = yield* kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(peer))
+      assert.deepStrictEqual(copies(far), [])
+      const later = yield* kernel.invoke(artifactsCopyNamed, { thread: thread.id, seq: far.seq, named: file }).pipe(withInvocation(alice), Effect.exit)
+      assert.isTrue(Exit.isFailure(later), 'nor once its message is posted')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

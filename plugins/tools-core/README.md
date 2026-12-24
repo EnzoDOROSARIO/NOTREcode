@@ -150,8 +150,9 @@ toggles. Not built: indent on Tab, virtualisation past 5 000 lines, opening a de
 The Files panel also opens paths outside the workspace instead of a second file view: Go to file (⌘P) takes `/…` or
 `~/…`, and Browse… lists home, the mounted volumes and recent folders (VS Code's Open, Zed's, DSH's and Finder's).
 `fs.open` and `fs.browseRoots` are owner-only reads, never agent tools, and keep the resolver's guard: a hidden folder at
-the top of home or of a volume and any `.env*` file stay closed even to the owner. Files outside the workspace are
-read-only. A link in a thread opens the file it names, wherever it is: a path outside the workspace goes through `fs.open`
+the top of home or of a volume (all but `.tmp`, where agents keep pictures) and any `.env*` file stay closed even to the
+owner, and so does a credential inside `.tmp` (`src/secret-files.ts`: keys, tokens, a test home's password and databases). A guest or a paired device never reads the `.tmp` of another workspace, only the picture a message names. Files
+outside the workspace are read-only. A link in a thread opens the file it names, wherever it is: a path outside the workspace goes through `fs.open`
 with its line, and the link wins over a file a closed panel left in the address. A path that cannot open is named with the
 reason and one button, Browse its folder; the panel never shows another file in its place. A panel opened on a file tells
 the layout when it moves to another (`PanelMoved`), so a second link to the first file opens that file. Left out: an OS picker (a page cannot open one on the server's machine), indexing the whole machine, writes

@@ -6,12 +6,15 @@ import { Schema } from 'effect'
 
 const argsOf = (command: Command.Command<unknown, unknown> | undefined) => (command === undefined || command._tag === 'Interrupt' ? undefined : command.args)
 
-const said = (thread: string, input: { readonly seq?: number; readonly text?: string; readonly kind?: 'agent' | 'human' } = {}) =>
+const said = (
+  thread: string,
+  input: { readonly seq?: number; readonly text?: string; readonly kind?: 'agent' | 'human'; readonly also?: ReadonlyArray<object> } = {},
+) =>
   Schema.decodeUnknownSync(Message)({
     id: `${thread}-${input.seq ?? 1}`,
     thread,
     seq: input.seq ?? 1,
-    parts: [{ _tag: 'Text', text: input.text ?? 'see shot.png' }],
+    parts: [{ _tag: 'Text', text: input.text ?? 'see shot.png' }, ...(input.also ?? [])],
     author: { id: input.kind ?? 'agent', kind: input.kind ?? 'agent', installation: null },
     onBehalfOf: null,
     correlationId: '',
@@ -89,5 +92,40 @@ describe('the image links a thread names', () => {
       }),
     )
     assert.deepStrictEqual(step.model.unreadable, { '/etc/a.png': '/etc/a.png is outside the workspace' })
+  })
+
+  // Owner 2026-12-24: a picture refused when its message was posted never came back, and a press on its name did nothing.
+  it('are tried again when their message refused them, but not a bare name no file ever had', () => {
+    const refused = {
+      _tag: 'Extension',
+      kind: 'artifacts.unshown-media',
+      data: {
+        items: [
+          { path: 'red/all.png', reason: 'red/all.png is outside this thread’s workspace' },
+          { path: 'image.png', reason: 'image.png does not exist on the server: the agent named a file it did not write' },
+        ],
+      },
+    }
+    const opened = snapshot([said('t1', { seq: 4, text: 'red/all.png, saved as image.png', also: [refused] })])
+    assert.deepStrictEqual(
+      opened.commands.filter(command => command.name === 'LoadThumb').map(command => argsOf(command)),
+      [{ uri: 'red/all.png', threadId: 't1', seq: 4 }],
+    )
+    const loaded = ThreadViewPart.update(opened.model, ThreadViewMessage.LoadedThumb({ uri: 'red/all.png', dataUrl: 'data:image/png;base64,AA' })).model
+    const pressed = ThreadViewPart.update(loaded, ThreadViewMessage.OpenedImage({ uri: 'red/all.png' })).model
+    const named = [
+      { uri: 'red/all.png', name: 'all.png' },
+      { uri: 'image.png', name: 'image.png' },
+    ]
+    const step = ThreadViewPart.update(pressed, ThreadViewMessage.ReceivedNamedImages({ images: named, open: 'red/all.png' }))
+    assert.strictEqual(step.model.gallery, 'red/all.png')
+  })
+
+  it('open the copy their message carries', () => {
+    const copy = { _tag: 'AttachmentRef', uri: 'artifact:sha256:aa', mediaType: 'image/png', name: 'all.png', named: 'red/all.png' }
+    const opened = snapshot([said('t1', { text: 'red/all.png', also: [copy] })])
+    const loaded = ThreadViewPart.update(opened.model, ThreadViewMessage.LoadedThumb({ uri: copy.uri, dataUrl: '/artifacts/aa?token=1' })).model
+    const step = ThreadViewPart.update(loaded, ThreadViewMessage.OpenedImage({ uri: 'red/all.png' }))
+    assert.strictEqual(step.model.gallery, copy.uri)
   })
 })

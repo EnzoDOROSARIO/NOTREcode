@@ -2421,9 +2421,13 @@ const missingThumbs = (thumbs: ThreadViewModel['thumbs'], messages: ReadonlyArra
   ),
 ]
 
-/** The paths a message names that it carries a copy of or a reason for: the page never reads those itself. */
+/** The copies a message carries of the files it names: each path as written and its `artifact:` uri. */
+const copiesIn = (message: ThreadMessage) =>
+  message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [{ path: part.named, uri: part.uri }] : []))
+
+/** The paths a message names that it carries a copy of or a reason for: a scan of its text leaves them out. */
 const coveredPaths = (message: ThreadMessage): ReadonlyArray<string> => [
-  ...message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : [])),
+  ...copiesIn(message).map(copy => copy.path),
   ...TimelineRead.unshown(message).map(item => item.path),
 ]
 
@@ -2441,10 +2445,21 @@ const withThumbs = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessag
   const named = texts.flatMap(entry =>
     !copiesNamedPaths(entry.message) && imagePathHint.test(entry.text) ? [{ text: entry.text, skip: coveredPaths(entry.message) }] : [],
   )
+  // A picture refused as its message was posted is asked for again: its folder may be allowed since, or the file written.
+  const refused = new Map(
+    messages.flatMap(message =>
+      TimelineRead.unshown(message).flatMap(item =>
+        TimelineRead.isNoFile(item) || !imagePathHint.test(item.path) || item.path in model.thumbs || item.path in model.unreadable
+          ? []
+          : [[item.path, message.seq] as const],
+      ),
+    ),
+  )
   return {
-    model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
+    model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries([...uris, ...refused.keys()].map(uri => [uri, ''])) } },
     commands: [
       ...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+      ...[...refused].map(([uri, seq]) => LoadThumb.make({ uri, threadId: model.threadId, seq })),
       ...(embeds.length === 0 ? [] : [ReadEmbeds.make({ entries: embeds })]),
       ...(named.length === 0 ? [] : [CheckNamedImages.make({ entries: named, threadId: model.threadId })]),
     ],
@@ -3826,14 +3841,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     OpenedImage: (message): ThreadViewStep => {
       const texts = model.messages.flatMap(item => item.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
-      const known = imagesOf(model).some(image => image.uri === message.uri)
-      const opened = withFull(known ? { ...model, gallery: message.uri } : model)
-      return { model: opened.model, commands: [ReadNamedImages.make({ texts, open: message.uri }), ...opened.commands] }
+      // A path its message carries a copy of opens that copy.
+      const uri = model.messages.flatMap(copiesIn).findLast(copy => copy.path === message.uri)?.uri ?? message.uri
+      const known = imagesOf(model).some(image => image.uri === uri)
+      const opened = withFull(known ? { ...model, gallery: uri } : model)
+      return { model: opened.model, commands: [ReadNamedImages.make({ texts, open: uri }), ...opened.commands] }
     },
     ReceivedNamedImages: (message): ThreadViewStep => {
       const next = { ...model, named: message.images }
       const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
-      // A path a message carries a copy of, or a reason for, is never read by the page itself.
+      // A path a message carries a copy of needs no read; a refused one was asked for again as the thread opened.
       const covered = new Set(model.messages.flatMap(coveredPaths))
       const opened = withFull(open)
       const read = readNamed(
@@ -5137,10 +5154,13 @@ const imagesOf = (model: ThreadViewModel) => {
       return src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src, place: { number: at + 1, of: images.length } }]
     })
   })
-  // A path a message carries a copy of is that copy, already among the attachments.
-  const copied = new Set(model.messages.flatMap(coveredPaths))
+  // A path a message carries a copy of is that copy, already among the attachments; a refused one is there once it loaded.
+  const copied = new Set(model.messages.flatMap(message => copiesIn(message).map(copy => copy.path)))
+  const refused = new Set(model.messages.flatMap(message => TimelineRead.unshown(message).map(item => item.path)))
   const named = model.named
-    .filter(image => !attached.some(sent => sent.uri === image.uri) && !copied.has(image.uri))
+    .filter(
+      image => !attached.some(sent => sent.uri === image.uri) && !copied.has(image.uri) && (!refused.has(image.uri) || (model.thumbs[image.uri] ?? '') !== ''),
+    )
     .map(image => ({
       uri: image.uri,
       name: image.name,
