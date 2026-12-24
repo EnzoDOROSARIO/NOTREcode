@@ -633,16 +633,26 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
     })
 
   /**
+   * The rows being sent without the time of a claim when this server started, and when each may be settled. A server
+   * built before `sending_until` may be sending them: it writes no time, so only waiting tells it from a sender that is
+   * gone. Kept in memory: a time written into the row would stay there when that server puts the row back in line.
+   */
+  const untimed = new Map<string, number>()
+
+  /**
    * Settles each `sending` row whose sender is gone (its claim lapsed): back to `queued` when its post is not in the
    * thread, else to `uncertain`. A row another generation or server still sends is left alone, or it would go out twice.
+   * A row without a time that appeared after the start (a send that hit a defect) waits for the next start.
    * The threads it settled a row of.
    */
-  const settleLapsed = Effect.fnUntraced(function* (when: 'boot' | 'running') {
+  const settleLapsed = Effect.gen(function* () {
     const kernel = yield* Kernel
     const now = yield* Clock.currentTimeMillis
-    // No claim at all: a send that hit a defect, which only a boot settles.
-    const lapsed = sql`state = 'sending' AND COALESCE(sending_until, ${when === 'boot' ? 0 : now + 1}) <= ${now}`
-    const rows = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE ${lapsed}`
+    const lapsed = sql`state = 'sending' AND COALESCE(sending_until, 0) <= ${now}`
+    const found = yield* sql<Row & { readonly sending_until: number | null }>`SELECT ${columns}, sending_until FROM message_queue WHERE ${lapsed}`
+    const stillUntimed = new Set(found.filter(row => row.sending_until === null).map(row => row.id))
+    for (const id of untimed.keys()) if (!stillUntimed.has(id)) untimed.delete(id)
+    const rows = found.filter(row => row.sending_until !== null || (untimed.get(row.id) ?? Infinity) <= now)
     yield* Effect.forEach(
       rows,
       row =>
@@ -661,17 +671,18 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
 
   /** What a stopped server left: its lapsed sends, then the next row of every thread whose last turn completed while nobody watched. */
   const recover = Effect.gen(function* () {
-    yield* settleLapsed('boot')
+    const claimedBefore = yield* sql<{ readonly id: string }>`SELECT id FROM message_queue WHERE state = 'sending' AND sending_until IS NULL`
+    const settleAt = (yield* Clock.currentTimeMillis) + sendingLeaseMillis
+    for (const row of claimedBefore) untimed.set(row.id, settleAt)
+    yield* settleLapsed
     // A row in line with the time of an earlier claim: an older server's claim does not write that time, so it would look lapsed.
     yield* sql`UPDATE message_queue SET sending_until = NULL WHERE state != 'sending' AND sending_until IS NOT NULL`
     const threads = yield* sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM message_queue WHERE state = 'queued'`
     yield* Effect.forEach(threads, row => sendAfter(row.thread_id, undefined), { discard: true })
   })
 
-  /** A server that crashed while sending left a claim that lapses after the boot recovery: its thread goes on then. */
-  const recoverLapsed = Effect.flatMap(settleLapsed('running'), threads =>
-    Effect.forEach(threads, threadId => sendAfter(threadId, undefined), { discard: true }),
-  )
+  /** A claim that lapses after the boot recovery (a server that crashed, or an older one that never finished): its thread goes on then. */
+  const recoverLapsed = Effect.flatMap(settleLapsed, threads => Effect.forEach(threads, threadId => sendAfter(threadId, undefined), { discard: true }))
 
   const handle = yield* KernelHandle
   const follow = Effect.gen(function* () {

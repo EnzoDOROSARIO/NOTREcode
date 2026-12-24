@@ -278,9 +278,8 @@ const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.N
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
 /**
- * A server that stops while the queue sends `text`: the send dies (as the process would) before its message is posted
- * (`before`) or right after the steer posted it (`after`), and `hit` says it got there. Nothing marks the row: a dying
- * process writes nothing, so the next boot settles it.
+ * A server that stops while the queue sends `text`: the send hangs before its message is posted (`before`) or right after
+ * the steer posted it (`after`), `hit` says it got there, and the end of the session cuts it, so the next boot settles it.
  */
 const stopsWhileSending = (options: { readonly text: string; readonly when: 'before' | 'after'; readonly hit: Deferred.Deferred<void> }) =>
   definePlugin({
@@ -295,7 +294,7 @@ const stopsWhileSending = (options: { readonly text: string; readonly when: 'bef
             : Effect.gen(function* () {
                 if (options.when === 'after') yield* next(input)
                 yield* Deferred.succeed(options.hit, undefined)
-                return yield* Effect.die('the server stopped')
+                return yield* Effect.never
               }),
       }),
     ]),
