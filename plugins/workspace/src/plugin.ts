@@ -303,7 +303,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchors.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
-        ...jjWorkspaceLeftovers({ jj, fs, path }),
+        ...jjWorkspaceLeftovers({ jj, fs, path, spawner }),
         ...gitLockLeftovers({ jj, fs, path, spawner }),
         // `notre doctor` warns when a fetch in a known repository would drop commits agents still hold.
         jjFetchGuard({ jj, fs }),
