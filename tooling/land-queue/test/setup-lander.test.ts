@@ -245,6 +245,8 @@ describe('setup-lander', () => {
           '4',
           '--test-refill',
           'on',
+          '--hand-back',
+          '450',
           '--queue-file',
           path.join(dir, 'land-queue.txt'),
           '--landing-store',
@@ -291,6 +293,7 @@ describe('setup-lander', () => {
         assert.strictEqual(yield* shellValue(conf, 'post_merge'), 'revert')
         assert.strictEqual(yield* shellValue(conf, 'batch'), '4')
         assert.strictEqual(yield* shellValue(conf, 'test_refill'), 'on')
+        assert.strictEqual(yield* shellValue(conf, 'hand_back'), '450')
         assert.strictEqual(yield* shellValue(conf, 'queue'), path.join(dir, 'land-queue.txt'))
       }),
     ),

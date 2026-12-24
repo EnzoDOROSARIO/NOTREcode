@@ -842,6 +842,15 @@ A gate prices a unit test file by that file's own runs on the gate's host, never
 The budget therefore counts the host's own seconds. `LANDER_TEST_BUDGET` in a host's `lander.conf`
 (`setup-lander.ts --test-budget <seconds>`) sizes it for that host; without the line it is 900 again, with no landing.
 
+## A slow lander hands a line back
+
+`landers` in `landq.conf` lists the fastest lander first. A gate on a later one adds up, right after its selection, the
+cost of the direct tests the cache does not serve: this host's own seconds (above), 2 to start each file, over its workers. Over `hand_back` seconds
+(`--hand-back`, default 300, `off` never) it ends every step and answers `HANDED_BACK`: the line is queued again, no
+retry is used and no failure is counted. It then waits for the lander the row names while that one gates, and other
+lines go first. A line is handed back once, and only to a lander that is up: with the faster one down the gate runs to
+its limits and names the direct tests it left out. The gate's logs are kept a day in a `-handback` folder.
+
 ## What a verdict says about test coverage
 
 Every verdict carries these clauses, all advice and never a refusal (after land's `untested` and

@@ -63,6 +63,7 @@ const fixture = Effect.gen(function* () {
     importLegacy: Effect.void,
     expire: Effect.void,
     tick: note('tick'),
+    waitsFor: () => Effect.succeed(Option.none()),
     affinity: () => Effect.succeed(Option.none()),
     log: text => note(`log ${text}`),
   }
@@ -394,6 +395,53 @@ describe('the landing consumer', () => {
       const logs = Array.filter(yield* Ref.get(t.calls), line => line.startsWith('log '))
       assert.strictEqual(logs.length, 1)
       assert.match(logs[0] ?? '', /^log === \d{4}-\d\d-\d\d \d\d:\d\d:\d\d affinity: a goes to cachy first \(its last refusal gated there\)$/u)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('sends a line handed back to the lander it waits for, before the one its last refusal gated on', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const asked = yield* Ref.make<ReadonlyArray<string>>([])
+      const consumer = yield* t.consumer({
+        waitsFor: () => Effect.succeed(Option.some('m1')),
+        affinity: () => Effect.succeed(Option.some('cachy')),
+        chooseFirst: (_seq, _branch, affinity) =>
+          Effect.as(
+            Ref.update(asked, list => [...list, Option.getOrElse(affinity, () => '')]),
+            Option.some({ lander: 'm1', driftOk: true }),
+          ),
+      })
+      yield* consumer.run()
+      assert.deepStrictEqual(yield* Ref.get(asked), ['m1'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('tells the pick which landers are gating, so a line handed back for one of them stays queued', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const second = yield* Deferred.make<ReadonlyArray<string>>()
+      const consumer = yield* t.consumer({
+        next: (_lander, exclude, held) =>
+          Option.isSome(exclude)
+            ? Effect.as(Deferred.succeed(second, held), '')
+            : Effect.gen(function* () {
+                assert.deepStrictEqual(held, [])
+                const row = Array.findFirst(yield* t.ledger.latest, found => found.state === 'queued')
+
+                return Option.match(row, { onNone: () => '', onSome: found => `selected\n${String(found.seq)}:${found.branch}\n` })
+              }).pipe(Effect.orDie),
+        chooseSecond: () => Effect.succeed(Option.some('cachy')),
+        lane: (_lane, _lander, _mode, lines) =>
+          Effect.gen(function* () {
+            yield* t.ledger.enqueue('b', 'me')
+            assert.deepStrictEqual(yield* Deferred.await(second), ['m1'])
+            yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+          }).pipe(Effect.orDie),
+      })
+      yield* consumer.run()
+      assert.isTrue(yield* Deferred.isDone(second))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 

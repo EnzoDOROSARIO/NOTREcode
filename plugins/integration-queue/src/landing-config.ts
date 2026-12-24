@@ -233,6 +233,8 @@ export interface QueueConfig {
   readonly affinity: boolean
   /** `test_refill=on`: a gate spends what is left of its test budget on files nothing connects to the change (off by default). */
   readonly testRefill: boolean
+  /** `hand_back`: the most seconds a gate's direct tests may need on a slower lander before a faster one takes the line (300; none for `off`). */
+  readonly handBackAbove: Option.Option<number>
   /**
    * The tree-health circuit breaker (`hold_on_red`: `on` holds, `shadow` only logs what it would hold, anything else
    * is off): hold lines while main is red on what they touch.
@@ -362,6 +364,7 @@ const confKeys = new Set([
   'batch',
   'test_refill',
   'gate_seconds',
+  'hand_back',
   'retake_main',
   'stats_cmd',
   'never',
@@ -678,6 +681,7 @@ export class QueueConfigRules {
       requirePush: on('LANDQ_REQUIRE_PUSH', false),
       affinity: on('LANDQ_REGATE_AFFINITY', true),
       testRefill: keys.get('test_refill') === 'on',
+      handBackAbove: Option.filter(Option.some(Number(keys.get('hand_back') || 300)), found => Number.isInteger(found) && found > 0),
       hold: {
         mode: Option.match(
           Option.filter(Option.fromNullishOr(keys.get('hold_on_red')), found => found !== ''),

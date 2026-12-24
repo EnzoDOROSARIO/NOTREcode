@@ -99,6 +99,17 @@ describe('fleet verdicts', () => {
     ),
   )
 
+  it.effect('queues a line handed back again without a refusal or a host failure', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(true)
+        const why = 'handed back: m1 runs it sooner (9 direct tests need about 400s here, the limit is 300s); no retry used'
+        yield* verdicts.record({ output: `VERDICT agent-imp-l-a HANDED_BACK ${why}\n`, lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'host-a' })
+        assert.deepStrictEqual(yield* events(1), [`queued ${why}`])
+      }),
+    ),
+  )
+
   it.effect('names a red of one host in the pushed row, inside its 300 characters', () =>
     run(
       Effect.gen(function* () {

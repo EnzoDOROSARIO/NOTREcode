@@ -137,6 +137,7 @@ describe('the fleet queue state in plugin storage (R3b-3)', () => {
         importLegacy: Effect.void,
         expire: Effect.void,
         tick: Effect.void,
+        waitsFor: () => Effect.succeed(Option.none()),
         affinity: () => Effect.succeed(Option.none()),
         log: () => Effect.void,
       }

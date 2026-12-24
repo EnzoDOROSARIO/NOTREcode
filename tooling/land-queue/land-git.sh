@@ -737,6 +737,18 @@ keep_host_times() {
   return 0
 }
 
+# hand_back <file>...: the files the cache does not serve. The queue passes LAND_HANDBACK, a lander that is up and faster
+# than this one, and LAND_HANDBACK_ABOVE, the most seconds the direct tests among them may need here. Over it the line is
+# worth more there: $G/handback says why, and gates() ends every step.
+hand_back() {
+  local need
+  [ -n "${LAND_HANDBACK:-}" ] && [ "${LAND_HANDBACK_ABOVE:-0}" -gt 0 ] && [ "${LAND_PRECHECK:-0}" != 1 ] && [ -s "$G/direct.files" ] || return 1
+  need=$(lander direct-work "$G" "$FILE_TIMES" "$MAX_WORKERS" "$@" 2>>"$G/direct.err") || return 1
+  [ "${need#* }" -gt "$LAND_HANDBACK_ABOVE" ] 2>/dev/null || return 1
+  echo "handed back: $LAND_HANDBACK runs it sooner (${need% *} direct tests need about ${need#* }s here, the limit is ${LAND_HANDBACK_ABOVE}s); no retry used" >"$G/handback.new"
+  mv "$G/handback.new" "$G/handback"
+}
+
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
   date +%s >"$G/tests.start"; rm -f "$G/unit.cut"
@@ -783,6 +795,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       served "$(echo $files | wc -w | tr -d ' ')"; floor_alone; return
     fi
     [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
+    # The floor stays this step's child until gates() ends both.
+    if hand_back $misses; then cat "$G/handback" >"$G/tests.log"; floor_wait; return 1; fi
     local work; work=$(lander shard-work "$FILE_TIMES" "$MAX_WORKERS" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
@@ -1698,6 +1712,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
         : >"$G/floor.stop"
         break
       fi
+      # A line whose floor is already red here is refused here, not handed back.
+      if [ -s "$G/handback" ] && [ ! -f "$G/tests.refused" ]; then : >"$G/floor.stop"; stop_steps; break; fi
       floor_triage
       [ -n "$FLOOR_TRIAGE" ] && [ ! -f "$G/floor.stop" ] && floor_static_red && : >"$G/floor.stop"
       [ -f "$G/floor.triaged" ] && [ -f "$G/floor.refuses" ] && [ ! -f "$G/tests.refused" ] && floor_refuse
@@ -1820,6 +1836,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   fi
   fast_wait
   set +m
+  if [ -s "$G/handback" ] && [ ! -f "$G/tests.refused" ] && [ -z "$STOPNOTE" ]; then
+    restore_checkout "a step"
+    sweep_gate_children >/dev/null 2>&1
+    FAILGATE=handback; FAILLINE=$(cat "$G/handback"); return 1
+  fi
   for f in system.floor.vitest.json system.vitest.json; do
     [ -s "$G/$f" ] && ( cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts record --book "$SYSTEM_BOOK" --results "$G/$f" --root "$W" >/dev/null 2>&1 )
   done
@@ -1994,10 +2015,10 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
     || echo "land-git: WARNING $target not written: $(wc -l <"$G/system.deferred" | tr -d ' ') system file(s) this gate left out will not run after the push"
 }
 
-# keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
+# keep_gate_logs <refused|ready|host|handback|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv phases.first.tsv host.retries floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.new system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files handback failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv phases.first.tsv host.retries floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.new system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
@@ -2010,7 +2031,7 @@ keep_gate_logs() {
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   keep_host_times "$1" "${a##*/}"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
-  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-held' -o -name '*-host' -o -name '*-batch' -o -name '*-stacked' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-held' -o -name '*-host' -o -name '*-handback' -o -name '*-batch' -o -name '*-stacked' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
   echo "$a"
 }
 
@@ -2210,6 +2231,11 @@ land() { # land <branch>...
     cat "$G/gate.out"
     regate_on && for b in "${MEMBERS[@]}"; do regate clear --branch "$b" >/dev/null 2>&1; done
     for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}${LOCKNOTE:-}$PRECHECKNOTE${slow:+; $slow}"; done
+    return
+  fi
+  if [ "${FAILGATE:-}" = handback ]; then  # no red and no failure: the queue sends the lines to the lander it names
+    keep_gate_logs handback >/dev/null
+    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b HANDED_BACK $FAILLINE"; done
     return
   fi
   if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them

@@ -112,6 +112,26 @@ describe('fleet ledger', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
 
+  it.live('a line handed back waits for the lander it names until it runs there, and is handed back once', () =>
+    Effect.gen(function* () {
+      const { ledger } = yield* fixture
+      yield* ledger.enqueue('a', 'me')
+      yield* ledger.enqueue('b', 'me')
+      const read = Effect.map(ledger.rows, rows => [Option.getOrNull(LedgerFormat.waitsFor(rows, 1)), LedgerFormat.handedBack(rows, 1)])
+      yield* ledger.append(1, 'a', 'running', 'batch of 1 on cachy (lane 2) mode=selected')
+      assert.deepStrictEqual(yield* read, [null, false])
+      yield* ledger.append(1, 'a', 'queued', 'handed back: m1 runs it sooner (9 direct tests need about 400s here, the limit is 300s); no retry used')
+      assert.deepStrictEqual(yield* read, ['m1', true])
+      const pick = (held: ReadonlyArray<string>) => Effect.map(ledger.rows, rows => LedgerFormat.withoutWaiting(rows, ['1:a', '2:b'], held))
+      assert.deepStrictEqual(yield* pick(['m1']), ['2:b'])
+      assert.deepStrictEqual(yield* pick(['cachy']), ['1:a', '2:b'])
+      yield* ledger.append(2, 'b', 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+      assert.deepStrictEqual(yield* read, ['m1', true])
+      yield* ledger.append(1, 'a', 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+      assert.deepStrictEqual(yield* read, [null, true])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('waits on a live sequence lock and takes over one left by a writer that died', () =>
     Effect.gen(function* () {
       const { fs, path, directory, ledger } = yield* fixture

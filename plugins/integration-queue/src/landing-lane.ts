@@ -7,7 +7,7 @@ import { GateOutput } from './gate-output.ts'
 import { HookRules, readWithin } from './landing-detach.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
 import type { WithdrawWord } from './contracts.ts'
-import type { HostLedger, LedgerRow } from './landing-ledger.ts'
+import { type HostLedger, LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 import { LandedOutput, type makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, outOfMemory, VerdictRules } from './landing-verdicts.ts'
 import type { NextPush } from './next-push.ts'
@@ -104,6 +104,11 @@ export interface DetachedGates {
   readonly clear: (bases: ReadonlyArray<string>) => Effect.Effect<void>
 }
 
+interface HandBack {
+  readonly to: string
+  readonly above: number
+}
+
 interface LaneInput {
   readonly directory: string
   readonly ledger: Ledger
@@ -123,6 +128,8 @@ interface LaneInput {
   readonly limits: LaneLimits
   /** `test_refill=on` in landq.conf: every gate fills its test budget again. */
   readonly refill?: boolean
+  /** The faster lander that is up now and the seconds this one may need before it hands its lines back to it. */
+  readonly handBack?: Effect.Effect<Option.Option<HandBack>> | undefined
   /** `rssh`: one short script on the lander; ok is its exit 0. */
   readonly run: (script: string) => Effect.Effect<boolean>
   /** One short script on the lander: its trimmed output, empty when it failed. */
@@ -506,6 +513,7 @@ for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\
     readonly refill?: boolean | undefined
     /** The branch of origin the queue lands on, named to the lander only when it is not `main`. */
     readonly base?: string | undefined
+    readonly handBack?: HandBack | undefined
   }) {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
@@ -514,6 +522,7 @@ for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\
     const drop = input.regateDrop === undefined || input.regateDrop.length === 0 ? '' : `LAND_REGATE_DROP='${input.regateDrop.join(' ')}' `
 
     const refill = input.refill === true ? 'LAND_REFILL=on ' : ''
+    const handBack = input.handBack === undefined ? '' : `LAND_HANDBACK=${input.handBack.to} LAND_HANDBACK_ABOVE=${String(input.handBack.above)} `
 
     const base = input.base === undefined || input.base === 'main' ? '' : `LANDQ_BASE=${input.base} `
 
@@ -522,7 +531,7 @@ for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\
 
     const stack = input.stackBase === undefined ? '' : `LAND_STACK_BASE=${input.stackBase} `
 
-    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${base}${wait}${shard}${drop}${stack}${refill}${awake} ${input.host.command} ${list}`
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${base}${wait}${shard}${drop}${stack}${refill}${handBack}${awake} ${input.host.command} ${list}`
   }
 
   /**
@@ -798,7 +807,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         ),
       )
       const branches = lines.map(line => line.branch)
-      const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
+      const rows = yield* ledger.rows.pipe(Effect.orElseSucceed(() => []))
+      const regateDrop = LaneGate.staleRefusals({ rows, branches })
+      const handBack =
+        input.handBack === undefined || lines.some(line => LedgerFormat.handedBack(rows, line.seq)) ? Option.none<HandBack>() : yield* input.handBack
       const command = LaneGate.command({
         token,
         host,
@@ -808,6 +820,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         regateDrop,
         base: input.base,
         refill: input.refill,
+        handBack: Option.getOrUndefined(handBack),
         stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha,
       })
       yield* stopPending

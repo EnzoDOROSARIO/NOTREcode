@@ -962,6 +962,16 @@ export const program = Effect.gen(function* () {
   if (command === 'shard-work') {
     return yield* Console.log(LanderSelection.work({ durations: LanderBudget.durationsOf(yield* readLog(first)), files: logs.slice(2), speed: Number(second) }))
   }
+  if (command === 'direct-work') {
+    const work = LanderSelection.directWork({
+      durations: LanderBudget.durationsOf(yield* readLog(second)),
+      direct: yield* readLines(yield* gateFile({ gates: first, name: 'direct.files' })),
+      files: rest,
+      speed: Number(third),
+    })
+
+    return yield* Console.log(`${String(work.count)} ${String(work.seconds)}`)
+  }
   if (command === 'cache-hits') return yield* Console.log(LanderSelection.cacheHits(yield* readLog(first)))
   if (command === 'reuse') return yield* Console.log(yield* reuse(first))
   if (command === 'listed-files') {
@@ -1042,7 +1052,7 @@ export const program = Effect.gen(function* () {
   if (command === 'ended-files') return yield* printLines(LanderTestLog.endedFiles(yield* readLog(first)))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, deadline-cut, direct-waiting, direct-note, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, host-times, keep-times, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, deadline-cut, direct-waiting, direct-note, direct-work, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, host-times, keep-times, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

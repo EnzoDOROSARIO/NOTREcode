@@ -101,6 +101,8 @@ check "red without it too: refused once, on main" '[ "$(bases)" = "$THEIRS mine|
 check "only the refusal on main is remembered" '[ "$(cat "$T/regate")" = /record ]'
 run "$THEIRS" 'gates() { saw; FAILGATE=host FAILLINE="no disk"; return 1; }' mine
 check "a host that failed is the host's, not the other batch's" '[ "$(bases)" = "$THEIRS mine" ] && says mine "HOST_FAILED no disk"'
+run "$THEIRS" 'gates() { saw; FAILGATE=handback FAILLINE="handed back: fast runs it sooner"; return 1; }' mine second
+check "a gate that hands its lines back does so at once, for each line, without a gate on main" '[ "$(bases)" = "$THEIRS mine second" ] && says mine "HANDED_BACK handed back: fast" && says second "HANDED_BACK handed back: fast"'
 fi
 
 if want pushed; then

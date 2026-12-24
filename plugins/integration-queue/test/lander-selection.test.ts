@@ -148,6 +148,19 @@ describe('LanderSelection', () => {
     assert.strictEqual(LanderSelection.work({ durations: new Map(files.map(file => [file, 620_000 / 535])), files, speed: 12.7 }), 133)
   })
 
+  it('counts the direct tests that need a run and what they cost this host, a start each included', () => {
+    const direct = ['a.test.ts', 'new.test.ts', 'cached.test.ts']
+    assert.deepStrictEqual(
+      LanderSelection.directWork({
+        durations: new Map([['a.test.ts', 9000]]),
+        direct,
+        files: ['a.test.ts', 'new.test.ts', 'far.test.ts'],
+        speed: 2,
+      }),
+      { count: 2, seconds: 8 },
+    )
+  })
+
   it('reads the cache plan hits and the vitest file list', () => {
     assert.strictEqual(LanderSelection.cacheHits('{"hits":1}\n{"hits":7}\n'), 7)
     assert.strictEqual(LanderSelection.cacheHits('broken'), 0)

@@ -143,6 +143,12 @@ describe('fleet launcher config', () => {
     assert.isFalse(configOf(`${conf}\ntest_refill=off`).testRefill)
   })
 
+  it('hands a line back over 300 s of direct tests, over the seconds of hand_back, and never for off', () => {
+    assert.deepStrictEqual(configOf(conf).handBackAbove, Option.some(300))
+    assert.deepStrictEqual(configOf(`${conf}\nhand_back=450`).handBackAbove, Option.some(450))
+    assert.deepStrictEqual(configOf(`${conf}\nhand_back=off`).handBackAbove, Option.none())
+  })
+
   it('reads the post-merge backstop mode from post_merge, shadow by default, and its window and red-minute cap', () => {
     assert.deepStrictEqual(configOf(conf).postMerge, { mode: 'shadow', every: 300, maxRedMinutes: 30 })
     assert.deepStrictEqual(configOf(`${conf}\npost_merge=off`).postMerge.mode, 'off')

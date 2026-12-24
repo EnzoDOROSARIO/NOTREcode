@@ -398,6 +398,7 @@ stale; a lockfile change. Each must turn red or force a run.
 - [x] A test that listed a tracked folder kept its pass when an ignored file appeared in it, and a pass was stored when a folder or link above a read file was replaced during the run. Repaired by 189f962d in 1cfbdc495115; cases `tracked-folder`, `swapped`, `retargeted`, `held` and `came` failed on 383668d02e71 or were added after, all green on 67fb34156740 (cachyos, 2026-12-25 08:15, exit 0) ^tr5fd8nm
   - It still refuses a path rewritten during the run, and the system tests rewrote `apps/web/sandbox/dist` while the guards ran: the viewer's build has to write nothing (own line)
 - [ ] Try the longest tree guards on the helper: they are not in the shard queue, and the helper starts only after about 62 s. Not measured; `shard-plan.ts` belongs to the guards line until it lands (mail 641df23e) ^h7hqp8nd
+- [ ] Measure what the hand-back of a slow landing saves: gate and waiting time of the first ten lines handed back, against the same day's gates that stayed on the slower machine. ^hb5tm3sv
 
 ### Numbers behind the ssh items (2026-12-25)
 

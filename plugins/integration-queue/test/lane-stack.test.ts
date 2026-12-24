@@ -122,6 +122,46 @@ describe('a lane on top of the other lane', () => {
     ),
   )
 
+  const handedBack = 'handed back: host-b runs it sooner (9 direct tests need about 400s here, the limit is 300s); no retry used'
+  const handBack =
+    (t: Fixture, seconds: number) =>
+    (gate: ProgramGate): Effect.Effect<number, unknown> =>
+      Effect.gen(function* () {
+        yield* staged(t, gate)
+        yield* gate.wait(seconds)
+        yield* Effect.forEach(gate.branches, branch => gate.print(`VERDICT agent-imp-${branch} HANDED_BACK ${handedBack}`))
+
+        return 0
+      })
+
+  it.live('starts again on main when the other batch is handed back to a faster lander, and nothing of that batch is pushed', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const ran = yield* lanes(t, { under: handBack(t, 200), top: green(t, 500) })
+        yield* Fiber.join(ran.one)
+        yield* Fiber.join(ran.two)
+        assert.deepStrictEqual(yield* ran.log, ['l-top', 'base'])
+        assert.deepStrictEqual(ran.gates, ['l-under on main', 'l-top on l-under', 'l-top on main'])
+        assert.strictEqual((yield* ran.rows(1)).at(-1), `queued ${handedBack}`)
+      }),
+    ),
+  )
+
+  it.live('handed back itself, it is queued again without a second gate on main', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const ran = yield* lanes(t, { under: green(t, 200), top: handBack(t, 60) })
+        yield* Fiber.join(ran.one)
+        yield* Fiber.join(ran.two)
+        assert.deepStrictEqual(yield* ran.log, ['l-under', 'base'])
+        assert.deepStrictEqual(ran.gates, ['l-under on main', 'l-top on l-under'])
+        assert.strictEqual((yield* ran.rows(2)).at(-1), `queued ${handedBack}`)
+      }),
+    ),
+  )
+
   it.live('a green commit it prints while its gate still runs is not pushed before the other batch, and never with a refused one', () =>
     live(
       Effect.gen(function* () {

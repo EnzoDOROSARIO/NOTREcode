@@ -343,6 +343,7 @@ describe('the consumer on a shared queue', () => {
           return left.length === 0 ? '' : `selected\n${left.join('\n')}\n`
         }).pipe(Effect.orDie),
       queued,
+      waitsFor: () => Effect.succeed(Option.none()),
       chooseFirst: () => Effect.succeed(Option.some({ lander, driftOk: true })),
       chooseSecond: () => Effect.succeed(Option.fromNullishOr(input.second?.lander)),
       stackable: () => Effect.succeed(false),

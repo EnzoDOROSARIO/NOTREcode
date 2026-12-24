@@ -44,6 +44,8 @@ export interface ConsumerPorts {
       /** The files other hosts' batches change: no gate here stands on those, so one that shares them waits all the same. */
       readonly elsewhere?: ReadonlyArray<string> | undefined
     }>,
+    /** The landers the lanes gate on now: a line handed back for one of them waits for it, and the others go first. */
+    held: ReadonlyArray<string>,
   ) => Effect.Effect<string>
   /** `queued_lines`: the queued lines in order, held excuses aside, as `<seq>:<branch>`. */
   readonly queued: Effect.Effect<ReadonlyArray<string>>
@@ -84,6 +86,8 @@ export interface ConsumerPorts {
   readonly expire: Effect.Effect<void>
   /** Once per turn: the periodic main-check, so a direct push refreshes the test map without waiting on a landing. */
   readonly tick: Effect.Effect<void>
+  /** The lander a gate handed this entry back for, until it runs there. */
+  readonly waitsFor: (seq: number) => Effect.Effect<Option.Option<string>>
   /** The lander whose gate last refused this branch for its own reds (R5b), when affinity is on. */
   readonly affinity: (branch: string) => Effect.Effect<Option.Option<string>>
   /** One line to `<fleet>/land-queue.log`. */
@@ -701,17 +705,18 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         const reader = Option.getOrElse(lastLander, () => input.landers[0] ?? '')
         const elsewhere = yield* filesElsewhere(reader)
         const exclude = Array.isReadonlyArrayEmpty(elsewhere) ? Option.none() : Option.some(yield* excluding(reader, elsewhere))
-        const batch = ConsumerRules.batch(yield* ports.next(lastLander, exclude))
+        // A second lane can outlive the first: its lander is still gating, so the next first-lane batch goes elsewhere.
+        const held = Array.flatMap(lanes.slice(2), running => (running === undefined ? [] : [running.lander]))
+        const batch = ConsumerRules.batch(yield* ports.next(lastLander, exclude, held))
         const head = batch.lines[0]
         if (head !== undefined) {
-          const affinity = batch.lines.length === 1 ? yield* ports.affinity(head.branch) : Option.none<string>()
-          if (Option.isSome(affinity)) {
+          const waited = yield* ports.waitsFor(head.seq)
+          const affinity = Option.isSome(waited) ? waited : batch.lines.length === 1 ? yield* ports.affinity(head.branch) : Option.none<string>()
+          if (Option.isSome(affinity) && Option.isNone(waited)) {
             yield* ports.log(
               `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} affinity: ${head.branch} goes to ${affinity.value} first (its last refusal gated there)`,
             )
           }
-          // A second lane can outlive the first: its lander is still gating, so the next first-lane batch goes elsewhere.
-          const held = Array.flatMap(lanes.slice(2), running => (running === undefined ? [] : [running.lander]))
           const chosen = yield* ports.chooseFirst(head.seq, head.branch, affinity, held)
           if (Option.isSome(chosen)) {
             lastLander = Option.some(chosen.value.lander)
@@ -762,7 +767,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
               onTopOf: onTop ? lines.map(line => line.branch) : undefined,
               elsewhere,
             }
-            const text = yield* ports.next(lastLander, Option.some(exclude))
+            const text = yield* ports.next(lastLander, Option.some(exclude), holding)
             const batch = ConsumerRules.batch(text)
             yield* noteShared({
               host,

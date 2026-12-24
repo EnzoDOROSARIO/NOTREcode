@@ -548,6 +548,20 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       },
     )
 
+  /** The lander before `lander` in the queue's order that is up now: `landers` lists the fastest first. A spare one takes no line back. */
+  const handBackFrom = (lander: string) =>
+    Effect.gen(function* () {
+      if (Option.isNone(config.handBackAbove)) return Option.none()
+      const above = config.handBackAbove.value
+      const faster = config.landers.slice(0, Math.max(0, config.landers.indexOf(lander))).filter(host => host !== 'local' && !config.never.includes(host))
+      const to = yield* Effect.findFirst(
+        faster.filter(host => !config.spare.includes(host)),
+        host => Effect.map(Effect.all([down(host), disabled(host), probeBad(host)]), marks => !marks.includes(true)),
+      )
+
+      return Option.map(to, found => ({ to: found, above }))
+    }).pipe(Effect.orElseSucceed(() => Option.none()))
+
   /** The lander the pass asks first, probed while the drift check runs: the pass then reads the answer kept for it. */
   const probeAhead = (affinity: Option.Option<string>, exclude: ReadonlyArray<string>) =>
     Effect.gen(function* () {
@@ -822,6 +836,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             repairSeconds: config.limits.repairLimit,
           },
           refill: config.testRefill,
+          handBack: handBackFrom(lander),
           run: script => Effect.map(remote(lander, script), answer => answer.ok),
           read: script => Effect.map(remote(lander, `bash -c ${quoted(script)}`), answer => (answer.ok ? answer.output.trim() : '')),
           remote: clone => rpath(lander, clone),
@@ -1069,7 +1084,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   })
 
   const ports: ConsumerPorts = {
-    next: (lander, exclude) =>
+    next: (lander, exclude, held) =>
       local(
         Effect.gen(function* () {
           const all = yield* queued
@@ -1086,8 +1101,13 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
               ),
             { discard: true },
           )
+          const rows = yield* ledger.rows
           return yield* lanes.next({
-            queued: all.filter(line => !done.has(branchOf(line))),
+            queued: LedgerFormat.withoutWaiting(
+              rows,
+              all.filter(line => !done.has(branchOf(line))),
+              held,
+            ),
             lander,
             exclude: Option.flatMap(exclude, value => (value.files === undefined ? Option.some(value.file) : Option.none())),
             excludeFiles: Option.flatMap(exclude, value => Option.fromNullishOr(value.files)),
@@ -1117,6 +1137,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         if (config.hold.mode !== 'off') yield* hold.review().pipe(Effect.ignore)
       }),
     ),
+    waitsFor: seq => local(Effect.map(ledger.rows, rows => LedgerFormat.waitsFor(rows, seq))).pipe(Effect.orElseSucceed(() => Option.none<string>())),
     affinity: branch =>
       config.affinity
         ? local(

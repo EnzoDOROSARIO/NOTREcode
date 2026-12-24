@@ -149,6 +149,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'batch', flag: 'batch' },
   { key: 'test_refill', flag: 'test-refill' },
   { key: 'gate_seconds', flag: 'gate-seconds' },
+  { key: 'hand_back', flag: 'hand-back' },
   { key: 'queue', flag: 'queue-file' },
   { key: 'landing_store', flag: 'landing-store' },
   { key: 'landing_store_token', flag: 'landing-store-token' },

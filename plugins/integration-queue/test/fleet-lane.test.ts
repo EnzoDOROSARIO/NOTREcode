@@ -89,6 +89,7 @@ const fixture = Effect.gen(function* () {
       `case $(cat '${root}/scenario') in`,
       `  held) : >'${root}/started'; while [ ! -f '${root}/release' ]; do sleep 0.1; done ;;`,
       'esac',
+      `echo "$LAND_HANDBACK $LAND_HANDBACK_ABOVE" >'${root}'/handback-$1`,
       'git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
       'echo "LANDED $LANDQ_TOKEN $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m"',
       '',
@@ -117,7 +118,7 @@ const fixture = Effect.gen(function* () {
   const sent: Array<string> = []
   const ledger = yield* makeLandingLedger({ directory: queue })
   /** `remote`: reached through the stand-in ssh instead of run here. */
-  const lane = (remote = false) =>
+  const lane = (remote = false, handBack?: Parameters<typeof makeLandingLane>[0]['handBack']) =>
     Effect.gen(function* () {
       const pusher = yield* makeLandingPush({
         directory: queue,
@@ -141,6 +142,7 @@ const fixture = Effect.gen(function* () {
         host: { name: 'host-a', config: '/l/lander.conf', command: `bash ${script}`, ssh: 'host-a', local: !remote },
         ssh,
         limits,
+        handBack,
         // Only a detached gate's own stop runs: it names the scratch gate by its files under this fixture's root.
         run: remote =>
           Effect.gen(function* () {
@@ -213,6 +215,9 @@ describe.concurrent('fleet lane', () => {
     assert.include(LaneGate.command({ token: 't1', host, mode: 'alone', branches: ['l-a'], base: 'develop' }), 'LANDER_CONFIG=/c LANDQ_BASE=develop ')
     // A split batch, then a lone gate of each lander script: three budgets started; a project's own text starts none.
     assert.strictEqual(LaneGate.finishedGates('BATCH_FAILED gate=checks x\nGATE_DONE abc rc=0 gate 1m02s\nGATE_RECORD {}\n| GATE_DONE no\n'), 3)
+    assert.isFalse(command.includes('LAND_HANDBACK'))
+    const slow = LaneGate.command({ token: 't1', host, mode: 'selected', branches: ['l-a'], handBack: { to: 'm1', above: 300 } })
+    assert.isTrue(slow.includes(' LAND_HANDBACK=m1 LAND_HANDBACK_ABOVE=300 '))
     const stamped = LaneGate.command({
       token: 't1',
       host,
@@ -297,6 +302,25 @@ describe.concurrent('fleet lane', () => {
         assert.strictEqual((yield* fs.readFileString(path.join(root, 'gates.jsonl'))).trim(), '{"v":1,"verdict":"PUSHED"}')
         assert.isTrue(Option.isSome(trailer) && (yield* fs.readFileString(trailer.value)).includes(' PUSHED '))
         assert.isFalse(yield* fs.exists(path.join(queue, 'push.lane1.lock')))
+      }),
+    ),
+  )
+
+  it.live('a gate hears which faster lander is up, but not for a line that was handed back before', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, lane, scenario, ledger } = yield* fixture
+        yield* scenario('green')
+        const landing = yield* lane(false, Effect.succeed(Option.some({ to: 'm1', above: 300 })))
+        const told = (seq: number, branch: string) =>
+          Effect.gen(function* () {
+            if (branch === 'l-back') yield* ledger.append(seq, branch, 'queued', 'handed back: m1 runs it sooner')
+            yield* landing.land('alone', [{ seq, branch }])
+
+            return (yield* fs.readFileString(path.join(root, `handback-${branch}`))).trim()
+          })
+        assert.strictEqual(yield* told(1, 'l-new'), 'm1 300')
+        assert.strictEqual(yield* told(2, 'l-back'), '')
       }),
     ),
   )

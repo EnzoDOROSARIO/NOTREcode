@@ -10,5 +10,6 @@ describe.concurrent('a gate cut by its deadline', () => {
     'refuses a red in the cache run still running': { part: 'cache', checks: 2 },
     'gives the direct tests more time than the rest, and names the ones that did not run': { part: 'direct', checks: 2 },
     'cuts a rest whose direct tests all ended': { part: 'direct-ended', checks: 1 },
+    'leaves a line whose direct tests take too long here to a faster lander, at once': { part: 'handback', checks: 4 },
   })
 })

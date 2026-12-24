@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache|direct|direct-ended]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
+# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache|direct|direct-ended|handback]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
 # cachyos at load ~30 with `tests  system  s` empty: the 300 s deadline, counted from the gate's start, ended both test
 # steps while the static steps still ran, the batch was READY with zero tests, and main went red on
 # apps/cli/test/core-commands.test.ts. Now the tree guards and the line's own test files always run to completion, only the
@@ -171,6 +171,23 @@ set_case 0 0 0 40; direct_sel extra2.test.ts ''
 STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=2 run_gate
 check "a rest whose direct test ended is cut at the deadline" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 unit file" && ! echo "$GATETIME" | grep -q "NOT every"'
 echo "$SEL" >"$T/selection"
+fi
+if part handback; then
+# A slower lander ends its gate at once when a faster one is up and the direct tests need more than the limit here.
+# With no run on this host a file costs at most LAND_FILE_MAX (90 s), and 2 s to start, over 2 workers.
+direct_sel extra1.test.ts ''
+echo '{"projects":{"unit":{"files":{"extra1.test.ts":{"duration":900000}}}}}' >"$T/x/map/results.json"
+export LAND_HANDBACK=fast LAND_HANDBACK_ABOVE=30
+set_case 0 60 60 60
+run_gate
+check "it ends as a hand-back that names the lander, the direct tests and their seconds" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = handback ] && echo "$GATELINE" | grep -q "^handed back: fast runs it sooner (1 direct tests need about 46s here, the limit is 30s)"'
+check "it ends every step instead of waiting for them" '[ "$ELAPSED" -lt 45 ]'
+set_case 0 0 0 0
+LAND_HANDBACK_ABOVE=600 run_gate
+check "under the limit the gate runs here" '[ "$GATERV" = 0 ]'
+LAND_PRECHECK=1 run_gate
+check "a precheck is never handed back" '[ "$GATEFAIL" != handback ] && [ ! -e "$G/handback" ]'
+unset LAND_HANDBACK LAND_HANDBACK_ABOVE; rm -f "$T/x/map/results.json"; echo "$SEL" >"$T/selection"
 fi
 if [ -n "$PART" ]; then echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; fi
 

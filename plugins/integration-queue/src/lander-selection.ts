@@ -180,6 +180,18 @@ export const LanderSelection = {
    */
   work: (input: { readonly durations: ReadonlyMap<string, number>; readonly files: ReadonlyArray<string>; readonly speed: number }) =>
     Math.round(input.files.reduce((sum, file) => sum + (input.durations.get(file) ?? 3000) + fileStartMs, 0) / 1000 / input.speed),
+  /** How many of `files` are direct tests, and the seconds they cost this host, as `work` counts them. */
+  directWork: (input: {
+    readonly durations: ReadonlyMap<string, number>
+    readonly direct: ReadonlyArray<string>
+    readonly files: ReadonlyArray<string>
+    readonly speed: number
+  }) => {
+    const direct = new Set(input.direct)
+    const files = input.files.filter(file => direct.has(file))
+
+    return { count: files.length, seconds: LanderSelection.work({ durations: input.durations, files, speed: input.speed }) }
+  },
   /** The hits of the cache plan's last line, 0 for a plan it cannot read. */
   cacheHits: (text: string) =>
     decodeHits(text.trim().split('\n').at(-1) ?? '').pipe(

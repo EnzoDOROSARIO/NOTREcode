@@ -154,6 +154,29 @@ export class LedgerFormat {
     return Option.flatMap(ran, row => Option.fromNullishOr(/ on (\S+) \(lane /u.exec(row.detail)?.[1]))
   }
 
+  /** A gate's own words when it leaves a line to a faster lander (land-git.sh `hand_back`), and the lander they name. */
+  private static readonly handBack = /^handed back: (\S+) runs it sooner/u
+
+  /** Whether a gate handed this entry back before: once is enough, so two landers never pass a line to and fro. */
+  static handedBack(rows: ReadonlyArray<LedgerRow>, seq: number) {
+    return rows.some(row => row.seq === seq && LedgerFormat.handBack.test(row.detail))
+  }
+
+  /** The lander a gate handed this entry back for, until it runs there. */
+  static waitsFor(rows: ReadonlyArray<LedgerRow>, seq: number): Option.Option<string> {
+    const own = rows.filter(row => row.seq === seq)
+    const at = own.findLastIndex(row => LedgerFormat.handBack.test(row.detail))
+    const host = LedgerFormat.handBack.exec(own[at]?.detail ?? '')?.[1]
+    if (host === undefined || own.slice(at + 1).some(row => row.state === 'running' && row.detail.includes(` on ${host} (lane `))) return Option.none()
+
+    return Option.some(host)
+  }
+
+  /** The queued lines (`<seq>:<branch>`) without those that wait for a lander in `held`: the ones behind them go first. */
+  static withoutWaiting(rows: ReadonlyArray<LedgerRow>, queued: ReadonlyArray<string>, held: ReadonlyArray<string>) {
+    return queued.filter(line => !Option.exists(LedgerFormat.waitsFor(rows, Number(line.slice(0, line.indexOf(':')))), host => held.includes(host)))
+  }
+
   /** The shell's next sequence: one past the largest first column, 1 for an empty ledger. */
   static nextSeq(text: string) {
     return (
