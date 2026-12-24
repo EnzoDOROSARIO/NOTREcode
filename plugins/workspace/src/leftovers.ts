@@ -14,7 +14,7 @@ import type { Jj } from './jj.ts'
 const dayMillis = 86_400_000
 
 /** An archived thread keeps its workspace this long whatever its age, so an archive made by mistake can be undone. */
-const undoArchiveMillis = dayMillis
+const undoArchiveMillis = 24 * 3_600_000
 
 type Criteria = { readonly olderThanDays: number; readonly project: string | null }
 
@@ -48,13 +48,12 @@ const threadOf = (workspace: Workspace) =>
   )
 
 /** When the thread's newest message was posted; a thread nobody wrote in counts from its creation. */
-const lastMessageAt = (thread: Thread) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1, view: 'text' })
+const lastMessageAt = Effect.fn('workspace last-message')(function* (thread: Thread) {
+  const kernel = yield* Kernel
+  const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1, view: 'text' })
 
-    return page.messages[0]?.at ?? thread.createdAt
-  })
+  return page.messages[0]?.at ?? thread.createdAt
+})
 
 /**
  * Whether an archived thread is past the grace period, counted from its last message and not only from its archive:

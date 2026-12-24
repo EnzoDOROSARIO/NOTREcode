@@ -44,7 +44,7 @@ import { threadsDomain } from './contributions/threads.ts'
 import { viewsDomain } from './contributions/views.ts'
 
 /** Partial turn updates on the event bus: every process sharing the bus backend sees them. */
-export const agentEventsTopic = EventTopic.make({ name: 'agent.events', schema: AgentEvent })
+const agentEventsTopic = EventTopic.make({ name: 'agent.events', schema: AgentEvent })
 
 /**
  * How every runner publishes on `agent.events`. A chunk of streamed text may wait for the ones beside it (the bus's
