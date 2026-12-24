@@ -343,7 +343,9 @@ describe('keep-awake argv', () => {
     const linux = invocationOf({ platform: 'linux', pid: 42, request })
     assert.strictEqual(linux?.command, 'systemd-inhibit')
     assert.deepStrictEqual(linux?.args.slice(0, 4), ['--what=idle:sleep', '--who=notrecode', '--why=a run is in flight', '--mode=block'])
-    assert.strictEqual(linux?.args.at(-1), '42', 'the held child polls notrecode, so an assertion never outlives it')
+    // The held child polls notrecode, so an assertion never outlives it. The test recorder knows this exact text
+    // (`keepAwakeWait` in tooling/vitest/trace-reads.ts): with another one, every test that runs a turn is picked far more often.
+    assert.deepStrictEqual(linux?.args.slice(4), ['sh', '-c', 'while kill -0 "$1" 2>/dev/null; do sleep 2; done', 'notrecode', '42'])
     const windows = invocationOf({ platform: 'win32', pid: 42, request })
     assert.strictEqual(windows?.command, 'powershell')
     assert.match(windows?.args.at(-1) ?? '', /SetThreadExecutionState/u)

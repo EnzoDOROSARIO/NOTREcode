@@ -285,8 +285,18 @@ const listening = (child: childProcess.ChildProcess | childProcess.SpawnSyncRetu
 
 /** What a turn asks about the host: these read no file of a checkout and run none of its code, wherever they start. */
 const hostProbes = new Set(['df', 'hostname', 'ps', 'uname'])
-/** What keeps the host awake while a turn runs: started outside the checkout, it waits and looks for no path it was told. */
+/** What keeps the host awake while a turn runs. Both also run a command they are given. */
 const sleepInhibitors = new Set(['caffeinate', 'systemd-inhibit'])
+/** The wait keep-awake puts under `systemd-inhibit`, held to this text by `keep-awake.test.ts`; another one only makes a file rerun more. */
+const keepAwakeWait = 'sh -c while kill -0 "$1" 2>/dev/null; do sleep 2; done notrecode'
+
+/** Whether an inhibitor's arguments make it wait for a process and run nothing else: it then looks for no path it was told. */
+const onlyWaits = ([, argv]: ReadonlyArray<unknown>) => {
+  if (!Array.isArray(argv) || !argv.every(Predicate.isString)) return false
+  const command = argv.findIndex((word, at) => !word.startsWith('-') && argv[at - 1] !== '-w')
+
+  return command === -1 || argv.slice(command, -1).join(' ') === keepAwakeWait
+}
 
 /** Where a host keeps its own programs; `''` is a bare name, looked up in the PATH this worker started with. */
 const systemFolders = new Set(['', '/bin/', '/sbin/', '/usr/bin/', '/usr/sbin/'])
@@ -306,7 +316,7 @@ const startsHostProgram = (args: ReadonlyArray<unknown>, names: ReadonlySet<stri
 const starts = (args: ReadonlyArray<unknown>) => {
   if (startsHostProgram(args, hostProbes)) return
   if (overCheckout(args)) mark('spawned')
-  else if (!startsHostProgram(args, sleepInhibitors)) mark('started')
+  else if (!startsHostProgram(args, sleepInhibitors) || !onlyWaits(args)) mark('started')
 }
 const promisified: unique symbol = Symbol.for('nodejs.util.promisify.custom')
 

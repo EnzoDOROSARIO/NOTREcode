@@ -14,6 +14,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  */
 const timeout = 120_000
 
+/** What keep-awake runs under `systemd-inhibit`: `keep-awake.test.ts` holds it to the same text. */
+const keepAwakeWait = ['sh', '-c', 'while kill -0 "$1" 2>/dev/null; do sleep 2; done', 'notrecode', '1']
+
 const Trace = Schema.Struct({ file: Schema.String, read: Schema.Array(Schema.String), ran: Schema.optionalKey(Schema.Array(Schema.String)) })
 
 const testFile = [
@@ -94,11 +97,26 @@ const helperFile = [
 const starting = (command: string, ...args: ReadonlyArray<string>) =>
   `process.getBuiltinModule('child_process').execFileSync('${command}', ${JSON.stringify(args)})`
 
+/** Hands a program outside the checkout a script that names the checkout, and starts `command` there. */
+const startingOutside = (outside: string, command: string, args: ReadonlyArray<string>) =>
+  [
+    `process.getBuiltinModule('fs').writeFileSync(${JSON.stringify(`${outside}/copy.sh`)}, \`cat ${'${process.cwd()}'}/a.txt\`)`,
+    `const child = process.getBuiltinModule('child_process').spawn('${command}', ${JSON.stringify(args)}, { cwd: ${JSON.stringify(outside)} })`,
+    // The host may have only one of the two inhibitors; stopping a child that never started would stop this process group.
+    "child.on('error', () => undefined)",
+    'if (child.pid !== undefined) child.kill()',
+  ].join('\n')
+
+/** One worker for every file, in the order of their names. */
 const sharedConfig = (install: string) =>
   [
+    "import { BaseSequencer } from 'vitest/node'",
+    'class ByName extends BaseSequencer {',
+    '  async sort(files) { return files.toSorted((a, b) => (a.moduleId < b.moduleId ? -1 : 1)) }',
+    '}',
     'export default {',
     '  test: {',
-    '    isolate: false, fileParallelism: false,',
+    '    isolate: false, fileParallelism: false, sequence: { sequencer: ByName },',
     `    projects: [{ extends: true, test: { name: 'trace-fixture', include: ['*.test.ts'], setupFiles: [${JSON.stringify(`${install}/tooling/vitest/trace-reads.ts`)}] } }],`,
     '  },',
     '}',
@@ -145,6 +163,7 @@ describe('trace recorders', () => {
           const path = yield* Path.Path
           const install = path.resolve(import.meta.dirname, '../../..')
           const root = yield* fs.makeTempDirectoryScoped({ directory: path.join(install, 'node_modules'), prefix: '.trace-fixture-' })
+          const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'trace-outside-' })
           const files = {
             'vitest.config.ts': sharedConfig(install),
             'helper.ts': helperFile,
@@ -172,6 +191,14 @@ describe('trace recorders', () => {
               'a.txt',
               "process.getBuiltinModule('child_process').execFileSync('uname', [], { env: { PATH: `${process.cwd()}/bin:${process.env.PATH}` } })",
             ),
+            // An inhibitor that only waits, and one that runs a script which reads the checkout.
+            'waits-linux.test.ts': loadingFile('a.txt', startingOutside(outside, 'systemd-inhibit', ['--what=idle:sleep', ...keepAwakeWait])),
+            'waits-mac.test.ts': loadingFile('a.txt', startingOutside(outside, 'caffeinate', ['-i', '-d', '-s', '-w', '1'])),
+            'wraps-linux.test.ts': loadingFile('a.txt', startingOutside(outside, 'systemd-inhibit', ['--what=sleep', 'sh', 'copy.sh'])),
+            'wraps-mac.test.ts': loadingFile('a.txt', startingOutside(outside, 'caffeinate', ['-i', 'sh', 'copy.sh'])),
+            // The last two of the worker: one leaves its PATH behind, the next finds the checkout's `uname` with it.
+            'y-leaves.test.ts': loadingFile('a.txt', 'process.env.PATH = `${process.cwd()}/bin:${process.env.PATH}`'),
+            'z-finds.test.ts': loadingFile('a.txt', starting('uname')),
           }
           yield* Effect.forEach(Object.entries(files), ([name, content]) => fs.writeFileString(path.join(root, name), content))
           yield* fs.makeDirectory(path.join(root, 'bin'))
@@ -206,8 +233,9 @@ describe('trace recorders', () => {
           assert.deepStrictEqual(yield* ranBy('b'), ['b.test.ts', 'helper.ts', 'shared.ts', 'through.ts'])
           // Nobody sees what a child loads, unless it only asks about the host.
           assert.isUndefined(yield* ranBy('a'))
-          for (const name of ['line', 'own', 'path']) assert.isUndefined(yield* ranBy(name), name)
-          assert.deepStrictEqual(yield* ranBy('c'), ['c.test.ts', 'helper.ts'])
+          for (const name of ['line', 'own', 'path', 'wraps-linux', 'wraps-mac', 'z-finds']) assert.isUndefined(yield* ranBy(name), name)
+          for (const name of ['c', 'waits-linux', 'waits-mac', 'y-leaves'])
+            assert.deepStrictEqual(yield* ranBy(name), ['helper.ts', `${name}.test.ts`].toSorted())
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     timeout,
