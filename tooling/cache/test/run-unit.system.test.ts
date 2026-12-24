@@ -372,6 +372,11 @@ export default defineConfig({
           })
           assert.deepStrictEqual(yield* missing(yield* cloned()), ['flaky.test.ts'], 'a whole clone')
           assert.deepStrictEqual(yield* missing(yield* cloned('--depth', '1')), ['flaky.test.ts', 'plain.test.ts'], 'a shallow clone')
+
+          // What a landing gate's helper holds: the files in the index, and no commit at all.
+          const shipped = yield* cloned()
+          yield* sh(shipped.cwd, 'git', ['update-ref', '-d', 'HEAD'])
+          assert.deepStrictEqual(yield* missing(shipped), ['flaky.test.ts', 'plain.test.ts'], 'a checkout without a commit')
         }),
       ).pipe(Effect.provide(layer)),
     // Two real Vitest runs and nine tree reads.
