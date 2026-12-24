@@ -1,5 +1,5 @@
 import type { Quote } from '@notrecode/threads/contracts'
-import { type CopiedFile, type CopiedMessage, CopiedMessages, type CopiedQuote } from '@notrecode/web-plugin/clipboard'
+import { type CopiedFile, type CopiedMessage, CopiedMessages, type CopiedQuote } from '@notrecode/web-plugin/copied-message'
 import type { Types } from 'effect'
 import type { FileRef } from './timeline.ts'
 
@@ -8,7 +8,7 @@ import type { FileRef } from './timeline.ts'
  * (annotations), then its files as Markdown references. Copied as Markdown so a paste elsewhere keeps the structure --
  * the quotes as blockquotes, an image as `![name](uri)` and any other file as a link. The first image is also offered to
  * the clipboard as a picture (`copyRich`, where the browser allows it), and the whole message as the machine-readable
- * format a paste into this app's own composer reads back (`message`, `@notrecode/web-plugin/clipboard`).
+ * format a paste into this app's own composer reads back (`message`, `@notrecode/web-plugin/copied-message`).
  */
 
 export interface MessageCopyPayload {

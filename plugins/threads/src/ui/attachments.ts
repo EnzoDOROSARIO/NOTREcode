@@ -1,5 +1,5 @@
 import { maxAttachmentsPerMessage } from '@notrecode/threads/contracts'
-import { type CopiedMessage, CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { type CopiedMessage, CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /** A file picked, dropped or pasted into the composer, read as a data URL until the message is sent. */

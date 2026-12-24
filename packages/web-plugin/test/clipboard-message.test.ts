@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type CopiedMessage, copiedMessageMime, copiedMessageWebMime, CopiedMessages } from '../src/clipboard.ts'
+import { type CopiedMessage, copiedMessageMime, copiedMessageWebMime, CopiedMessages } from '../src/copied-message.ts'
+import { CopyShapes } from '../src/clipboard.ts'
 
 /**
  * The machine-readable half of a message's Copy (owner 2026-12-12): Markdown alone loses which artifact a reference points
@@ -50,7 +51,7 @@ describe('the shapes a message’s Copy offers the clipboard', () => {
   const encoded = CopiedMessages.encode(message)
 
   it('offers the message format first, and the plain text in every shape', () => {
-    const shapes = CopiedMessages.shapes({ text: markdown, image: undefined, message: encoded })
+    const shapes = CopyShapes.of({ text: markdown, image: undefined, message: encoded })
     assert.isTrue(copiedMessageWebMime in (shapes[0] ?? {}), 'the richest shape carries the message')
     for (const shape of shapes) assert.strictEqual(shape['text/plain'] instanceof Blob, true, 'so a paste anywhere else stays readable')
     const last = shapes.at(-1) ?? {}
@@ -59,7 +60,7 @@ describe('the shapes a message’s Copy offers the clipboard', () => {
 
   it('drops the message format, then the picture, as the browser refuses a type: the text is what survives', () => {
     const png = new Blob(['x'], { type: 'image/png' })
-    const shapes = CopiedMessages.shapes({ text: markdown, image: png, message: encoded })
+    const shapes = CopyShapes.of({ text: markdown, image: png, message: encoded })
     assert.isTrue(shapes.some(shape => copiedMessageWebMime in shape && 'image/png' in shape))
     assert.isTrue(
       shapes.some(shape => !(copiedMessageWebMime in shape) && 'image/png' in shape),
@@ -70,7 +71,7 @@ describe('the shapes a message’s Copy offers the clipboard', () => {
       'and one without pictures still gets the Markdown',
     )
     assert.isTrue(
-      CopiedMessages.shapes({ text: markdown, image: undefined, message: '' }).every(shape => !(copiedMessageWebMime in shape)),
+      CopyShapes.of({ text: markdown, image: undefined, message: '' }).every(shape => !(copiedMessageWebMime in shape)),
       'a message of words offers no format',
     )
   })

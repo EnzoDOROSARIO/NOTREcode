@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import type { AuthorName, Item, SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
-import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import {

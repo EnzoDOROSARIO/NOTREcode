@@ -10,7 +10,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { connect, type TransportClient } from '@notrecode/transport/client'
-import { type SyncProbe, syncProbe } from '@notrecode/transport/sync-snapshot'
+import { type SyncProbe, syncProbe } from '@notrecode/transport/sync-probe'
 import { Deferred, Effect, Schema, Stream } from 'effect'
 import { ReadSync, SyncInspectorMessage, SyncInspectorNoDeps } from '../src/web/views/sync-inspector.ts'
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { copiedMessageWebMime, CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { copiedMessageWebMime, CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 
 /**

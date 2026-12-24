@@ -77,6 +77,7 @@ describe('transport server entry', () => {
           // `packages/replay` digests a recording's footer with this module rather than a second copy of SHA-256.
           './sha256': './src/sha256.ts',
           // The page's sync inspector: what a page's reads hold now, from the client's own maps; no Node binding.
+          './sync-probe': './src/sync-probe.ts',
           './sync-snapshot': './src/sync-snapshot.ts',
         })
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Quote } from '@notrecode/threads/contracts'
-import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 
 /**

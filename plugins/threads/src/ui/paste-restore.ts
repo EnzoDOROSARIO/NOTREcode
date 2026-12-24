@@ -1,5 +1,5 @@
 import { HtmlFiles } from '@effect/ui/html'
-import type { CopiedFile } from '@notrecode/web-plugin/clipboard'
+import type { CopiedFile } from '@notrecode/web-plugin/copied-message'
 import { Effect, Schema } from 'effect'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import type { KernelClient } from '@notrecode/web-plugin/client'

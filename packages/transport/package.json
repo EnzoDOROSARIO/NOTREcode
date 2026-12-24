@@ -14,6 +14,7 @@
     "./node-server": "./src/node-server.ts",
     "./read-line": "./src/read-line.ts",
     "./server": "./src/server-entry.ts",
+    "./sync-probe": "./src/sync-probe.ts",
     "./sync-snapshot": "./src/sync-snapshot.ts",
     "./sha256": "./src/sha256.ts"
   },

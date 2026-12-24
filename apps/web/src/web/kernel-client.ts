@@ -1,6 +1,6 @@
 import { connect, Disconnected, ProtocolError, type TransportClient, Unauthenticated } from '@notrecode/transport/client'
 import { makeReadLine } from '@notrecode/transport/read-line'
-import { syncProbe } from '@notrecode/transport/sync-snapshot'
+import { syncProbe } from '@notrecode/transport/sync-probe'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'

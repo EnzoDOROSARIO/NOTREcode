@@ -28,7 +28,8 @@ import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 import type { Departure, MakeReadLine, ReadLine } from './read-line.ts'
-import type { SyncProbe, SyncSnapshot } from './sync-snapshot.ts'
+import type { SyncProbe } from './sync-probe.ts'
+import type { SyncSnapshot } from './sync-snapshot.ts'
 import {
   type ClientFrame,
   type ClientInfo,
@@ -225,7 +226,7 @@ type ContractComparison = Pick<typeof import('./contract-compat.ts'), 'compareSe
 
 export interface ConnectOptions {
   readonly token: string
-  /** Shown every frame and the client's maps, for its `inspect` (`syncProbe` from `./sync-snapshot`). Default: none. */
+  /** Shown every frame and the client's maps, for its `inspect` (`syncProbe` from `./sync-probe`). Default: none. */
   readonly probe?: SyncProbe | undefined
   /**
    * Asked when the server refuses the token on a reconnect, never on the first dial: a server that replaced the one this

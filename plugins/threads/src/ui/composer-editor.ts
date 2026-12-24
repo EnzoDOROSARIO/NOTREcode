@@ -22,7 +22,7 @@
  * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
  */
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
-import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { Attachments } from '@notrecode/threads/web/attachments'
 import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
 import { type DraftCaret, ImageDraft } from '@notrecode/threads/web/image-draft'
