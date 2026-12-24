@@ -538,7 +538,7 @@ select-files <gates dir> <file max seconds> <tree guards list> [<re-gate test fi
 select-reason <gates dir>
                        why the selector refused: its reason and first three paths, `selector-failed` for an answer it could not read
 shard-work <results.json> <speed> <file>...
-                       the recorded seconds the files cost one host (3 s for a file with none), over its speed
+                       the recorded seconds the files cost one host (3 s for a file with none) and 2 s to start each, over its speed
 cache-hits <cache plan>
                        the hits of the plan's last line, 0 for one it cannot read
 reuse <gates dir>

@@ -87,8 +87,14 @@ describe('LanderSelection', () => {
     )
   })
 
-  it('estimates the shard work from recorded durations, 3 s for a file with none', () => {
-    assert.strictEqual(LanderSelection.work({ durations: new Map([['a.test.ts', 9000]]), files: ['a.test.ts', 'new.test.ts'], speed: 2 }), 6)
+  it('estimates the shard work from recorded durations, 3 s for a file with none, and 2 s to start each file', () => {
+    assert.strictEqual(LanderSelection.work({ durations: new Map([['a.test.ts', 9000]]), files: ['a.test.ts', 'new.test.ts'], speed: 2 }), 8)
+  })
+
+  it('prices a selection of many short files over the 60 s limit, as the gate of seq 3284 ran', () => {
+    // 535 files with 620 recorded seconds: 49 s without the start of each file, so it stayed on one host for over 200 s.
+    const files = Array.from({ length: 535 }, (_, index) => `f${String(index)}.test.ts`)
+    assert.strictEqual(LanderSelection.work({ durations: new Map(files.map(file => [file, 620_000 / 535])), files, speed: 12.7 }), 133)
   })
 
   it('reads the cache plan hits and the vitest file list', () => {

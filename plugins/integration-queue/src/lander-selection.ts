@@ -34,6 +34,13 @@ type Selection = Schema.Schema.Type<typeof Selected> | Schema.Schema.Type<typeof
 
 const uniqueSorted = (files: ReadonlyArray<string>) => [...new Set(files.filter(file => file !== ''))].toSorted()
 
+/**
+ * What starting a test file costs on top of its recorded time, on the scale of the records: 0.16 s on m1 at speed 12.7.
+ * Fitted on 31 m1 gates that ran on one host (2026-12-23 and 24, load varied): without it 2 of them were priced over
+ * 60 s and 20 took longer, with it 19 were.
+ */
+const fileStartMs = 2000
+
 export const LanderSelection = {
   decode: (text: string) => decodeSelection(text),
   /** Why the selector refused, as the verdict names it: `selector-failed` for an answer it could not read. */
@@ -101,9 +108,12 @@ export const LanderSelection = {
 
     return `selected ${input.count} (${why})${deferred}${unrelated}${fallbacks === '' ? '' : `; fallback: ${fallbacks}`}`
   },
-  /** Seconds a selection costs one host, from recorded durations (3 s for a file with none), over the host's speed. */
+  /**
+   * Seconds a selection costs one host: recorded durations (3 s for a file with none) and what starting each file costs,
+   * over the host's speed.
+   */
   work: (input: { readonly durations: ReadonlyMap<string, number>; readonly files: ReadonlyArray<string>; readonly speed: number }) =>
-    Math.round(input.files.reduce((sum, file) => sum + (input.durations.get(file) ?? 3000), 0) / 1000 / input.speed),
+    Math.round(input.files.reduce((sum, file) => sum + (input.durations.get(file) ?? 3000) + fileStartMs, 0) / 1000 / input.speed),
   /** The hits of the cache plan's last line, 0 for a plan it cannot read. */
   cacheHits: (text: string) =>
     decodeHits(text.trim().split('\n').at(-1) ?? '').pipe(

@@ -256,7 +256,8 @@ MAP=$LANDER_TEST_MAP/dependencies.json
 # 2026-12-07 (previous version: land-git.sh.bak-r67): main-check's traced run keeps reads.json beside the map (what each
 # unit file read, listed and probed); the selector answers added, deleted and unrecorded paths from it, and names every
 # data path no trace covered in `fallbacks`, which the verdict prints. A selection whose recorded work is over
-# LAND_SHARD_ABOVE seconds on this host (results.json reference seconds / LAND_SHARD_SPEED) runs sharded like a full run,
+# LAND_SHARD_ABOVE seconds on this host (results.json reference seconds, and 2 more to start each file, over
+# LAND_SHARD_SPEED) runs sharded like a full run,
 # without the per-file cache (0 hits in 99 gates): 400-900 selected files took 180-520 s here alone, the sharded whole
 # project about 215 s. Branch deletion after a push moved to the queue host with the push itself (2026-12-07).
 READS=$LANDER_TEST_MAP/reads.json

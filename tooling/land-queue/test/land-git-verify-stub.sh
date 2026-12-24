@@ -154,7 +154,7 @@ rm -f "$T/note-during-shards"
 LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; eval "$QUICK"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" 9>&- >/dev/null 2>&1
 check "shard speed: 300 recorded seconds stay local at the default speed" '[ ! -f "$T/note-during-shards" ]'
 LAND_SOURCE_ONLY=1 LANDER_SHARD_SPEED=2 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; eval "$QUICK"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" 9>&- >/dev/null 2>&1
-check "shard speed: the config's LANDER_SHARD_SPEED shards them" 'grep -q "~150s here, sharding" "$T/note-during-shards"'
+check "shard speed: the config's LANDER_SHARD_SPEED shards them" 'grep -q "~151s here, sharding" "$T/note-during-shards"'
 fi
 
 if want no-shard; then
