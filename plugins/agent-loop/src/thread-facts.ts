@@ -63,17 +63,22 @@ const activityOf = (threadId: string) =>
 
 /**
  * The tool each thread's run waits on the person for, by thread: any run kind (a turn, a CLI's question, a workflow), so a
- * row waiting on someone is grouped under Needs you whatever parked it. One read for the whole page.
+ * row waiting on someone is grouped under Needs you whatever parked it.
  */
-const personWaits = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  const parked = yield* kernel.invoke(runsList, { states: ['waitingApproval'], limit: 500 })
-
-  return new Map(
-    parked.flatMap(run =>
-      run.threadId === null || run.pendingApproval === null ? [] : [[run.threadId, run.pendingApproval.request?.tool ?? 'approval'] as const],
+const waitsIn = (runs: typeof runsList.output.Type) =>
+  new Map(
+    runs.flatMap(run =>
+      run.state !== 'waitingApproval' || run.threadId === null || run.pendingApproval === null
+        ? []
+        : [[run.threadId, run.pendingApproval.request?.tool ?? 'approval'] as const],
     ),
   )
+
+/** The threads whose run waits on the person, for a caller that reads no other run (`attentionCount`). */
+const personWaits = Effect.gen(function* () {
+  const kernel = yield* Kernel
+
+  return waitsIn(yield* kernel.invoke(runsList, { states: ['waitingApproval'], limit: 500 }))
 }).pipe(Effect.orElseSucceed(() => new Map<string, string>()))
 
 /** The runs still going on a thread that the list draws it working or waiting for (`ThreadSections.runRowState`). */
@@ -104,25 +109,24 @@ const newestRuns = Effect.fn('thread facts newest runs')(function* (threads: Rea
 
 /**
  * The runs a page's facts are placed by, read in a fixed handful of bulk calls for the whole page (the same reading as
- * `threads.placementFacts`): parked waits, each thread's last turn, the runs still going, and each thread's newest run of
- * any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred rows costs four reads,
- * never one per row. The newest runs are asked for by thread: each is found on the index, whatever the history holds.
+ * `threads.placementFacts`): each thread's last turn, the runs still going (the ones waiting on the person among them), and
+ * each thread's newest run of any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred
+ * rows costs three reads, never one per row. The newest runs are asked for by thread: each is found on the index, whatever the history holds.
  */
 const bulkRuns = Effect.fn('thread facts runs')(function* (threads: ReadonlyArray<string>) {
   const kernel = yield* Kernel
-  const [waits, lastTurns, going, anyRuns] = yield* Effect.all(
+  const [lastTurns, going, anyRuns] = yield* Effect.all(
     [
-      personWaits,
       newestRuns(threads, turnRunKind),
       // Few runs are ever still going, so they are read by state and matched to the rows here.
       kernel.invoke(runsList, { states: goingOn, limit: 1000 }),
       newestRuns(threads),
     ],
-    { concurrency: 4 },
+    { concurrency: 3 },
   )
 
   return {
-    waits,
+    waits: waitsIn(going),
     lastOf: new Map(lastTurns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const]))),
     goingOf: Map.groupBy(going, run => run.threadId ?? ''),
     used: new Set(anyRuns.flatMap(run => (run.threadId === null ? [] : [run.threadId]))),

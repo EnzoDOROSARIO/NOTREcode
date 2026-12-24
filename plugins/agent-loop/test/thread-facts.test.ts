@@ -264,6 +264,7 @@ describe('threads.facts', () => {
   live('attention counts the threads blocked on the caller, in their project: a turn waiting for an approval', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      const lists: Array<typeof runsList.input.Type> = []
       yield* session(
         {
           home: dirs.home,
@@ -275,15 +276,23 @@ describe('threads.facts', () => {
             definePlugin({
               id: 'fixture-turn-in-line',
               version: '1.0.0',
-              setup: Effect.succeed(
-                runKind({
+              setup: Effect.succeed([
+                ...runKind({
                   kind: 'agent.external.fixture',
                   description: 'A CLI turn that is journaled and never driven here: it waits in line.',
                   input: Schema.Struct({}),
                   output: Schema.Struct({}),
                   run: () => Effect.succeed({}),
                 }),
-              ),
+                contribute(runsList).around({
+                  name: 'lists',
+                  wrap: next => input =>
+                    Effect.andThen(
+                      Effect.sync(() => lists.push(input)),
+                      next(input),
+                    ),
+                }),
+              ]),
             }),
           ],
         },
@@ -304,7 +313,13 @@ describe('threads.facts', () => {
             deferDrive: true,
           })
           assert.strictEqual(queued.state, 'queued')
+          lists.length = 0
           const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
+          // The runs still going name the ones that wait on the person: those are not read a second time.
+          assert.deepStrictEqual(
+            lists.flatMap(input => input.states ?? []).filter(state => state === 'waitingApproval'),
+            ['waitingApproval'],
+          )
           assert.deepInclude(facts[0], { state: 'waiting', waitingOn: 'fs.write' }, 'a turn waiting in line does not hide the request')
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 0 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { attention: 0 }, 'another project is not blocked')
