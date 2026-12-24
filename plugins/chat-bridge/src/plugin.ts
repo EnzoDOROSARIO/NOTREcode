@@ -60,7 +60,7 @@ import { ChatGuests, GuestPictures } from './guests.ts'
 import { ChatLinks } from './links.ts'
 import { ChatPauses } from './pause.ts'
 import { makeBridgeStore, migrations, type OutboxEntry, type StoredChannel } from './store.ts'
-import { chatBridgeSettingsSection } from './ui-metadata.ts'
+import { chatBridgeBand, chatBridgeSettingsSection } from './ui-metadata.ts'
 
 export interface ChatBridgeOptions {
   /** The platform mirrors open on; `unconfiguredAdapter` when the installation named none. */
@@ -2129,9 +2129,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             plugin: 'chat-bridge',
             slot: 'thread.composer.dock',
             id: 'chat-bridge.thread-card',
+            folds: true,
             title: together ? 'Chat bridge' : adapter.platform === 'slack' ? 'Slack bridge' : 'Discord bridge',
             source: { _tag: 'Island', module: '@notrecode/chat-bridge/ui/thread-card' },
           },
+          chatBridgeBand,
           chatBridgeSettingsSection,
         ],
       })
