@@ -1,5 +1,5 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
-import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { UiContribution, UiDeclaration } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import type { ThreadWorkPlacement } from './contracts.ts'
 
@@ -126,7 +126,7 @@ export const threadWorkBand = {
 } satisfies UiContribution
 
 /** Where a thread shows its work, `threadWork` in `WorkstreamOptions`: the folded line, the context column's card, both, or neither. */
-export const threadWorkEntries = (placement: ThreadWorkPlacement): ReadonlyArray<UiContribution> => [
+export const threadWorkEntries = (placement: ThreadWorkPlacement): ReadonlyArray<UiDeclaration> => [
   ...(placement === 'banner' || placement === 'both' ? [threadWorkBanner, threadWorkBand] : []),
   ...(placement === 'card' || placement === 'both' ? [workCard] : []),
 ]

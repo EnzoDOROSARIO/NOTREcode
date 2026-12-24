@@ -1,4 +1,4 @@
-import type { ToolApproval, ToolView, UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { ToolApproval, ToolView, UiDeclaration } from '@notrecode/runtime-contracts/ui'
 import { bodyTools } from './ui/tool-body-data.ts'
 
 /**
@@ -77,7 +77,7 @@ export const toolViews: ReadonlyArray<ToolView> = [
  * What an opened row of these tools shows (`timeline.tool.body:<tool>`): one island for all of them, loaded from this
  * plugin's `./ui/tool-body` export the first time a row opens.
  */
-export const toolBodies: ReadonlyArray<UiContribution> = bodyTools.map(tool => ({
+export const toolBodies: ReadonlyArray<UiDeclaration> = bodyTools.map(tool => ({
   _tag: 'SlotItem',
   plugin: 'tools-core',
   slot: `timeline.tool.body:${tool}`,
@@ -87,7 +87,7 @@ export const toolBodies: ReadonlyArray<UiContribution> = bodyTools.map(tool => (
 }))
 
 /** A plain chat's refused file or shell tool row: one click opens the thread's folder picker (`ui/folder-ask`). */
-export const folderAsk: UiContribution = {
+export const folderAsk: UiDeclaration = {
   _tag: 'SlotItem',
   plugin: 'tools-core',
   slot: 'timeline.tool.meta',

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { UiContribution, UiDeclaration } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The inspector in `shell.overlays`: it listens for Alt+click (and, in inspect mode, any click or tap) anywhere on the
@@ -62,4 +62,4 @@ const modeCommand = {
   ],
 } satisfies UiContribution
 
-export const inspectEntries: ReadonlyArray<UiContribution> = [inspector, panel, modeCommand]
+export const inspectEntries: ReadonlyArray<UiDeclaration> = [inspector, panel, modeCommand]

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { UiDeclaration } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Where the time goes: beside a message's Copy (`timeline.message.meta`), each tool row's duration (`timeline.tool.meta`)
@@ -6,7 +6,7 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
  * slot hands the item `{ at }` (ms since the epoch); one island per style, so the page loads only the one configured.
  * A row with no time yet (a call still streaming: `at` is `0`) draws no stamp, and the shell skips it before loading.
  */
-export const stampEntries = (style: 'absolute' | 'relative'): ReadonlyArray<UiContribution> => {
+export const stampEntries = (style: 'absolute' | 'relative'): ReadonlyArray<UiDeclaration> => {
   const source = { _tag: 'Island', module: `@notrecode/timestamps/ui/${style}` } as const
   const when = [{ param: 'at', not: '0' }] as const
   return [

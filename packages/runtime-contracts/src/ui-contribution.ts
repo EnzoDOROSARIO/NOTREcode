@@ -404,15 +404,13 @@ const ThemeSchemeColors = Schema.Struct({
 
 /**
  * A theme the web UI offers in Settings › Appearance (dshfiles' gallery): its id is the `web.theme` name that picks it
- * and the `data-theme` the page paints. A scheme it leaves out keeps the default palette there. `provenance` names where
- * its colours and pictures come from and under which licence.
+ * and the `data-theme` the page paints. A scheme it leaves out keeps the default palette there.
  */
 const ThemeEntry = Schema.TaggedStruct('Theme', {
   plugin: Schema.NonEmptyString,
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/u)),
   title: Schema.NonEmptyString,
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
-  provenance: Schema.Struct({ source: Schema.NonEmptyString, license: Schema.NonEmptyString }),
   light: Schema.optionalKey(ThemeSchemeColors),
   dark: Schema.optionalKey(ThemeSchemeColors),
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
@@ -1138,7 +1136,15 @@ export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand'
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
 export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
 export type RowKind = Extract<UiContribution, { readonly _tag: 'RowKind' }>
-export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme' }>
+/**
+ * A theme as its plugin declares it. `provenance` names where its colours and pictures come from and under which licence:
+ * every author states it, and `contributeUi` leaves it out of what each page load reads, since no client draws it.
+ */
+export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme' }> & {
+  readonly provenance: { readonly source: string; readonly license: string }
+}
+/** What a plugin hands `contributeUi`. */
+export type UiDeclaration = Exclude<UiContribution, { readonly _tag: 'Theme' }> | ThemeContribution
 export type MenuItem = Extract<UiContribution, { readonly _tag: 'MenuItem' }>
 export type PathOpener = Extract<UiContribution, { readonly _tag: 'PathOpener' }>
 export type CodeBlockAction = Extract<UiContribution, { readonly _tag: 'CodeBlockAction' }>

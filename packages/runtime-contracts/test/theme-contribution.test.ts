@@ -1,7 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Schema } from 'effect'
-import type { ThemeContribution } from '../src/ui.ts'
-import { UiContribution } from '../src/ui-contribution.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Schema } from 'effect'
+import { contributeUi, type ThemeContribution } from '../src/ui.ts'
+import { UiContribution, uiContributions } from '../src/ui-contribution.ts'
+import { uiHostPlugin } from '../src/ui-host.ts'
 
 /** A theme a plugin contributes: dshfiles' colour roles per scheme, where it comes from, and an optional decoration. */
 
@@ -39,8 +43,18 @@ const decode = Schema.decodeUnknownResult(UiContribution)
 
 describe('Theme contribution', () => {
   it('is a UI contribution any client decodes', () => {
-    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(nightReef), nightReef)
+    const { provenance: _provenance, ...sent } = nightReef
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(nightReef), sent)
   })
+
+  it.effect('answers a page without saying where the theme comes from, which only a reader of the code needs', () =>
+    Effect.gen(function* () {
+      const themes = definePlugin({ id: 'themes', version: '1.0.0', setup: Effect.succeed([contributeUi({ plugin: 'themes', entries: [nightReef] })]) })
+      const kernel = yield* makeKernel([uiHostPlugin(), themes])
+      const { provenance: _provenance, ...sent } = nightReef
+      assert.deepStrictEqual(yield* kernel.invoke(uiContributions, {}), [sent])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
   it('needs at least one scheme', () => {
     const { dark: _dark, ...none } = nightReef
@@ -69,9 +83,7 @@ describe('Theme contribution', () => {
     )
   })
 
-  it('names itself with an id a selector can carry, and says where it comes from', () => {
+  it('names itself with an id a selector can carry', () => {
     assert.isTrue(decode({ ...nightReef, id: 'Night Reef' })._tag === 'Failure')
-    const { provenance: _provenance, ...anonymous } = nightReef
-    assert.isTrue(decode(anonymous)._tag === 'Failure')
   })
 })

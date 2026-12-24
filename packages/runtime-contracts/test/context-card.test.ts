@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Schema, Stream } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
 import { uiContextCards } from '../src/context-cards.ts'
-import { contributeUi } from '../src/ui.ts'
+import { contributeUi, type UiDeclaration } from '../src/ui.ts'
 import { UiContribution } from '../src/ui-contribution.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
 
@@ -440,7 +440,7 @@ describe('reading the context cards', () => {
     output: Schema.Struct({ threadId: Schema.String, label: Schema.String, blocked: Schema.Boolean }),
   })
   const none = defineOperation({ id: 'demo.none', kind: 'query', description: 'Nothing.', input: Schema.Struct({}), output: Schema.Array(Schema.String) })
-  const cards: ReadonlyArray<UiContribution> = [
+  const cards: ReadonlyArray<UiDeclaration> = [
     {
       _tag: 'ContextCard',
       plugin: 'demo',

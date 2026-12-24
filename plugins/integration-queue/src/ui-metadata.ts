@@ -1,5 +1,5 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
-import { type UiContribution, contributeUi } from '@notrecode/runtime-contracts/ui'
+import { type UiContribution, type UiDeclaration, contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -12,7 +12,7 @@ import { Schema } from 'effect'
  * `multiple: true`: two Landing queue panels are two independent views (their own filter, pending confirmation and
  * scroll), which is what a second panel of one kind means (writing plugins, rule 7).
  */
-export const queuePanel: UiContribution = {
+export const queuePanel: UiDeclaration = {
   _tag: 'PanelKind',
   plugin: 'integration-queue',
   id: 'integration-queue',

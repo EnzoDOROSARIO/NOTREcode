@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { StatusItems } from '../src/status-items.ts'
 import { uiStatusItems } from '../src/status-items.ts'
-import { contributeUi } from '../src/ui.ts'
+import { contributeUi, type UiDeclaration } from '../src/ui.ts'
 import { UiContribution } from '../src/ui-contribution.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
 
@@ -60,7 +60,7 @@ describe('reading the status items', () => {
     input: Schema.Struct({}),
     output: Schema.Struct({ waiting: Schema.Int }),
   })
-  const items: ReadonlyArray<UiContribution> = [
+  const items: ReadonlyArray<UiDeclaration> = [
     {
       _tag: 'StatusItem',
       plugin: 'demo',
@@ -117,7 +117,7 @@ describe('reading status rows', () => {
     input: Schema.Struct({ live: Schema.optionalKey(Schema.Boolean) }),
     output: Schema.Struct({ rows: Schema.Array(Schema.String) }),
   })
-  const items: ReadonlyArray<UiContribution> = [
+  const items: ReadonlyArray<UiDeclaration> = [
     {
       _tag: 'StatusItem',
       plugin: 'demo',
@@ -165,7 +165,7 @@ describe('reading thread status items', () => {
     input: Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
     output: Schema.Struct({ scope: Schema.String }),
   })
-  const items: ReadonlyArray<UiContribution> = [
+  const items: ReadonlyArray<UiDeclaration> = [
     {
       _tag: 'StatusItem',
       plugin: 'demo',
@@ -221,7 +221,7 @@ describe('reading a status item that never answers', () => {
     input: Schema.Struct({}),
     output: Schema.Struct({ n: Schema.Int }),
   })
-  const items: ReadonlyArray<UiContribution> = [
+  const items: ReadonlyArray<UiDeclaration> = [
     { _tag: 'StatusItem', plugin: 'demo', id: 'quick', title: 'Quick', query: { operation: 'demo.quick' }, label: ['quick {n}'] },
     { _tag: 'StatusItem', plugin: 'demo', id: 'stuck', title: 'Stuck', query: { operation: 'demo.stuck' }, label: ['stuck {n}'] },
   ]

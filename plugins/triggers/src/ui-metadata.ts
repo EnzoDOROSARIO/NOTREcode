@@ -1,5 +1,5 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
-import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { UiContribution, UiDeclaration } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import type { ThreadAutomationsPlacement } from './settings.ts'
 
@@ -128,7 +128,7 @@ export const threadAutomationsCardBody = {
  * folded line above the composer, the context column's card, both, or neither. With both, the card stays out of a narrow
  * pane's one-line strip, which sat right under the folded line and repeated its count (council 2026-12-17, 3/3).
  */
-export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => {
+export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiDeclaration> => {
   if (placement === 'none') return []
   if (placement === 'banner') return [threadRemindersItem, threadAutomationsBand]
   if (placement === 'card') return [threadAutomationsCard, threadAutomationsCardBody]

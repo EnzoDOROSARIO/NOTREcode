@@ -1,13 +1,13 @@
-import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, type UiDeclaration } from '@notrecode/runtime-contracts/ui'
 import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path } from 'effect'
 
 const plugin = 'palette-proof'
-const entries: ReadonlyArray<UiContribution> = [
+const entries: ReadonlyArray<UiDeclaration> = [
   { _tag: 'PanelKind', plugin, id: 'palette-proof.note', title: 'Scratchpad', source: { _tag: 'Module', path: 'ui/note.js' } },
   ...['thread.header.actions', 'statusbar.items'].flatMap(slot =>
-    [5, 1, 4, 2, 3].map((rank): UiContribution => ({
+    [5, 1, 4, 2, 3].map((rank): UiDeclaration => ({
       _tag: 'SlotItem',
       plugin,
       slot,

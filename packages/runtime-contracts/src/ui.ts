@@ -2,7 +2,7 @@ import type { Contribution, ContributionSpec } from '@notrecode/kernel/contribut
 import { defineOperation } from '@notrecode/kernel/operation'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
-import type { UiContribution, uiContributions } from './ui-contribution.ts'
+import type { UiContribution, UiDeclaration, uiContributions } from './ui-contribution.ts'
 
 /**
  * The UI plugins contribute, as data any client reads: the named slots and panel kinds (`ui.contributions`), where a
@@ -357,6 +357,7 @@ export type {
   SlotCommand,
   StatusItem,
   ThemeContribution,
+  UiDeclaration,
   ToolApproval,
   ToolView,
   UiContribution,
@@ -377,6 +378,14 @@ export const uiContributionsId = 'ui.contributions'
 
 type UiContributionsSpec = ContributionSpec<typeof uiContributions.input.Type, typeof uiContributions.output.Type, never, typeof uiContributions.kind>
 
+/** What every page load reads of an entry: a theme without its `provenance`, which is for the reader of the plugin's code. */
+const sentEntry = (entry: UiDeclaration): UiContribution => {
+  if (entry._tag !== 'Theme') return entry
+  const { provenance: _provenance, ...theme } = entry
+
+  return theme
+}
+
 /**
  * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
  * `whenLoaded`, so a kernel without the UI host (`ui-host`) skips the declaration and still loads the plugin. It binds
@@ -385,15 +394,16 @@ type UiContributionsSpec = ContributionSpec<typeof uiContributions.input.Type, t
  */
 export const contributeUi = (options: {
   readonly plugin: string
-  readonly entries: ReadonlyArray<UiContribution>
+  readonly entries: ReadonlyArray<UiDeclaration>
   /** A second contribution of one plugin names its part, so `before` / `after` naming `ui-<plugin>` stay unambiguous. */
   readonly part?: string
 }) => {
+  const sent = options.entries.map(sentEntry)
   const spec: UiContributionsSpec = {
     phase: 'finalize',
     name: options.part === undefined ? `ui-${options.plugin}` : `ui-${options.plugin}-${options.part}`,
     map: (entries, input) =>
-      Effect.succeed([...entries, ...options.entries.filter(entry => input.slot === undefined || (entry._tag === 'SlotItem' && entry.slot === input.slot))]),
+      Effect.succeed([...entries, ...sent.filter(entry => input.slot === undefined || (entry._tag === 'SlotItem' && entry.slot === input.slot))]),
   }
   const contribution: Contribution = { operationId: uiContributionsId, spec }
   return whenLoaded(contribution)

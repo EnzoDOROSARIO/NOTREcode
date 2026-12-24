@@ -38,7 +38,11 @@ describe('the themes catalog', () => {
   })
 
   it('every theme is a UI contribution any client decodes, under an id no built-in theme takes', () => {
-    for (const theme of themeCatalog) expect(Schema.decodeUnknownSync(UiContribution)(theme)).toEqual(theme)
+    for (const { provenance, ...theme } of themeCatalog) {
+      expect(Schema.decodeUnknownSync(UiContribution)(theme)).toEqual(theme)
+      expect(provenance.source).not.toBe('')
+      expect(provenance.license).not.toBe('')
+    }
     const builtIn = new Set<string>(themeNames)
     expect(themeCatalog.filter(theme => builtIn.has(theme.id))).toEqual([])
   })
