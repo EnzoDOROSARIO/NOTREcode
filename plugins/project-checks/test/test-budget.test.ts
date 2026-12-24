@@ -154,6 +154,35 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect('runs the direct tests first, nearest first, up to the wall and past the budget, and names the ones left out', () =>
+    Effect.gen(function* () {
+      const [one, two, late] = ['apps/web/test/one.test.ts', 'apps/web/test/two.test.ts', 'apps/web/test/late.test.ts'] as const
+      const times = new Map([...seconds, [one, 20], [two, 10], [late, 30]])
+      const run = (input: { readonly wall?: number; readonly times?: ReadonlyMap<string, number> }) =>
+        budgeted({
+          selection: { ...selection, files: [...selection.files, one, two, late].sort(), close: { [two]: 2, [late]: 2, [one]: 1 } },
+          changed: ['plugins/a/src/thing.ts'],
+          durations: { seconds: input.times ?? times, unknownSeconds: 3 },
+          budgetSeconds: 5,
+          wall: input.wall === undefined ? undefined : { seconds: startupSeconds + input.wall, hosts: [{ name: 'solo', workers: 1, speed: 1.5 }] },
+          maxFileSeconds: 90,
+          fileOverheadSeconds: 0,
+          text: () => Effect.succeed(''),
+        })
+      // 50 recorded s: the guard (11), then 20 and 10 of the direct ones; the budget still holds the package's own 2.
+      const walled = yield* run({ wall: 50 })
+      expect(walled.files).toEqual(['apps/cli/test/command-table.test.ts', one, two, 'plugins/a/test/a.test.ts'].sort())
+      expect(walled.direct).toEqual({ count: 3, seconds: 60, left: [late], untimed: [] })
+      const tight = yield* run({ wall: 32 })
+      expect(tight.files).toContain(one)
+      expect(tight.direct?.left).toEqual([two, late])
+      // Without a wall nothing else bounds them, so the budget does.
+      expect((yield* run({})).direct?.left).toEqual([one, two, late])
+      const unknown = yield* run({ wall: 100, times: new Map([...times].filter(([file]) => file !== one)) })
+      expect(unknown.direct).toEqual({ count: 3, seconds: 40, left: [], untimed: [one] })
+    }),
+  )
+
   it('splits files over hosts by duration so the slowest host sets the wall', () => {
     const hosts = parseHosts('# name target port cores max-workers speed\nfast local 22 10 3 1\nslow ssh 22 4 3 0.5\nbroken x\n')
     expect(hosts).toEqual([
@@ -188,7 +217,7 @@ describe('a budgeted landing run', () => {
 
   it.effect('runs a file that reads the changed file, or is two imports from it, before a shorter file far from it', () =>
     Effect.gen(function* () {
-      const cutTo = (linked: Partial<typeof selection & { why: Record<string, ReadonlyArray<string>>; close: ReadonlyArray<string> }>) =>
+      const cutTo = (linked: Partial<typeof selection & { why: Record<string, ReadonlyArray<string>>; close: Record<string, 1 | 2> }>) =>
         budgeted({
           selection: { ...selection, ...linked },
           changed: ['scripts/run.sh'],
@@ -201,7 +230,7 @@ describe('a budgeted landing run', () => {
       const expected = ['apps/cli/test/command-table.test.ts', 'apps/web/test/far.test.ts']
       expect((yield* cutTo({ why: { 'apps/web/test/far.test.ts': ['traced scripts/run.sh'] } })).files).toEqual(expected)
       expect((yield* cutTo({ why: { 'apps/web/test/far.test.ts': ['marks scripts/run.sh'] } })).files).toEqual(expected)
-      expect((yield* cutTo({ close: ['apps/web/test/far.test.ts'] })).files).toEqual(expected)
+      expect((yield* cutTo({ close: { 'apps/web/test/far.test.ts': 2 } })).files).toEqual(expected)
       expect((yield* cutTo({})).files).not.toContain('apps/web/test/far.test.ts')
     }),
   )

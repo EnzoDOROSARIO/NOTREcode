@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { Effect, FileSystem, Option, Path, Record } from 'effect'
 import type { Selection } from '../src/contracts.ts'
 import { Related } from '../src/related.ts'
 
@@ -88,7 +88,11 @@ const answered = Effect.fn('answered')(function* (
   assert.deepStrictEqual([...answer.files, ...out].toSorted(), selected, 'a file is either run or named as not related')
   assert.strictEqual(answer.recorded, answer.files.length)
 
-  return { out: out.map(short), far: (answer.far ?? []).map(short), close: (answer.close ?? []).map(short) }
+  return {
+    out: out.map(short),
+    far: (answer.far ?? []).map(short),
+    close: Record.mapKeys(answer.close ?? {}, short),
+  }
 })
 
 /** The test files left out. */
@@ -216,7 +220,7 @@ describe('the files a change reaches by name', () => {
       assert.deepStrictEqual(yield* answered({ ...moved, ...written }, { loaded, why: { remove: [`imports ${lib}/lazy.ts`] } }), {
         out: [],
         far: ['add', 'computed'],
-        close: ['remove'],
+        close: { remove: 1 },
       })
       assert.deepStrictEqual((yield* answered(edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)'))).far, [])
       // An import nothing here explains may be the link, so `computed` is unknown, not far.
@@ -225,7 +229,7 @@ describe('the files a change reaches by name', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('names the files at most two written imports from the change', () =>
+  it.effect('names the files one or two written imports from the change, and how many', () =>
     Effect.gen(function* () {
       const chain = {
         'packages/lib/src/one.ts': `import { late } from './lazy.ts'\nexport const one = () => late()\n`,
@@ -236,8 +240,8 @@ describe('the files a change reaches by name', () => {
       const why = { add: [`imports ${lib}/lazy.ts`], remove: [`imports ${lib}/lazy.ts`] }
       const loaded = { add: [`${lib}/lazy.ts`, `${lib}/one.ts`], remove: [`${lib}/lazy.ts`, `${lib}/one.ts`, `${lib}/two.ts`] }
       const answer = yield* answered({ ...edit(`${lib}/lazy.ts`, `'late'`, `'later'`), ...chain }, { loaded, why })
-      assert.include(answer.close, 'add')
-      assert.notInclude(answer.close, 'remove')
+      assert.strictEqual(answer.close['add'], 2)
+      assert.notProperty(answer.close, 'remove')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

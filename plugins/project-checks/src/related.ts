@@ -237,11 +237,15 @@ const split = (input: RelatedInput) => {
     const reach = reachOf(file)
     return imports.some(path => reach.has(path)) || [...lost].some(path => reach.has(path)) ? [] : [file]
   })
-  // A changed module, or one that imports a changed module by a written path: what a test file next to the change imports.
+  // 1: the test file imports a changed module by a written path; 2: it imports a module that does.
   const changed = new Set([...input.candidates.values()].flatMap(candidate => candidate.imports))
-  const beside = new Set([...changed, ...[...loads].flatMap(([path, targets]) => (targets.some(target => changed.has(target)) ? [path] : []))])
-  const close = [...input.candidates.keys()].filter(file => !out.has(file) && (loads.get(file) ?? []).some(path => beside.has(path)))
-  return { unrelated: [...out].toSorted(), far: far.toSorted(), close: close.toSorted() }
+  const beside = new Set([...loads].flatMap(([path, targets]) => (targets.some(target => changed.has(target)) ? [path] : [])))
+  const close = [...input.candidates.keys()].toSorted().flatMap((file): readonly (readonly [string, 1 | 2])[] => {
+    const targets = out.has(file) ? [] : (loads.get(file) ?? [])
+    if (targets.some(path => changed.has(path))) return [[file, 1]]
+    return targets.some(path => beside.has(path)) ? [[file, 2]] : []
+  })
+  return { unrelated: [...out].toSorted(), far: far.toSorted(), close: Object.fromEntries(close) }
 }
 
 type Selected = Extract<Selection, { _tag: 'Selected' }>
@@ -350,7 +354,7 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
   const ranked = {
     ...selection,
     ...(Array.isReadonlyArrayEmpty(far) ? {} : { far }),
-    ...(Array.isReadonlyArrayEmpty(close) ? {} : { close }),
+    ...(Object.keys(close).length === 0 ? {} : { close }),
   }
   if (Array.isReadonlyArrayEmpty(out)) return ranked
   // A bounded selection is a sample of the whole project: nothing leaves it, what no name reaches only runs last.

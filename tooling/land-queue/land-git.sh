@@ -458,6 +458,7 @@ unit_files() { git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$'; }
 floor_split() { # floor_split <file>... → $G/floor.files (the floor among them) and $G/extra.files (the rest), one per line
   ask tests floor-split "$G" "$(cat "$G/guards.txt")" "$(echo $TESTS)" "$@"
   red_first
+  direct_first
 }
 # red_first (2026-12-23): the LAND_RED_FIRST_FILES (24, 0 is off) files most likely red join the floor, right after what
 # floor_early already started and beside the other hosts' shards, scored from the line's paths and the reds of the gates
@@ -471,6 +472,8 @@ red_first() {
   LAND_RED_FIRST=$(lander red-first "$G" "$LANDER_GATE_LOGS" "$LANDER_TEST_MAP/results.json" "${LAND_RED_FIRST_FILES:-24}" 2>"$G/red-first.err" | tr '\n' ' ')
   export LAND_RED_FIRST
 }
+# direct_first: Vitest on this host starts the rest's direct tests, nearest first, right after the likely reds.
+direct_first() { LAND_RED_FIRST="${LAND_RED_FIRST:-} $(tr '\n' ' ' <"$G/direct.files" 2>/dev/null)"; export LAND_RED_FIRST; }
 # cache_note: why a gate can hit nothing. A gate reads signed passes only, so a lander with no key, or one trusted-keys.json
 # does not list, stores passes nothing reads (2026-12-12..22: 79 gates said `cache hits 0`, the env still had the old prefix).
 cache_note() {
@@ -722,7 +725,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
       phase shards
-      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander --stored >"$G/shards.out" 2>&1 &
+      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_FIRST="$G/direct.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander --stored >"$G/shards.out" 2>&1 &
       local shards=$!
       [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
       wait "$shards"; rc=$?; phase shards-end
@@ -1117,6 +1120,15 @@ rest_logs() {
   local f
   for f in "$G/tests.log" "$G/tests.cache.json" "$G/tests.cache.err" "$G"/shards/*.log "$G"/shards/*.log.batch; do [ ! -f "$f" ] || echo "$f"; done
 }
+# direct_waits: past the deadline, whether the rest still owes a direct test and has time for it (DIRECT_DEADLINE). Asked
+# every 10 s: each answer starts a Node process.
+direct_waits() {
+  local now; now=$(date +%s)
+  [ ! -f "$G/landq.deadline" ] && [ $((now - $(cat "$G/tests.start"))) -le "$DIRECT_DEADLINE" ] && [ -s "$G/direct.files" ] || return 1
+  [ $((now - ${DIRECT_ASKED:-0})) -ge 10 ] || return 0
+  DIRECT_ASKED=$now
+  lander direct-waiting "$G" $(rest_logs) >"$G/direct.waiting" 2>"$G/direct.err" && [ -s "$G/direct.waiting" ]
+}
 # floor_refused_log: the step's log after floor_refuse, as after a deadline: the floor's, and the reds the rest had finished.
 floor_refused_log() {
   [ -f "$G/tests.rc" ] && return 0
@@ -1461,6 +1473,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # full budget and requeued into the same run, 71 line-attempts over 2026-12-11..12). The static steps keep no deadline
   # of their own: the queue's budget kill is their bound.
   DEADLINE=${LAND_GATE_DEADLINE:-300}
+  # A direct test (one that imports a changed file, or a file that imports one) is worth more of the gate's 10 minutes than
+  # a landing 5 minutes sooner (orchestrator, 2026-12-24; seq 3562 left 298 files unfinished at 300 s): while one has not
+  # ended, the rest goes on until LAND_DIRECT_DEADLINE seconds after the step started, or the queue's own limit.
+  DIRECT_DEADLINE=${LAND_DIRECT_DEADLINE:-600}
+  local CUTAT=$DEADLINE DIRECT_ASKED=0
   # The system step's own deadline (2026-12-18, PR #36: the step had none, so a plan that ran long lost the whole gate to
   # the queue's 600 s kill, three gates per chunk): its floor (the always files and the line's own system files) runs to
   # completion, and the rest of its plan is stopped LAND_SYSTEM_DEADLINE seconds after the step started, goes to
@@ -1604,10 +1621,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
       # The queue can ask for the same answer (it writes $G/landq.deadline before its own budget kill), so its kill never
       # becomes a requeue of the same job.
       if [ ! -f "$G/tests.rc" ] && [ ! -f "$G/tests.untested" ] && [ -f "$G/tests.extra.start" ] && [ "$(cat "$G/tests.floor.rc" 2>/dev/null)" = 0 ] \
-        && { { [ "$DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/tests.start") )) -gt "$DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; }; then
-        echo "$DEADLINE" >"$G/tests.untested"
+        && { { [ "$DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/tests.start") )) -gt "$DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; } && ! direct_waits; then
+        [ "$DIRECT_ASKED" = 0 ] || CUTAT=$(( $(date +%s) - $(cat "$G/tests.start") ))
+        echo "$CUTAT" >"$G/tests.untested"
         p=$SP_tests; kill_group "$p"  # kill_group reads the caller's p while it expands its locals
-        UNTESTEDNOTE="$UNTESTEDNOTE; untested: the rest of the selection stopped ${DEADLINE}s after the test step started (LAND_GATE_DEADLINE), the floor passed"
+        UNTESTEDNOTE="$UNTESTEDNOTE; untested: the rest of the selection stopped ${CUTAT}s after the test step started (LAND_GATE_DEADLINE), the floor passed"
       fi
       if [ ! -f "$G/system.rc" ] && [ ! -f "$G/system.untested" ] && [ -f "$G/system.extra.start" ] \
         && { { [ "$SYSTEM_DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/system.start") )) -gt "$SYSTEM_DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; }; then
@@ -1796,7 +1814,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   UNTESTEDNOTE="$UNTESTEDNOTE$(lost_note)"
   # One sum, first: the ledger cuts a long verdict, and line 3291 (2026-12-24) read as 251 untested files of 1,606.
   [[ "$SELECTNOTE" =~ \;\ (deferred|untested)\ ([0-9]+)\ \( ]] && over=${BASH_REMATCH[2]}
-  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), main-check owns them: $late not finished after ${DEADLINE}s, $over over the budget$UNTESTEDNOTE"
+  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), main-check owns them: $late not finished after ${CUTAT}s, $over over the budget$UNTESTEDNOTE"
+  # Before the sum: a landing that left a direct test out must never read as "everything related passed".
+  local direct; direct=$(lander direct-note "$G" $([ ! -f "$G/tests.untested" ] || echo "$G/tests.log") 2>>"$G/direct.err")
+  [ -z "$direct" ] || UNTESTEDNOTE="; $direct$UNTESTEDNOTE"
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; $REUSE$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
@@ -1863,7 +1884,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files direct.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

@@ -15,13 +15,18 @@ import { treeGuardsIn } from './tree-guards.ts'
  * 3. the test files of `cutThenRed`, then those an earlier gate refused a line for (`redBefore`);
  * 4. test files that spell a string the change moved (`moved-literals.ts`) or read a changed file (a script, a workflow, a
  *    generated table), those that share it with the fewest first, for `readerShare` of the budget at most;
- * 5. test files of a workspace package the change touched (`plugins/x`, `apps/y`), then the readers tier 4 had no room for;
- * 6. test files whose own source imports a changed module by name, or that are at most two imports from one (`close`,
- *    `related.ts`), then those whose own source imports the package that holds it;
- * 7. the rest;
- * 8. test files no written import connects to the change (`far`, `related.ts`): they boot every plugin.
+ * 5. the direct tests (`close`, `related.ts`): those that import a changed module, then those that import a module that does;
+ * 6. test files of a workspace package the change touched (`plugins/x`, `apps/y`), then the readers tier 4 had no room for;
+ * 7. test files whose own source imports a changed module by name, then those whose own source imports the package that
+ *    holds it;
+ * 8. the rest;
+ * 9. test files no written import connects to the change (`far`, `related.ts`): they boot every plugin.
  *
- * Tiers 4 and 5 are in this order because of 54 refused gates of 2026-12 replayed against 191 files that were really red
+ * With a wall, tier 5 has the whole wall and spends nothing of `budgetSeconds`, which stays the limit of every weaker
+ * link. Before (2026-12-24), a gate that predicted 126 s of its 600 left out 567 direct tests for a budget the changed
+ * package's own tests had spent. What still does not fit is named in `direct.left`, so no verdict passes for all of them.
+ *
+ * Tiers 4 and 6 are in this order because of 54 refused gates of 2026-12 replayed against 191 files that were really red
  * (2026-12-24, calculated on one record): in a batch the readers of a widely shared path are 507 files and 2,681 s, three
  * budgets on their own, at 0.1 red per 1,000 s outside the changed packages against 0.5 to 0.8 inside them. Running them
  * first left 32 of the 191 to main at 900 s; this order leaves 16.
@@ -48,19 +53,19 @@ interface BudgetInput {
   readonly durations: Durations
   /** Test files that were a new red in an earlier gate: they come before the rest of the selection. */
   readonly redBefore?: ReadonlySet<string> | undefined
-  /** The seconds tiers 3–8 may spend: recorded time plus `fileOverheadSeconds` per file. */
+  /** The seconds tiers 3–9 may spend, the direct tests aside when there is a wall: recorded time plus `fileOverheadSeconds` per file. */
   readonly budgetSeconds: number
   /**
    * A wall-time bound over these hosts instead (owner, 2026-12-13: a gate's tests take at most 10 minutes): the whole
    * run, every tier, is split over the hosts by duration, and what the wall cannot hold is deferred. `budgetSeconds` then
-   * caps tiers 3–8 on top of it.
+   * caps tiers 3–9 on top of it, the direct tests aside.
    */
   readonly wall?: { readonly seconds: number; readonly hosts: ReadonlyArray<TestHost> } | undefined
   readonly maxFileSeconds: number
   /** What one more file costs beyond its recorded time (import, transform, setup). */
   readonly fileOverheadSeconds: number
   /**
-   * Leaves tiers 7 and 8 out however much budget is left (default: it fills the budget), and names in `deferred.refill`
+   * Leaves tiers 8 and 9 out however much budget is left (default: it fills the budget), and names in `deferred.refill`
    * the ones that would have fitted. For a run an agent waits for: when the record cannot answer, that tier is the whole
    * project, and nothing connects it to the change.
    */
@@ -216,13 +221,15 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
     narrowCost += costOf(file)
   }
   const first = new Set([...cutBefore, ...redBefore, ...narrow])
+  const close = selection.close ?? {}
+  const direct = [1, 2].map(distance => rest.filter(file => !first.has(file) && close[file] === distance))
+  for (const file of direct.flat()) first.add(file)
   const near = rest.filter(file => !first.has(file) && packages.has(packageOf(file)))
   const wide = readers.filter(file => !first.has(file) && !near.includes(file))
   const pending = rest.filter(file => !first.has(file) && !near.includes(file) && !wide.includes(file))
-  const close = new Set(selection.close)
   const holders = [...packages].flatMap(directory => (/^(?:apps|packages|plugins)\//u.test(directory) ? [`@notrecode/${directory.split('/')[1]}`] : []))
   const texts = new Map(yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => [file, text] as const), { concurrency: 32 }))
-  const importers = pending.filter(file => close.has(file) || importsChanged?.test(texts.get(file) ?? '') === true)
+  const importers = pending.filter(file => importsChanged?.test(texts.get(file) ?? '') === true)
   const packageImporters = pending.filter(
     file => !importers.includes(file) && holders.some(name => new RegExp(`['"]${escaped(name)}['"/]`, 'u').test(texts.get(file) ?? '')),
   )
@@ -233,10 +240,8 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
 
   // The wall bound in recorded seconds: what the hosts run together after startup, every tier included. The touched
   // files, the unrecorded ones and the guards come first; a wall too short even for them defers the slowest of them too.
-  const wallSeconds =
-    input.wall === undefined || Array.isReadonlyArrayEmpty(input.wall.hosts)
-      ? Infinity
-      : Math.max(0, input.wall.seconds - startupSeconds) * capacityOf(input.wall.hosts)
+  const walled = input.wall !== undefined && Array.isReadonlyArrayNonEmpty(input.wall.hosts)
+  const wallSeconds = input.wall === undefined || !walled ? Infinity : Math.max(0, input.wall.seconds - startupSeconds) * capacityOf(input.wall.hosts)
   const run: Array<string> = []
   const deferred = [...slow]
   let total = 0
@@ -248,15 +253,16 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   }
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
-  const fill = [cutBefore, redBefore, narrow, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
-  const fits = (file: string) => spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds
+  const fill = [cutBefore, redBefore, narrow, ...direct, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
+  const free = new Set(walled ? direct.flat() : [])
+  const fits = (file: string) => (free.has(file) || spent + costOf(file) <= input.budgetSeconds) && total + costOf(file) <= wallSeconds
   // In a bounded answer, a file the record connects to the change comes before one that is only part of the sample.
   const sampled = (file: string) =>
     !cutBefore.includes(file) && !redBefore.includes(file) && selection.why?.[file]?.every(reason => reason.startsWith(boundedReason)) === true
   for (const file of fill.flatMap(shortestFirst).sort((left, right) => Number(sampled(left)) - Number(sampled(right)))) {
     if (fits(file)) {
       run.push(file)
-      spent += costOf(file)
+      if (!free.has(file)) spent += costOf(file)
       total += costOf(file)
     } else deferred.push(file)
   }
@@ -270,8 +276,20 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   }
   const runUnrecorded = selection.unrecorded.filter(file => run.includes(file))
   const hosts = input.wall?.hosts ?? []
+  const connected = shortestFirst(selection.files.filter(file => close[file] !== undefined)).sort((left, right) => (close[left] ?? 0) - (close[right] ?? 0))
+  const out = new Set(deferred)
   const cut: Extract<Selection, { _tag: 'Selected' }> = {
     ...selection,
+    ...(connected.length === 0
+      ? {}
+      : {
+          direct: {
+            count: connected.length,
+            seconds: Math.round(connected.reduce((sum, file) => sum + (durations.seconds.get(file) ?? 0), 0)),
+            left: connected.filter(file => out.has(file)),
+            untimed: connected.filter(file => !durations.seconds.has(file)),
+          },
+        }),
     files: run.sort(),
     recorded: run.length - runUnrecorded.length,
     unrecorded: runUnrecorded,

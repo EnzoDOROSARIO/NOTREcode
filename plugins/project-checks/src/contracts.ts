@@ -301,7 +301,10 @@ const ChecksError = Schema.Union([
  * They are neither in `files` nor in `deferred`; main's full run after the push runs them.
  * `far`: the files that stay although no written import, however long the chain, connects them to the change: they loaded it
  * through a computed `import()`, as every test that boots the built-in plugins does. A budget runs them last.
- * `close`: the import-selected files at most two written imports from a changed module. A budget runs them early.
+ * `close`: the direct tests, import-selected files one or two written imports from a changed module, with that number. A
+ * budget runs them before everything with a weaker link.
+ * `direct`: what a budgeted answer did with them: how many the change has, their recorded seconds, the ones left out
+ * (nearest first) and the ones whose recorded time nobody knows, which `seconds` leaves out.
  * `estimate`: a wall-bounded answer's split over the test hosts by duration, and the wall time it predicts.
  * `bounded`: the answer the record could not carry (what `Full` names), cut to the budget instead of the whole project:
  * the touched files and the tree guards first, the rest deferred with their reasons.
@@ -344,7 +347,15 @@ export const Selection = Schema.Union([
     ),
     unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
     far: Schema.optionalKey(Schema.Array(Schema.String)),
-    close: Schema.optionalKey(Schema.Array(Schema.String)),
+    close: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals([1, 2]))),
+    direct: Schema.optionalKey(
+      Schema.Struct({
+        count: Schema.Number,
+        seconds: Schema.Number,
+        left: Schema.Array(Schema.String),
+        untimed: Schema.Array(Schema.String),
+      }),
+    ),
     estimate: Schema.optionalKey(
       Schema.Struct({
         wallSeconds: Schema.Number,

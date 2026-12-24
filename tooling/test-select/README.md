@@ -316,7 +316,9 @@ does not parse, a changed `.css` or `.json`, a refused selection. They are liste
 `deferred`, and main-check runs them after the push. The filter runs before the budget cut: after it, the budget spent itself
 on files the filter then dropped, and deferred files the change does reach. A file that stays only because it loaded the
 change through a computed `import()` (every test that boots the built-in plugins does) is named in `Selected.far`, and the
-budget runs it last; one at most two written imports from the change is named in `Selected.close`, and runs early. It also judges the `--red-before` files, so a file
+budget runs it last; one that is one or two written imports from the change (a direct test) is in `Selected.close` with that number, and runs first,
+nearest first. With a wall the direct tests may fill all of it and spend nothing of the budget, which limits every weaker link;
+`Selected.direct` counts them, with their recorded seconds, the ones left out and the ones without a recorded time. The filter also judges the `--red-before` files, so a file
 that was red in an earlier gate can be left out as not related. The lander passes it
 unless `LAND_RELATED=off`, under `node --expose-gc`: without a collection the parser's memory stays until the end
 (1.3 to 1.5 GB on a kernel edit, 0.5 to 0.8 GB with it).

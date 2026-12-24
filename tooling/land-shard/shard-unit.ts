@@ -36,6 +36,9 @@ import { ShardSkips } from './shard-skips.ts'
  * the record says of them: it predates the change. `away.note` says where, or why no host did, which is never a red. With
  * an empty `SHARD_FILES` nothing else runs.
  *
+ * `SHARD_FIRST` names a list of files the hosts claim before the others (a gate's direct tests): its deadline then cuts
+ * the files with the weakest link to the change.
+ *
  * `--prepare` runs no test: it ships the tree to every host that answers, installs there and lists the unit files, so a
  * gate does it while it still selects. `SHARD_PREPARED=<its out-dir>` hands that work to the run: it waits for a host still
  * being prepared, takes the list, and ships again unless the tree it runs (`treeId`) is the one that host holds.
@@ -700,6 +703,8 @@ const program = Effect.gen(function* () {
   if (earlier !== undefined) {
     skipNote += done === undefined ? ` earlier round not used (rc ${earlier.rc || 'missing'});` : ` ${String(done.files.size)} file(s) of an earlier round;`
   }
+  const firstEnv = record ? '' : yield* envString('SHARD_FIRST')
+  const firstFiles = new Set(firstEnv === '' ? [] : (yield* readText(firstEnv)).split('\n').filter(file => file !== ''))
   const awayEnv = record ? '' : yield* envString('SHARD_AWAY_FILES')
   // The unit project leaves a quarantined file out, so a batch of only such files ends without a summary and drops its host.
   const quarantined = yield* SystemProject.quarantinedIn(tree)
@@ -816,11 +821,13 @@ const program = Effect.gen(function* () {
       let batch = 0
       while (left.size > 0 || running.size > 0 || (h === awayHost && awayLeft.length > 0)) {
         const now = yield* Clock.currentTimeMillis
-        const claimed = ShardPlan.claim({
+        const claimed = ShardPlan.claimFirst({
           files: [...left.values()],
           hosts: [...queueHosts.values()].filter(host => !host.gone).map(host => ({ ...host, freeIn: Math.max(0, host.freeAt - now) })),
           host: h,
           rounds,
+          first: firstFiles,
+          ordered: targets[h] === 'local',
         })
         const away = h === awayHost ? awayLeft : []
         if (claimed.files.length === 0 && away.length === 0) {

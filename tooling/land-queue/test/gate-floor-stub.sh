@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
+# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache|direct|direct-ended]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
 # cachyos at load ~30 with `tests  system  s` empty: the 300 s deadline, counted from the gate's start, ended both test
 # steps while the static steps still ran, the batch was READY with zero tests, and main went red on
 # apps/cli/test/core-commands.test.ts. Now the tree guards and the line's own test files always run to completion, only the
@@ -149,6 +149,27 @@ LAND_GATE_DEADLINE=2 run_gate
 rm -f "$T/cache-red"
 check "a red in the cache run the deadline cut refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
 check "every file that cache run finished counts as run" '! echo "$GATETIME" | grep -q "untested [0-9]"'
+fi
+
+# Direct tests (2026-12-24, seq 3562: 298 files unfinished at 300 s): the rest goes on past the deadline while one of them
+# has not ended, up to LAND_DIRECT_DEADLINE, and a verdict names the ones no result came from.
+direct_sel() { echo "${SEL%\}},\"close\":{\"$1\":1},\"direct\":{\"count\":3,\"seconds\":9,\"left\":[$2],\"untimed\":[]}}" >"$T/selection"; }
+if part direct; then
+direct_sel extra1.test.ts ''
+set_case 0 0 0 5
+LAND_GATE_DEADLINE=2 run_gate
+check "the rest runs on past the deadline until its direct test ended" '[ "$GATERV" = 0 ] && ! echo "$GATETIME" | grep -qE "untested|NOT every"'
+set_case 0 0 0 40; direct_sel extra1.test.ts '"far.test.ts"'
+LAND_GATE_DEADLINE=2 LAND_DIRECT_DEADLINE=4 run_gate
+check "past the direct tests' own limit it is cut, and the verdict starts with the direct tests that did not run" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "^gate [^(]*(NOT every related test ran: 2 of 3 .*(extra1.test.ts far.test.ts); untested "'
+echo "$SEL" >"$T/selection"
+fi
+
+if part direct-ended; then
+set_case 0 0 0 40; direct_sel extra2.test.ts ''
+STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=2 run_gate
+check "a rest whose direct test ended is cut at the deadline" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 unit file" && ! echo "$GATETIME" | grep -q "NOT every"'
+echo "$SEL" >"$T/selection"
 fi
 if [ -n "$PART" ]; then echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; fi
 

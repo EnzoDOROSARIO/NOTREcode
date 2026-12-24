@@ -151,6 +151,16 @@ describe('the queue of a gate', () => {
     assert.strictEqual(alone({ workers: 2, load: 2 }).files.length, 16)
   })
 
+  it('the first files are claimed before longer ones, and a host they do not need takes the others', () => {
+    const files = [priced('long', 90, 90), priced('direct', 20, 200)]
+    const hosts = [host('fast'), host('slow')]
+    const claimed = (name: string, over: { readonly hosts?: typeof hosts; readonly ordered?: boolean } = {}) =>
+      ShardPlan.claimFirst({ files, hosts: over.hosts ?? hosts, host: name, rounds: 1, first: new Set(['direct']), ordered: over.ordered ?? false }).files
+    assert.deepStrictEqual(claimed('fast'), ['direct'])
+    assert.deepStrictEqual(claimed('slow', { hosts: [host('fast', { freeIn: 5_000 }), host('slow')] }), ['long'])
+    assert.deepStrictEqual(claimed('fast', { hosts: [host('fast')], ordered: true }).toSorted(), ['direct', 'long'])
+  })
+
   it('claims in any order run every file once, also after a host dropped', () => {
     const everything = Array.from({ length: 30 }, (_, at) => priced(`f${String(at)}`, 1 + (at % 7) * 9, 2 + (at % 5) * 17, at === 3 ? 'slow' : undefined))
     const left = new Map(everything.map(entry => [entry.file, entry]))

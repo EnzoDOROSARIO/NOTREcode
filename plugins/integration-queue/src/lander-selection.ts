@@ -22,6 +22,8 @@ const Selected = Schema.TaggedStruct('Selected', {
   ),
   unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
   bounded: Schema.optionalKey(Schema.Struct({ reason: Schema.String, paths: Schema.Array(Schema.String) })),
+  close: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  direct: Schema.optionalKey(Schema.Struct({ count: Schema.Number, left: Schema.Array(Schema.String) })),
 })
 const Full = Schema.TaggedStruct('Full', { reason: Schema.String, paths: Schema.optionalKey(Schema.Array(Schema.String)) })
 const decodeSelection = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([Selected, Full])))
@@ -53,6 +55,20 @@ export const LanderSelection = {
       ...((input.added ?? []).includes('tree-guards') ? [] : input.treeGuards),
       ...input.regate.filter(file => !file.endsWith('.system.test.ts')),
     ]),
+  /** The direct tests (`close`) among the files a gate runs, nearest first: it runs them first and cuts them last. */
+  direct: (input: { readonly files: ReadonlyArray<string>; readonly close?: Readonly<Record<string, number>> | undefined }) => {
+    const distance = new Map(Object.entries(input.close ?? {}))
+
+    return input.files.filter(file => distance.has(file)).toSorted((a, b) => (distance.get(a) ?? 0) - (distance.get(b) ?? 0))
+  },
+  /** What a verdict says of the direct tests no result came from, so nobody reads "passed" as "everything related passed". */
+  directNote: (input: { readonly count: number; readonly unrun: ReadonlyArray<string> }) => {
+    if (input.unrun.length === 0) return ''
+    const named = input.unrun.slice(0, 3).join(' ')
+    const more = input.unrun.length > 3 ? ` and ${input.unrun.length - 3} more in direct.unrun` : ''
+
+    return `NOT every related test ran: ${input.unrun.length} of ${input.count} test files that import a changed file, or a file that imports one, did not (${named}${more})`
+  },
   note: (input: {
     readonly count: number
     readonly fileMax: string

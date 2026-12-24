@@ -726,6 +726,8 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
     treeGuards: yield* existing(yield* readLines(input.treeGuards)),
     regate: yield* existing(input.regate),
   })
+  const direct = LanderSelection.direct({ files, close: selection.value.close })
+  yield* fs.writeFileString(`${input.gates}/direct.files`, direct.map(file => `${file}\n`).join(''))
   yield* fs.writeFileString(
     `${input.gates}/select.note`,
     `${LanderSelection.note({
@@ -740,6 +742,28 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
   )
 
   return files
+})
+
+/** The direct tests of a gate's rest that no log in `logs` shows ended: what its deadline waits for. */
+const directWaiting = Effect.fn('lander direct waiting')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
+  const direct = yield* readLines(yield* gateFile({ gates: input.gates, name: 'direct.files' }))
+  if (direct.length === 0) return []
+  const rest = new Set(yield* readLines(yield* gateFile({ gates: input.gates, name: cutFiles.tests.extra })))
+  const ran = new Set(LanderTestLog.ranFiles((yield* Effect.forEach(input.logs, readLog)).join('\n')))
+
+  return direct.filter(file => rest.has(file) && !ran.has(file))
+})
+
+/** `LanderSelection.directNote` of a finished gate, with the whole list in `direct.unrun`; `logs` are those of a rest that was cut. */
+const directNote = Effect.fn('lander direct note')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  const selection = LanderSelection.decode(yield* readLog(`${input.gates}/select.json`))
+  if (selection._tag === 'None' || selection.value._tag === 'Full') return ''
+  const cut = input.logs.length === 0 ? [] : yield* directWaiting(input)
+  const unrun = [...cut, ...(selection.value.direct?.left ?? [])]
+  yield* fs.writeFileString(`${input.gates}/direct.unrun`, unrun.map(file => `${file}\n`).join(''))
+
+  return LanderSelection.directNote({ count: selection.value.direct?.count ?? unrun.length, unrun })
 })
 
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
@@ -912,11 +936,17 @@ export const program = Effect.gen(function* () {
       return yield* new LanderUsage({ message: 'usage: deadline-cut <gates> tests|system <log...>', hint: 'Run it as land-git.sh does.' })
     return yield* deadlineCut({ gates: first, step, logs: logs.slice(2) })
   }
+  if (command === 'direct-waiting') return yield* printLines(yield* directWaiting({ gates: first, logs: logs.slice(1) }))
+  if (command === 'direct-note') {
+    const note = yield* directNote({ gates: first, logs: logs.slice(1) })
+
+    return yield* printLines(note === '' ? [] : [note])
+  }
   if (command === 'ended-files') return yield* printLines(LanderTestLog.endedFiles(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

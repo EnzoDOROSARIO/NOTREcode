@@ -44,6 +44,19 @@ describe('LanderSelection', () => {
     assert.deepStrictEqual(LanderSelection.files({ files: ['a.test.ts'], added: ['tree-guards'], treeGuards: ['g.test.ts'], regate: [] }), ['a.test.ts'])
   })
 
+  it('lists the direct tests a gate runs, nearest first, and says in words when some did not run', () => {
+    assert.deepStrictEqual(
+      LanderSelection.direct({ files: ['a.test.ts', 'b.test.ts', 'c.test.ts'], close: { 'a.test.ts': 2, 'c.test.ts': 1, 'left.test.ts': 1 } }),
+      ['c.test.ts', 'a.test.ts'],
+    )
+    assert.deepStrictEqual(LanderSelection.direct({ files: ['a.test.ts'] }), [])
+    assert.strictEqual(LanderSelection.directNote({ count: 9, unrun: [] }), '')
+    assert.strictEqual(
+      LanderSelection.directNote({ count: 9, unrun: ['1.test.ts', '2.test.ts', '3.test.ts', '4.test.ts'] }),
+      'NOT every related test ran: 4 of 9 test files that import a changed file, or a file that imports one, did not (1.test.ts 2.test.ts 3.test.ts and 1 more in direct.unrun)',
+    )
+  })
+
   it('notes how many deferred files the budget had room for', () => {
     assert.strictEqual(
       LanderSelection.note({

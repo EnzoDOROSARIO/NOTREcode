@@ -255,6 +255,18 @@ const claim = (input: {
 }
 
 /**
+ * `claim` with the files of `first` planned before the others: a host takes one of the others only once the hosts finish
+ * the first ones sooner without it. A host alone that orders its own run (`ordered`) takes its share of everything at once.
+ */
+const claimFirst = (input: Parameters<typeof claim>[0] & { readonly first: ReadonlySet<string>; readonly ordered: boolean }) => {
+  const early = input.files.filter(({ file }) => input.first.has(file))
+  if (early.length === 0 || (input.ordered && input.hosts.length === 1)) return claim(input)
+  const claimed = claim({ ...input, files: early })
+
+  return claimed.files.length > 0 ? claimed : claim({ ...input, files: input.files.filter(({ file }) => !input.first.has(file)) })
+}
+
+/**
  * Whether a free `host` should run the files of a batch that is `overdueMs` past its planned end: once it is late by what
  * running them again costs there. Nobody knows when a late batch ends, and this rule waits at most twice what the better
  * choice would have cost.
@@ -368,6 +380,7 @@ const measuredLoad = (input: { readonly load: number; readonly expectedMs: numbe
 export const ShardPlan = {
   planQueue,
   claim,
+  claimFirst,
   late,
   measuredLoad,
   listedFiles,
