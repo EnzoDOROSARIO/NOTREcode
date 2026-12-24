@@ -175,7 +175,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     busy: preparing,
     icon: iconMasks.queue,
     tone: queues ? styles.send : styles.alternative,
-    disabled: model.threadId === '',
+    disabled: false,
     message: ThreadViewMessage.SubmittedQueue(),
   }
   // A turn parked on its own question does no work: nothing to stop or steer, so the seat keeps the send arrow. Under the
@@ -191,7 +191,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
         id: 'send',
         icon: iconMasks.send,
         tone: styles.send,
-        disabled: queue.disabled || (empty && model.pending.length === 0),
+        disabled: empty && model.pending.length === 0,
         message: null,
       }),
     ]

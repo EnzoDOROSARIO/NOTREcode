@@ -1,6 +1,9 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import { Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { KernelClient } from '../src/web/kernel-client.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
+import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { freshSince, showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { MirroredWorks, ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
@@ -48,6 +51,25 @@ describe('thread panel part', () => {
     const other = ThreadPanelPart.update(model, toView(ThreadViewMessage.ReceivedMirroredWork({ thread: 'elsewhere', work })))
     assert.isNull(other.model.threadView.mirrored, "another thread's answer changes nothing")
   })
+
+  // On a busy machine the first queued message of a new thread stayed off the page until the card's code came.
+  it.effect('the first words of a new thread fetch the queue card, so a message queued behind the first shows at once', () =>
+    Effect.gen(function* () {
+      const views = pageThreadViews.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageThreadViews.provide(views)))
+      let fetched = 0
+      pageThreadViews.provide({ ...views, prefetch: () => void fetched++ })
+      const draft = onThread('', '')
+      const chunksOf = (model: ThreadPanelModel) =>
+        ThreadPanelPart.subscriptions(model, message => message, 'p1').find(each => each.key.startsWith('p1/first-turn-chunks'))
+      assert.isUndefined(chunksOf(draft), 'an empty page fetches nothing')
+      const typed = chunksOf({ ...draft, threadView: { ...draft.threadView, draft: 'Fix login' } })
+      assert.isDefined(typed)
+      const scene = yield* SceneKernel.make({ scene: 'first-turn-chunks', fixtures: [] })
+      yield* Stream.runDrain(typed.stream).pipe(Effect.provideService(KernelClient, KernelClient.of(scene.client)))
+      assert.strictEqual(fetched, 1)
+    }).pipe(Effect.scoped),
+  )
 
   // A panel keyed its composer by thread, so a new thread's first send took the field, its focus and its Undo away.
   it('a new thread that gets its id keeps its composer; another thread, or the next new one, gets its own', () => {

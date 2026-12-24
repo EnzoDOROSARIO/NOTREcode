@@ -18,6 +18,7 @@ import { LastTurn, nextTurnOf } from './last-turn.ts'
 import {
   agentQueueAdd,
   agentQueueList,
+  agentQueueFind,
   agentQueueMove,
   agentQueuePause,
   agentQueueRemove,
@@ -1323,6 +1324,19 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             Effect.mapError(failure('reading the queue')),
           ),
       }),
+      contribute(agentQueueFind).impl({
+        name: 'native',
+        strength: 'default',
+        run: ({ threadId, clientId }) =>
+          Effect.gen(function* () {
+            // The queue first, the thread second: a row leaves the queue only once its message is posted.
+            const [waiting] = yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${threadId} AND client_id = ${clientId}`
+            if (waiting !== undefined) return { state: 'queued' as const }
+            const [posted] = (yield* (yield* Kernel).invoke(messagesList, { thread: threadId, correlationId: clientId, limit: 1 })).messages
+
+            return { state: posted === undefined ? ('missing' as const) : ('posted' as const) }
+          }).pipe(Effect.mapError(failure('looking for the message'))),
+      }),
       contribute(agentQueueAdd).impl({
         name: 'native',
         strength: 'default',
@@ -1353,13 +1367,33 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             const attachmentsJson = Array.isReadonlyArrayEmpty(attachments) ? null : encodeAttachments(attachments)
             const caller = (yield* CurrentInvocation).participant
             const senderJson = encodeSender(caller)
+            // The row carries the sender's own id, so its message does too (`deliver`): a press sent again after its row left
+            // the queue finds that message instead of queueing the words a second time.
+            const [posted] =
+              clientId === null ? [] : (yield* (yield* Kernel).invoke(messagesList, { thread: input.threadId, correlationId: clientId, limit: 1 })).messages
             // One transaction: the same sender id never stores two rows, and the answer is the row it stored first.
             const stored = yield* sql.withTransaction(
               Effect.gen(function* () {
                 const [existing] =
                   clientId === null ? [] : yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
-                const id = WallClock.randomId()
+                if (clientId !== null && posted !== undefined) {
+                  const gone: Row = {
+                    id: clientId,
+                    thread_id: input.threadId,
+                    text: input.text,
+                    created_at: posted.at,
+                    state: 'sending',
+                    error: null,
+                    attachments: attachmentsJson,
+                    sender: senderJson,
+                    posted_seq: posted.seq,
+                  }
+                  return { row: gone, fresh: false }
+                }
+                // A trigger names its wakes of two threads alike, and a row moved to another thread keeps its id there.
+                const [taken] = clientId === null ? [] : yield* sql`SELECT 1 AS taken FROM message_queue WHERE id = ${clientId}`
+                const id = clientId === null || taken !== undefined ? WallClock.randomId() : clientId
                 const seq = yield* seqFor(input.threadId, input.place)
                 yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode, posted_seq, posted_for) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, ${seq}, ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${input.steers?.runId ?? null}, ${input.steers?.mode ?? null}, ${input.posted?.seq ?? null}, ${input.posted?.agent ?? null})`
 

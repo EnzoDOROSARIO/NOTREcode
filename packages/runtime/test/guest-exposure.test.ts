@@ -57,6 +57,7 @@ const guest = [
   'agent.context',
   'agents.ofThread',
   'agent.queue.list',
+  'agent.queue.find',
   'agent.queue.add',
   'agent.queue.remove',
   'agent.queue.move',

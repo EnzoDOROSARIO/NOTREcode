@@ -21,7 +21,7 @@ import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange, sendsQueued } from '@notrecode/threads/web/queue-change'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
-import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
+import { pageThreadViews, type QueueEvent } from '@notrecode/web-plugin/thread-views'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
 import { ComposerHeight } from '@notrecode/threads/web/composer-height'
@@ -815,12 +815,24 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
   })
 }
 
+/** What the queue card's own rows and its Send all ask of the thread view. */
+const queueMessage = (event: Extract<QueueEvent, { readonly _tag: 'Read' | 'SendAgain' | 'Discard' | 'SendAll' | 'OpenImages' }>) =>
+  Match.valueTags(event, {
+    Read: ({ ids }) => ThreadViewMessage.ReadQueue({ ids }),
+    SendAgain: ({ id }) => ThreadViewMessage.QueuedAgain({ id }),
+    Discard: ({ id }) => ThreadViewMessage.DiscardedQueued({ id }),
+    SendAll: () => ThreadViewMessage.SentAllQueued(),
+    OpenImages: ({ images }) => ThreadViewMessage.OpenedQueuedImages({ images }),
+  })
+
 /** The thread's one line as the timeline draws it, and what a press on it does in this panel. */
 const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) => M) => {
   const view = model.threadView
   const settled = Object.values(view.toolStatus).filter(status => status === 'done' || status === 'failed').length
   const id = scopedId('thread-line')
+  const queued = ThreadAccess.may(view.rights, 'queue') ? ThreadViewPart.queuedCount(view) : undefined
   return {
+    ...(queued === undefined ? {} : { own: { id: 'agent-loop.queue', title: 'Queue', text: queued === 0 ? null : `${String(queued)} queued` } }),
     open: model.status.open,
     asks: requestOnComposer(model),
     // What this page sees move: the queue, the turn, and each tool that ended (it may have armed an automation).
@@ -841,13 +853,19 @@ const subscriptions = <M>(
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel),
   ...(model.threadView.threadId === ''
-    ? // The first words typed on a new thread fetch what its first send draws, so the turn never waits on its code.
+    ? // The first words typed on a new thread fetch what its first send draws, and the queue card the next message shows
+      // in, so neither waits on its code.
       model.threadView.draft === ''
       ? []
       : [
           Subscription.make(
             `${panel}/first-turn-chunks`,
-            Stream.fromEffect(Effect.promise(() => Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()]))).pipe(Stream.drain),
+            Stream.fromEffect(
+              Effect.promise(() => {
+                pageThreadViews.of().prefetch?.()
+                return Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()])
+              }),
+            ).pipe(Stream.drain),
           ),
         ]
     : [
@@ -1554,13 +1572,14 @@ const styles = {
     // The card spaces itself from the messages at their end; here the box does.
     '& [id$="run-control"]': { marginBlock: 0 },
   }),
-  // The bands that fold into the thread's one line (owner 2026-12-22). Folded, only a band waiting on an approval shows, in
+  // The bands that fold into the thread's one line (owner 2026-12-22). Folded, a band waiting on an approval shows, and the
+  // queue while it holds or waits for something (owner 2026-12-24: queued messages "dont appear anywhere"), in
   // the flow above the card. Open, they lie over the end of the messages, which do not move, above the thread's one line,
   // so the line that opened them stays in sight; with an approval up they open in the flow, under it.
   // The open box's own look comes with its place (`status-place.ts`), loaded once the panel is drawn.
   status: css.class({
-    '&:not([data-open]) > [data-ui-region] > [data-ui-item]:not(:has([data-dock-approval]))': { display: 'none' },
-    '&:not([data-open]):not(:has([data-dock-approval]))': { display: 'none' },
+    '&:not([data-open]) > [data-ui-region] > [data-ui-item]:not(:has([data-dock-approval], [data-queue-shown]))': { display: 'none' },
+    '&:not([data-open]):not(:has([data-dock-approval], [data-queue-shown]))': { display: 'none' },
     // It takes the focus only as the place Tab starts from: its rows draw their own rings.
     outline: 'none',
   }),
@@ -2006,7 +2025,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
                                   'core:queue': () => {
                                     const view = model.threadView
-                                    if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
+                                    // A thread still being made has a queue once something is pressed after its first message.
+                                    if (view.threadId === '' ? view.queuing.length === 0 : !ThreadAccess.may(view.rights, 'queue')) return null
                                     const sends = Record.filter(view.steers, steer => steer.row === true)
                                     const going = view.sendingAll !== null || Record.some(sends, steer => steer.taking !== undefined)
                                     // The turn's state too: one that starts to wait for a refill, or goes on after it, changes why the queue waits.
@@ -2020,8 +2040,10 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                           version,
                                           busy: view.busy,
                                           paused: queuePausedBy(model.runControl.state),
-                                          pending: view.queuing.map(entry => ({ text: entry.text, settled: entry.settled })),
+                                          pending: ThreadViewPart.ownQueuing(view).map(({ id, text, state, kept, lost }) => ({ id, text, state, kept, lost })),
                                           sends,
+                                          // Its look is not settled yet: Cmd/Ctrl+Enter and the palette send the queue meanwhile.
+                                          offersSendAll: false,
                                           sendingAll: view.sendingAll,
                                           landed: landedNow(view),
                                           wait: going ? (TimelineRead.inFlight(ThreadViewPart.rows(view)) ?? null) : null,
@@ -2033,12 +2055,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                           if (event._tag === 'PickThread') return inputs.wrap(ThreadPanelMessage.StartedQueuePick({ id: event.id }))
                                           return inputs.wrap(
                                             ThreadPanelMessage.GotThreadViewMessage({
-                                              message:
-                                                event._tag === 'Read'
-                                                  ? ThreadViewMessage.ReadQueue()
-                                                  : event._tag === 'SendAll'
-                                                    ? ThreadViewMessage.SentAllQueued()
-                                                    : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                              message: queueMessage(event),
                                             }),
                                           )
                                         },

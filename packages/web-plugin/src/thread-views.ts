@@ -31,19 +31,27 @@ interface QueuedImage {
 }
 
 /** What the panel hears of a queued message's row. */
-type QueueEvent =
+export type QueueEvent =
   | { readonly _tag: 'Change'; readonly id: string; readonly change: QueueChange }
   | { readonly _tag: 'OpenImages'; readonly images: ReadonlyArray<QueuedImage> }
-  | { readonly _tag: 'Read' }
+  /** The stored queue was read: the ids it holds. */
+  | { readonly _tag: 'Read'; readonly ids: ReadonlyArray<string> }
+  /** An unconfirmed row's Send again and Delete. */
+  | { readonly _tag: 'SendAgain'; readonly id: string }
+  | { readonly _tag: 'Discard'; readonly id: string }
   | { readonly _tag: 'Pause'; readonly paused: boolean }
   | { readonly _tag: 'SendAll' }
   | { readonly _tag: 'PickThread'; readonly id: string }
 
 /** A draft this page pressed into the queue, drawn as a pending row until the card reads it back. */
 interface PendingQueued {
+  /** The id its stored row will have: that row replaces it as soon as the card has it. */
+  readonly id: string
   readonly text: string
-  /** `agent.queue.add` answered: the stored row with the same words replaces it as soon as the card has it. */
-  readonly settled: boolean
+  readonly state: 'sending' | 'queued' | 'checking' | 'unconfirmed'
+  /** This browser holds a copy, and how many of its files the copy goes without. */
+  readonly kept: boolean
+  readonly lost: number
 }
 
 /** A queued message's Send now, as its row says it: on its way, or why it did not go. */
@@ -78,6 +86,8 @@ interface QueueAdd<M> {
     readonly pending: ReadonlyArray<PendingQueued>
     /** The Send now pressed on each queued message, by its id. */
     readonly sends: Readonly<Record<string, QueuedSend>>
+    /** Whether the card draws its Send all button. */
+    readonly offersSendAll: boolean
     /** Send all was pressed: every waiting row is on its way. */
     readonly sendingAll: 'sending' | 'slow' | null
     /** The rows whose message the thread already shows: they go with the next read. */

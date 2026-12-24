@@ -322,36 +322,37 @@ describe('thread view messages', () => {
     assert.strictEqual(send(failed.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model.sendKey, '')
   })
 
-  it('a press while the last send is unanswered queues the new words instead of dropping them', () => {
+  // The first send may have posted: under its key the server answers with that message and the edited words are lost.
+  it('a failed send whose words or files changed goes under a key of its own', () => {
+    const sent = send({ ...threadViewInitial('t1', 'Fix login'), draft: 'Say hi' }, { _tag: 'Submitted' })
+    const failed = send(sent.model, ThreadViewMessage.SendFailed({ message: 'Disconnected', tag: '', posted: false, key: 'key-1' })).model
+    const again = (model: typeof failed) => argsOf(send(model, { _tag: 'Submitted' }).commands[0])
+    assert.deepInclude(again({ ...failed, draft: 'Say hi to Lee' }), { text: 'Say hi to Lee', idempotencyKey: '' })
+    const file = { name: 'a.png', mediaType: 'image/png', size: 1, dataUrl: 'data:image/png;base64,AA==' }
+    assert.deepInclude(again({ ...failed, pending: [file] }), { text: 'Say hi', idempotencyKey: '' })
+    assert.deepInclude(again(failed), { text: 'Say hi', idempotencyKey: 'key-1' })
+  })
+
+  it('a press while the last send is unanswered queues the new words behind it instead of dropping them', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login' }
     const sent = send(model, { _tag: 'Submitted' })
     assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
     const pressed = send({ ...sent.model, draft: 'and the logout' }, { _tag: 'Submitted' })
-    assert.strictEqual(pressed.commands[0]?.name, 'QueueTurn')
-    assert.deepStrictEqual(argsOf(pressed.commands[0]), {
-      threadId: 't1',
-      text: 'and the logout',
-      files: [],
-      correlationId: '',
-      whileSending: true,
-      place: null,
-    })
+    assert.deepStrictEqual(pressed.commands, [], 'an idle thread would take it at once, before the first one')
+    const id = pressed.model.queuing[0]?.id ?? ''
+    assert.notStrictEqual(id, '', 'the press has its own id')
     assert.strictEqual(pressed.model.draft, '', 'the queued words leave the field')
     assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
 
-    const queued = send(pressed.model, ThreadViewMessage.QueuedMore({})).model
+    const started = send(pressed.model, ThreadViewMessage.StartedRun({ runId: 'run-1' }))
+    assert.strictEqual(started.model.draft, '', 'the first send’s ack clears what it sent')
+    assert.deepStrictEqual(argsOf(started.commands[0]), { threadId: 't1', id, text: 'and the logout', files: [], annotations: [], place: null })
+    const queued = send(started.model, ThreadViewMessage.QueuedMessage({ threadId: 't1', id })).model
     assert.strictEqual(queued.queued, 1, 'the dock’s queue part reads itself again')
-    assert.isNotNull(queued.sending, 'the send in flight keeps its own ack')
-    const acked = send(queued, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
-    assert.strictEqual(acked.draft, '', 'the first send’s ack clears what it sent')
 
-    const failed = send(
-      pressed.model,
-      ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'and the logout', files: [], place: null }),
-    ).model
+    const failed = send(started.model, ThreadViewMessage.QueueFailed({ threadId: 't1', id, message: 'Could not queue it: the queue is offline' })).model
     assert.strictEqual(failed.draft, 'and the logout', 'a queue that failed gives the words back')
-    assert.strictEqual(failed.error, 'Could not queue it: Disconnected')
-    assert.isNotNull(failed.sending)
+    assert.strictEqual(failed.error, 'Could not queue it: the queue is offline')
   })
 
   it('an empty draft sends what the attachment row holds alone, for its own thread only, and nothing once it is gone', () => {

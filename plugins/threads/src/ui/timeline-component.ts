@@ -43,7 +43,7 @@ import { laterPart, MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
-import { ThreadLine } from './thread-line.ts'
+import { OwnCount, ThreadLine } from './thread-line.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -67,7 +67,14 @@ const TimelineProps = Schema.Struct({
   panel: Schema.String,
   /** The thread's one line at the end of the rows (`thread-line.ts`); a page with no composer (a replay) draws none. */
   line: Schema.optionalKey(
-    Schema.Struct({ open: Schema.Boolean, asks: Schema.optionalKey(Schema.Boolean), version: Schema.String, id: Schema.String, controls: Schema.String }),
+    Schema.Struct({
+      open: Schema.Boolean,
+      asks: Schema.optionalKey(Schema.Boolean),
+      own: Schema.optionalKey(OwnCount),
+      version: Schema.String,
+      id: Schema.String,
+      controls: Schema.String,
+    }),
   ),
 })
 

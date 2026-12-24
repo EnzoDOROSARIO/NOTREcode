@@ -170,6 +170,37 @@ const drop = (input: {
   }
 }
 
+/** Gives each picture whose `@ImageN` is in `used` the next free number, in its words too, and adds its names to `used`. */
+const renumbered = (used: Set<string>, text: string, files: ReadonlyArray<Pending>) => {
+  const renames = new Map<string, string>()
+  let number = 1
+  const items = files.map(file => {
+    if (file.imageRef === undefined || !used.has(file.imageRef)) {
+      if (file.imageRef !== undefined) used.add(file.imageRef)
+      return file
+    }
+    while (used.has(`@Image${number}`)) number++
+    const imageRef = `@Image${number++}`
+    used.add(imageRef)
+    renames.set(file.imageRef, imageRef)
+    return { ...file, imageRef }
+  })
+  return { items, text: renames.size === 0 ? text : text.replace(pattern, token => renames.get(token) ?? token) }
+}
+
+/** Several drafts as one, in order, each picture still named by its own words. None is left out, whatever their number. */
+const join = (parts: ReadonlyArray<{ readonly text: string; readonly items: ReadonlyArray<Pending> }>) => {
+  const used = new Set<string>()
+  const joined = parts.map(part => renumbered(used, part.text, part.items))
+  return {
+    draft: joined
+      .map(part => part.text)
+      .filter(text => text.trim() !== '')
+      .join('\n'),
+    pending: joined.flatMap(part => part.items),
+  }
+}
+
 /**
  * A queued message taken back to edit (owner 2026-12-12: an edited queued message came back as plain words, its picture
  * gone): its words join the draft and its files the pending ones. A picture whose `@ImageN` the draft already uses takes
@@ -183,22 +214,9 @@ const restore = (input: {
 }) => {
   const used = tokens(input.draft)
   for (const file of input.pending) if (file.imageRef !== undefined) used.add(file.imageRef)
-  const renames = new Map<string, string>()
-  let number = 1
-  const items = input.items.slice(0, maxPending - input.pending.length).map(file => {
-    if (file.imageRef === undefined || !used.has(file.imageRef)) {
-      if (file.imageRef !== undefined) used.add(file.imageRef)
-      return file
-    }
-    while (used.has(`@Image${number}`)) number++
-    const imageRef = `@Image${number++}`
-    used.add(imageRef)
-    renames.set(file.imageRef, imageRef)
-    return { ...file, imageRef }
-  })
-  const text = renames.size === 0 ? input.text : input.text.replace(pattern, token => renames.get(token) ?? token)
+  const { items, text } = renumbered(used, input.text, input.items.slice(0, maxPending - input.pending.length))
   const draft = input.draft.trim() === '' ? text : `${input.draft.trimEnd()}\n\n${text}`
   return { draft, pending: [...input.pending, ...items] }
 }
 
-export const ImageDraft = { add, trace, placeNow, chain, retain, follow, remove, drop, restore, pattern }
+export const ImageDraft = { add, trace, placeNow, chain, retain, follow, remove, drop, restore, join, pattern }

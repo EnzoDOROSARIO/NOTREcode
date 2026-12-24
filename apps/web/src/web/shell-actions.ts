@@ -2223,7 +2223,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     when: WebWhen.focused,
     title: 'Send all queued messages',
     description:
-      "Sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as the queue card's Send all and ⌘/Ctrl+Enter in an empty message box do. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the user asked.",
+      "Sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as ⌘/Ctrl+Enter in an empty message box does. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the user asked.",
     input: noInput,
     palette: query =>
       query.threadId === '' || !query.busy

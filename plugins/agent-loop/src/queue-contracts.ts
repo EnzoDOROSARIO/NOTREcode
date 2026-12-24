@@ -87,6 +87,20 @@ export const agentQueueList = defineOperation({
   error: QueueFailure,
 })
 
+export const agentQueueFind = defineOperation({
+  id: 'agent.queue.find',
+  kind: 'query',
+  exposure: ['ui', 'guest'],
+  description:
+    'Whether a message sent with a `clientId` (agent.queue.add) reached the thread: `queued` while it waits in the queue, `posted` once the thread shows it, `missing` when the server holds neither. For a sender that never got its answer. Read-only.',
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id the message was queued on.' }),
+    clientId: Schema.NonEmptyString.annotate({ description: 'The id the message was sent with (`clientId` of agent.queue.add).' }),
+  }),
+  output: Schema.Struct({ state: Schema.Literals(['queued', 'posted', 'missing']) }),
+  error: QueueFailure,
+})
+
 export const agentQueueAdd = defineOperation({
   id: 'agent.queue.add',
   kind: 'mutation',
@@ -107,7 +121,7 @@ export const agentQueueAdd = defineOperation({
     clientId: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "The sender's id for this message (the composer's message uuid): a second add with the same id on the thread queues nothing and answers the first.",
+          "The sender's id for this message (the composer's message uuid): a second add with the same id on the thread queues nothing and answers the first, also once it was sent (`posted`). The queued message and its message in the thread carry it, as `id` and `correlationId`.",
       }),
     ),
     place: Schema.optionalKey(
@@ -264,6 +278,7 @@ export const agentTurnRoom = defineOperation({
 
 export const queueOperations = [
   agentQueueList,
+  agentQueueFind,
   agentQueueAdd,
   agentQueueRemove,
   agentQueueMove,

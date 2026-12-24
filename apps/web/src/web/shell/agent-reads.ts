@@ -77,6 +77,7 @@ const views: AgentReads = {
   queue: {
     list: (client, input) =>
       Effect.flatMap(queueContracts(), queue => Effect.map(client.invoke(queue.agentQueueList, input), listed => listed.messages.map(queued))),
+    find: (client, input) => Effect.flatMap(queueContracts(), queue => client.invoke(queue.agentQueueFind, input)),
     add: (client, input, options) =>
       Effect.flatMap(queueContracts(), queue =>
         Effect.flatMap(input.attachments === undefined ? Effect.succeed([]) : messageParts(input.attachments), attachments =>

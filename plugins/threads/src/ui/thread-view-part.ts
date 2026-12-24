@@ -28,7 +28,7 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
-import { Clock, Duration, Effect, Exit, Fiber, Layer, Match, Option, Queue, Record, Schedule, Schema, Stream, type Types } from 'effect'
+import { Clock, Duration, Effect, Equal, Exit, Fiber, Layer, Match, Option, Predicate, Queue, Record, Schedule, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -78,6 +78,8 @@ import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
 import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { KeptMessages, keepRest, noneKept, takeKept } from './kept-messages.ts'
 import { MessageWindow, windowLimit } from './message-window.ts'
+import { QueueEntry, QueueOutbox } from './queue-outbox.ts'
+import type { OwnCount } from './thread-line.ts'
 import { PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
@@ -426,8 +428,8 @@ export const ThreadViewModel = Schema.Struct({
   draftReplaces: Schema.Number,
   /** The draft the last of those took to send or queue it, null when it was no send: the field gives up that text only. */
   taken: Schema.NullOr(Schema.String),
-  /** The draft awaiting an acknowledgement; new typing is not part of this send. */
-  sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) })),
+  /** The draft awaiting an acknowledgement; new typing is not part of this send. `queuing`: the entry it went to the queue as, `''` for a send or a steer. */
+  sending: Schema.NullOr(Schema.Struct({ queuing: Schema.String, draft: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) })),
   /**
    * Where the queued message being edited stood (`agent.queue.remove`'s `place`): queuing the draft puts it back there
    * instead of last (owner 2026-12-23). Null for a draft that was never queued, and once the draft is sent or emptied.
@@ -437,10 +439,12 @@ export const ThreadViewModel = Schema.Struct({
   sendingAll: Schema.NullOr(Schema.Literals(['sending', 'slow'])),
   /**
    * This page's queued drafts the queue card has not read back yet: drawn there as pending rows from the press, so the
-   * words the composer gave up are always on screen. `settled` once `agent.queue.add` answered; the card's next read
-   * (`ReadQueue`) drops them, its stored row taking their place.
+   * words the composer gave up are always on screen, also after a reload (`QueueOutbox`). The card's next read
+   * (`ReadQueue`) drops the ones the server holds, their stored rows taking their place.
    */
-  queuing: Schema.Array(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending), settled: Schema.Boolean })),
+  queuing: Schema.Array(QueueEntry),
+  /** The ids of the stored queue as the card read it last; null before its first answer. */
+  queueIds: Schema.NullOr(Schema.Array(Schema.String)),
   /**
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
@@ -463,9 +467,13 @@ export const ThreadViewModel = Schema.Struct({
   peerSends: Schema.Number,
   /**
    * The idempotency key of the message being sent: kept when a send failed before anything posted (its answer may have
-   * been lost), so pressing Send again posts once; `''` once a message posted, so the next one gets its own.
+   * been lost), so pressing Send again posts once; `''` once a message posted, so the next one gets its own. It names
+   * what `sentAs` holds: an edited message gets a key of its own, or the server answers it with the first one and its
+   * words are lost.
    */
   sendKey: Schema.String,
+  /** What the last send that starts a turn carried; `null` before the first. */
+  sentAs: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending), annotations: Schema.Array(Schema.String) })),
   /** ↑ recall (`composer-recall.ts`): the earlier message the draft shows, while it is unedited. */
   recall: ComposerRecall,
   /** The running step from `agent.events`: a preview drawn in place until the step's message is posted. */
@@ -949,7 +957,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** Another person's edit reached the shared draft (the editor whose caret moved last). */
   EditedByOther: { participant: Schema.String, at: Schema.Number },
   /** `drafts.claim` refused: another page sent this revision first, so this one sent nothing. */
-  SentByOther: { participant: Schema.String, at: Schema.Number },
+  SentByOther: { participant: Schema.String, at: Schema.Number, queuing: Schema.optionalKey(Schema.String) },
   /** The held steer's line is drawn, dated by the page's clock. */
   RaisedGuard: { now: Schema.Number },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
@@ -958,14 +966,22 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ModifierHeld: { held: Schema.Boolean },
   /** Alt+Enter or the queue button while a turn runs: send the draft as the next turn once this one completes. */
   SubmittedQueue: {},
-  /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
-  QueuedMessage: { text: Schema.optionalKey(Schema.String) },
-  /** The queue card read the stored queue again: the drafts it now shows, or that went out at once, stop being pending. */
-  ReadQueue: {},
-  /** A press while the last send was still unanswered: its words wait in the queue, the send in flight keeps its ack. */
-  QueuedMore: { text: Schema.optionalKey(Schema.String) },
-  /** That press was not queued: its words and files come back to the composer, the send in flight untouched. */
-  QueuedMoreFailed: { message: Schema.String, text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) },
+  /** The server holds the entry: it waits in the queue, or went at once when the turn had ended. */
+  QueuedMessage: { threadId: Schema.String, id: Schema.String },
+  /** The server refused the entry: its words and files come back to the composer. */
+  QueueFailed: { threadId: Schema.String, id: Schema.String, message: Schema.String },
+  /** The connection ended before the answer: the entry may have arrived, so its row says it is not confirmed. */
+  QueueUnanswered: { threadId: Schema.String, id: Schema.String, message: Schema.String },
+  /** Whether an entry nobody confirmed reached the server (`agent.queue.find`); `unknown` when it did not say. */
+  QueueLooked: { threadId: Schema.String, id: Schema.String, state: Schema.Literals(['queued', 'posted', 'missing', 'unknown']) },
+  /** Another tab of this browser queued a message on the thread, or let go of one. */
+  QueueOutboxChanged: { threadId: Schema.String },
+  /** An unconfirmed row's Send again: the same message under the same id, once the server said it does not have it. */
+  QueuedAgain: { id: Schema.String },
+  /** An unconfirmed row's Delete: this browser forgets it. */
+  DiscardedQueued: { id: Schema.String },
+  /** The queue card read the stored queue again: the entries it now shows, or that went out at once, stop being pending. */
+  ReadQueue: { ids: Schema.Array(Schema.String) },
   /** The `web.*` settings the view follows (`preferences`) now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
@@ -2144,14 +2160,19 @@ const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, ho
 /**
  * Claims the shared draft's revision before a send leaves (`drafts.claim`, its contract loaded with the first shared send):
  * `SentByOther` when another page sent it first, nothing to report otherwise. A server that cannot answer (no drafts
- * plugin, an older one) sends anyway: a missed claim costs a duplicate at worst, never a lost message.
+ * plugin, an older one) sends anyway: a missed claim costs a duplicate at worst, never a lost message. `queuing` is the
+ * queued entry the claim was for, which then leaves the page.
  */
-const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClaim.Type | undefined) =>
+const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClaim.Type | undefined, queuing?: string) =>
   claim === undefined
     ? Effect.succeed(Option.none<ThreadViewMessage>())
     : loadChunk(() => import('@notrecode/drafts/contracts')).pipe(
         Effect.flatMap(({ draftsClaim }) => client.invoke(draftsClaim, claim)),
-        Effect.map(answer => (answer.claimed ? Option.none() : Option.some(ThreadViewMessage.SentByOther({ participant: answer.by, at: answer.at })))),
+        Effect.map(answer =>
+          answer.claimed
+            ? Option.none()
+            : Option.some(ThreadViewMessage.SentByOther({ participant: answer.by, at: answer.at, ...(queuing === undefined ? {} : { queuing }) })),
+        ),
         Effect.orElseSucceed(() => Option.none<ThreadViewMessage>()),
       )
 
@@ -2362,61 +2383,66 @@ const senderId = () => `send-${Array.from(globalThis.crypto.getRandomValues(new 
 class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
   args: {
     threadId: Schema.String,
+    /** The entry's id (`QueueEntry`), the sender id the server knows the press by. */
+    id: Schema.String,
     text: Schema.String,
     files: Schema.Array(Pending),
     /** The draft annotations the composer shows: the only ones the queued message takes. */
-    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
-    correlationId: Schema.String,
+    annotations: Schema.Array(Schema.String),
     claim: Schema.optionalKey(DraftClaim),
-    /** A press while the last send is still in flight: its answer leaves that send's own ack to settle the composer. */
-    whileSending: Schema.optionalKey(Schema.Boolean),
     /** Where the queued message this draft edits stood: it goes back there. */
     place: Schema.NullOr(Schema.Int),
+    /** Send again on an unconfirmed entry: only a server that says it does not have it is sent it. */
+    again: Schema.optionalKey(Schema.Boolean),
   },
   success: ThreadViewMessage,
+  // One at a time in a thread: a message whose pictures take long to store is not overtaken by the one pressed after it.
+  mode: 'queue',
+  group: ['threadId'],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, files, annotations, correlationId, claim, whileSending, place }) =>
-        draftAnnotations
-          .carry({
-            ids: annotations ?? [],
-            carried,
-            send: Effect.fnUntraced(function* (taken) {
-              const lost = yield* claimFirst(client, claim)
-              if (Option.isSome(lost)) return lost.value
-              const clientId = correlationId === '' ? senderId() : correlationId
-              const attachments =
-                files.length === 0
-                  ? []
-                  : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
-              yield* agentReads.of().queue.add(
+      return ({ threadId, id, text, files, annotations, claim, place, again }) => {
+        const unanswered = (message: string) => ThreadViewMessage.QueueUnanswered({ threadId, id, message })
+        const add = Effect.fnUntraced(
+          function* (taken: ReadonlyArray<string>) {
+            const lost = yield* claimFirst(client, claim, id)
+            if (Option.isSome(lost)) return lost.value
+            const attachments =
+              files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: id })))
+            yield* agentReads
+              .of()
+              .queue.add(
                 client,
-                {
-                  threadId,
-                  text,
-                  clientId,
-                  ...(attachments.length === 0 ? {} : { attachments }),
-                  ...naming(taken),
-                  ...(place === null ? {} : { place }),
-                },
-                correlated(clientId),
+                { threadId, text, clientId: id, ...(attachments.length === 0 ? {} : { attachments }), ...naming(taken), ...(place === null ? {} : { place }) },
+                correlated(id),
               )
 
-              return whileSending === true ? ThreadViewMessage.QueuedMore({ text }) : ThreadViewMessage.QueuedMessage({ text })
-            }),
-          })
-          .pipe(
-            Effect.catch(error =>
-              Effect.succeed(
-                whileSending === true
-                  ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files, place })
-                  : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}`, text }),
-              ),
-            ),
-          )
+            return ThreadViewMessage.QueuedMessage({ threadId, id })
+          },
+          // Not a failure to restore: the press may have arrived, and words back in the composer would be sent twice.
+          Effect.catchIf(Predicate.isTagged('Disconnected'), () => Effect.succeed(unanswered(''))),
+        )
+        const sent =
+          again === true
+            ? agentReads
+                .of()
+                .queue.find(client, { threadId, clientId: id })
+                .pipe(
+                  Effect.matchEffect({
+                    onFailure: error =>
+                      Effect.succeed(unanswered(`Not sent again, as the server did not say whether it has the message: ${describeError(error)}`)),
+                    onSuccess: found => (found.state === 'missing' ? add(annotations) : Effect.succeed(ThreadViewMessage.QueuedMessage({ threadId, id }))),
+                  }),
+                )
+            : draftAnnotations.carry({ ids: annotations, carried, send: add })
+
+        return sent.pipe(
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.QueueFailed({ threadId, id, message: `Could not queue it: ${describeError(error)}` }))),
+        )
+      }
     }),
   )
 }
@@ -3118,38 +3144,15 @@ const claimOf = (model: ThreadViewModel, text: string) =>
  * message on a thread whose turn ended is posted and its turn started before `agent.queue.add` answers), and a field still
  * holding the words reads as a press that did nothing. A send that fails puts them back (`restoredFrom`).
  */
-const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] = []): ThreadViewModel => ({
+const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] = [], queuing = ''): ThreadViewModel => ({
   ...model,
-  sending: { draft: model.draft, files, place: model.queuePlace },
+  sending: { queuing, draft: model.draft, files, place: model.queuePlace },
   queuePlace: null,
   draft: '',
   pending: model.pending.filter(file => !files.includes(file)),
   sendable: withoutSendable(model),
   guard: null,
 })
-
-/** A draft pressed into the queue: it leaves the composer and shows at once as the queue card's pending row. */
-const queuingFrom = (model: ThreadViewModel, text: string, files: ThreadViewModel['pending']): ThreadViewModel => ({
-  ...sendingFrom(model, files),
-  queuing: [...model.queuing, { text, files, settled: false }],
-})
-
-/** The pending row a queue press's words name: the oldest unsettled one with those words. */
-const pendingAt = (entries: ThreadViewModel['queuing'], text: string) => entries.findIndex(entry => !entry.settled && entry.text === text)
-
-/** The queue press's answer: its pending row is settled (`text` undefined: every unsettled row, as an older answer names none). */
-const settling = (entries: ThreadViewModel['queuing'], text: string | undefined): ThreadViewModel['queuing'] => {
-  if (text === undefined) return entries.map(entry => ({ ...entry, settled: true }))
-  const at = pendingAt(entries, text)
-  return at < 0 ? entries : entries.map((entry, index) => (index === at ? { ...entry, settled: true } : entry))
-}
-
-/** The queue refused the pressed draft (or another person's send took it): its pending row goes. */
-const unqueued = (entries: ThreadViewModel['queuing'], text: string | undefined): ThreadViewModel['queuing'] => {
-  if (text === undefined) return entries.filter(entry => entry.settled)
-  const at = pendingAt(entries, text)
-  return at < 0 ? entries : entries.filter((_, index) => index !== at)
-}
 
 /** A send that starts a turn (not a steer into one): the message also shows in the timeline at once (`ownSend`). */
 const sendingFresh = (model: ThreadViewModel, key = ''): ThreadViewModel => ({
@@ -3177,15 +3180,24 @@ const peerSendKey = (model: ThreadViewModel, correlationId: string) => {
 /** The place a draft made of two edited messages goes back to: the one nearer the front. */
 const firstPlace = (one: number | null, other: number | null) => (one === null ? other : other === null ? one : Math.min(one, other))
 
-/** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
+/**
+ * A send that did not land: its words and pictures go back into the composer, before whatever was typed since. What was
+ * pressed behind it stays on its rows with Send again, so the first one is retried alone, under its own key. With no
+ * thread to hold rows, their words go back too, in the order they were pressed.
+ */
 const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
   const sent = model.sending
   if (sent === null) return model
+  const homeless = model.threadId === '' ? model.queuing.filter(entry => entry.held !== '') : []
   return {
     ...model,
+    ...ImageDraft.join([
+      { text: sent.draft, items: sent.files },
+      ...homeless.map(entry => ({ text: entry.text, items: entry.files })),
+      { text: model.draft, items: model.pending.filter(file => !sent.files.includes(file)) },
+    ]),
     ownSend: null,
-    draft: model.draft.trim() === '' || sent.draft === '' ? `${sent.draft}${model.draft}` : `${sent.draft}\n${model.draft}`,
-    pending: [...sent.files, ...model.pending.filter(file => !sent.files.includes(file))],
+    queuing: model.queuing.filter(entry => !homeless.includes(entry)).map(entry => (entry.held === '' ? entry : { ...entry, held: '', state: 'unconfirmed' })),
     queuePlace: firstPlace(sent.place, model.queuePlace),
   }
 }
@@ -3214,28 +3226,79 @@ const guarded = (model: ThreadViewModel, mode: typeof SteerMode.Type): ThreadVie
     : { model: { ...model, guard: { ...model.others, now: 0, mode } }, commands: [RaiseGuard.make()] }
 
 /**
- * A draft with pictures or files sent to the queue while a turn runs (`SubmittedQueue`, the queue button), or a draft
- * of annotations alone: the whole message waits in the queue and is posted, pictures included, as the next turn. The
- * draft clears once the queue answered (`QueuedMessage`).
+ * The draft pressed into the queue, with its pictures, files and annotations: it leaves the composer and shows at once as
+ * the queue card's pending row. A press while the last send is still unanswered queues too: Send already emptied the
+ * field, so what it holds now goes in order instead of being dropped, and that send keeps its own answer. Behind a send
+ * that starts a turn, its thread perhaps still being made, the entry waits here (`withHeldSent`).
  */
-const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
+const queuedDraft = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   const text = model.draft.trim()
-  if (model.sending !== null || model.threadId === '') return only(model)
+  const files = model.pending
+  if ((model.threadId === '' && model.sending === null) || (text === '' && files.length === 0 && !sendsAlone(model))) return only(model)
+  const id = correlationId === '' || model.queuing.some(entry => entry.id === correlationId) ? senderId() : correlationId
+  const { annotations = [] } = annotationsOf(model)
+  const place = model.queuePlace
+  const more = model.sending !== null
+  const held = startsTurn(model) ? 'new' : ''
+  const left = more ? { ...model, draft: '', pending: [], queuePlace: null, sendable: withoutSendable(model) } : sendingFrom(model, files, id)
   return {
-    model: queuingFrom(model, text, model.pending),
+    model: {
+      ...left,
+      queuing: [
+        ...model.queuing,
+        { id, text, files, place, annotations, person: model.me, at: WallClock.currentTimeMillis(), state: 'sending', kept: false, held, lost: 0 },
+      ],
+    },
+    commands: held !== '' ? [] : [QueueTurn.make({ threadId: model.threadId, id, text, files, annotations, place, ...(more ? {} : claimOf(model, text)) })],
+  }
+}
+
+/** The send that is to start a turn is unanswered: a message queued now would reach an idle thread and go before it. */
+const startsTurn = (model: ThreadViewModel) => model.sending !== null && model.sending.queuing === '' && model.runId === ''
+
+/** What was pressed behind a send goes once that send has its turn, in the order it was pressed. */
+const withHeldSent = (step: ThreadViewStep): ThreadViewStep => {
+  const { model } = step
+  if (model.threadId === '' || startsTurn(model) || !model.queuing.some(entry => entry.held !== '')) return step
+  return {
+    ...step,
+    model: { ...model, queuing: model.queuing.map(entry => (entry.held === '' ? entry : { ...entry, held: '' })) },
     commands: [
-      QueueTurn.make({
-        threadId: model.threadId,
-        text,
-        files: model.pending,
-        correlationId,
-        place: model.queuePlace,
-        ...annotationsOf(model),
-        ...claimOf(model, text),
-      }),
+      ...step.commands,
+      ...model.queuing
+        .filter(entry => entry.held !== '')
+        .map(({ id, text, files, annotations, place, held }) =>
+          QueueTurn.make({ threadId: model.threadId, id, text, files, annotations, place, ...(held === 'again' ? { again: true } : {}) }),
+        ),
     ],
   }
 }
+
+/** The entries this person's page draws and asks about: another person's, on a shared browser, wait for their own page. */
+const ownQueuing = (model: ThreadViewModel) => model.queuing.filter(entry => entry.person === '' || model.me === '' || entry.person === model.me)
+
+/** How many messages wait, the pressed ones no read holds yet included; undefined while neither says anything. */
+const queuedCount = (model: ThreadViewModel): number | undefined => {
+  const own = ownQueuing(model).map(entry => entry.id)
+  return model.queueIds === null && own.length === 0 ? undefined : new Set([...(model.queueIds ?? []), ...own]).size
+}
+
+const entryOf = (model: ThreadViewModel, answer: { readonly threadId: string; readonly id: string }) =>
+  answer.threadId === model.threadId ? model.queuing.find(entry => entry.id === answer.id) : undefined
+
+const withEntry = (model: ThreadViewModel, id: string, change: Partial<QueueEntry>): ThreadViewModel => ({
+  ...model,
+  queuing: model.queuing.map(entry => (entry.id === id ? { ...entry, ...change } : entry)),
+})
+
+const withoutEntry = (model: ThreadViewModel, id: string): ThreadViewModel => ({ ...model, queuing: model.queuing.filter(entry => entry.id !== id) })
+
+/** The composer's own wait ends with the entry it went to the queue as. */
+const answeredFrom = (model: ThreadViewModel, id: string): ThreadViewModel => (model.sending?.queuing === id ? sentFrom(model) : model)
+
+/** The server holds the entry: its row waits for the card's next read, asked by `queued`. */
+const arrivedFrom = (model: ThreadViewModel, answer: { readonly threadId: string; readonly id: string }): ThreadViewModel =>
+  entryOf(model, answer) === undefined ? model : { ...withEntry(answeredFrom(model, answer.id), answer.id, { state: 'queued' }), queued: model.queued + 1 }
 
 /**
  * A draft of annotations alone while a turn runs: it goes to the queue, which takes the drafts with it (the annotations
@@ -3250,7 +3313,7 @@ const sendWholeQueue = (model: ThreadViewModel): ThreadViewStep =>
     : { model: { ...model, sendingAll: 'sending' }, commands: [SteerQueued.make({ threadId: model.threadId }), AwaitSendAll.make({})] }
 
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.busy && annotationsAlone(model)) return queuedWithFiles(model, correlationId)
+  if (model.busy && annotationsAlone(model)) return queuedDraft(model, correlationId)
   const text = model.draft.trim()
   if (model.busy && model.pending.length > 0 && model.runId !== '' && model.sending === null)
     return (
@@ -3271,8 +3334,10 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
       }
     )
   // An empty draft over a running turn sends the whole queue into it (dshfiles' Cmd+Enter).
-  if (text === '' && model.busy && model.sending === null) return sendWholeQueue(model)
-  if (model.sending !== null || text === '' || !model.busy || model.runId === '') return only(model)
+  if (text === '' && model.pending.length === 0 && model.busy && model.sending === null) return sendWholeQueue(model)
+  // No turn to steer yet, or a send without its answer: it waits in the queue, on screen, instead of being dropped.
+  if (model.sending !== null || (model.busy && model.runId === '')) return queuedDraft(model, correlationId)
+  if (text === '' || !model.busy) return only(model)
   return (
     guarded(model, 'now') ?? {
       model: sendingFrom(model),
@@ -3330,31 +3395,16 @@ const sentAgent = (model: ThreadViewModel): ThreadViewModel['agent'] => {
 const peerAgentOf = (text: string): string | undefined =>
   Mentions.parse(text).find(mention => mention.kind === 'agent' && /^[^@]+@did:[^@]+$/u.test(mention.target))?.target
 
-/**
- * A press while the last send is still unanswered: Send already emptied the field, so what it holds now (and the files
- * added since) goes to the thread's queue in order instead of being dropped. A press with nothing new does nothing.
- */
-const queuedWhileSending = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.sending === null || model.threadId === '') return only(model)
-  const text = model.draft.trim()
-  const files = model.pending
-  if (text === '' && files.length === 0 && !sendsAlone(model)) return only(model)
-  return {
-    model: {
-      ...model,
-      draft: '',
-      pending: [],
-      queuePlace: null,
-      sendable: withoutSendable(model),
-      queuing: [...model.queuing, { text, files, settled: false }],
-    },
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true, place: model.queuePlace, ...annotationsOf(model) })],
-  }
+/** The model a send that starts a turn leaves from: the kept key goes only with the very message it was made for. */
+const keyedFor = (model: ThreadViewModel, text: string): ThreadViewModel => {
+  const { annotations = [] } = annotationsOf(model)
+  const sentAs = { text, files: model.pending, annotations }
+  return { ...model, sentAs, sendKey: Equal.equals(model.sentAs, sentAs) ? model.sendKey : '' }
 }
 
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.sending !== null) return queuedWhileSending(model, correlationId)
-  if (model.busy && annotationsAlone(model)) return queuedWithFiles(model, correlationId)
+  if (model.sending !== null) return queuedDraft(model, correlationId)
+  if (model.busy && annotationsAlone(model)) return queuedDraft(model, correlationId)
   const text = model.draft.trim()
   if (model.busy && model.pending.length > 0 && model.runId !== '')
     return (
@@ -3374,7 +3424,9 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         ],
       }
     )
-  if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
+  // The turn has no id to steer it by yet: the message waits in the queue, on screen, instead of being dropped.
+  if (model.busy && model.runId === '') return queuedDraft(model, correlationId)
+  if (text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) return only(model)
   if (model.busy)
     return (
       guarded(model, 'next-step') ?? {
@@ -3393,10 +3445,11 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         ],
       }
     )
+  const keyed = keyedFor(model, text)
   // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
   if (model.threadId === '')
     return {
-      model: { ...sendingFresh(model), busy: true, elsewhere: null },
+      model: { ...sendingFresh(keyed), busy: true, elsewhere: null },
       commands: [
         CreateThread.make({
           text,
@@ -3411,11 +3464,11 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
     }
   const peer = peerAgentOf(text)
   const sent = peer === undefined ? sentAgent(model) : { id: peer, model: '' }
-  const named = peerSendKey(model, correlationId)
+  const named = peerSendKey(keyed, correlationId)
   return {
     // The previous run is over: a run id set again means this send's run, or another page's that won the revision. Its
     // step goes too, or the finished turn reads as running until the new one starts and its footer blinks out and back.
-    model: { ...sendingFresh(model, named.key), peerSends: named.peerSends, busy: true, runId: '', live: idleStep, unposted: [] },
+    model: { ...sendingFresh(keyed, named.key), peerSends: named.peerSends, busy: true, runId: '', live: idleStep, unposted: [] },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
@@ -3427,7 +3480,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         keepRoute: false,
         files: model.pending,
         correlationId: named.key === '' ? correlationId : named.key,
-        idempotencyKey: model.sendKey,
+        idempotencyKey: keyed.sendKey,
         ...annotationsOf(model),
         ...(model.setup === null ? {} : { workspace: model.setup }),
         ...claimOf(model, text),
@@ -3969,8 +4022,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SentByOther: (message): ThreadViewStep =>
       nameOf(
         {
-          ...sentFrom(model, false),
-          queuing: unqueued(model.queuing, undefined),
+          ...sentFrom(message.queuing === undefined ? model : withoutEntry(model, message.queuing), false),
           ownSend: null,
           sentBy: { participant: message.participant, at: message.at },
           busy: model.busy && model.runId !== '',
@@ -4254,8 +4306,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? { model: { ...sentFrom(model), runId: message.runId, busy: true, steers }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
         : only({ ...sentFrom(model), steers })
     },
-    SteerFailed: (message): ThreadViewStep =>
-      only({ ...restoredFrom(model), queuing: unqueued(model.queuing, message.text), ownSend: model.ownSend, sending: null, error: message.message }),
+    SteerFailed: (message): ThreadViewStep => only({ ...restoredFrom(model), ownSend: model.ownSend, sending: null, error: message.message }),
     SteerTaken: (): ThreadViewStep => only(model),
     SteerSlow: (message): ThreadViewStep =>
       model.steers[message.messageId]?.taking === 'sending'
@@ -4265,41 +4316,58 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SteerRefused: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { refused: message.reason }) }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
-      // A press while a send is still answered by the server queues its message, as `submitted` does, instead of
-      // being dropped: under host load the first answer can be seconds away.
-      if (model.sending !== null) return queuedWhileSending(model, '')
-      if (model.pending.length > 0 || annotationsAlone(model)) return queuedWithFiles(model, '')
-      const text = model.draft.trim()
-      if (text === '' || model.threadId === '') return only(model)
+      return queuedDraft(model, '')
+    },
+    QueuedMessage: (message): ThreadViewStep => only(arrivedFrom(model, message)),
+    QueueFailed: (message): ThreadViewStep => {
+      const entry = entryOf(model, message)
+      if (entry === undefined) return only(model)
+      const refused = { ...withoutEntry(model, entry.id), error: message.message, errorTag: '' }
+      if (model.sending?.queuing === entry.id) return only({ ...restoredFrom(refused), ownSend: model.ownSend, sending: null })
+      return only({
+        ...refused,
+        ...ImageDraft.join([
+          { text: entry.text, items: entry.files },
+          { text: model.draft, items: model.pending },
+        ]),
+        queuePlace: firstPlace(entry.place, model.queuePlace),
+      })
+    },
+    QueueUnanswered: (message): ThreadViewStep => {
+      if (entryOf(model, message) === undefined) return only(model)
+      const unconfirmed = withEntry(answeredFrom(model, message.id), message.id, { state: 'unconfirmed' })
+      return only(message.message === '' ? unconfirmed : { ...unconfirmed, error: message.message })
+    },
+    QueueLooked: (message): ThreadViewStep => {
+      if (message.state === 'queued' || message.state === 'posted') return only(arrivedFrom(model, message))
+      const entry = entryOf(model, message)
+      if (entry?.state !== 'checking') return only(model)
+      if (entry.kept) return only(withEntry(model, entry.id, { state: 'unconfirmed' }))
+      // Another tab let go of it and the server does not have it: it was deleted, or its words are back in that composer.
+      return only(message.state === 'missing' ? withoutEntry(model, entry.id) : model)
+    },
+    QueueOutboxChanged: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId) return only(model)
+      const queuing = QueueOutbox.merged(model.threadId, model.queuing)
+      return only(queuing === model.queuing ? model : { ...model, queuing })
+    },
+    QueuedAgain: (message): ThreadViewStep => {
+      const entry = model.queuing.find(each => each.id === message.id && each.state === 'unconfirmed')
+      if (entry === undefined) return only(model)
+      const { id, text, files, annotations, place } = entry
+      if (startsTurn(model)) return only(withEntry(model, id, { state: 'sending', held: 'again' }))
       return {
-        model: queuingFrom(model, text, []),
-        commands: [
-          QueueTurn.make({
-            threadId: model.threadId,
-            text,
-            files: [],
-            correlationId: '',
-            place: model.queuePlace,
-            ...annotationsOf(model),
-            ...claimOf(model, text),
-          }),
-        ],
+        model: { ...withEntry(model, id, { state: 'sending' }), error: '' },
+        commands: [QueueTurn.make({ threadId: model.threadId, id, text, files, annotations, place, again: true })],
       }
     },
-    QueuedMessage: (message): ThreadViewStep => only({ ...sentFrom(model), queued: model.queued + 1, queuing: settling(model.queuing, message.text) }),
-    ReadQueue: (): ThreadViewStep =>
-      model.queuing.some(entry => entry.settled) ? only({ ...model, queuing: model.queuing.filter(entry => !entry.settled) }) : only(model),
-    QueuedMore: (message): ThreadViewStep => only({ ...model, queued: model.queued + 1, queuing: settling(model.queuing, message.text) }),
-    QueuedMoreFailed: (message): ThreadViewStep =>
-      only({
-        ...model,
-        draft: model.draft === '' ? message.text : `${model.draft}\n${message.text}`,
-        pending: [...model.pending, ...message.files],
-        queuePlace: firstPlace(message.place, model.queuePlace),
-        queuing: unqueued(model.queuing, message.text),
-        error: message.message,
-        errorTag: '',
-      }),
+    DiscardedQueued: (message): ThreadViewStep => only(withoutEntry(model, message.id)),
+    ReadQueue: (message): ThreadViewStep => {
+      const stored = new Set(message.ids)
+      const arrived = model.sending !== null && stored.has(model.sending.queuing) ? sentFrom(model) : model
+      const waits = (entry: QueueEntry) => entry.state !== 'queued' && !stored.has(entry.id)
+      return only({ ...arrived, queueIds: message.ids, queuing: model.queuing.every(waits) ? model.queuing : model.queuing.filter(waits) })
+    },
     ReceivedPreferences: (message): ThreadViewStep =>
       only({
         ...model,
@@ -4917,7 +4985,7 @@ const withoutStalePlace = (step: ThreadViewStep): ThreadViewStep =>
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  const stepped = sentFromAbove(model, update(model, message))
+  const stepped = withHeldSent(sentFromAbove(model, update(model, message)))
   const placed = message._tag === 'ComposerTyped' || message._tag === 'UpdatedDraft' ? withoutStalePlace(stepped) : stepped
   const updated = { ...placed, model: placedSend(model, placed.model) }
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
@@ -4933,10 +5001,15 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
     over || forgets || trail !== counted.trail
       ? { ...counted, trail, ...(over ? { draftEdits: null } : {}), ...(forgets ? { removedImages: [] } : {}) }
       : counted
+  // The press is in this browser before the words leave the kept draft, so no reload in between loses them.
+  // What was pressed before the thread existed is kept as soon as it has an id to be kept under.
+  const created = message._tag === 'CreatedThread'
+  const keeps = !model.replay && edited.threadId !== '' && (created || edited.threadId === model.threadId)
+  const queuing = keeps ? QueueOutbox.keep(edited.threadId, created ? [] : model.queuing, edited.queuing) : edited.queuing
   if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending || edited.queuePlace !== model.queuePlace))
     Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending, place: edited.queuePlace })
   if (edited.pending !== model.pending) dropRemoved(model, edited)
-  const drawn = edited === updated.model ? updated : { ...updated, model: edited }
+  const drawn = edited === updated.model && queuing === edited.queuing ? updated : { ...updated, model: { ...edited, queuing } }
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
   const next = message._tag !== 'ComposerTyped' && drawn.model.composerTyped ? { ...drawn, model: { ...drawn.model, composerTyped: false } } : drawn
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
@@ -5269,6 +5342,34 @@ const facePeople = (model: ThreadViewModel) =>
     .map(([id]) => id)
     .toSorted()
 
+/** A press younger than this may still be on its way from the page that made it, so "not there" is not yet an answer. */
+const inFlightMillis = 10_000
+
+/** Asks whether each entry nobody confirmed reached the server, again with growing waits until it says yes. */
+const lookFor = (threadId: string, entries: ReadonlyArray<QueueEntry>) =>
+  Stream.callback<ThreadViewMessage, never, KernelClient>(queue =>
+    Effect.forEach(
+      entries,
+      ({ id, at }) =>
+        Effect.gen(function* () {
+          const client = yield* KernelClient
+          const state = yield* agentReads
+            .of()
+            .queue.find(client, { threadId, clientId: id })
+            .pipe(
+              Effect.timeout('5 seconds'),
+              Effect.map(found => found.state),
+              Effect.catch(() => Effect.succeed('unknown' as const)),
+            )
+          const early = state === 'missing' && (yield* Clock.currentTimeMillis) - at < inFlightMillis
+          if (!early) yield* Queue.offer(queue, ThreadViewMessage.QueueLooked({ threadId, id, state }))
+
+          return state === 'queued' || state === 'posted'
+        }).pipe(Effect.repeat({ schedule: Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('30 seconds')]), until: found => found })),
+      { concurrency: 'unbounded', discard: true },
+    ),
+  )
+
 /** `panel` prefixes each key (the shell passes the panel id) and names the composer whose Answering chip the seat follows. */
 const subscriptions = <M>(
   model: ThreadViewModel,
@@ -5277,6 +5378,7 @@ const subscriptions = <M>(
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => {
   const prefix = panel === '' ? '' : `${panel}/`
   const { agentFrom } = model
+  const unread = ownQueuing(model).filter(entry => entry.state === 'checking' || entry.state === 'unconfirmed')
   return [
     Subscription.make(`${prefix}preferences`, preferences.pipe(Stream.map(wrap))),
     // The composer decides whether a send answers the waiting question; the seat follows (`ComposerBar.send`).
@@ -5323,6 +5425,16 @@ const subscriptions = <M>(
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}background`, model.threadId, threadId => ThreadBackground.follow(threadId).pipe(Stream.map(wrap))),
+                Subscription.make(`${prefix}outbox`, model.threadId, threadId =>
+                  QueueOutbox.changes(threadId).pipe(Stream.map(() => wrap(ThreadViewMessage.QueueOutboxChanged({ threadId })))),
+                ),
+                ...(unread.length === 0
+                  ? []
+                  : [
+                      Subscription.make(`${prefix}arrived`, [model.threadId, unread.map(entry => entry.id).join(' ')], ([threadId]) =>
+                        lookFor(threadId, unread).pipe(Stream.map(wrap)),
+                      ),
+                    ]),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
                 // The authors' faces were read once; a picture changed since (theirs, saved here, or seen on coming back)
                 // reads them again, so the timeline redraws it with no reload (M44).
@@ -5368,9 +5480,11 @@ const emptyModel: ThreadViewModel = {
   queuePlace: null,
   sendingAll: null,
   queuing: [],
+  queueIds: null,
   ownSend: null,
   peerSends: 0,
   sendKey: '',
+  sentAs: null,
   recall: null,
   live: idleStep,
   unposted: [],
@@ -5542,6 +5656,9 @@ export const openThread = (
     draft: kept?.draft ?? '',
     pending: kept?.pending ?? [],
     queuePlace: kept?.place ?? null,
+    // A press still on its way when the same thread opens again keeps its row; another thread's are the browser's copies.
+    queuing: current.threadId === threadId ? current.queuing : QueueOutbox.read(threadId),
+    queueIds: current.threadId === threadId ? current.queueIds : null,
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
     // The page this tab drew of the thread last time, with the seqs it spans: it is drawn at once, a reopen resumes the
@@ -6037,6 +6154,8 @@ interface ThreadViewInputs<M> {
   /** The thread's one line, which the timeline draws last (`thread-line.ts`); the panel keeps whether its bands show. */
   readonly line?: {
     readonly open: boolean
+    /** The count this page draws itself, before any answer (`thread-line.ts`). */
+    readonly own?: typeof OwnCount.Type
     readonly version: string
     readonly id: string
     readonly controls: string
@@ -6058,7 +6177,17 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
         key: `timeline:${inputs.panel}`,
         props: {
           panel: inputs.panel,
-          ...(line === undefined ? {} : { line: { open: line.open, version: line.version, id: line.id, controls: line.controls } }),
+          ...(line === undefined
+            ? {}
+            : {
+                line: {
+                  open: line.open,
+                  ...(line.own === undefined ? {} : { own: line.own }),
+                  version: line.version,
+                  id: line.id,
+                  controls: line.controls,
+                },
+              }),
         },
         onEmit: event => (event._tag === 'PressedLine' ? line?.onPress(event.close) : inputs.wrap(fromTimeline(event))),
       }),
@@ -6245,6 +6374,9 @@ export class ThreadViewPart {
   /** The timeline rows a draw shows: what a test reads to see whether a "Since you left" line is drawn. */
   static readonly rows = rowsOf
   static readonly placeAway = placeAway
+  /** What this page pressed into the queue, and how many wait there with the ones the server holds. */
+  static readonly ownQueuing = ownQueuing
+  static readonly queuedCount = queuedCount
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf
   /** The timeline's chunk, fetched ahead of its first draw: a new thread's page has no timeline until its first send. */

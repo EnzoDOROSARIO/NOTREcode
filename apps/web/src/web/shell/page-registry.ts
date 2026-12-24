@@ -138,6 +138,7 @@ agentReads.provide({
   accounts: client => views(loaded => loaded.accounts(client)),
   queue: {
     list: (client, input) => views(loaded => loaded.queue.list(client, input)),
+    find: (client, input) => views(loaded => loaded.queue.find(client, input)),
     add: (client, input, options) => views(loaded => loaded.queue.add(client, input, options)),
     move: (client, input) => views(loaded => loaded.queue.move(client, input)),
     remove: (client, input) => views(loaded => loaded.queue.remove(client, input)),

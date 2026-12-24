@@ -46,6 +46,7 @@
     "./errors": "./src/errors.ts",
     "./plugin-needs": "./src/plugin-needs.ts",
     "./chunk-load": "./src/chunk-load.ts",
+    "./outbox": "./src/outbox.ts",
     "./page-part": "./src/page-part.ts",
     "./retry-button": "./src/retry-button.ts",
     "./reload-save": "./src/reload-save.ts",

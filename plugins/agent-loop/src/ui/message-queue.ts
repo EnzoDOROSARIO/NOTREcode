@@ -41,9 +41,19 @@ const QueueProps = Schema.Struct({
   busy: Schema.Boolean,
   paused: Schema.NullOr(Schema.Literals(['stopped', 'failed'])),
   /** Drafts this page pressed into the queue and the card has not read back: drawn at once, marked pending. */
-  pending: Schema.Array(Schema.Struct({ text: Schema.String, settled: Schema.Boolean })),
+  pending: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      text: Schema.String,
+      state: Schema.Literals(['sending', 'queued', 'checking', 'unconfirmed']),
+      kept: Schema.Boolean,
+      lost: Schema.Int,
+    }),
+  ),
   /** The Send now pressed on each queued message, by its id: on its way, or why it did not go. */
   sends: Schema.Record(Schema.String, SteerStatus),
+  /** Whether the card draws its Send all button; the shortcut and the palette send the queue either way. */
+  offersSendAll: Schema.Boolean,
   /** Send all was pressed, here, by its shortcut or from the palette: every waiting row goes. */
   sendingAll: Schema.NullOr(Schema.Literals(['sending', 'slow'])),
   /** The rows whose message the thread already shows: each says it goes until the queue is read again without it. */
@@ -100,6 +110,11 @@ type Drag = typeof Drag.Type
 export const QueueMessage = UiSchema.TaggedEnum({
   Loaded: { messages: Schema.Array(QueuedMessage), paused: Schema.Boolean, held: Schema.NullOr(QueueHold) },
   Failed: { message: Schema.String },
+  /** The first read, or the add of these pressed drafts, has no answer after `patience`. */
+  Waited: { ids: Schema.Array(Schema.String) },
+  /** An unconfirmed draft's Send again and Delete. */
+  PressedAgain: { id: Schema.String },
+  PressedDiscard: { id: Schema.String },
   Toggled: {},
   PauseToggled: {},
   /** The header's Send all. */
@@ -119,7 +134,10 @@ export const QueueEvents = UiSchema.TaggedEnum({
   /** The pictures a queued message carries, the one to open first. */
   OpenImages: { images: Schema.Array(QueuedImage) },
   /** The stored queue was read again: the panel's answered pending rows can go. */
-  Read: {},
+  Read: { ids: Schema.Array(Schema.String) },
+  /** Send an unconfirmed draft again, or forget it. */
+  SendAgain: { id: Schema.String },
+  Discard: { id: Schema.String },
   /** The header's pause button: pause the thread's queue, or resume it. */
   Pause: { paused: Schema.Boolean },
   /** The header's Send all: the whole queue goes now, in order. */
@@ -165,6 +183,11 @@ const segmentsOf = (queued: QueuedMessage) => {
 
 const QueueModel = Schema.Struct({
   messages: Schema.Array(QueuedMessage),
+  /** The queue was read once: before that, an empty `messages` says nothing. */
+  read: Schema.Boolean,
+  /** No answer after `patience`: to the first read, and to the add of these drafts. */
+  late: Schema.Boolean,
+  slow: Schema.Array(Schema.String),
   /** A person paused the thread's queue: nothing moves it but a resume or a Send now. */
   paused: Schema.Boolean,
   /** The failed turn the queue waits behind, and why it failed. */
@@ -196,6 +219,9 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
     ),
     Schedule.spaced('1 minute'),
   ).pipe(Stream.takeUntil(message => message._tag === 'Loaded' && (message.held?.continuesAt ?? null) === null))
+
+/** How long a call may stay unanswered before the card says what it waits for. */
+const patience = '2500 millis'
 
 /**
  * Where a dragged row would land: how many of the other rows have their middle above the pointer, which is the `index`
@@ -554,19 +580,32 @@ const iconButton = (
     .on('click', options.message)
     .children(h.span.class(options.icon).attr('aria-hidden', 'true'))
 
-/**
- * The pending rows to draw: every draft the server has not answered yet, and every answered one the last read does not
- * hold yet (its stored row, same words, takes its place; one stored row stands for one pending draft).
- */
+/** The pending rows to draw: every draft the last read does not hold; its stored row has its id and takes its place. */
 const pendingRows = (pending: (typeof QueueProps.Type)['pending'], stored: ReadonlyArray<QueuedMessage>) => {
-  const unclaimed = stored.map(message => message.text)
-  return pending.filter(entry => {
-    if (!entry.settled) return true
-    const at = unclaimed.indexOf(entry.text)
-    if (at === -1) return true
-    unclaimed.splice(at, 1)
-    return false
-  })
+  const ids = new Set(stored.map(message => message.id))
+  return pending.filter(entry => !ids.has(entry.id))
+}
+
+type PendingDraft = (typeof QueueProps.Type)['pending'][number]
+
+/** What a pending row says: `short` where one line has little room, `whole` in the row. */
+interface PendingWords {
+  readonly short: string
+  readonly whole: string
+}
+
+const pendingWords = (entry: PendingDraft, slow: boolean): PendingWords => {
+  const files = entry.lost === 0 ? '' : `${String(entry.lost)} ${entry.lost === 1 ? 'file' : 'files'}`
+  if (entry.state === 'queued') return { short: 'Queued', whole: 'Queued' }
+  if (entry.state === 'checking') return { short: 'Checking…', whole: 'Checking whether it was sent…' }
+  if (entry.state === 'unconfirmed')
+    return {
+      short: 'Not confirmed',
+      whole: files === '' ? 'Not confirmed: it may not have arrived' : `Not confirmed. ${files} too large to keep on this device`,
+    }
+  if (!slow) return { short: 'Queuing…', whole: 'Queuing…' }
+  if (!entry.kept) return { short: 'Not sent yet', whole: 'Not sent yet. Keep this page open: it could not be saved on this device' }
+  return { short: 'Not sent yet', whole: files === '' ? 'Not sent yet, saved on this device' : `Not sent yet, saved on this device without ${files}` }
 }
 
 const dropSide = (model: typeof QueueModel.Type, id: string, index: number): string | null => {
@@ -586,19 +625,36 @@ export const Queue = QueueDef.make({
   init: $ =>
     $.set({
       messages: [],
+      // A thread still being made has nothing stored to read.
+      read: $.props.threadId === '',
+      late: false,
+      slow: [],
       paused: false,
       held: null,
       error: '',
       folded: !StripFold.mount('queue', [{ panel: $.props.panel, thread: $.props.threadId }]),
       drag: null,
     }),
-  subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
+  subscriptions: $ => {
+    const sending = $.props.pending.filter(entry => entry.state === 'sending' && !$.model.slow.includes(entry.id)).map(entry => entry.id)
+    return [
+      ...($.props.threadId === '' ? [] : [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)]),
+      ...($.model.read && sending.length === 0
+        ? []
+        : [Subscription.make('waited', sending.join(' '), () => Stream.fromEffect(Effect.as(Effect.sleep(patience), QueueMessage.Waited({ ids: sending }))))]),
+    ]
+  },
   update: {
-    // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
+    // The panel counts what waits and lets go of the drafts the queue holds: it hears of a read that changes either.
     Loaded: ($, { messages, paused, held }) => {
-      const loaded = $.evolve({ messages, paused, held, error: '' })
-      return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
+      const ids = messages.map(message => message.id)
+      const same = $.model.read && ids.join(' ') === $.model.messages.map(message => message.id).join(' ')
+      const loaded = $.evolve({ messages, paused, held, error: '', read: true, late: false })
+      return same && !$.props.pending.some(entry => entry.state === 'queued' || ids.includes(entry.id)) ? loaded : loaded.emit(QueueEvents.Read({ ids }))
     },
+    Waited: ($, { ids }) => $.evolve({ late: !$.model.read, slow: [...$.model.slow, ...ids] }),
+    PressedAgain: ($, { id }) => $.evolve({ slow: $.model.slow.filter(each => each !== id) }).emit(QueueEvents.SendAgain({ id })),
+    PressedDiscard: ($, { id }) => $.emit(QueueEvents.Discard({ id })),
     // What was read earlier may no longer hold: nothing is said about an account's room.
     Failed: ($, { message }) => $.evolve({ error: message, held: $.model.held === null ? null : { ...$.model.held, sendWaitsUntil: null } }),
     Toggled: $ => {
@@ -634,7 +690,19 @@ export const Queue = QueueDef.make({
   },
   view: (h, model) => {
     const pending = pendingRows(h.props.pending, model.messages)
-    if (model.messages.length === 0 && pending.length === 0 && model.error === '' && !model.paused) return h.div.attr('data-part', 'queue')
+    if (model.messages.length === 0 && pending.length === 0 && model.error === '' && !model.paused)
+      return model.read || !model.late
+        ? h.div.attr('data-part', 'queue')
+        : h.div
+            .class(stackCard)
+            .attr('data-part', 'queue')
+            .attr('data-queue-shown', '')
+            .children(
+              h.div
+                .class(stackRow.line)
+                .attr('role', 'status')
+                .children(h.span.class(stackRow.word).children('Queue'), h.span.class(styles.next).children('Checking for queued messages…')),
+            )
     const count = model.messages.length + pending.length
     const last = count - 1
     const top = model.messages[0]
@@ -647,17 +715,31 @@ export const Queue = QueueDef.make({
     const unsure = model.messages.filter(message => message.state === 'uncertain').length
     const unsent = refused > 0 ? `${refused} not sent` : unsure > 0 ? `${unsure} to check` : null
     // A hold is not a pause a person made: nothing to resume, and no pause button that would read as a queue that moves.
-    const state = model.paused ? 'Paused' : holds ? 'On hold' : unsent
-    const needs = !model.paused && (holds ? refill === null : unsent !== null)
-    const next = top?.text ?? pending[0]?.text
+    // A draft nobody confirmed comes first: only the person can send it again.
+    const unconfirmed = pending.find(entry => entry.state === 'unconfirmed')
+    const waiting = unconfirmed ?? pending.find(entry => entry.state !== 'queued')
+    const pressed = waiting === undefined ? null : pendingWords(waiting, model.slow.includes(waiting.id)).short
+    const state = unconfirmed === undefined ? (model.paused ? 'Paused' : holds ? 'On hold' : (unsent ?? pressed)) : pressed
+    const needs = unconfirmed !== undefined || (!model.paused && (holds ? refill === null : unsent !== null))
+    const next = unconfirmed?.text ?? top?.text ?? pending[0]?.text
+    const again = (entry: PendingDraft) =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-queue-action', 'send-unconfirmed')
+        .attr('aria-label', `Send again: ${entry.text}`)
+        .attr('data-tip', 'Checks first whether it arrived, so it is never sent twice')
+        .on('click', QueueMessage.PressedAgain({ id: entry.id }))
+        .children('Send again')
     const goingAll = h.props.sendingAll !== null || (model.messages.length > 1 && model.messages.every(queued => h.props.landed.includes(queued.id)))
-    // Folded, the header is one line that a hold or a pause already fills: Send all waits for the open queue there. A turn
-    // that already refused the first message reads none until it ends, so the row's own Stop and send is the way out.
+    // Folded, the header is one line that a hold, a pause or an unconfirmed message already fills: Send all waits for the
+    // open queue there. A turn that already refused the first message reads none until it ends, so the row's own Stop and
+    // send is the way out.
     const sendsAll =
-      goingAll ||
-      (model.messages.filter(message => message.state === 'queued').length > 1 &&
-        !(h.props.busy && top?.heldBy !== null) &&
-        (!model.folded || (h.props.busy && !model.paused && !holds)))
+      h.props.offersSendAll &&
+      (goingAll ||
+        (model.messages.filter(message => message.state === 'queued').length > 1 &&
+          !(h.props.busy && top?.heldBy !== null) &&
+          (!model.folded || (h.props.busy && !model.paused && !holds && unconfirmed === undefined))))
     /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
     const wordsOf = (queued: QueuedMessage) =>
       segmentsOf(queued).map(segment =>
@@ -826,18 +908,37 @@ export const Queue = QueueDef.make({
     // Linear's optimistic rows: the words leave the composer and show here at the press, dimmed until the server stored them.
     const pendingItems = pending.map((entry, index) =>
       h.li
-        .key(`pending:${index}`)
+        .key(`pending:${entry.id}`)
         .class(classes(styles.row, styles.pending))
-        .attr('data-queue-pending', '')
-        .attr('aria-label', `Queued ${model.messages.length + index + 1} of ${count} (Queuing…): ${entry.text}`)
+        .attr('data-queue-pending', entry.state)
+        .attr(
+          'aria-label',
+          `Queued ${model.messages.length + index + 1} of ${count} (${pendingWords(entry, model.slow.includes(entry.id)).whole}): ${entry.text}`,
+        )
         .children(
           h.span.class(classes(styles.text, stackText)).attrs(stackReadable(entry.text)).children(entry.text),
-          h.span.class(styles.state).attr('data-state', 'pending').children('Queuing…'),
+          h.span
+            .class(styles.state)
+            .attr('data-state', entry.state === 'unconfirmed' ? 'uncertain' : 'pending')
+            .attr('aria-live', 'polite')
+            .children(pendingWords(entry, model.slow.includes(entry.id)).whole),
+          entry.state === 'unconfirmed' && again(entry).class(classes(buttonClasses.ghostSm, phoneTargets)),
+          entry.state === 'unconfirmed' &&
+            h.span.class(classes(styles.actions, phoneTargets)).children(
+              iconButton(h, {
+                part: 'discard',
+                label: `Delete: ${entry.text}`,
+                tip: 'Delete',
+                icon: stackIcons.trash,
+                message: QueueMessage.PressedDiscard({ id: entry.id }),
+              }),
+            ),
         ),
     )
     return h.div
       .class(stackCard)
       .attr('data-part', 'queue')
+      .attr('data-queue-shown', '')
       .attr('data-version', h.props.version)
       .attr('aria-label', 'Queued messages')
       .children(
@@ -853,23 +954,28 @@ export const Queue = QueueDef.make({
               h.span.class(stackBanner.count).children(String(count), h.span.class(srOnly).children(' queued')),
               state !== null &&
                 h.span
-                  .class(model.folded && holds && wayOut === true ? classes(styles.headerState, styles.wide) : styles.headerState)
+                  .class(model.folded && holds && wayOut === true && unconfirmed === undefined ? classes(styles.headerState, styles.wide) : styles.headerState)
                   .attr('data-part', 'queue-state')
                   .attr('data-needs', needs ? '' : undefined)
                   .children(state),
               model.folded &&
                 holds &&
+                unconfirmed === undefined &&
                 h.span
                   .class(wayOut === true ? styles.wayOut : styles.hold)
                   .attr('data-part', 'queue-hold')
                   .attr('data-tip', why)
                   .children(...words.map(word => (word.wide === true ? h.span.class(styles.wide).children(word.text) : word.text))),
-              model.folded && !holds && next !== undefined && h.span.class(styles.next).attr('data-part', 'queue-next').children(next),
+              model.folded &&
+                (!holds || unconfirmed !== undefined) &&
+                next !== undefined &&
+                h.span.class(styles.next).attr('data-part', 'queue-next').children(next),
               h.span
                 .class(styles.mark)
                 .attr('aria-hidden', 'true')
                 .children(h.span.class(classes(stackIcons.chevron, styles.markIcon)).attr('data-banner-chevron', '')),
             ),
+          model.folded && unconfirmed !== undefined && again(unconfirmed).class(stackBanner.button),
           model.paused &&
             h.button
               .attr('type', 'button')

@@ -20,6 +20,21 @@ import { lineViews } from './line-views.ts'
  * of is said as the built-in ones are.
  */
 
+/**
+ * A count this page knows before the server's bands do (what it pressed into the queue): said in place of the quiet band
+ * of the same id, `null` when there is nothing to count. A band that failed or needs the person keeps its own words.
+ */
+export const OwnCount = Schema.Struct({ id: Schema.String, title: Schema.String, text: Schema.NullOr(Schema.String) })
+type OwnCount = typeof OwnCount.Type
+
+const withOwn = (views: ReadonlyArray<ThreadBandView>, own: OwnCount | undefined): ReadonlyArray<ThreadBandView> => {
+  if (own === undefined) return views
+  const at = views.findIndex(view => view.id === own.id)
+  if (at >= 0 && views[at]?.state !== 'quiet') return views
+  const said = own.text === null ? [] : [{ id: own.id, title: own.title, state: 'quiet' as const, text: own.text }]
+  return at < 0 ? [...views, ...said] : [...views.slice(0, at), ...said, ...views.slice(at + 1)]
+}
+
 const ThreadLineProps = Schema.Struct({
   threadId: Schema.NonEmptyString,
   /** Changes with what this page itself knows moved (a message queued, a tool that ended, the turn): the bands are read again. */
@@ -33,6 +48,7 @@ const ThreadLineProps = Schema.Struct({
   panel: Schema.optionalKey(Schema.String),
   /** The run's own question or request sits on the message box, right under this line. */
   asks: Schema.optionalKey(Schema.Boolean),
+  own: Schema.optionalKey(OwnCount),
   /** The turn at work: how long it runs, and the command or thought it is in (`''` for none). Absent at rest. */
   working: Schema.optionalKey(Schema.Struct({ clock: Schema.String, tool: Schema.String, thought: Schema.String })),
 })
@@ -264,7 +280,8 @@ export const ThreadLine = Html.component({
     // A question sits right under this line (owner 2026-12-24): what runs steps aside, what needs the person and the counts stay.
     const asks = (h.props.asks === true || model.docked) && !open
     const working = asks ? undefined : h.props.working
-    const views = asks ? model.views.filter(view => view.state !== 'live') : model.views
+    const known = withOwn(model.views, h.props.own)
+    const views = asks ? known.filter(view => view.state !== 'live') : known
     // Nothing to say, no line; it stays while its bands are open, so the way to fold them does not vanish.
     if (views.length === 0 && !open && working === undefined) return h.span.attr('hidden', '')
     const urgent = model.views.filter(view => view.state === 'failed' || view.state === 'needs')

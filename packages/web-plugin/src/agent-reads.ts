@@ -173,6 +173,11 @@ interface SentQueue {
 /** A thread's queued messages (`agent.queue.*`). */
 interface AgentQueueReads {
   list(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<ReadonlyArray<QueuedRow>, unknown>
+  /** Whether a message sent under `clientId` reached the thread; a server that cannot say fails. */
+  find(
+    client: TransportClient,
+    input: { readonly threadId: string; readonly clientId: string },
+  ): Effect.Effect<{ readonly state: 'queued' | 'posted' | 'missing' }, unknown>
   add(
     client: TransportClient,
     input: {
@@ -281,6 +286,7 @@ const empty: AgentReads = {
   accounts: never,
   queue: {
     list: never,
+    find: unavailable,
     add: unavailable,
     move: unavailable,
     remove: () => Effect.succeed({ removed: null, place: null }),

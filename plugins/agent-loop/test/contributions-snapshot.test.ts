@@ -79,6 +79,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.turn.ending impl native strength=default',
         'agent.turn.room impl native strength=default',
         'agent.queue.list impl native strength=default',
+        'agent.queue.find impl native strength=default',
         'agent.queue.add impl native strength=default',
         'agent.queue.remove impl native strength=default',
         'agent.queue.move impl native strength=default',

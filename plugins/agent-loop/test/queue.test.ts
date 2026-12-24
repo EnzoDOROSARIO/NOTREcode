@@ -14,7 +14,16 @@ import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { deliveryUncertain } from '../src/contracts.ts'
 import { DraftDocuments } from '@notrecode/drafts/document'
 import { draftsOpen } from '@notrecode/drafts/contracts'
-import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer, agentTurnEnding } from '../src/queue-contracts.ts'
+import {
+  agentQueueAdd,
+  agentQueueFind,
+  agentQueueList,
+  agentQueueMove,
+  agentQueueRemove,
+  agentQueueSend,
+  agentQueueTransfer,
+  agentTurnEnding,
+} from '../src/queue-contracts.ts'
 import { threadsShare } from '../../members/src/contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
@@ -512,7 +521,7 @@ describe('the message queue', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'twice' })
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
-          yield* kernel.invoke(agentRun, { threadId: thread.id })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
           yield* Deferred.await(gates.reached)
           const once = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', clientId: 'composer-1' })
           const twice = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', clientId: 'composer-1' })
@@ -521,7 +530,17 @@ describe('the message queue', () => {
             (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.text, message.state]),
             [['second', 'queued']],
           )
+          const find = (clientId: string) => Effect.map(kernel.invoke(agentQueueFind, { threadId: thread.id, clientId }), found => found.state)
+          assert.deepStrictEqual([yield* find('composer-1'), yield* find('composer-2')], ['queued', 'missing'])
+
+          // Its answer was lost and it went out since: the same press again answers that message, and posts nothing.
+          const next = yield* nextCompleted(run.runId)
           yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(next)
+          assert.strictEqual(yield* find('composer-1'), 'posted')
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', clientId: 'composer-1' })
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'agent:first done', 'human:second', 'agent:second done'])
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [])
         }),
       )
     }),
