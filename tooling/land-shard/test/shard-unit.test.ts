@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestSelectCore } from '@notrecode/project-checks/test-select'
 
@@ -15,6 +15,9 @@ const queueStub = new URL('./queue-stub.sh', import.meta.url).pathname
 const shardUnit = new URL('../shard-unit.ts', import.meta.url).pathname
 const reserveStub = new URL('./reserve-stub.sh', import.meta.url).pathname
 
+/** Without the settings of a gate that runs this file in a shard of its own: its `SHARD_FILES` replaced the fixture's. */
+const inherited = Record.filter(globalThis.process.env, (value, name): value is string => value !== undefined && !name.startsWith('SHARD_'))
+
 const exec = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd?: string; readonly env?: Record<string, string> }) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -22,8 +25,8 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
       const handle = yield* spawner.spawn(
         ChildProcess.make(input.command, [...input.args], {
           cwd: input.cwd,
-          env: input.env,
-          extendEnv: true,
+          env: { ...inherited, ...input.env },
+          extendEnv: false,
           stdin: 'ignore',
         }),
       )
@@ -165,9 +168,7 @@ exit 0
       SHARD_DURATIONS: durations,
       SHARD_REMOTE_ROOT: path.join(root, 'remote'),
       SHARD_LAND_LOCK: path.join(root, 'no-land-lock'),
-      // The recording is what `--record` is for, so this case asks for the traces and the coverage instead of inheriting
-      // them: `extendEnv` keeps main-check's own `SHARD_COVERAGE=0` (it runs its shard without coverage to stay fast) on
-      // the host that runs the whole project, which dropped `--isolate` and the merged records on that host alone.
+      // The recording is what `--record` is for, so this case asks for the traces and the coverage.
       SHARD_COVERAGE: '1',
       SHARD_TRACE: '1',
       // Named, not looked up: a host whose own pnpm comes first on a spawned child's PATH (emi) ran it instead of this
