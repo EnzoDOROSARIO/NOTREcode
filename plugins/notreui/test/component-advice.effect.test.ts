@@ -18,7 +18,7 @@ import { ProgramCheck } from '../src/check.ts'
 import { exampleProgram, instructionsText } from '../src/instructions.ts'
 import type { NotreUiOptions } from '../src/options.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
-import { Catalog } from '../src/ui/registry.ts'
+import { Catalog } from '../src/lang/catalog.ts'
 
 /** The judge's suggestion of components: what an agent gets when it asks, and that nothing else asks. */
 

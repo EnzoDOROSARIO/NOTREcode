@@ -1,14 +1,15 @@
 import type { CheckResult } from './contracts.ts'
+import { Catalog } from './lang/catalog.ts'
 import { Coerce } from './lang/coerce.ts'
 import { evaluateProgram, Helpers } from './lang/evaluate.ts'
 import { parseProgram } from './lang/parse.ts'
+import { Shapes } from './lang/shapes.ts'
 import { emptyScope, type Value } from './lang/types.ts'
-import { Chart } from './ui/components/charts.ts'
-import { Catalog } from './ui/registry.ts'
 import { valueProblems } from './values.ts'
 
 const { canonicalName } = Catalog
 const { isAction, isBinding, isComponent, isList, isRecord, text } = Coerce
+const { seriesOf, titled } = Shapes
 
 /**
  * What `notreui.check` answers, and what a pin needs to know about a program, without drawing it: parse, evaluate
@@ -107,7 +108,7 @@ const walk = (value: Value | undefined, into: Walk): void => {
       if (!into.components.includes(canonical)) into.components.push(canonical)
       for (const problem of valueProblems(canonical, value.args)) if (!into.problems.includes(problem)) into.problems.push(problem)
     }
-    if ((canonical === 'LineChart' || canonical === 'AreaChart') && Chart.seriesCount(value.args) > 6)
+    if ((canonical === 'LineChart' || canonical === 'AreaChart') && seriesOf(titled(value.args).rest).series.length > 6)
       warn(into, `${canonical} has more than 6 series, so inks repeat. Keep the 6 that matter, or move the rest to a Table.`)
     for (const arg of value.args) walk(arg, into)
     return

@@ -469,7 +469,7 @@ const weatherOf = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     )
 }
 
-export const dataRenderers: Renderers = {
+export const dataRenderers = {
   ...chartRenderers,
   ...tableRenderers,
   Metric: (ctx, args) => metricOf(ctx.h, args),
@@ -480,4 +480,4 @@ export const dataRenderers: Renderers = {
   ProductCard: (ctx, args) => productOf(ctx, args),
   Ticker: (ctx, args) => tickerOf(ctx.h, args),
   Weather: (ctx, args) => weatherOf(ctx.h, args),
-}
+} satisfies Renderers

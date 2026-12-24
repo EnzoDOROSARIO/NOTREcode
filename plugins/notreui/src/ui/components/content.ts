@@ -696,8 +696,6 @@ const Steps = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> =
   return steps.length === 0 ? null : h.ol.class(styles.steps).children(...steps)
 }
 
-const Step = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => Steps(ctx, [[[args[0] ?? null, args[1] ?? null]]])
-
 // --- people and media ---------------------------------------------------------------------------------------------
 
 /** `Avatar(name, subtitle?, src?)`: initials in the name's identity colour, or the picture when `src` is safe. */
@@ -938,7 +936,7 @@ const Sources = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M>
   )
 }
 
-export const contentRenderers: Renderers = {
+export const contentRenderers = {
   Text,
   Markdown,
   Rich,
@@ -956,7 +954,6 @@ export const contentRenderers: Renderers = {
   Timeline,
   Event,
   Steps,
-  Step,
   Avatar,
   Image,
   Gallery,
@@ -964,4 +961,4 @@ export const contentRenderers: Renderers = {
   Video,
   Link,
   Sources,
-}
+} satisfies Renderers

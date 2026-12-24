@@ -56,7 +56,7 @@ export interface Program {
 /** A component call, evaluated: `Card("Title", [a, b])` → `{ _tag: 'Component', name: 'Card', args: [...] }`. */
 export interface ComponentValue {
   readonly _tag: 'Component'
-  /** The name as written, aliases included; the registry resolves aliases (`Callout` → `Notice`). */
+  /** The name as written, aliases included; `catalog.ts` resolves aliases (`Callout` → `Notice`). */
   readonly name: string
   readonly args: ReadonlyArray<Value>
 }

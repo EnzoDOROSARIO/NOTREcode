@@ -397,10 +397,7 @@ const dataTable = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
     )
 }
 
-/** Whether `Table`'s arguments hold a table: `notreui.check` names the ones that draw nothing. */
-export const isTable = (args: ReadonlyArray<Value>): boolean => (tableData(args)?.head.length ?? 0) > 0
-
-export const tableRenderers: Renderers = {
+export const tableRenderers = {
   Table: (ctx, args) => table(ctx, args),
   DataTable: (ctx, args) => dataTable(ctx, args),
-}
+} satisfies Renderers

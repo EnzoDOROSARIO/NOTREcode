@@ -1,14 +1,15 @@
+import type { ComponentName } from './lang/catalog.ts'
 import { Coerce } from './lang/coerce.ts'
+import { Shapes } from './lang/shapes.ts'
 import type { Value } from './lang/types.ts'
-import { Chart } from './ui/components/charts.ts'
-import { isTable } from './ui/components/table.ts'
 
 const { isComponent, isList, isOptions, list, readNumber, text, unbind } = Coerce
+const { field, heatOf, levelOf, pairsOf, scatterOf, seriesOf, tableData, titled } = Shapes
 
 /**
  * The values a component would draw wrong without a word: a figure that reads as no number (`"48K"`, drawn as 0) and
- * data in no shape the component reads (drawn as nothing). Each rule asks the renderer's own parser, so every shape a
- * card accepts passes here too. Data that is only empty (`[]`, an unset `$var`) passes: a card may start that way.
+ * data in no shape the component reads (drawn as nothing). Each rule asks the reader the drawing uses (`lang/shapes.ts`), so
+ * every shape a card accepts passes here too, and no drawing code loads with the check. Data that is only empty (`[]`, an unset `$var`) passes: a card may start that way.
  */
 
 type Args = ReadonlyArray<Value>
@@ -57,7 +58,7 @@ const metric = (args: Args): ReadonlyArray<string> => {
 const level =
   (name: string) =>
   (args: Args): ReadonlyArray<string> => {
-    if (Chart.levelOf(args) === null) return shapeless(name, args.length > 1 ? args[1] : args[0], `${name}(label, percent)`)
+    if (levelOf(args) === null) return shapeless(name, args.length > 1 ? args[1] : args[0], `${name}(label, percent)`)
     const first = unbind(args[0])
     // The label is optional: `levelOf` reads the first argument as the percentage when it is one.
     const labelled = typeof first === 'string' && args.length > 1 && !/^[\s\d.,%+-]+$/u.test(first)
@@ -68,19 +69,39 @@ const figures =
   (name: string, rawOf: (args: Args) => ReadonlyArray<Args>, shape: string) =>
   (args: Args): ReadonlyArray<string> => {
     const raw = rawOf(args).flat()
-    return raw.length === 0 ? shapeless(name, Chart.titled(args).rest[0], shape) : unreadable(name, raw)
+    return raw.length === 0 ? shapeless(name, titled(args).rest[0], shape) : unreadable(name, raw)
   }
 
-const series = (name: string) => figures(name, Chart.seriesRaw, `${name}(title?, labels, [Series(name, numbers)]) or ${name}(title?, [["Mon", 3], …])`)
-const pairs = (name: string) => figures(name, args => [Chart.pairsOf(Chart.titled(args).rest[0]).map(p => p.raw)], `${name}(title?, [["Label", 3], …])`)
+/** The figures a line, area or bar chart's arguments carry, as written, one list per series. */
+const seriesRaw = (args: Args): ReadonlyArray<Args> => seriesOf(titled(args).rest).series.map(s => s.raw)
+
+/** The coordinates a scatter chart's arguments carry, as written, one list per series. */
+const scatterRaw = (args: Args): ReadonlyArray<Args> =>
+  scatterOf(args).rawSeries.map(s =>
+    s.points.flatMap((p): Args => {
+      const v = unbind(p)
+      if (isList(v)) return [v[0] ?? null, v[1] ?? null]
+      return isOptions(v) ? [field(v, 'x') ?? null, field(v, 'y', 'value') ?? null] : [v]
+    }),
+  )
+
+/** The cells a heatmap's arguments carry, as written, one list per row. */
+const heatRaw = (args: Args): ReadonlyArray<Args> =>
+  list(unbind(heatOf(args).rawMatrix)).map(row => {
+    const v = unbind(row)
+    return isList(v) ? v : []
+  })
+
+const series = (name: string) => figures(name, seriesRaw, `${name}(title?, labels, [Series(name, numbers)]) or ${name}(title?, [["Mon", 3], …])`)
+const pairs = (name: string) => figures(name, args => [pairsOf(titled(args).rest[0]).map(p => p.raw)], `${name}(title?, [["Label", 3], …])`)
 const table =
   (name: string) =>
   (args: Args): ReadonlyArray<string> => {
-    const rest = Chart.titled(args).rest
-    return isTable(rest) ? [] : shapeless(name, rest[0], `${name}(["Column", …], [[cell, …], …])`)
+    const rest = titled(args).rest
+    return (tableData(rest)?.head.length ?? 0) > 0 ? [] : shapeless(name, rest[0], `${name}(["Column", …], [[cell, …], …])`)
   }
 
-const rules = new Map<string, (args: Args) => ReadonlyArray<string>>([
+const rules = new Map<ComponentName, (args: Args) => ReadonlyArray<string>>([
   ['Metric', metric],
   // A metric may be a bare `[label, value]`; a `Metric(…)` in the list is checked on its own.
   ['Metrics', args => (isOptions(unbind(args[0])) ? [] : list(args[0]).flatMap(item => (isList(unbind(item)) ? metric(list(item)) : [])))],
@@ -95,13 +116,13 @@ const rules = new Map<string, (args: Args) => ReadonlyArray<string>>([
   ['FunnelChart', pairs('FunnelChart')],
   ['BarList', pairs('BarList')],
   ['ShareBar', pairs('ShareBar')],
-  ['Sparkline', figures('Sparkline', args => [list(Chart.titled(args).rest[0])], 'Sparkline([1, 4, 2])')],
-  ['ScatterChart', figures('ScatterChart', Chart.scatterRaw, 'ScatterChart(title?, [Series(name, [[x, y], …])])')],
-  ['Heatmap', figures('Heatmap', Chart.heatRaw, 'Heatmap(title?, rows, columns, [[numbers], …])')],
+  ['Sparkline', figures('Sparkline', args => [list(titled(args).rest[0])], 'Sparkline([1, 4, 2])')],
+  ['ScatterChart', figures('ScatterChart', scatterRaw, 'ScatterChart(title?, [Series(name, [[x, y], …])])')],
+  ['Heatmap', figures('Heatmap', heatRaw, 'Heatmap(title?, rows, columns, [[numbers], …])')],
   ['Table', table('Table')],
   ['DataTable', table('DataTable')],
   ['Ticker', args => unreadable('Ticker trend', trend(args[3]))],
 ])
 
-/** What `name` (canonical) would draw wrong of `args`, one line per problem with the way to write it. */
-export const valueProblems = (name: string, args: Args): ReadonlyArray<string> => rules.get(name)?.(args) ?? []
+/** What `name` would draw wrong of `args`, one line per problem with the way to write it. */
+export const valueProblems = (name: ComponentName, args: Args): ReadonlyArray<string> => rules.get(name)?.(args) ?? []

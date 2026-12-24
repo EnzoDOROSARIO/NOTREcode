@@ -444,7 +444,7 @@ const Kanban = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> 
   )
 }
 
-export const layoutRenderers: Renderers = {
+export const layoutRenderers = {
   Card,
   Header,
   Section,
@@ -459,7 +459,7 @@ export const layoutRenderers: Renderers = {
   Panel: Disclosure,
   Disclosure,
   Kanban,
-}
+} satisfies Renderers
 
 /**
  * For a scene test, which runs no child's update: the kit children Tabs and disclosures draw through, keyed

@@ -9,10 +9,10 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Effect, Record } from 'effect'
 import { CardKey } from '../card-key.ts'
+import { Catalog } from '../lang/catalog.ts'
 import { Coerce } from '../lang/coerce.ts'
 import type { Program, Value } from '../lang/types.ts'
 import { parseProgram } from '../lang/parse.ts'
-import { Catalog } from './registry.ts'
 
 const { canonicalName } = Catalog
 const { isAction, isBinding, isComponent, isList, isOptions, isRecord, text } = Coerce

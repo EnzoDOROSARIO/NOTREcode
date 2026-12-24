@@ -20,6 +20,9 @@ export interface CoreViolation {
   readonly packageName: string
 }
 
+/** What only a browser draws with: the UI framework, its kit and the style compiler's runtime. */
+const browserPackage = /^(?:@effect\/ui(?:-kit)?|yumcss)(?:\/|$)/u
+
 interface ModuleImport {
   readonly specifier: string
   readonly dynamic: boolean
@@ -115,7 +118,38 @@ export const makeCoreClosure = Effect.fn('composition core-closure make')(functi
       return { violations, files: seen.size }
     })
 
-  return { walk, plugins: [...packages.values()].filter(entry => entry.plugin).map(entry => entry.name) }
+  /**
+   * The browser packages a server's start loads. It starts at the runtime and at every built-in entry and follows static
+   * imports; a dynamic one only where a start runs it, out of the entries that are on by default and the loader table.
+   * Each answer is the chain of files from the start to the import.
+   */
+  const browserCodeAtStart = Effect.fn('composition browser code at start')(function* () {
+    const entries = [...packages.values()].filter(entry => entry.plugin).map(entry => `${entry.directory}/src/builtin.ts`)
+    const loaders = new Set(['packages/runtime/src/plugin-loaders.gen.ts'])
+    for (const entry of entries) {
+      const text = yield* fs.readFileString(path.join(root, entry)).pipe(Effect.orElseSucceed(() => ''))
+      if (!/\benabledByDefault: false\b/u.test(text)) loaders.add(entry)
+    }
+    const importer = new Map<string, string | undefined>(['packages/runtime/src/index.ts', ...entries].map(file => [file, undefined]))
+    const chainTo = (file: string): ReadonlyArray<string> => {
+      const before = importer.get(file)
+      return before === undefined ? [file] : [...chainTo(before), file]
+    }
+    const found: Array<ReadonlyArray<string>> = []
+    // A Map iterates over what is added while it runs: every file is visited once, nearest first.
+    for (const file of importer.keys()) {
+      for (const { specifier, dynamic } of yield* importsOf(file)) {
+        if (dynamic && !loaders.has(file)) continue
+        if (browserPackage.test(specifier)) found.push([...chainTo(file), specifier])
+        const target = specifier.startsWith('.') ? path.normalize(path.join(path.dirname(file), specifier)) : bareTarget(specifier)?.file
+        if (target !== undefined && /\.tsx?$/u.test(target) && !importer.has(target)) importer.set(target, file)
+      }
+    }
+
+    return { found, files: importer.size }
+  })
+
+  return { walk, browserCodeAtStart, plugins: [...packages.values()].filter(entry => entry.plugin).map(entry => entry.name) }
 })
 
 /**

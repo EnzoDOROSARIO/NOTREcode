@@ -1,5 +1,7 @@
+import type { ComponentName } from './catalog.ts'
+
 /** The other names a program may write a component by (`rune-betterui` SKILL.md, "Aliases"), each with the one it means. */
-export const aliases: ReadonlyMap<string, string> = new Map([
+export const aliases: ReadonlyMap<string, ComponentName> = new Map<string, ComponentName>([
   ['Surface', 'Card'],
   ['Stack', 'Group'],
   ['Title', 'Text'],

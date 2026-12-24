@@ -2,10 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
 import { iconClass, toneOf } from '../src/ui/components/content-rich.ts'
-import { Catalog } from '../src/ui/registry.ts'
+import { Catalog } from '../src/lang/catalog.ts'
 
 /**
- * The skill's Catalog section and the registry are one list written twice: the signatures are prose, because a renderer
+ * The skill's Catalog section and `lang/catalog.ts` are one list written twice: the signatures are prose, because a renderer
  * reads its arguments leniently and declares none. These claims keep the two equal, in both directions.
  */
 const catalogSection = Effect.gen(function* () {
@@ -19,7 +19,7 @@ const lineOf = (section: string, start: string) => section.split('\n').find(line
 const codeWords = (line: string) => [...line.matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? '')
 
 describe('the catalog the skill teaches', () => {
-  it.effect('shows a signature for every component the registry draws, and for nothing else', () =>
+  it.effect('shows a signature for every component the catalog names, and for nothing else', () =>
     Effect.gen(function* () {
       const section = yield* catalogSection
       // Quoted text first: a label such as "Ana (Design)" is an example value, never a component.
@@ -33,7 +33,7 @@ describe('the catalog the skill teaches', () => {
       assert.deepStrictEqual(
         [...signatures].filter(name => Catalog.canonicalName(name) === null),
         [],
-        'taught, but the registry draws nothing for it',
+        'taught, but the catalog does not name it',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

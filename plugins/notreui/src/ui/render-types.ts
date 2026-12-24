@@ -1,5 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import type { ComponentName } from '../lang/catalog.ts'
 import type { ActionEffect, ActionValue, BindingValue, Json, Value } from '../lang/types.ts'
 
 /**
@@ -51,5 +52,5 @@ export interface RenderContext<M> {
 /** One catalog entry: draws a component from its evaluated arguments. */
 export type Renderer = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => Drawn<M>
 
-/** A group of catalog entries by canonical name (`Card`, `LineChart`, …). Aliases live in `registry.ts`. */
-export type Renderers = { readonly [name: string]: Renderer }
+/** A group of catalog entries by canonical name (`Card`, `LineChart`, …), checked with `satisfies`: a name outside `lang/catalog.ts` does not compile. */
+export type Renderers = { readonly [Name in ComponentName]?: Renderer }

@@ -682,7 +682,7 @@ const Slider: Renderer = (ctx, rawArgs) => {
 /** A `Step(…)` on its own draws as a one-step `Steps` list, as upstream does. */
 const Step: Renderer = (ctx, args) => ctx.render({ _tag: 'Component', name: 'Steps', args: [[{ _tag: 'Component', name: 'Step', args }]] }, 'steps')
 
-export const inputRenderers: Renderers = {
+export const inputRenderers = {
   Suggestions,
   Actions,
   Button,
@@ -699,4 +699,4 @@ export const inputRenderers: Renderers = {
   Slider,
   Checklist,
   Step,
-}
+} satisfies Renderers

@@ -1,10 +1,9 @@
 import type { View } from '@effect/ui'
 import { Coerce } from '../lang/coerce.ts'
 import type { Value } from '../lang/types.ts'
-import { Catalog } from './registry.ts'
+import { rendererOf } from './registry.ts'
 import type { Drawn, RenderContext } from './render-types.ts'
 
-const { rendererOf } = Catalog
 const { isComponent, isList, text } = Coerce
 
 /**

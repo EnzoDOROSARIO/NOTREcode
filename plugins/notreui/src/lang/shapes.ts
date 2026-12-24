@@ -278,6 +278,66 @@ const tableData = (args: ReadonlyArray<Value>): { readonly head: ReadonlyArray<s
   return { head: first.map(x => text(unbind(x))), rows: all.slice(1) }
 }
 
+/** The series a scatter chart's arguments carry, each point as written (`[x, y]`, `{x, y}` or a bare x). */
+const scatterOf = (args: ReadonlyArray<Value>) => {
+  const { title, rest } = titled(args)
+  const tail = unbind(rest[1])
+  const opts = rest.length > 1 && isOptions(tail) ? tail : {}
+  const isPoint = (p: Value): boolean => {
+    const v = unbind(p)
+    return isList(v) && v.length >= 2 && isScalar(unbind(v[0])) && isScalar(unbind(v[1]))
+  }
+  const raw = list(unbind(rest[0]))
+  type Raw = { readonly name: string; readonly points: ReadonlyArray<Value>; readonly color: Value }
+  const rawSeries: ReadonlyArray<Raw> =
+    raw.length > 0 && raw.every(isPoint)
+      ? [{ name: '', points: raw, color: unbind(opts['color']) }]
+      : raw.map((item): Raw => {
+          const v = unbind(item)
+          if (isComponent(v) && v.name === 'Series') return { name: text(unbind(v.args[0])), points: list(unbind(v.args[1])), color: unbind(v.args[2]) }
+          if (isList(v)) {
+            const points = unbind(v[1])
+            return typeof unbind(v[0]) === 'string' && isList(points)
+              ? { name: text(unbind(v[0])), points, color: unbind(v[2]) }
+              : { name: '', points: [v], color: null }
+          }
+          if (isOptions(v))
+            return { name: text(unbind(field(v, 'name', 'label'))), points: list(unbind(field(v, 'points', 'data', 'values'))), color: unbind(v['color']) }
+          return { name: '', points: [], color: null }
+        })
+  return { title, opts, rawSeries }
+}
+
+const isMatrix = (value: Value | undefined): boolean => {
+  const v = unbind(value)
+  return isList(v) && v.length > 0 && v.every(row => isList(unbind(row)))
+}
+
+/** A heatmap's labels, options and matrix as written: `(rows, columns, matrix)`, `(rows, matrix)` or `(matrix)`. */
+const heatOf = (args: ReadonlyArray<Value>) => {
+  const { title, rest: all } = titled(args)
+  const rest = [...all]
+  const tail = unbind(rest[rest.length - 1])
+  let opts: Fields = {}
+  if (rest.length > 1 && isOptions(tail)) {
+    opts = tail
+    rest.pop()
+  }
+  let rowLabels: Array<string> | null = null
+  let colLabels: Array<string> = []
+  let rawMatrix: Value | undefined
+  if (rest.length === 1 && isMatrix(rest[0])) rawMatrix = rest[0]
+  else if (rest.length === 2 && isMatrix(rest[1]) && !isMatrix(rest[0])) {
+    rowLabels = list(unbind(rest[0])).map(x => text(unbind(x)))
+    rawMatrix = rest[1]
+  } else {
+    rowLabels = list(unbind(rest[0])).map(x => text(unbind(x)))
+    colLabels = list(unbind(rest[1])).map(x => text(unbind(x)))
+    rawMatrix = rest[2]
+  }
+  return { title, opts, rowLabels, colLabels, rawMatrix }
+}
+
 /** The readers as one namespace: importers destructure what they read (`const { pairsOf } = Shapes`). */
 export class Shapes {
   static readonly grouped = grouped
@@ -294,4 +354,6 @@ export class Shapes {
   static readonly levelOf = levelOf
   static readonly cellText = cellText
   static readonly tableData = tableData
+  static readonly scatterOf = scatterOf
+  static readonly heatOf = heatOf
 }

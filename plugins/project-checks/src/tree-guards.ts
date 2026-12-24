@@ -82,6 +82,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/composition/test/packages-no-plugin.test.ts',
   'tooling/composition/test/boundary.test.ts',
   'tooling/composition/test/cli-core-gate.test.ts',
+  // A plugin's server side that imports its drawings puts the UI framework in every server's memory (10 MB, 2026-12-24).
+  'tooling/composition/test/server-start.test.ts',
   // Test files share a migrated database only for plugins known to be ours: a new one outside plugins/ is named (2026-12-23).
   'tooling/composition/test/database-copy-plugins.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
