@@ -30,10 +30,9 @@ export interface Zod {
   discriminatedUnion(discriminator: string, options: ReadonlyArray<ZodObject>): ZodType
 }
 
-/** Resolved through `apps/cli`'s dependency, because the bench itself does not depend on Zod: knip reads this module
- *  name as an undeclared dependency, and it is one on purpose — the comparison must run against the Zod the repo already
- *  installs, never a second copy added for the bench. */
-const zodBase = new URL('../../../apps/cli/node_modules/zod/', import.meta.url)
+/** Resolved through pnpm's shared folder, because the bench itself does not depend on Zod: the comparison must run
+ *  against the Zod our dependencies already install, never a second copy added for the bench. */
+export const zodBase = new URL('../../../node_modules/.pnpm/node_modules/zod/', import.meta.url)
 
 /** Zod's three modes, loaded in the order each one needs: the global compiler is a side effect, not a function call. */
 export const loadZod = async (mode: 'runtime' | 'global' | 'selective'): Promise<{ readonly z: Zod; readonly version: string }> => {

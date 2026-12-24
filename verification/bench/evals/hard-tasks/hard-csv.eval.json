@@ -35,7 +35,7 @@
     {
       "type": "file-equals",
       "path": "test/csv.test.js",
-      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { parseCsv, toCsv } from '../src/csv.js'\n\ntest('joins rows with CRLF and cells with commas', () => {\n  assert.equal(toCsv([['a', 'b'], ['c', 'd']]), 'a,b\\r\\nc,d')\n})\n\ntest('a cell holding a comma is quoted', () => {\n  assert.equal(toCsv([['a,b', 'c']]), '\"a,b\",c')\n})\n\ntest('parseCsv reads back what toCsv wrote, quotes and newlines included', () => {\n  const rows = [['a', 'b,c'], ['say \"hi\"', ''], ['two\\nlines', 'x']]\n  assert.deepEqual(parseCsv(toCsv(rows)), rows)\n})\n",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { parseCsv, toCsv } from '../src/csv.js'\n\ntest('joins rows with CRLF and cells with commas', () => {\n  assert.equal(\n    toCsv([\n      ['a', 'b'],\n      ['c', 'd'],\n    ]),\n    'a,b\\r\\nc,d',\n  )\n})\n\ntest('a cell holding a comma is quoted', () => {\n  assert.equal(toCsv([['a,b', 'c']]), '\"a,b\",c')\n})\n\ntest('parseCsv reads back what toCsv wrote, quotes and newlines included', () => {\n  const rows = [\n    ['a', 'b,c'],\n    ['say \"hi\"', ''],\n    ['two\\nlines', 'x'],\n  ]\n  assert.deepEqual(parseCsv(toCsv(rows)), rows)\n})\n",
       "weight": 1
     }
   ],

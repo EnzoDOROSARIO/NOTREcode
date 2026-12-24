@@ -21,9 +21,10 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Stdio } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, type PlatformError, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { installationBackup, installationRestore, local, type ProfileOptions } from '../../../packages/runtime/src/index.ts'
+import { local, type ProfileOptions } from '../../../packages/runtime/src/index.ts'
+import { installationBackup, installationRestore } from '../../../plugins/backup/src/backup-contracts.ts'
 import { messagesSend, threadsCreate } from '../../../plugins/threads/src/contracts.ts'
 
 // No project: the bench measures one installation home, never this checkout's `.notrecode/`.
@@ -85,11 +86,11 @@ const walk = (root: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const files: Array<string> = []
-    const visit = (relative: string): Effect.Effect<void> =>
+    const visit = (relative: string): Effect.Effect<void, PlatformError.PlatformError> =>
       Effect.gen(function* () {
         const absolute = relative === '' ? root : path.join(root, relative)
         const info = yield* fs.lstat(absolute)
-        if (info.type === 'File') return files.push(relative)
+        if (info.type === 'File') files.push(relative)
         if (info.type !== 'Directory' || path.basename(absolute) === 'node_modules') return
         for (const name of [...(yield* fs.readDirectory(absolute))].sort()) yield* visit(relative === '' ? name : path.join(relative, name))
       })
@@ -114,7 +115,7 @@ const generateHome = Effect.fn('bench backup generate')(function* (options: { re
     Effect.gen(function* () {
       const target = included(options.home, relative)
       yield* fs.makeDirectory(path.dirname(target), { recursive: true })
-      yield* fs.writeFile(target, bytes)
+      yield* typeof bytes === 'string' ? fs.writeFileString(target, bytes) : fs.writeFile(target, bytes)
     })
 
   yield* write('config.json', `${JSON.stringify({ secrets: { openai: 'MY_OPENAI_KEY' }, approvals: { mode: 'ask' } }, null, 2)}\n`)

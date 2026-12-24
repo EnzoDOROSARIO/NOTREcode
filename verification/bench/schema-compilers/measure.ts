@@ -1,9 +1,19 @@
 /* oxlint-disable antislop/no-export-bag, antislop/require-safety-comment-for-type-assertion, antislop/no-unknown-parameters, antislop/no-unknown-returns, antislop/no-unsafe-dictionary-type, antislop/no-known-value-widening, antislop/no-runtime-typeof -- verification/bench/ is evidence, not product code: these files intentionally type from the untyped shape each compiler actually receives (a decoded JSON value, a Zod mirror declared structurally, a workload harness), which is exactly what the rules police in shipped boundaries; the four helpers are one measuring toolkit, not a public bag. */
+import type { SchemaAST } from 'effect'
+
 /**
  * The measuring primitives both workers share: a time-boxed loop with per-call samples, a forced GC, and the memory
  * probe. Kept here so the Effect-Schema worker and the Zod reference worker measure the same way; a comparison whose two
  * sides were timed differently measures the harness, not the compilers.
  */
+
+/** The module `run.ts` compiles ahead of time: `install` takes the targets' ASTs in the order they were compiled. */
+interface GeneratedDecoders {
+  readonly install: (asts: ReadonlyArray<SchemaAST.AST>) => void
+}
+
+/** Loads the generated module by URL: it is git-ignored, so a clean checkout has no file a static path could name. */
+export const generatedDecoders = (): Promise<GeneratedDecoders> => import(new URL('.generated/decoders.js', import.meta.url).href)
 
 /** Latency percentiles in microseconds, plus the throughput the same loop produced. */
 export interface Rates {

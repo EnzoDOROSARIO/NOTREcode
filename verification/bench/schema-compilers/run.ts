@@ -15,8 +15,7 @@
  *    baseline.
  * 4. Diffs every variant's decoded value and refusal against the baseline, per workload, and reports any difference.
  *
- * `verification/bench/` is outside `tsconfig.json`'s `include`, so this file is not typechecked by `pnpm run typecheck`; it still obeys
- * the repo's rules (Effect platform services, no `node:*` import).
+ * It obeys the repo's rules (typechecked with the rest, Effect platform services, no `node:*` import).
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -88,11 +87,12 @@ const program = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const results = new URL('results/', here)
   const measurements = new URL('measurements.jsonl', results)
-  yield* fs.makeDirectory(results, { recursive: true })
+  yield* fs.makeDirectory(results.pathname, { recursive: true })
 
   // --- the AOT build step ------------------------------------------------------------------------------------------
   const compilation = compile()
-  yield* fs.writeFileString(new URL('.generated/decoders.js', here), compilation.source)
+  yield* fs.makeDirectory(new URL('.generated/', here).pathname, { recursive: true })
+  yield* fs.writeFileString(new URL('.generated/decoders.js', here).pathname, compilation.source)
   yield* Console.log(
     `aot build step: ${fixed(compilation.milliseconds, 2)} ms for ${compilation.targets} targets → ${kilobytes(compilation.bytes)} of JavaScript (${compilation.lines} lines); refused: ${compilation.refused.length === 0 ? 'none' : compilation.refused.join(', ')}`,
   )
@@ -149,7 +149,7 @@ const program = Effect.gen(function* () {
       }
       const result = JSON.parse(line.slice('RESULT '.length)) as WorkerResult
       yield* fs.writeFileString(
-        measurements,
+        measurements.pathname,
         `${JSON.stringify({ at: new Date(yield* Clock.currentTimeMillis).toISOString(), machine, run, loadBefore: before, loadAfter: after, result })}\n`,
         { flag: 'a' },
       )
@@ -318,7 +318,7 @@ const program = Effect.gen(function* () {
       ]),
     ),
   }
-  yield* fs.writeFileString(new URL('summary.json', results), `${JSON.stringify(summary, null, 2)}\n`)
+  yield* fs.writeFileString(new URL('summary.json', results).pathname, `${JSON.stringify(summary, null, 2)}\n`)
   yield* Console.log('')
   yield* Console.log(`wrote ${measurements.pathname} and ${new URL('summary.json', results).pathname}`)
 })

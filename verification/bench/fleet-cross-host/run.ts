@@ -32,16 +32,8 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Console, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Ref, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import * as Stdio from 'effect/Stdio'
-import {
-  fleetEnroll,
-  fleetExec,
-  type FleetExecEvent,
-  fleetPlugin,
-  fleetRun,
-  fleetWorkers,
-  makeCoordinator,
-  takeSnapshot,
-} from '../../../plugins/fleet/src/index.ts'
+import { fleetEnroll, fleetExec, fleetPlugin, fleetRun, fleetWorkers, makeCoordinator, takeSnapshot } from '../../../plugins/fleet/src/index.ts'
+import type { FleetExecEvent } from '../../../plugins/fleet/src/contracts.ts'
 // `verification/bench/` is under the root workspace, which does not depend on this plugin: the path is the honest import here.
 import { ShellJobs, toolsCorePlugin, Workspace } from '../../../plugins/tools-core/src/index.ts'
 
@@ -208,23 +200,15 @@ const bench = Effect.scoped(
     const keep = (text: string) => Ref.update(workerLog, lines => [...lines, text].slice(-20))
     const workerHome = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cross-host-worker-' })
     if (flags.worker === 'local') {
+      const cli = path.join(checkout, 'apps', 'cli', 'src', 'main.ts')
+      const env = { NOTRECODE_HOME: workerHome, NODE_NO_WARNINGS: '1' }
+      // The fleet plugin ships off, and `worker` is its command: the worker's own home turns it on first.
+      const enabled = yield* ChildProcess.make(host.execPath, [cli, 'plugins', 'enable', 'fleet'], { env, extendEnv: true, stdin: 'ignore' })
+      yield* Effect.all([Stream.runDrain(enabled.stdout), Stream.runDrain(enabled.stderr), enabled.exitCode], { concurrency: 'unbounded' })
       const child = yield* ChildProcess.make(
         host.execPath,
-        [
-          path.join(checkout, 'apps', 'cli', 'src', 'main.ts'),
-          'worker',
-          'join',
-          enrollment.url,
-          '--token',
-          enrollment.token,
-          '--id',
-          'cross-host-1',
-          '--slots',
-          String(flags.slots),
-          '--home',
-          workerHome,
-        ],
-        { env: { NOTRECODE_HOME: workerHome, NODE_NO_WARNINGS: '1' }, extendEnv: true, stdin: 'ignore' },
+        [cli, 'worker', 'join', enrollment.url, '--token', enrollment.token, '--id', 'cross-host-1', '--slots', String(flags.slots), '--home', workerHome],
+        { env, extendEnv: true, stdin: 'ignore' },
       )
       yield* Effect.addFinalizer(() => Effect.ignore(child.kill({ killSignal: 'SIGTERM' })))
       yield* Effect.forkScoped(child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runForEach(keep)))

@@ -50,7 +50,7 @@ const seed = (messages: number) =>
     }
   })
 
-const time = <A>(work: Effect.Effect<A>) =>
+const time = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const started = performance.now()
     const value = yield* work
@@ -65,7 +65,7 @@ const run = Effect.gen(function* () {
   const seeded = yield* time(seed(args.messages))
 
   const reads = yield* Effect.forEach([1, 2, 3], () => time(store.listTurns({ thread })))
-  const turns = reads[0]?.value ?? []
+  const turns = reads[0]?.value.turns ?? []
   const payload = JSON.stringify({ thread, turns })
   // What a rail built from the loaded messages had to do: walk every page of the thread.
   const pages = yield* time(

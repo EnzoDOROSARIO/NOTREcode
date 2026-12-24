@@ -20,7 +20,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -89,7 +89,7 @@ const rules = ['no force push', 'no rm -rf', 'no drop table', 'no publish', 'no 
 }))
 
 /** An agent caller, so the guard is not exempt and does the rule lookup. */
-const agent = { participant: { id: 'agent:bench', kind: 'agent' }, scope: {}, correlationId: 'bench' }
+const agent: Invocation = { participant: { id: 'agent:bench', kind: 'agent' }, scope: {}, correlationId: 'bench' }
 
 const warmup = 5_000
 

@@ -29,7 +29,7 @@
     {
       "type": "file-equals",
       "path": "test/cache.test.js",
-      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { makeCache } from '../src/cache.js'\n\nconst clock = start => {\n  let time = start\n  return { now: () => time, advance: ms => { time += ms } }\n}\n\ntest('an entry past its time to live is gone', () => {\n  const time = clock(1_000)\n  const cache = makeCache({ ttlMs: 1_000, max: 2, now: time.now })\n  cache.set('a', 1)\n  time.advance(1_001)\n  assert.equal(cache.get('a'), undefined)\n})\n\ntest('a fresh entry is still there', () => {\n  const time = clock(0)\n  const cache = makeCache({ ttlMs: 1_000, max: 2, now: time.now })\n  cache.set('a', 1)\n  assert.equal(cache.get('a'), 1)\n})\n",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { makeCache } from '../src/cache.js'\n\nconst clock = start => {\n  let time = start\n  return {\n    now: () => time,\n    advance: ms => {\n      time += ms\n    },\n  }\n}\n\ntest('an entry past its time to live is gone', () => {\n  const time = clock(1_000)\n  const cache = makeCache({ ttlMs: 1_000, max: 2, now: time.now })\n  cache.set('a', 1)\n  time.advance(1_001)\n  assert.equal(cache.get('a'), undefined)\n})\n\ntest('a fresh entry is still there', () => {\n  const time = clock(0)\n  const cache = makeCache({ ttlMs: 1_000, max: 2, now: time.now })\n  cache.set('a', 1)\n  assert.equal(cache.get('a'), 1)\n})\n",
       "weight": 1
     }
   ],

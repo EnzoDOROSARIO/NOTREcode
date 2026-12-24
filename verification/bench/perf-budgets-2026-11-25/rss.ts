@@ -99,7 +99,7 @@ const program = Effect.gen(function* () {
   }
   const results = path.join(here, 'results', 'rss.jsonl')
   yield* fs.makeDirectory(path.dirname(results), { recursive: true })
-  const record = (entry: Readonly<Record<string, string | number | boolean | ReadonlyArray<number>>>) =>
+  const record = (entry: Readonly<Record<string, string | number | boolean | null | ReadonlyArray<number>>>) =>
     Effect.gen(function* () {
       const line = JSON.stringify({ at: new Date(yield* Clock.currentTimeMillis).toISOString(), machine, ...entry })
       yield* Console.log(line)

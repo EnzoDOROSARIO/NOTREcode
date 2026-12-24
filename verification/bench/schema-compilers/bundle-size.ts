@@ -19,6 +19,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem } from 'effect'
 import { rolldown } from 'rolldown'
+import { zodBase } from './zod-reference.ts'
 
 const here = new URL('./', import.meta.url)
 const scratch = new URL('.generated/bundle/', here)
@@ -84,7 +85,7 @@ export const isValid = Schema.is(ClientFrame)
   },
   {
     name: 'zod-mirror',
-    source: `import { z } from '${repo}apps/cli/node_modules/zod/index.js'
+    source: `import { z } from '${new URL('index.js', zodBase).pathname}'
 const clientInfo = z.object({ kind: z.enum(['cli', 'web', 'tui', 'mcp', 'worker', 'sdk', 'other']), name: z.string().max(80).optional() })
 const request = z.object({ id: z.string(), operation: z.string(), input: z.unknown() })
 const clientFrame = z.discriminatedUnion('_tag', [
@@ -136,9 +137,9 @@ interface Size {
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  yield* fs.makeDirectory(scratch, { recursive: true })
-  yield* fs.makeDirectory(new URL('results/', here), { recursive: true })
-  for (const entry of entries) yield* fs.writeFileString(new URL(`${entry.name}.ts`, scratch), entry.source)
+  yield* fs.makeDirectory(scratch.pathname, { recursive: true })
+  yield* fs.makeDirectory(new URL('results/', here).pathname, { recursive: true })
+  for (const entry of entries) yield* fs.writeFileString(new URL(`${entry.name}.ts`, scratch).pathname, entry.source)
 
   const sizes: Size[] = []
   for (const entry of entries) {
@@ -174,7 +175,7 @@ const program = Effect.gen(function* () {
   }
 
   yield* fs.writeFileString(
-    new URL('results/bundle-size.json', here),
+    new URL('results/bundle-size.json', here).pathname,
     `${JSON.stringify({ at: new Date().toISOString(), sizes, entries: entries.map(entry => entry.name) }, null, 2)}\n`,
   )
   yield* Console.log('')

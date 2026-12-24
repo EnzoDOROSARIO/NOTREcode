@@ -15,7 +15,7 @@ import { Conversation } from '../../../plugins/agent-loop/src/history.ts'
 const tools = Number(process.argv[2] ?? 290)
 const messages = Number(process.argv[3] ?? 200)
 
-const parameters = Schema.decodeUnknownSync(Schema.Json)(
+const parameters = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
   Schema.toJsonSchemaDocument(Schema.Struct({ threadId: Schema.String, limit: Schema.optionalKey(Schema.Int), query: Schema.optionalKey(Schema.String) }))
     .schema,
 )

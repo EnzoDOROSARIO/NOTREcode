@@ -41,7 +41,7 @@ const program = Effect.gen(function* () {
   const rows = yield* Effect.scoped(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(yield* Layer.build(SqliteClient.layer({ filename }))))
-      return yield* sql.unsafe<ReadonlyArray<{ total: number }>>('SELECT COUNT(*) AS total FROM decisions')
+      return yield* sql.unsafe<{ readonly total: number }>('SELECT COUNT(*) AS total FROM decisions')
     }),
   )
 

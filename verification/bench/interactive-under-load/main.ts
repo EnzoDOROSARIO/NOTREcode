@@ -21,7 +21,7 @@ const record = (operation: string, ms: number) => samples.set(operation, [...(sa
 const fail = (operation: string) => failures.set(operation, (failures.get(operation) ?? 0) + 1)
 
 /** What a probe sends: the few input shapes the probed operations take. */
-type ProbeInput = Readonly<Record<string, string | number | ReadonlyArray<string>>>
+type ProbeInput = Readonly<Record<string, string | number | ReadonlyArray<string> | Readonly<Record<string, string | null>>>>
 
 const timed = async (operation: string, input: ProbeInput, label = operation) => {
   const start = performance.now()

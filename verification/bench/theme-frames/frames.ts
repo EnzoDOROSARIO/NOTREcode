@@ -55,7 +55,7 @@ try {
   if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
   const decoration = await page.evaluate(() => {
     const host = document.getElementById('notre-theme-decoration')
-    const canvas = host?.querySelector('canvas[data-theme-scene-canvas]') ?? host?.querySelector('canvas')
+    const canvas = host?.querySelector<HTMLCanvasElement>('canvas[data-theme-scene-canvas]') ?? host?.querySelector('canvas')
     return {
       theme: document.documentElement.dataset['theme'] ?? '',
       scheme: document.documentElement.dataset['scheme'] ?? '',

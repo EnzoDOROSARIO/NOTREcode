@@ -30,7 +30,7 @@ interface SwitchArgument {
 interface PageLike {
   readonly goto: (url: string) => Promise<void>
   readonly waitForSelector: (selector: string, options: { readonly state: 'attached'; readonly timeout: number }) => Promise<void>
-  readonly evaluate: <A>(fn: (argument: SwitchArgument) => A, argument: SwitchArgument) => Promise<A>
+  readonly evaluate: <A>(fn: (argument: SwitchArgument) => A | Promise<A>, argument: SwitchArgument) => Promise<A>
   readonly close: () => Promise<void>
 }
 interface BrowserLike {

@@ -25,13 +25,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../../packages/sdk/src/index.ts'
-import type { Message } from '@notrecode/threads/contracts'
-import { timelineItems, windowItems } from '@notrecode/threads/timeline'
+import type { Message } from '../../../plugins/threads/src/contracts.ts'
+import { timelineItems, windowItems } from '../../../plugins/threads/src/ui/timeline.ts'
 
 interface PageLike {
   readonly goto: (url: string) => Promise<void>
   readonly waitForSelector: (selector: string, options: { readonly state: 'attached'; readonly timeout: number }) => Promise<void>
-  readonly evaluate: <A>(fn: () => A) => Promise<A>
+  readonly evaluate: <A>(fn: () => A | Promise<A>) => Promise<A>
   readonly mouse: { readonly wheel: (deltaX: number, deltaY: number) => Promise<void> }
   readonly close: () => Promise<void>
 }
@@ -247,9 +247,25 @@ const program = Effect.gen(function* () {
 
   const derived = threadMessages(messages)
   const deriveMs = perCall(() =>
-    timelineItems({ messages: derived, live: { runId: '', step: 0, text: '', calls: [] }, toolStatus: {}, me: 'bench', busy: false, steers: {} }),
+    timelineItems({
+      messages: derived,
+      live: { runId: '', step: 0, text: '', calls: [] },
+      toolStatus: {},
+      me: 'bench',
+      busy: false,
+      steers: {},
+      defaultAuthor: 'agent:default',
+    }),
   )
-  const items = timelineItems({ messages: derived, live: { runId: '', step: 0, text: '', calls: [] }, toolStatus: {}, me: 'bench', busy: false, steers: {} })
+  const items = timelineItems({
+    messages: derived,
+    live: { runId: '', step: 0, text: '', calls: [] },
+    toolStatus: {},
+    me: 'bench',
+    busy: false,
+    steers: {},
+    defaultAuthor: 'agent:default',
+  })
   const windowMs = perCall(() => windowItems({ items, shown: 80 }))
 
   const result = {

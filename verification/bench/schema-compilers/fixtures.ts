@@ -53,7 +53,7 @@ const clientInfo: ClientInfo = {
   platform: 'linux',
 }
 
-const generation: GenerationInfo['Type'] = {
+const generation: typeof GenerationInfo.Type = {
   id: 7,
   identity: 'sha256:8f14e45fceea167a5a36dedd4bea2543',
   plugins: [

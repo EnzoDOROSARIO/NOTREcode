@@ -148,14 +148,10 @@
       // `verification/bench/schema-compilers` measures Zod 4 against Effect Schema without depending on Zod: it resolves the copy
       // `apps/cli` already installs, so a second copy never enters the comparison. The dependency is absent on purpose.
       "ignoreDependencies": ["oxlint", "tsrs", "zod"],
-      // `verification/bench/schema-compilers` generates `.generated/decoders.js` (gitignored) and imports it from the AOT variants.
-      // It exists only after `node verification/bench/schema-compilers/run.ts` compiles it, so the specifier resolves on a run and
-      // never in a fresh checkout.
-      "ignoreUnresolved": ["./.generated/decoders.js"],
     },
     "verification": {
       // The repository-wide experiments live inside this package now: each script runs by path
-      // (`node verification/bench/<experiment>/<script>.ts`), and `.generated/decoders.js` only exists after a run.
+      // (`node verification/bench/<experiment>/<script>.ts`).
       // `src/scratch/watch.ts` is the watchdog `up` starts beside the dev entry: instance.ts builds its command line, so
       // no module imports it. `src/scratch/registry-main.ts` is the process whose reads key `map --check`: registry.ts starts it by path.
       "entry": [
@@ -169,7 +165,6 @@
       // The hard-task fixtures are data a verifier reads, not modules anything imports.
       // The unit-speed boot and web-session configs are loaded by `--config`, and their default export is what vitest reads, not a module API.
       "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts", "bench/web-session/vitest.config.ts"],
-      "ignoreUnresolved": ["bench/schema-compilers/.generated/decoders.js"],
       // bench/large-draft measures with the very copy of yjs the drafts plugin runs, so it imports that file by path.
       "ignoreDependencies": ["yjs"],
     },

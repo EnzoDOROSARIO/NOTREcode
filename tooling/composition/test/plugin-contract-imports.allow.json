@@ -154,7 +154,6 @@
     "plugins/reviews/src/ui/review.ts → @notrecode/workspace/vcs-source-contracts",
     "plugins/secret-vaults/src/vault-backend.ts → @notrecode/secret-stores",
     "plugins/self-improve/src/plugin.ts → @notrecode/tools-core/workspace",
-    "plugins/sessions/bench/import-recent.ts → @notrecode/threads",
     "plugins/swarm/src/plugin.ts → @notrecode/runs/authoring",
     "plugins/swarm/src/run-kind.ts → @notrecode/runs/authoring",
     "plugins/task-collab/src/plugin.ts → @notrecode/federation",

@@ -13,7 +13,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Cause, ConfigProvider, Console, Effect, Exit, FileSystem, Layer, Option, Path, Predicate, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
+import { Cause, ConfigProvider, Console, Effect, Exit, FileSystem, Layer, Option, Path, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { exposedManifest, type ExposedOperation } from '../src/exposed/manifest.ts'
 import { narrowWatch, onNarrowed } from '../src/exposed/watched-kernel.ts'
@@ -62,7 +62,7 @@ const valueOf = (property: Property | undefined): Schema.Json => {
 
 /** The inputs a read is asked with: its required fields, and once more about the thread when it can be. */
 const inputsOf = (read: ExposedOperation, subjects: Subjects, places: Places): ReadonlyArray<Inputs> => {
-  const schema = Option.getOrElse(Schema.decodeUnknownOption(JsonSchema)(read.inputSchema), () => ({ required: [], properties: {} }))
+  const schema = Option.getOrElse(Schema.decodeUnknownOption(JsonSchema)(read.inputSchema), (): typeof JsonSchema.Type => ({ required: [], properties: {} }))
   const required = schema.required ?? []
   const named = subjectsBy(read.operation, subjects, places)
   const base: Inputs = Object.fromEntries(
@@ -90,8 +90,8 @@ interface Answer {
 }
 
 const leavesOf = (value: Schema.Json, path = '', leaves = new Map<string, Schema.Json>()): Leaves => {
-  if (!Predicate.isObjectOrArray(value)) return leaves.set(path, value)
-  const entries = Object.entries(value)
+  if (value === null || typeof value !== 'object') return leaves.set(path, value)
+  const entries: ReadonlyArray<readonly [string, Schema.Json]> = Object.entries(value)
   if (entries.length === 0) leaves.set(path, Array.isArray(value) ? '[]' : '{}')
   for (const [key, each] of entries) leavesOf(each, `${path}.${key}`, leaves)
 

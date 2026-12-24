@@ -53,7 +53,7 @@ const mb = (bytes: number) => Math.round((bytes / megabyte) * 10) / 10
 /** Forces a full collection, then reads this process's heap: the one metric a retention bug cannot hide behind. */
 const heapAfterGc = async () => {
   for (let attempt = 0; attempt < 3; attempt++) {
-    gc()
+    globalThis.gc?.()
     await new Promise(resolve => setImmediate(resolve))
   }
   return process.memoryUsage().heapUsed

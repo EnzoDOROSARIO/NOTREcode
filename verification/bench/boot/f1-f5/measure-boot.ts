@@ -265,7 +265,9 @@ const main = Effect.gen(function* () {
       rows,
       paired,
       // The tables are per-run diagnostics; the outputs themselves stay out so the result fits beside the source.
-      samples: samples.map(one => ({ variant: one.variant, workload: one.workload, wallMillis: one.wallMillis, exitCode: one.exitCode, phases: one.phases })),
+      samples: samples
+        .flat()
+        .map(one => ({ variant: one.variant, workload: one.workload, wallMillis: one.wallMillis, exitCode: one.exitCode, phases: one.phases })),
     }
     yield* fs.writeFileString(options.output, `${JSON.stringify(report, undefined, 2)}\n`)
     yield* Console.log(`\nJSON: ${options.output}`)
@@ -274,6 +276,6 @@ const main = Effect.gen(function* () {
   return bad.length === 0 ? 0 : 1
 })
 
-await Effect.runPromise(main.pipe(Effect.scoped, Effect.provide(NodeServices.layer)), { discard: true }).then(code => {
+await Effect.runPromise(main.pipe(Effect.scoped, Effect.provide(NodeServices.layer))).then(code => {
   process.exitCode = Number(code)
 })

@@ -26,7 +26,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { TestSelectCore } from '../../../plugins/project-checks/src/test-select.ts'
+import { type Selection, TestSelectCore } from '../../../plugins/project-checks/src/test-select.ts'
 
 const root = new URL('../../../', import.meta.url).pathname.replace(/\/$/u, '')
 const flag = (name: string) => {
@@ -138,7 +138,7 @@ const program = Effect.gen(function* () {
       const changes = TestSelectCore.parseJj(Option.getOrElse(summary, () => ''))
       const show = (revision: string) => (file: string) => run(['file', 'show', '-r', revision, file])
       const added = changes.filter(change => change.status === 'A' && change.path.endsWith('.test.ts') && !change.path.endsWith('.system.test.ts'))
-      const selection = yield* TestSelectCore.answer({
+      const selection: Selection = yield* TestSelectCore.answer({
         root,
         changes,
         records,

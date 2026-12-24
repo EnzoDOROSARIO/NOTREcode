@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type BusTransport, EventBuses, EventTopic, type SqliteTransportOptions, sqliteTransport } from '../src/index.ts'
+import { type BusTransport, EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'
+import type { SqliteTransportOptions } from '../src/sqlite.ts'
 
 /**
  * What the SQLite bus costs to keep running: reads and CPU of one idle follower (the process `notre serve` keeps), the

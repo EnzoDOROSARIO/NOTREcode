@@ -2,7 +2,6 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Path, Queue, Stdio, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
-import * as Y from '../../../plugins/drafts/node_modules/yjs/dist/yjs.mjs'
 import { makeKernelWithBus } from '../../../packages/events-bus/src/testing.ts'
 import { CurrentInvocation, withInvocation, type Invocation } from '../../../packages/kernel/src/invocation.ts'
 import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
@@ -10,6 +9,10 @@ import { draftsCreate, draftsUpdate, draftsWatch, type DraftEvent } from '../../
 import { makeDraftsPlugin } from '../../../plugins/drafts/src/plugin.ts'
 import type { DraftField } from '../../../plugins/drafts/src/ui/draft-field.ts'
 import { bindDraft, type DraftClient } from '../../../plugins/drafts/src/ui/draft-sync.ts'
+import type * as Yjs from '../../../plugins/drafts/node_modules/yjs/dist/src/index.d.ts'
+
+/** The very copy of yjs the drafts plugin runs; the file has no declarations beside it, so its types come from the package's own. */
+const Y: typeof Yjs = await import(new URL('../../../plugins/drafts/node_modules/yjs/dist/yjs.mjs', import.meta.url).href)
 
 /**
  * What one key press costs in a shared draft of a given size, on the server (`drafts.update` until a watcher has the

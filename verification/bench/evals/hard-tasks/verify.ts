@@ -7,8 +7,10 @@
  * `node verification/bench/evals/hard-tasks/verify.ts`
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Host, layerNode } from '@notrecode/host'
+import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runEnvironment } from '../../../../plugins/evals/src/environment.ts'
 import { makeScorers } from '../../../../plugins/evals/src/scorers.ts'
 import { loadTaskFiles } from '../../../../plugins/evals/src/task-files.ts'
 
@@ -33,7 +35,9 @@ const verdict = (pass: boolean, reason: string) => (pass ? '' : reason === '' ? 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const scored = makeScorers({ fs, path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
+  const scored = makeScorers({ fs, path, spawner: yield* ChildProcessSpawner.ChildProcessSpawner, environment: runEnvironment(yield* Host, []) })
+  // The command checks get a home of their own, as a run's do: never the person's.
+  const user = yield* fs.makeTempDirectoryScoped({ prefix: 'hard-home-' })
   const judge = () => Effect.succeed({ score: 1, reason: '' })
   const loaded = yield* loadTaskFiles({ fs, path, directories: [directory] })
   if (loaded.skipped.length > 0) yield* Effect.fail(new Error(`skipped task files: ${JSON.stringify(loaded.skipped)}`))
@@ -49,10 +53,10 @@ const program = Effect.gen(function* () {
             yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true })
             yield* fs.writeFileString(path.join(workspace, file), content)
           }
-          const before = yield* scored.score({ workspace, task, reply: '', judge })
+          const before = yield* scored.score({ workspace, user, task, reply: '', judge, skillsLoaded: [] })
           const solution = yield* sh(`sh ${path.join(directory, 'solutions', `${task.id}.sh`)}`, workspace)
           if (solution.code !== 0) failures.push(`${task.id}: its reference solution failed: ${solution.output.slice(-400)}`)
-          const after = yield* scored.score({ workspace, task, reply: '', judge })
+          const after = yield* scored.score({ workspace, user, task, reply: '', judge, skillsLoaded: [] })
           const missedBefore = before.lines.filter(line => line.score < 1).length
           if (before.pass) failures.push(`${task.id}: the starting files already pass every scorer`)
           const missedAfter = after.lines.filter(line => line.score < 1)
@@ -73,7 +77,7 @@ const program = Effect.gen(function* () {
   yield* Effect.sync(() => console.log(`✓ ${loaded.tasks.length} hard tasks: each fails before and passes after its reference solution`))
 })
 
-program.pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise).catch(error => {
+program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode)), Effect.runPromise).catch(error => {
   console.error(`✗ ${error.message}`)
   process.exitCode = 1
 })

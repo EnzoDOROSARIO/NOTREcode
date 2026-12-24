@@ -16,6 +16,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { makeKernel } from '../../../packages/kernel/src/kernel.ts'
 import { definePlugin } from '../../../packages/kernel/src/plugin.ts'
 import { makePluginHost } from '../../../packages/plugin-host/src/index.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const ordered = (values: ReadonlyArray<number>) => values.toSorted((left, right) => left - right)
 const medianOf = (values: ReadonlyArray<number>) => {
@@ -41,7 +42,6 @@ const pluginSource = ({
   version: string
 }) => `import { definePlugin } from '${kernelUrl}'
 import { Effect } from '${effectUrl}'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export default definePlugin({ id: 'bench', version: '${version}', setup: Effect.succeed([]) })
 `
@@ -74,7 +74,7 @@ const program = Effect.gen(function* () {
   // Subscribe before acting: the outcomes of the reloads below arrive on this subscription.
   const outcomes = yield* host.subscribe
   const write = (version: string) => fs.writeFileString(file, pluginSource({ kernelUrl, effectUrl, version }))
-  const expectReloaded = (effect: Effect.Effect<Awaited<ReturnType<typeof host.reload>>, never, never>) =>
+  const expectReloaded = (effect: Effect.Effect<Effect.Success<typeof host.reload>>) =>
     effect.pipe(
       Effect.flatMap(outcome =>
         outcome._tag === 'Reloaded' ? Effect.succeed(outcome) : Effect.die(new Error(`expected Reloaded, got ${outcome._tag}: ${JSON.stringify(outcome)}`)),

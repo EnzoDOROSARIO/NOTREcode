@@ -38,7 +38,7 @@ const program = Effect.gen(function* () {
   const samples: Array<number> = []
   for (let load = 0; load < loads; load++) {
     const start = performance.now()
-    const loaded = yield* loadCatalog({ fs, path, locations: { home, project: null, projectTrusted: false }, config: [] })
+    const loaded = yield* loadCatalog({ fs, path, locations: { home, project: null, projectTrusted: false }, config: [], disabled: [] })
     samples.push(performance.now() - start)
     if (load === 0) yield* Effect.sync(() => void loaded)
   }

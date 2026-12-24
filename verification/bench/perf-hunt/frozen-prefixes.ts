@@ -6,8 +6,8 @@ import { PromptPrefix } from '../../../plugins/agent-loop/src/prompt-prefix.ts'
 
 /**
  * What the frozen prompt prefixes hold. A thread's memory digest (a few KB of notes) is frozen once per thread and
- * compaction epoch, so the bytes a provider cache keys on do not move mid-thread. Held without a bound, a server keeps
- * one digest per thread it ever prompted; bounded, it keeps the threads being prompted.
+ * mode, inside its system prompt, so the bytes a provider cache keys on do not move mid-thread. Held without a bound, a
+ * server keeps one digest per thread it ever prompted; bounded, it keeps the threads being prompted.
  *
  *   node --expose-gc verification/bench/perf-hunt/frozen-prefixes.ts [threads] [bytes]
  *
@@ -44,11 +44,12 @@ const bounded = (threads: number, bytes: number) => {
   const prefixes = PromptPrefix.frozen()
   for (let index = 0; index < threads; index++)
     Effect.runSync(
-      prefixes.memory({
+      prefixes.system({
         threadId: `thread-${index}`,
         agentId: 'agent-0',
-        epoch: 0,
-        read: Effect.sync(() => digest(bytes, index)),
+        mode: 'build',
+        // Only the digest differs between threads, so it is the whole cost of an entry.
+        current: { agent: '', instructions: [], memory: digest(bytes, index) },
       }),
     )
   return prefixes

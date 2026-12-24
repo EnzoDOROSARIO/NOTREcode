@@ -7,16 +7,12 @@ interface Exception {
   readonly reason: string
 }
 
-/** The benchmarks: their type errors are being fixed, and each entry moves to the `include` list of `tsconfig.json` when its folder is clean. */
-const benches: ReadonlyArray<string> = ['apps/*/bench', 'packages/*/bench', 'plugins/*/bench', 'poc/*/bench', 'verification/bench']
-
 /** Every exception. The list only shrinks: a new folder goes into the `include` list instead. */
 const exceptions: ReadonlyArray<Exception> = [
   {
     entry: 'tooling/antislop/notrecode/fixtures',
     reason: 'planted errors: each file is what a lint rule must report, and several do not typecheck on purpose',
   },
-  ...benches.map(entry => ({ entry, reason: 'benchmarks, not listed yet: work item ^tscv8g4p' })),
 ]
 
 /** What the compiler reads: TypeScript sources and declarations. */

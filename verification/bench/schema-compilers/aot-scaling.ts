@@ -27,7 +27,7 @@ const sibling = (index: number) =>
     [`field${index}`]: Schema.NullOr(Schema.Number),
   })
 
-const row = (name: string, targets: ReadonlyArray<Schema.Schema<any, any>>, operations: ReadonlyArray<'decode' | 'is'>) => {
+const row = (name: string, targets: ReadonlyArray<Schema.Top>, operations: ReadonlyArray<'decode' | 'is'>) => {
   const started = performance.now()
   const source = SchemaAOTCompiler.compile(targets.map(schema => ({ ast: schema.ast, operations })))
   const milliseconds = performance.now() - started

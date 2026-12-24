@@ -27,6 +27,7 @@ import * as Terminal from 'effect/Terminal'
 import { McpProtocol, McpTest } from 'effect/ai'
 import { makeFrames, makeTestTerminal } from '../../../apps/tui/test/harness.ts'
 import { runTui } from '../../../apps/tui/src/runtime.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const ordered = (values: ReadonlyArray<number>) => values.toSorted((left, right) => left - right)
 const medianOf = (values: ReadonlyArray<number>) => {
@@ -53,16 +54,15 @@ const stats = (values: ReadonlyArray<number>) => ({
 })
 
 const kernelUrl = (module: string) => import.meta.resolve(`../../../packages/kernel/src/${module}.ts`)
-const mcpUrl = import.meta.resolve('../../../plugins/mcp/src/index.ts')
+const exposureUrl = import.meta.resolve('@notrecode/runtime-contracts/exposure')
 const effectUrl = import.meta.resolve('effect')
 
 /** A plugin file exposing one tool, which a save adds to the catalog of a running surface. */
 const pluginSource = (operation: string) => `import { contribute } from '${kernelUrl('contribution')}'
 import { defineOperation } from '${kernelUrl('operation')}'
 import { definePlugin } from '${kernelUrl('plugin')}'
-import { exposeTools } from '${mcpUrl}'
+import { exposeTools } from '${exposureUrl}'
 import { Effect, Schema } from '${effectUrl}'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const ping = defineOperation({
   id: '${operation}',

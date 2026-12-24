@@ -46,9 +46,7 @@ export default definePlugin({
 `
 
 const heapMb = () => {
-  // oxlint-disable-next-line antislop/no-passthrough-variable -- `--expose-gc` adds `gc` at runtime and no type declares it
-  const withGc: typeof globalThis & { readonly gc?: () => void } = globalThis
-  withGc.gc?.()
+  globalThis.gc?.()
   return Math.round((process.memoryUsage().heapUsed / 1_048_576) * 100) / 100
 }
 

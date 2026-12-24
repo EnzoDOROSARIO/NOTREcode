@@ -1,8 +1,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
-import { Console, Effect, Layer, Stdio } from 'effect'
+import { Array, Console, Effect, Layer, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
+import type { UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { UsageDashboards } from '../../../plugins/usage/src/usage-dashboard.ts'
 import { sqlUsageStore } from '../../../plugins/usage/src/usage-store-sql.ts'
 import { UsageStore } from '../../../plugins/usage/src/usage-store.ts'
@@ -45,7 +46,7 @@ const make = (threadsPerHour: number) =>
       Effect.gen(function* () {
         for (let hour = from; hour < until; hour += hourMs) {
           const base = Math.floor(hour / hourMs) * 7
-          const rows = Array.from({ length: perHour }, () => {
+          const rows = globalThis.Array.from({ length: perHour }, () => {
             const long = random() < 0.02
             const thread = long ? 0 : base + pick(threadsPerHour)
             const cli = thread % 5
@@ -80,19 +81,14 @@ const make = (threadsPerHour: number) =>
                   : null,
             }
           }).toSorted((left, right) => left.at - right.at)
-          yield* sql.withTransaction(
-            Effect.forEach(
-              Array.from({ length: Math.ceil(rows.length / 40) }, (_, index) => rows.slice(index * 40, index * 40 + 40)),
-              chunk => sql`INSERT INTO usage_entries ${sql.insert(chunk)}`,
-            ),
-          )
+          yield* sql.withTransaction(Effect.forEach(Array.chunksOf(rows, 40), chunk => sql`INSERT INTO usage_entries ${sql.insert(chunk)}`))
         }
       })
     // Calls archived before the sums kept thread and participant: fewer of them, and only their sums are left.
     const archiveEnd = now - (now % dayMs) - storedDays * dayMs
     yield* sql.withTransaction(
       Effect.forEach(
-        Array.from({ length: archivedDays }, (_, index) => archiveEnd - (index + 1) * dayMs),
+        globalThis.Array.from({ length: archivedDays }, (_, index) => archiveEnd - (index + 1) * dayMs),
         start =>
           Effect.gen(function* () {
             const day = new Date(start).toISOString().slice(0, 10)
@@ -220,7 +216,7 @@ const read = (rounds: number) =>
     const store = opened.answer
     yield* Effect.gen(function* () {
       for (const [name, ask] of yield* questions) {
-        const runs = yield* Effect.forEach(Array.from({ length: rounds }), () => timed(ask))
+        const runs = yield* Effect.forEach(globalThis.Array.from({ length: rounds }), () => timed<unknown, UsageStoreError, never>(ask))
         yield* Console.log(`${digits(median(runs.map(run => run.longest)))} | ${digits(median(runs.map(run => run.took)))} | ${name}`)
       }
     }).pipe(Effect.provide(store))

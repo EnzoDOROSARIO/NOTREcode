@@ -18,7 +18,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Stdio } from 'effect'
-import type { Message } from '@notrecode/threads/contracts'
+import type { Message } from '../../../plugins/threads/src/contracts.ts'
 import { step } from '../../../apps/tui/src/app/loop.ts'
 import { TuiModel, type Model } from '../../../apps/tui/src/app/model.ts'
 import { darkTheme } from '../../../apps/tui/src/app/theme.ts'
@@ -106,7 +106,7 @@ const program = Effect.gen(function* () {
     me: 'you',
     selected: 't',
     messages,
-    run: 'running',
+    run: { runId: 'run-1', state: 'running', step: 1 },
     live: { runId: 'run-1', step: 1, text: '', calls: [] },
   }
 

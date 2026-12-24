@@ -388,9 +388,11 @@ const compare = Effect.fn('helpers compare')(function* (helpers: ReadonlyArray<s
         const answers = yield* Effect.forEach(
           helpers,
           helper =>
-            Effect.scoped(scenario(helper)).pipe(
+            Effect.gen(function* () {
+              return JSON.stringify(yield* scenario(helper))
+            }).pipe(
+              Effect.scoped,
               Effect.timeout('25 seconds'),
-              Effect.map(answer => JSON.stringify(answer)),
               Effect.catchCause(cause => Effect.succeed(`failed: ${String(cause)}`)),
             ),
           { concurrency: 'unbounded' },

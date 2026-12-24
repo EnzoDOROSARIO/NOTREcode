@@ -116,7 +116,7 @@ const peakResidentSet = (
 ): Effect.Effect<{ readonly peak: () => number; readonly stop: Effect.Effect<void> }, never, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> =>
   Effect.gen(function* () {
     let peak = 0
-    const sample = (): Effect.Effect<void> =>
+    const sample = (): Effect.Effect<void, never, ChildProcessSpawner.ChildProcessSpawner> =>
       treeResidentSet(pid).pipe(
         Effect.orElseSucceed(() => 0),
         Effect.tap(bytes =>

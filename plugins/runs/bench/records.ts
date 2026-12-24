@@ -80,7 +80,7 @@ const program = Effect.gen(function* () {
   for (let index = 0; index < steps; index++) fingerprint(prompt)
   const hashMicros = Math.round(((performance.now() - hashOnly) * 1000) / steps)
   // Alternated rounds, best of each: a loaded machine skews whichever mode runs during a spike.
-  const rounds = []
+  const rounds: Array<{ readonly records: boolean; readonly usPerStep: number }> = []
   for (let round = 0; round < 3; round++) {
     rounds.push(yield* measure({ records: false, steps, db: path.join(dir, `off-${round}.sqlite`), runs: 3 }))
     rounds.push(yield* measure({ records: true, steps, db: path.join(dir, `on-${round}.sqlite`), runs: 3 }))

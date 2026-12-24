@@ -20,7 +20,7 @@
  * - correctness: the decoded value (or the refusal) per workload, so `run.ts` can diff it against the baseline.
  */
 import type { Schema, SchemaAST } from 'effect'
-import { gc, measure, memory, outcome, type Rates } from './measure.ts'
+import { gc, generatedDecoders, measure, memory, outcome, type Rates } from './measure.ts'
 
 type Variant = 'interpreted' | 'jit-global' | 'jit-selective' | 'aot'
 
@@ -92,7 +92,7 @@ const main = async () => {
   if (variant === 'jit-selective') {
     for (const workload of fixtures.workloads()) enableCompiler?.(workload.codec.ast)
   } else if (variant === 'aot') {
-    const { install } = await import('./.generated/decoders.js')
+    const { install } = await generatedDecoders()
     const { targetsOf } = await import('./targets.ts')
     // The order is the contract: `install` trusts the array matches the targets compiled, in the same order.
     install(targetsOf(fixtures.workloads()).map((target: { readonly ast: SchemaAST.AST }) => target.ast))

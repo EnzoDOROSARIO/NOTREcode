@@ -395,8 +395,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The page bench spawns the web dev entry with the interpreter that runs it and sets the exit code for a failing run;
   // the page and the timeline it drives run through Effect services and Playwright.
   'verification/bench/web-open/open.ts',
-  // The TUI timeline bench takes its message count from `argv`; the timeline it measures is the TUI's own plain function.
-  'verification/bench/perf-hunt/tui-timeline.ts',
   // The test-select replay reads its `--from`/`--to` flags from `argv` and sets the exit code when a planted bug slips
   // through; the selector it replays runs through Effect services.
   'verification/bench/test-select/replay.ts',

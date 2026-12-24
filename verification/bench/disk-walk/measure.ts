@@ -14,8 +14,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Path, Schema } from 'effect'
 import { makeWalkChild } from '../../../plugins/disk/src/walk-child.ts'
-import { walkRoots, type DiskRoot } from '../../../plugins/disk/src/walk.ts'
-import { DiskRoot as DiskRootSchema } from '../../../plugins/disk/src/contracts.ts'
+import { walkRoots, type DiskWalk } from '../../../plugins/disk/src/walk.ts'
+import { DiskRoot } from '../../../plugins/disk/src/contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const rootsOf = (value: string | undefined): ReadonlyArray<DiskRoot> => {
@@ -36,7 +36,7 @@ const rootsOf = (value: string | undefined): ReadonlyArray<DiskRoot> => {
         kind: 'thread' as const,
         source: 'config' as const,
       }
-      return Schema.decodeUnknownSync(DiskRootSchema)(root)
+      return Schema.decodeUnknownSync(DiskRoot)(root)
     })
 }
 
@@ -46,7 +46,8 @@ const program = Effect.gen(function* () {
   const started = WallClock.currentTimeMillis()
   const maxFiles = Number(globalThis.process?.env?.['NOTRECODE_BENCH_MAX_FILES'] ?? '2000000')
   const child = globalThis.process?.env?.['NOTRECODE_BENCH_CHILD'] === '1' ? yield* makeWalkChild() : undefined
-  const walk = yield* child === undefined ? walkRoots({ roots, maxFiles }) : child({ roots, maxFiles })
+  const request = { roots, maxFiles, deferDependencies: false }
+  const walk: DiskWalk = yield* child === undefined ? walkRoots(request) : child(request)
   const total = walk.roots.reduce((sum, usage) => sum + usage.sizeBytes, 0)
   const json = JSON.stringify({
     roots: roots.length,

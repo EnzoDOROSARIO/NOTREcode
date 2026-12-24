@@ -33,7 +33,8 @@ const counting = Layer.effect(
   ),
 )
 
-const program = Effect.gen(function* () {
+/** What the program needs, spelled out: the test kernel takes plugins with any requirement and says nothing itself. */
+const program: Effect.Effect<void, unknown, Layer.Success<typeof services>> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const { root, jj } = yield* initRepo
@@ -81,6 +82,6 @@ const program = Effect.gen(function* () {
       writesPerAsk: spawned.writes / asks,
     }),
   )
-}).pipe(Effect.scoped, Effect.provide(services))
+}).pipe(Effect.scoped)
 
-Effect.runPromise(program)
+Effect.runPromise(program.pipe(Effect.provide(services)))

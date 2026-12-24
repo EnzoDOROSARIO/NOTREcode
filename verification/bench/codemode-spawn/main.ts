@@ -14,7 +14,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { Clock, Effect, Layer, Stdio } from 'effect'
-import type { CallReply } from '../../../plugins/codemode/src/sandbox.ts'
+import type { CallReply, Sandbox } from '../../../plugins/codemode/src/sandbox.ts'
 import { defaultLimits, makeSandbox } from '../../../plugins/codemode/src/sandbox.ts'
 
 interface Options {
@@ -57,7 +57,7 @@ const summarise = (samples: ReadonlyArray<number>): Summary => {
 }
 
 /** Milliseconds until the sandbox returned the program's first (and only) output line. */
-const launch = (sandbox: Awaited<ReturnType<typeof makeSandbox>>, program: string) =>
+const launch = (sandbox: Sandbox, program: string) =>
   Effect.gen(function* () {
     const answer: CallReply = { ok: true, value: null }
     const started = yield* Clock.currentTimeNanos

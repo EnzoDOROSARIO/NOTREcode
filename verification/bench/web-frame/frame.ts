@@ -693,13 +693,14 @@ const program = Effect.gen(function* () {
   /** The answer of a call the bench builds on; a refusal ends the run with what the server said. */
   const answerOf = (operation: string, input: Schema.Json) =>
     invoke(operation, input).pipe(
-      // SAFETY: the three operations this calls answer an object with an `id` or an `annotations` list.
+      // SAFETY: the three operations this calls answer an object with an `id` or an `annotations` list; the tap below ends a run without either.
       Effect.map(text => JSON.parse(text) as { readonly id?: string; readonly annotations?: ReadonlyArray<{ readonly id: string }> }),
       Effect.tap(answer =>
         answer.id === undefined && answer.annotations === undefined
           ? Effect.die(new Error(`${operation} refused: ${JSON.stringify(answer).slice(0, 300)}`))
           : Effect.void,
       ),
+      Effect.map(({ id = '', annotations = [] }) => ({ id, annotations })),
     )
   /** A thread whose one message is `size` characters: typing beside it, then with all of it annotated, then with that sent. */
   const typeWithAnnotation = (size: number) =>
@@ -731,7 +732,7 @@ const program = Effect.gen(function* () {
       yield* answerOf('messages.send', {
         thread: thread.id,
         parts: [{ _tag: 'Text', text: 'See my note' }],
-        annotations: (held.annotations ?? []).map(draft => draft.id),
+        annotations: held.annotations.map(draft => draft.id),
       })
       yield* visible('[data-part="message-quote"]')
       yield* type('type-after-sent-annotation')

@@ -46,6 +46,7 @@ const releases = Array.from({ length: releaseCount }, (_, index) => ({
   tags: [],
   signature: 'unsigned' as const,
   signer: null,
+  listedBy: 'bench',
 }))
 
 const program = Effect.gen(function* () {

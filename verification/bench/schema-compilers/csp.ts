@@ -18,7 +18,7 @@
  * Run the same variants without the flag for the contrast; `run.ts` already has those numbers.
  */
 import type { Schema } from 'effect'
-import { gc, measure, outcome, type Rates } from './measure.ts'
+import { gc, generatedDecoders, measure, outcome, type Rates } from './measure.ts'
 
 const variantOf = (argv: ReadonlyArray<string>): 'interpreted' | 'jit-global' | 'jit-selective' | 'aot' => {
   const index = argv.indexOf('--variant')
@@ -52,9 +52,9 @@ const main = async () => {
     const { enable } = await import('effect/schema/SchemaJITCompiler')
     for (const workload of fixtures.workloads() as ReadonlyArray<{ codec: Schema.Codec<any, any> }>) enable(workload.codec.ast)
   } else if (variant === 'aot') {
-    const { install } = await import('./.generated/decoders.js')
+    const { install } = await generatedDecoders()
     const { targetsOf } = await import('./targets.ts')
-    install(targetsOf(fixtures.workloads() as never).map((target: { ast: unknown }) => target.ast))
+    install(targetsOf(fixtures.workloads() as never).map(target => target.ast))
   }
   const setup = performance.now() - started
 
