@@ -51,7 +51,12 @@ const liveLine = (live: HoveredRow, now: number): RowCardLine => ({
   tip: `Started ${TextKit.timestamp({ at: live.startedAt })}`,
 })
 
-const turnLine = (input: { readonly facts: ThreadFacts | undefined; readonly updatedAt: number; readonly now: number }): RowCardLine => {
+const turnLine = (input: {
+  readonly facts: ThreadFacts | undefined
+  readonly workingBelow: number
+  readonly updatedAt: number
+  readonly now: number
+}): RowCardLine => {
   const line = (tone: RowCardTone, words: ReadonlyArray<string>): RowCardLine => ({
     part: 'state',
     glyph: 'activity',
@@ -74,6 +79,8 @@ const turnLine = (input: { readonly facts: ThreadFacts | undefined; readonly upd
   if (state === 'waiting') return line('waiting', ['Waiting for you', ...doing(input.facts?.waitingOn ?? ''), ...since])
   const took = startedAt === null || endedAt === null ? [] : [TextKit.duration({ millis: endedAt - startedAt })]
   const ago = TextKit.age({ at: endedAt ?? input.updatedAt, now: input.now, style: 'detail' })
+  if (ThreadSections.throughSubagents({ state, done: input.facts?.done === true, workingBelow: input.workingBelow }))
+    return line('running', [`${TextKit.plural({ count: input.workingBelow, one: 'subagent' })} running`, `turn ended ${ago}`])
   if (state === 'failed') return line('failed', ['Failed', ...took, ago])
   return took.length === 0 ? line('idle', ['Idle', ago]) : line('done', ['Done', ...took, ago])
 }
@@ -123,6 +130,8 @@ export const rowCardLines = (input: {
   readonly offline: boolean
   /** `undefined` while the read is out, `null` when it failed or was refused. */
   readonly usage: RowUsage | null | undefined
+  /** How many subagents work below it, at any depth (`ThreadSections.workingBelow`). */
+  readonly workingBelow: number
   readonly remote: boolean
   readonly now: number
 }): ReadonlyArray<RowCardLine> => {
@@ -134,7 +143,7 @@ export const rowCardLines = (input: {
       ? [liveLine(live, input.now)]
       : thread === undefined
         ? []
-        : [turnLine({ facts, updatedAt: thread.updatedAt, now: input.now })]
+        : [turnLine({ facts, workingBelow: input.workingBelow, updatedAt: thread.updatedAt, now: input.now })]
   return [
     ...(live === undefined || live.task === '' ? [] : [{ part: 'task', glyph: 'target', value: live.task } satisfies RowCardLine]),
     ...state,

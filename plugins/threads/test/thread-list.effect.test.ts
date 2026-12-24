@@ -2895,7 +2895,11 @@ describe("a thread's sub-threads in the list", () => {
         s.expect(Locator.inside(Locator.attr('data-section', 'running'), lead)).toExist()
         s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText('2')
         s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-detail'))).toHaveText(/2 running · 3 waiting$/)
-        s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'working')
+        // The solid dot is a turn that runs: as many as the number says. The parent's own turn rests, so its mark differs.
+        const mark = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-glyph'))
+        s.expect(mark('lead')).toHaveAttribute('data-state', 'subagents')
+        s.expect(mark('lead')).toHaveText('Its subagents are running')
+        for (const id of works) s.expect(mark(id)).toHaveAttribute('data-state', 'working')
         for (const id of works) s.expect(Locator.attr('data-thread', id)).toExist()
         s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
       }

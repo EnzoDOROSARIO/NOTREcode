@@ -72,6 +72,7 @@ describe('the thread row hover card lines', () => {
       machine: '',
       offline: false,
       usage: usage(),
+      workingBelow: 0,
       remote: false,
       now,
     })
@@ -98,6 +99,7 @@ describe('the thread row hover card lines', () => {
       machine: '',
       offline: false,
       usage: undefined,
+      workingBelow: 0,
       remote: false,
       now,
     })
@@ -112,6 +114,7 @@ describe('the thread row hover card lines', () => {
       machine: 'mini',
       offline: true,
       usage: undefined,
+      workingBelow: 0,
       remote: true,
       now,
     })
@@ -123,7 +126,7 @@ describe('the thread row hover card lines', () => {
   })
 
   it('says reading while the usage read is out, unknown when it failed, and leaves out a zero cost and an unused thread’s usage', () => {
-    const base = { thread: thread(), facts: fact(), machine: '', offline: false, remote: false, now }
+    const base = { thread: thread(), facts: fact(), machine: '', offline: false, workingBelow: 0, remote: false, now }
     assert.strictEqual(parts(rowCardLines({ ...base, usage: undefined })).usage, 'Reading usage…')
     assert.strictEqual(parts(rowCardLines({ ...base, usage: null })).usage, 'Usage unknown')
     const free = parts(rowCardLines({ ...base, usage: usage({ costMicros: 0 }) }))
@@ -141,6 +144,7 @@ describe('the thread row hover card lines', () => {
       machine: '',
       offline: false,
       usage: usage(),
+      workingBelow: 0,
       remote: false,
       now,
     })
@@ -151,7 +155,7 @@ describe('the thread row hover card lines', () => {
   })
 
   it('writes a finished turn with its duration and age, and a waiting one with what it waits on, each in its tone', () => {
-    const base = { thread: thread(), machine: '', offline: false, usage: usage(), remote: false, now }
+    const base = { thread: thread(), machine: '', offline: false, usage: usage(), workingBelow: 0, remote: false, now }
     const state = (facts: ThreadFacts) => rowCardLines({ ...base, facts })[0]
     const done = state(fact({ startedAt: now - 6 * 60_000, endedAt: now - 5 * 60_000 }))
     assert.deepStrictEqual([done?.value, done?.tone], ['Done · 1m 00s · 5m ago', 'done'])
@@ -169,6 +173,16 @@ describe('the thread row hover card lines', () => {
     assert.strictEqual(state(fact())?.tone, 'idle')
   })
 
+  it('says a thread whose own turn ended is at work through its subagents, never Done nor Running', () => {
+    const base = { thread: thread(), machine: '', offline: false, usage: usage(), workingBelow: 2, remote: false, now }
+    const state = (facts: ThreadFacts) => rowCardLines({ ...base, facts })[0]
+    const resting = state(fact({ subagents: 9, startedAt: now - 6 * 60_000, endedAt: now - 5 * 60_000 }))
+    assert.deepStrictEqual([resting?.value, resting?.tone], ['2 subagents running · turn ended 5m ago', 'running'])
+    // Its own turn runs, or its failure is not put away yet: that comes first.
+    assert.strictEqual(state(fact({ state: 'working', startedAt: now - 2_000 }))?.value, 'Running · 2s')
+    assert.strictEqual(state(fact({ state: 'failed', endedAt: now - 1_000 }))?.tone, 'failed')
+  })
+
   it("writes what another plugin's line said of itself: its task, its step now, and nothing it cannot know", () => {
     const live: HoveredRow = {
       id: 'call-1',
@@ -181,7 +195,7 @@ describe('the thread row hover card lines', () => {
       account: 'claude-a',
       startedAt: now - 5_000,
     }
-    const base = { thread: undefined, facts: undefined, machine: '', offline: false, usage: undefined, remote: false, now }
+    const base = { thread: undefined, facts: undefined, machine: '', offline: false, usage: undefined, workingBelow: 0, remote: false, now }
     // Work with no thread of its own has no project and no usage: neither line is drawn, not even as a read under way.
     const lines = rowCardLines({ ...base, live })
     assert.deepStrictEqual(parts(lines), {
@@ -199,7 +213,7 @@ describe('the thread row hover card lines', () => {
   })
 
   it('writes a turn that stopped moving as stalled, in the failed tone', () => {
-    const base = { thread: thread(), machine: '', offline: false, usage: usage(), remote: false, now }
+    const base = { thread: thread(), machine: '', offline: false, usage: usage(), workingBelow: 0, remote: false, now }
     const stalled = rowCardLines({ ...base, facts: fact({ state: 'working', activity: 'Using Bash', settled: true, startedAt: now - 2_000 }) })[0]
     assert.deepStrictEqual([stalled?.value, stalled?.tone], ['Stalled · Using Bash · 2s', 'failed'])
   })

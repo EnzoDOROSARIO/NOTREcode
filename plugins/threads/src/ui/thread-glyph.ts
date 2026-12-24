@@ -2,7 +2,7 @@ import { css } from '@notrecode/design/css'
 
 /**
  * The row's state glyph: an amber dot with a halo while a run waits on the person, a still accent dot while a turn
- * works (owner 2026-12-16: no spinner anywhere), a grey hollow ring once the last turn finished, a green check once the thread is
+ * works (owner 2026-12-16: no spinner anywhere), the same accent as a ring while only its subagents work, a grey hollow ring once the last turn finished, a green check once the thread is
  * done or settled, a red cross when it failed. Its words stay for a screen reader.
  */
 const style = css.class({
@@ -24,6 +24,17 @@ const style = css.class({
     height: '8px',
     borderRadius: 'full',
     backgroundColor: 'accent',
+  },
+  // At work through its subagents alone: the running dot's blue, hollow, so the solid dots are the turns that run.
+  '&[data-state="subagents"]::before': {
+    content: '""',
+    width: '8px',
+    height: '8px',
+    boxSizing: 'border-box',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'full',
   },
   // A run waiting on the person: the one mark that asks for something, so it alone wears a halo.
   '&[data-state="waiting"]::before': {
@@ -72,6 +83,7 @@ const style = css.class({
 const marks = {
   failed: ['✕', 'The last turn failed'],
   working: ['', 'A turn is running'],
+  subagents: ['', 'Its subagents are running'],
   waiting: ['', 'Waiting for you'],
   done: ['✓', 'Done'],
   idle: ['', 'Finished'],

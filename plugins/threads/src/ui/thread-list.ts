@@ -4415,8 +4415,7 @@ const makeThreadList = (compact: boolean) =>
         }
         const facts = model.facts[thread.id]
         const own = stateOf(thread.id)
-        // Its own turn ended while its subagents work: the row is at work, by the section's rule.
-        const state = workingUnder(thread.id) > 0 && (own === 'idle' || (own === 'failed' && facts?.done === true)) ? 'working' : own
+        const state = ThreadSections.throughSubagents({ state: own, done: facts?.done === true, workingBelow: workingUnder(thread.id) }) ? 'subagents' : own
         // Marked done or settled (no write for the settle delay, `threads.settleAfterHours`): both read as Done.
         const done = facts?.done === true || facts?.settled === true
         const [mark, glyphWords] = state === 'idle' && done ? glyphs.done : glyphs[state]
@@ -5633,6 +5632,7 @@ const makeThreadList = (compact: boolean) =>
           machine: lives === '' ? (facts?.host ?? '') : lives,
           offline: offline(id),
           usage: model.rowUsage[id],
+          workingBelow: workingUnder(id),
           remote: lives !== '',
           now: model.now,
         })

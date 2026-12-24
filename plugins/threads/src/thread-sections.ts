@@ -99,6 +99,13 @@ const workingBelow = (facts: ReadonlyArray<WorkFacts>, chains: ReadonlyMap<strin
 }
 
 /**
+ * Whether a row is at work through its subagents alone: its own turn ended while some still work below it. Every surface
+ * that marks a row asks this, so the solid dot means a turn that runs and the dots add up to the number of threads at work.
+ */
+const throughSubagents = (input: { readonly state: ThreadFacts['state']; readonly done: boolean; readonly workingBelow: number }) =>
+  input.workingBelow > 0 && (input.state === 'idle' || (input.state === 'failed' && input.done))
+
+/**
  * Each section's rows over every unarchived thread and its facts, as the list would place them with all of them
  * loaded: a thread whose page says nothing was sent in it is a draft by its own facts (`empty`).
  */
@@ -195,6 +202,7 @@ export class ThreadSections {
   static readonly count = count
   static readonly activeSubagents = activeSubagents
   static readonly workingBelow = workingBelow
+  static readonly throughSubagents = throughSubagents
   static readonly rowStateOfRun = rowStateOfRun
   static readonly runRowState = runRowState
   static readonly isTurnKind = isTurnKind
