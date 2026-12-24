@@ -1,12 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { backupPlugin } from '@notrecode/backup'
+import { migrate } from '@notrecode/storage'
 import { readColdSegment } from '@notrecode/storage/cold-segments'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { statementPlans } from '@notrecode/storage/testing'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { runsArchiveSteps, runsFork, runsGet, runsList, runsPrune, runsReject, runsReplay, runsRetry, runsStart } from '../src/index.ts'
-import { coldStep } from '../src/run-archive.ts'
+import { makeJournal, migrations } from '../src/journal.ts'
+import { coldStep, makeRunArchive } from '../src/run-archive.ts'
+import { RunLifecycle } from '../src/run-machine.ts'
 import { runsOptionsOf } from '../src/settings.ts'
 import { approvalPlugin, platform, restart } from './fixtures.ts'
 
@@ -81,6 +85,47 @@ describe('runs.prune archive', () => {
         { kind: 'fixture.lines', state: 'completed', runs: 2 },
       ])
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('reads a long run in pages, so whoever waits is answered in between, and the segment holds every event in order', () =>
+    Effect.gen(function* () {
+      const scratch = yield* home
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        yield* journal.createRun({
+          runId: 'long',
+          kind: 'k',
+          threadId: null,
+          input: null,
+          snapshot: RunLifecycle.initial('long').persisted,
+          pin: { identity: 'x', plugins: [] },
+        })
+        yield* Effect.forEach(
+          Array.from({ length: 120 }, (_, index) => `call-${index}`),
+          key => journal.appendEvent('long', { _tag: 'Progress', key, label: null, phase: 'started' }),
+          { discard: true },
+        )
+        const events = yield* sql<{ readonly seq: number }>`SELECT seq FROM run_events WHERE run_id = 'long' ORDER BY seq`
+        const archive = Option.getOrThrow(yield* makeRunArchive())
+        const reads = yield* statementPlans(sql, archive.archive(['long']), statement => statement.includes('FROM run_events'))
+        assert.isAtLeast(reads.length, 3, 'more than one read for 120 events')
+        assert.isTrue(
+          reads.every(read => read.statement.includes('LIMIT')),
+          'and none without an end',
+        )
+        const path = yield* Path.Path
+        const [segment] = yield* Effect.flatMap(sql`SELECT file, rows, sha256 FROM run_archive_segments`, Schema.decodeUnknownEffect(Schema.Array(Segment)))
+        assert.isDefined(segment)
+        const lines = yield* readColdSegment({ ...segment, file: path.join(scratch.archive, segment.file) })
+        const archivedEvent = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ row: Schema.Struct({ seq: Schema.Number }) })))
+        assert.deepStrictEqual(
+          lines.filter(line => line.includes('"table":"run_events"')).map(line => archivedEvent(line).row.seq),
+          events.map(event => event.seq),
+        )
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.db })))
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.effect(

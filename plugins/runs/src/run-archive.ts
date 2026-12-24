@@ -28,6 +28,9 @@ const decodeDatabaseFiles = Schema.decodeUnknownEffect(Schema.Array(DatabaseFile
 /** Run ids per `IN (...)`: well under SQLite's bound-parameter limit. */
 const selectBatch = 500
 
+/** Events one statement reads: from a cold disk each row can be a page of its own, and nothing else is answered meanwhile. */
+const eventPage = 50
+
 const dayOf = (millis: number) => new Date(millis).toISOString().slice(0, 10)
 
 /** What one archive wrote: the segment beside the database, and the runs it holds, for the daily rollup once they are deleted. */
@@ -105,13 +108,27 @@ export const makeRunArchive = Effect.fn('run archive make')(function* () {
     Effect.gen(function* () {
       const lines: Array<string> = []
       const runs: Array<typeof RunSummary.Type> = []
-      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one table and batch at a time keeps the reads short
-      for (const table of journalTables)
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- as above
-        for (const ids of chunks(runIds, selectBatch)) {
-          const rows = yield* decodeRows(yield* sql`SELECT * FROM ${sql.literal(table)} WHERE ${sql.in('run_id', ids)}`)
+      const keep = (table: (typeof journalTables)[number], rows: ReadonlyArray<Record<string, string | number | null>>) =>
+        Effect.gen(function* () {
           if (table === 'runs') runs.push(...(yield* decodeSummaries(rows)))
           lines.push(...(yield* Effect.forEach(rows, row => encodeLine({ table, row }))))
+          // Between two reads the server answers whoever waits.
+          yield* Effect.yieldNow
+        })
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one run and table at a time keeps each read short
+      for (const runId of runIds)
+        for (const table of journalTables) {
+          if (table !== 'run_events') {
+            yield* keep(table, yield* decodeRows(yield* sql`SELECT * FROM ${sql.literal(table)} WHERE run_id = ${runId}`))
+            continue
+          }
+          let after = 0
+          while (true) {
+            const rows = yield* decodeRows(yield* sql`SELECT * FROM run_events WHERE run_id = ${runId} AND seq > ${after} ORDER BY seq LIMIT ${eventPage}`)
+            yield* keep(table, rows)
+            if (rows.length < eventPage) break
+            after = Number(rows.at(-1)?.['seq'])
+          }
         }
       if (lines.length === 0) return null
       const day = dayOf(yield* Clock.currentTimeMillis)

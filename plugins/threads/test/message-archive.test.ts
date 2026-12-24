@@ -2,12 +2,14 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { statementPlans } from '@notrecode/storage/testing'
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { messagesList, threadsArchive, threadsPurge, threadsPurgeable, threadsSearch, threadsUnarchive } from '../src/contracts.ts'
 import { threadsArchiveMessages } from '../src/message-archive-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
+import { makeMessageArchive } from '../src/message-archive.ts'
 import { createThread, database, send, texts, watchMessages } from './harness.ts'
 
 /** The database file plus the file system the archive writes beside it. */
@@ -101,6 +103,28 @@ describe('threads.archiveMessages', () => {
         [fixture.thread],
         'search still finds it once restored',
       )
+    }).pipe(Effect.provide(onDisk)),
+  )
+
+  it.effect('reads a long thread in pages, so whoever waits is answered in between, and brings every message back', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const sql = yield* SqlClient.SqlClient
+      const thread = yield* createThread(kernel, { title: 'Long work' })
+      yield* Effect.forEach(
+        Array.from({ length: 121 }, (_, index) => `message ${index}`),
+        text => send(kernel, thread.id, text),
+        { discard: true },
+      )
+      const all = sql`SELECT * FROM messages WHERE thread_id = ${thread.id} ORDER BY seq`
+      const before = yield* all
+      yield* kernel.invoke(threadsArchive, { thread: thread.id })
+      const archive = Option.getOrThrow(yield* makeMessageArchive())
+      const reads = yield* statementPlans(sql, archive.freeze(thread.id), statement => /^SELECT id, .*FROM messages/su.test(statement))
+      assert.isAtLeast(reads.length, 3, 'more than one read for 120 messages')
+      assert.strictEqual(yield* hotMessages(thread.id), 1)
+      yield* archive.thaw(thread.id)
+      assert.deepStrictEqual(yield* all, before)
     }).pipe(Effect.provide(onDisk)),
   )
 

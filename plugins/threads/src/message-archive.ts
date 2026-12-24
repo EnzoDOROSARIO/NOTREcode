@@ -18,6 +18,9 @@ const ColdMessage = Schema.Struct({
   at: Schema.Number,
 })
 
+/** Messages one statement reads: a thread can hold thousands, and nothing else is answered while they are read. */
+const messagePage = 50
+
 /** Bytes as SQLite counts `LENGTH(CAST(parts AS BLOB))`, so a dry run and the move report the same total. */
 const utf8 = new TextEncoder()
 
@@ -113,13 +116,25 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
 
   const freeze = (thread: string) =>
     Effect.gen(function* () {
-      const rows = yield* decodeMessages(
-        yield* sql`SELECT id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at FROM messages
-          WHERE thread_id = ${thread} AND seq < (SELECT MAX(seq) FROM messages WHERE thread_id = ${thread}) ORDER BY seq`,
-      )
+      const rows: Array<typeof ColdMessage.Type> = []
+      const lines: Array<string> = []
+      let after = Number.MIN_SAFE_INTEGER
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a page at a time keeps each read short
+      while (true) {
+        const page = yield* decodeMessages(
+          yield* sql`SELECT id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at FROM messages
+            WHERE thread_id = ${thread} AND seq > ${after} AND seq < (SELECT MAX(seq) FROM messages WHERE thread_id = ${thread})
+            ORDER BY seq LIMIT ${messagePage}`,
+        )
+        rows.push(...page)
+        lines.push(...(yield* Effect.forEach(page, row => encodeLine(row))))
+        after = page.at(-1)?.seq ?? after
+        if (page.length < messagePage) break
+        // Between two reads the server answers whoever waits.
+        yield* Effect.yieldNow
+      }
       const last = rows.at(-1)
       if (last === undefined) return null
-      const lines = yield* Effect.forEach(rows, row => encodeLine(row))
       const now = yield* Clock.currentTimeMillis
       const segment = yield* writeColdSegment({
         directory: path.value.join(directory, new Date(now).toISOString().slice(0, 7)),
