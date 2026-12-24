@@ -115,9 +115,12 @@ describe('sqlite busy wait', () => {
         const ids = Array.from({ length: 20 }, (_, index) => index + 2)
         const waited = yield* longestStall(
           Effect.gen(function* () {
-            const writes = yield* Effect.forkChild(Effect.forEach(ids, id => waiting`INSERT INTO notes (id) VALUES (${id})`, { concurrency: 'unbounded' }), {
-              startImmediately: true,
-            })
+            const writes = yield* Effect.forkChild(
+              Effect.forEach(ids, id => waiting`INSERT INTO notes (id) VALUES (${id})`, { concurrency: 'unbounded' }),
+              {
+                startImmediately: true,
+              },
+            )
             // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the lock must outlast a few busy waits
             yield* Effect.sleep('500 millis')
             yield* release
