@@ -28,18 +28,18 @@ const memoryService = Effect.fn('fleet settings service')(function* () {
 
 describe('fleet settings', () => {
   it("registers the fleet command limit, test command and disk floor as the fleet built-in's settings, kept per machine", () => {
-    const timeout = registry.byKey.get('fleet.commandTimeoutMs')?.info
+    const timeout = registry.find('fleet.commandTimeoutMs')?.info
     assert.deepInclude(timeout, { key: 'fleet.commandTimeoutMs', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 120_000 })
     assert.include(timeout?.description, 'fleet.run')
 
-    const testCommand = registry.byKey.get('fleet.testCommand')?.info
+    const testCommand = registry.find('fleet.testCommand')?.info
     assert.deepInclude(testCommand, { key: 'fleet.testCommand', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: false })
     assert.include(testCommand?.description, '{file}')
 
-    const disk = registry.byKey.get('fleet.minFreeDiskMb')?.info
+    const disk = registry.find('fleet.minFreeDiskMb')?.info
     assert.deepInclude(disk, { key: 'fleet.minFreeDiskMb', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 8192 })
 
-    const away = registry.byKey.get('fleet.awayNoticeMs')?.info
+    const away = registry.find('fleet.awayNoticeMs')?.info
     assert.deepInclude(away, { key: 'fleet.awayNoticeMs', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 300_000 })
   })
 

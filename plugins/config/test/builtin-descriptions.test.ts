@@ -18,7 +18,7 @@ const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugi
  */
 describe('built-in config field descriptions', () => {
   it('keeps the description and the default of a field annotated before its decoding default', () => {
-    const auth = registry.byKey.get('agent-runtimes.auth')?.info
+    const auth = registry.find('agent-runtimes.auth')?.info
     assert.isDefined(auth)
     assert.include(auth?.description ?? '', 'oidc (default)')
     assert.strictEqual(auth?.default, 'oidc')
@@ -31,7 +31,7 @@ describe('built-in config field descriptions', () => {
    * because only the prose knew the default; the form and `notre config get` read the annotated one.
    */
   it('gives every switch its description calls on by default an annotated default of true', () => {
-    const onByDefault = [...registry.byKey.values()]
+    const onByDefault = registry.settings
       .map(entry => entry.info)
       .filter(info => info.jsonSchema['type'] === 'boolean' && /Default true|On by default/u.test(info.description))
     assert.includeMembers(
@@ -49,7 +49,7 @@ describe('built-in config field descriptions', () => {
    * because the nested switches had no annotated default and the parent object no default value.
    */
   it('gives the self-improve collectors their on/off defaults, not only the prose', () => {
-    const collectors = registry.byKey.get('self-improve.collectors')?.info
+    const collectors = registry.find('self-improve.collectors')?.info
     assert.isDefined(collectors)
     assert.deepStrictEqual(collectors?.default, { failures: true, slow: true, queries: false, runs: true, corrections: true })
     const properties = Schema.decodeUnknownSync(
@@ -77,7 +77,7 @@ describe('built-in config field descriptions', () => {
 
   /** Owner round 18 (img2): Decisions › Allowed › Sample rate reached the form with no bounds, description, default or unit. */
   it('gives the decision log sample share its bounds, default and unit', () => {
-    const allowed = registry.byKey.get('decisions.allowed')?.info
+    const allowed = registry.find('decisions.allowed')?.info
     assert.isDefined(allowed)
     const field = Schema.decodeUnknownOption(Schema.Struct({ properties: Schema.Struct({ samplePercent: Schema.Json }) }))(allowed?.jsonSchema)
     // Effect nests the checked keywords in `allOf` once an `x-` annotation rides along; the form reads both forms alike.

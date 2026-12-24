@@ -22,7 +22,7 @@ describe('team settings visibility', () => {
       team.settings.map(setting => setting.key),
       'team.commitTrailers',
     )
-    const setting = registry.byKey.get('team.commitTrailers')?.info
+    const setting = registry.find('team.commitTrailers')?.info
     assert.deepInclude(setting, {
       plugin: 'team',
       path: ['plugins', 'builtin', 'team', 'config', 'commitTrailers'],

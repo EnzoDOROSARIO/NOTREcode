@@ -97,34 +97,43 @@ const one = (settings: ReadonlyArray<EffectiveSetting>) => {
 
 describe('settings registry', () => {
   it('registers the runtime settings, every built-in switch and its config fields, with defaults and scopes', () => {
-    const port = registry.byKey.get('server.port')?.info
+    const port = registry.find('server.port')?.info
     assert.deepInclude(port, { plugin: 'runtime', default: 7340, hasDefault: true, scopes: ['installation'], apply: 'reconnect', secret: false })
     assert.strictEqual(port?.jsonSchema['type'], 'integer')
-    assert.deepInclude(registry.byKey.get('approvals.mode')?.info, { scopes: ['installation', 'project', 'thread'], default: 'ask' })
+    assert.deepInclude(registry.find('approvals.mode')?.info, { scopes: ['installation', 'project', 'thread'], default: 'ask' })
     // The composer's auto-retry tick writes a thread's own value over the installation's.
-    assert.deepInclude(registry.byKey.get('agent-runtimes.quotaResume')?.info, {
+    assert.deepInclude(registry.find('agent-runtimes.quotaResume')?.info, {
       scopes: ['installation', 'project', 'thread'],
       default: true,
       path: ['plugins', 'builtin', 'agent-runtimes', 'config', 'quotaResume'],
     })
 
-    assert.deepInclude(registry.byKey.get('tracing.enabled')?.info, { plugin: 'tracing', default: false, path: ['plugins', 'builtin', 'tracing', 'enabled'] })
-    assert.deepInclude(registry.byKey.get('runs.pollIntervalMillis')?.info, {
+    assert.deepInclude(registry.find('tracing.enabled')?.info, { plugin: 'tracing', default: false, path: ['plugins', 'builtin', 'tracing', 'enabled'] })
+    assert.deepInclude(registry.find('runs.pollIntervalMillis')?.info, {
       plugin: 'runs',
       hasDefault: false,
       path: ['plugins', 'builtin', 'runs', 'config', 'pollIntervalMillis'],
     })
-    assert.deepInclude(registry.byKey.get('server.tokens')?.info, { secret: true, apply: 'live' })
-    assert.deepInclude(registry.byKey.get('sqlite')?.info, { apply: 'restart' })
+    assert.deepInclude(registry.find('server.tokens')?.info, { secret: true, apply: 'live' })
+    assert.deepInclude(registry.find('sqlite')?.info, { apply: 'restart' })
     // Owner r18-img5: the alias → variable map kept its value type, so the form draws it as rows, not raw JSON.
-    assert.deepStrictEqual(registry.byKey.get('secrets')?.info.jsonSchema['patternProperties'], { '^[A-Za-z0-9_]+$': { type: 'string', minLength: 1 } })
-    assert.deepInclude(registry.byKey.get('runs.pollIntervalMillis')?.info, { apply: 'live', scopes: ['installation', 'project'] })
+    assert.deepStrictEqual(registry.find('secrets')?.info.jsonSchema['patternProperties'], { '^[A-Za-z0-9_]+$': { type: 'string', minLength: 1 } })
+    assert.deepInclude(registry.find('runs.pollIntervalMillis')?.info, { apply: 'live', scopes: ['installation', 'project'] })
     // A Schema's own `description`/`default` annotations win, and a plugin may read a field live.
-    assert.deepInclude(registry.byKey.get('config.shareMaxBytes')?.info, { default: 4096, apply: 'live' })
-    assert.include(registry.byKey.get('config.shareMaxBytes')?.info.description, 'share-string')
+    assert.deepInclude(registry.find('config.shareMaxBytes')?.info, { default: 4096, apply: 'live' })
+    assert.include(registry.find('config.shareMaxBytes')?.info.description, 'share-string')
     assert.sameMembers(
       registry.plugins.map(plugin => plugin.id),
       ['runtime', ...builtins.map(entry => entry.id)],
+    )
+  })
+
+  it('finds each listed setting by its key, and none for a key nobody registers', () => {
+    for (const definition of registry.settings) assert.strictEqual(registry.find(definition.info.key), definition, definition.info.key)
+    for (const key of ['nope', 'runs', 'runs.', 'runs.nope', 'server.nope']) assert.isUndefined(registry.find(key), key)
+    assert.sameMembers(
+      [...registry.environment],
+      registry.settings.flatMap(definition => (definition.info.env === null ? [] : [definition.info.env])),
     )
   })
 

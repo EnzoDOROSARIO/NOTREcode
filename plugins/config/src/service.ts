@@ -407,7 +407,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
 
   const definitionOf = (key: string) =>
     Effect.gen(function* () {
-      const definition = registry.byKey.get(key)
+      const definition = registry.find(key)
       if (definition !== undefined) return definition
       const suggestions = SettingsCatalog.suggest(registry, key)
       return yield* new ConfigKeyUnknown({
@@ -425,11 +425,12 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
    */
   const settingOrField = (key: string) =>
     Effect.gen(function* () {
-      const exact = registry.byKey.get(key)
+      const exact = registry.find(key)
+      if (exact !== undefined) return { definition: exact, field: [] }
       const holder = registry.settings
         .filter(definition => key.startsWith(`${definition.info.key}.`))
         .toSorted((left, right) => right.info.key.length - left.info.key.length)[0]
-      if (exact !== undefined || holder === undefined) return { definition: yield* definitionOf(key), field: [] }
+      if (holder === undefined) return { definition: yield* definitionOf(key), field: [] }
       const field = key.slice(holder.info.key.length + 1).split('.')
       let schema: Schema.Json | undefined = holder.info.jsonSchema
       for (const [index, segment] of field.entries()) {
@@ -859,7 +860,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   })
 
   const effectiveValue = (layers: Layers, key: string) => {
-    const definition = registry.byKey.get(key)
+    const definition = registry.find(key)
     return definition === undefined ? undefined : resolveSetting(definition, layers).value
   }
 
@@ -1027,16 +1028,16 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     const mode = input.mode ?? 'merge'
     const wanted = input.plugins === undefined ? null : new Set(input.plugins)
     const where: Where = { project: input.project }
-    const pluginOfKey = (key: string) => registry.byKey.get(key)?.info.plugin ?? key.split('.')[0] ?? key
+    const pluginOfKey = (key: string) => registry.find(key)?.info.plugin ?? key.split('.')[0] ?? key
     const entries = document.settings.filter(entry => wanted === null || wanted.has(pluginOfKey(entry.key)))
     const known = entries.flatMap(entry => {
-      const definition = registry.byKey.get(entry.key)
+      const definition = registry.find(entry.key)
       return definition === undefined ? [] : [{ entry, definition }]
     })
 
     const localInstalled = new Set(pluginIdsOf(yield* options.installedPlugins))
     const localIds = new Set([...registry.plugins.map(plugin => plugin.id), ...localInstalled])
-    const unknownKeys = entries.filter(entry => !registry.byKey.has(entry.key))
+    const unknownKeys = entries.filter(entry => registry.find(entry.key) === undefined)
     const remoteInstalled = pluginIdsOf(document.plugins?.installed ?? null).filter(id => wanted === null || wanted.has(id))
     const unknownIds = [...new Set([...unknownKeys.map(entry => pluginOfKey(entry.key)), ...remoteInstalled.filter(id => !localIds.has(id))])]
     const documentSources = sourcesOf(document.plugins?.installed ?? null)

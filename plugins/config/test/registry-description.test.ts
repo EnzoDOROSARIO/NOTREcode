@@ -23,6 +23,36 @@ describe('a built-in setting reads its description', () => {
   })
 })
 
+describe('reading one setting', () => {
+  it('converts the Schema of the plugin it names, once, and no other', () => {
+    const converted: Array<string> = []
+    const counting = (id: string) =>
+      builtin({
+        id,
+        description: 'x',
+        enabledByDefault: true,
+        config: Schema.Struct({
+          field: Schema.suspend(() => {
+            converted.push(id)
+            return Schema.String
+          }),
+        }),
+        plugins: () => [],
+      })
+    const builtins = [counting('fixture-asked'), counting('fixture-other')]
+    const registry = SettingsCatalog.make({ builtins })
+    assert.deepStrictEqual(converted, [])
+    assert.isDefined(registry.find('fixture-asked.field'))
+    assert.include(converted, 'fixture-asked')
+    assert.notInclude(converted, 'fixture-other')
+
+    const reads = converted.length
+    assert.isDefined(registry.find('fixture-asked.enabled'))
+    assert.isDefined(SettingsCatalog.make({ builtins }).find('fixture-asked.field'))
+    assert.strictEqual(converted.length, reads)
+  })
+})
+
 describe('a setting keeps what its Schema declares (owner 2026-12-08, x-requires)', () => {
   it('carries x-requires into the JSON Schema the form reads, beside x-kind', () => {
     const requiring = builtin({

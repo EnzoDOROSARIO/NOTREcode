@@ -21,9 +21,13 @@ export interface SettingDefinition {
 }
 
 export interface SettingsRegistry {
+  /** Every plugin with its settings. Reading it, or `settings`, turns every plugin's config Schema into JSON Schema. */
   readonly plugins: ReadonlyArray<PluginSettings>
   readonly settings: ReadonlyArray<SettingDefinition>
-  readonly byKey: ReadonlyMap<string, SettingDefinition>
+  /** One setting by its full key: only the plugin the key names has its Schema turned into JSON Schema. */
+  readonly find: (key: string) => SettingDefinition | undefined
+  /** The environment variables that set a value; only the runtime's own settings have one. */
+  readonly environment: ReadonlyArray<string>
   /** Built-in config Schemas by plugin id, for validating `plugins.builtin.<id>.config`. */
   readonly builtinSchemas: ReadonlyMap<string, Schema.Codec<unknown, unknown>>
   /** Built-ins' checks on a written config value beyond its Schema (`BuiltinPlugin.writeProblems`), by plugin id. */
@@ -39,8 +43,22 @@ const JsonSchemaRecord = Schema.Record(Schema.String, Schema.Json)
 /** The annotation a record names its entries' regions with (`web.regions`): the settings form's cards read it. */
 const settingRegionsKey = 'x-regions'
 
-/** `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. */
-const jsonSchemaOf = (schema: Schema.Top): JsonSchema =>
+// oxlint-disable-next-line notrecode/no-module-state -- a cache keyed by the Schema itself: a reloaded copy converts again and loses nothing.
+const convertedSchemas = new WeakMap<Schema.Top, JsonSchema>()
+
+/**
+ * `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. Converted once per
+ * Schema: a config change builds the registry again over the same Schemas.
+ */
+const jsonSchemaOf = (schema: Schema.Top): JsonSchema => {
+  const known = convertedSchemas.get(schema)
+  if (known !== undefined) return known
+  const converted = convertSchema(schema)
+  convertedSchemas.set(schema, converted)
+  return converted
+}
+
+const convertSchema = (schema: Schema.Top): JsonSchema =>
   Schema.decodeUnknownSync(JsonSchemaRecord)(
     Schema.toJsonSchemaDocument(schema, {
       // The keys the settings form reads: a number's unit, a list's known ids, a record's own regions (`web.regions`), and
@@ -430,31 +448,59 @@ const withLock = (plugin: PluginSettings, manifest: BuiltinPlugin['manifest']): 
   return manifest?.hosts === undefined || manifest.hosts.length === 0 ? core : { ...core, hosts: manifest.hosts }
 }
 
+const coreKeys = new Set(coreSettings.map(setting => setting.path.join('.')))
+
+/** Computes a value at its first read and keeps it. */
+const once = <A>(make: () => A): (() => A) => {
+  let made: { readonly value: A } | undefined
+  return () => (made ??= { value: make() }).value
+}
+
 /**
  * The settings registry: the runtime's settings plus every built-in's switch and config fields. A key is registered
  * once; a second plugin claiming the same key is dropped (the first in list order keeps it), so one bad entry cannot
  * hide the rest.
  */
 const makeRegistry = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin> }): SettingsRegistry => {
-  const candidates = [...coreSettings.map(coreDefinition(jsonSchemaOf(InstallationConfigFile))), ...options.builtins.flatMap(builtinDefinitions)]
-  const byKey = new Map<string, SettingDefinition>()
-  for (const definition of candidates) if (!byKey.has(definition.info.key)) byKey.set(definition.info.key, definition)
-  const settings = [...byKey.values()]
-  const pluginIds = [...new Set(settings.map(definition => definition.info.plugin))]
-  return {
-    settings,
-    byKey,
-    plugins: pluginIds.map(id =>
+  const core = once(() => new Map(coreSettings.map(coreDefinition(jsonSchemaOf(InstallationConfigFile))).map(each => [each.info.key, each] as const)))
+  const carried = options.builtins.map(entry => ({ prefix: `${entry.id}.`, definitions: once(() => builtinDefinitions(entry)) }))
+  const settings = once(() => {
+    const byKey = new Map(core())
+    for (const definition of carried.flatMap(entry => entry.definitions())) if (!byKey.has(definition.info.key)) byKey.set(definition.info.key, definition)
+    return [...byKey.values()]
+  })
+  const plugins = once(() =>
+    [...new Set(settings().map(definition => definition.info.plugin))].map(id =>
       withLock(
         {
           id,
           title: titlePlugin(id, options.builtins),
           description: describePlugin(id, options.builtins),
-          settings: settings.filter(definition => definition.info.plugin === id).map(definition => definition.info),
+          settings: settings()
+            .filter(definition => definition.info.plugin === id)
+            .map(definition => definition.info),
         },
         options.builtins.find(entry => entry.id === id)?.manifest,
       ),
     ),
+  )
+  return {
+    get settings() {
+      return settings()
+    },
+    get plugins() {
+      return plugins()
+    },
+    find: key => {
+      if (coreKeys.has(key)) return core().get(key)
+      for (const entry of carried) {
+        if (!key.startsWith(entry.prefix)) continue
+        const found = entry.definitions().find(definition => definition.info.key === key)
+        if (found !== undefined) return found
+      }
+      return undefined
+    },
+    environment: coreSettings.flatMap(setting => (setting.env === undefined ? [] : [setting.env.name])),
     builtinSchemas: new Map(options.builtins.flatMap(entry => (entry.configSchema === undefined ? [] : [[entry.id, entry.configSchema] as const]))),
     builtinWriteProblems: new Map(options.builtins.flatMap(entry => (entry.writeProblems === undefined ? [] : [[entry.id, entry.writeProblems] as const]))),
     builtins: options.builtins.map(entry => ({ id: entry.id, enabledByDefault: entry.enabledByDefault })),

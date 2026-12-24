@@ -549,7 +549,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         const decoded = Option.getOrElse(Schema.decodeUnknownOption(BuiltinSettings)(entries ?? {}), () => ({}))
         for (const [id, settings] of Object.entries(decoded)) builtin[id] = { ...builtin[id], ...settings }
       }
-      const current = registry.byKey.get('approvals.mode')
+      const current = registry.find('approvals.mode')
       const currentMode = current === undefined ? undefined : resolveSetting(current, { ...layers, profile: null, thread: null }).value
       if (mode === undefined && (currentMode === 'auto-edit' || currentMode === 'full-access')) mode = currentMode
     }
