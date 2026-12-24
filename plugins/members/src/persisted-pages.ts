@@ -56,7 +56,8 @@ const liveThread = 'messages.watch'
 const decodeThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String }))
 
 const OlderPage = Schema.Struct({ thread: Schema.String, order: Schema.Literal('desc'), cursor: Schema.Number })
-type OlderPage = typeof OlderPage.Type
+/** One read of an older page, with the key its answer is kept under on the device. */
+type OlderPage = typeof OlderPage.Type & { readonly key: string }
 
 /**
  * Only a thread's page below a cursor is kept: a new message lands above it, so nothing but deleting the thread changes
@@ -200,7 +201,6 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
     })
   // A device row is the participant's alone: another account signed in on the same browser never draws it.
   const threadKey = (thread: string) => `${client.participant.installation ?? ''}\u0000${client.participant.id}\u0000${thread}\u0000`
-  const keyOf = (page: OlderPage) => `${threadKey(page.thread)}${page.cursor}`
   // The thread is no longer the participant's to keep: its pages leave the device and this tab's memory, so the next read
   // of one is the server's answer, a refusal included.
   const dropThread = (thread: string) => {
@@ -213,7 +213,8 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
   // Only a kept read of a thread's page below a cursor, answered by the server alone (no pin, no correlation).
   const pageOf = (read: { readonly operation: string; readonly input: unknown; readonly options: RequestOptions | undefined }) =>
     read.operation === pages && read.options?.keep === true && read.options.correlationId === undefined && read.options.pin === undefined
-      ? Schema.decodeUnknownOption(OlderPage)(read.input)
+      ? // Everything the read asks for is in the key: the page at a position is not the one message read whole there.
+        Option.map(Schema.decodeUnknownOption(OlderPage)(read.input), page => ({ ...page, key: `${threadKey(page.thread)}${JSON.stringify(read.input)}` }))
       : Option.none()
   // Signed out, or a refused token: nothing of the participant stays on the device.
   const forget = Effect.andThen(
@@ -228,7 +229,7 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
     readonly server: Effect.Effect<A, E>
   }) =>
     Effect.gen(function* () {
-      const key = keyOf(read.page)
+      const key = read.page.key
       const asked = { participant: client.participant, thread: read.page.thread }
       const onDevice = yield* Effect.flatMap(store.get(key), Option.match({ onNone: () => Effect.succeedNone, onSome: read.decode }))
       if (Option.isSome(onDevice)) {

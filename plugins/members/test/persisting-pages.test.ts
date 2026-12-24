@@ -13,7 +13,13 @@ import { accessAnswer, type DeviceRow, type DeviceRows, type PageAccess, pageSto
 const list = defineOperation({
   id: 'messages.list',
   kind: 'query',
-  input: Schema.Struct({ thread: Schema.String, order: Schema.optionalKey(Schema.Literal('desc')), cursor: Schema.optionalKey(Schema.Number) }),
+  input: Schema.Struct({
+    thread: Schema.String,
+    order: Schema.optionalKey(Schema.Literal('desc')),
+    cursor: Schema.optionalKey(Schema.Number),
+    limit: Schema.optionalKey(Schema.Number),
+    view: Schema.optionalKey(Schema.Literal('page')),
+  }),
   output: Schema.String,
 })
 const touch = defineOperation({ id: 'messages.touch', kind: 'mutation', input: Schema.Struct({}), output: Schema.Void })
@@ -191,6 +197,24 @@ describe("a thread's older page outlives the tab", () => {
         const again = yield* t.client({ token: 'alice-token', store: later.store })
         assert.strictEqual(yield* again.invoke(list, older('t', 5), kept), 'page t 5')
         assert.strictEqual(yield* Ref.get(t.reads), 2, 'drawn from the device')
+      }),
+    )
+
+    // The view opens a cut message with a read of one message at the position its page was read from.
+    it.effect('a page of another size or shape at the same position is its own page', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const device = yield* memoryDevice()
+        const first = yield* t.client({ token: 'alice-token', store: device.store })
+        const page = { ...older('t', 5), limit: 80, view: 'page' as const }
+        yield* first.invoke(list, page, kept)
+        yield* Queue.take(device.written)
+
+        const reloaded = yield* t.client({ token: 'alice-token', store: device.store })
+        yield* reloaded.invoke(list, { ...older('t', 5), limit: 1 }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'the message in full is read from the server')
+        yield* reloaded.invoke(list, page, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'the page itself comes from the device')
       }),
     )
 
