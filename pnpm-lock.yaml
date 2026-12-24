@@ -4043,9 +4043,6 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
-      '@notrecode/web-plugin':
-        specifier: workspace:*
-        version: link:../../../packages/web-plugin
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
