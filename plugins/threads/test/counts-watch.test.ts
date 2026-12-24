@@ -146,6 +146,7 @@ const countsWhileChangesNeverPause = (takes: '500 millis' | '3 seconds') =>
               yield* Deferred.succeed(opened, undefined)
               running.now += 1
               running.most = Math.max(running.most, running.now)
+              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- sleeps on the test clock: how long one count takes
               yield* Effect.sleep(takes)
               running.now -= 1
 

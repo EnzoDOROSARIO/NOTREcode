@@ -73,6 +73,7 @@ describe('the newest run of each thread', () => {
       const { db } = yield* scratch
       const server = Effect.gen(function* () {
         yield* migrate({ plugin: 'runs', migrations })
+
         return { journal: yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void }), sql: yield* SqlClient.SqlClient }
       })
       // Built apart, so each server has its own database connection, as two processes on one home have.
