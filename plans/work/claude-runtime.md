@@ -202,6 +202,7 @@ Limits: a session started before this change has no such guard, and a server on 
 CLI prints in a turn of its own after that newer answer, for a task that ended before it, has no wake run waiting for it.
 
 - [ ] The stall check and a wake run left by a restart never end a session a newer run uses, and the old record is settled (agent mail c227b842, incident of 2026-12-24 05:05). ^s5w7k3ne
+- [ ] A server that goes away while it stops a CLI for a spent plan (the seconds between the stop and the turn's end) leaves the reason on disk, so the next server ends the turn with it and it goes on, instead of "delivery uncertain" (agent mail c6bb62cc, incident of 2026-12-24 14:28). ^n4k7r2vs
 "Send now" reaches a turn only on the server that drives it. The press is not carried to another server (orchestrator,
 2026-12-24): the terminal is to join the live server (plan `j4t7kx2m`), which removes that case. Until then the row says
 "It waits for the turn’s end."
