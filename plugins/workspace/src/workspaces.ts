@@ -1556,7 +1556,10 @@ export const workspaceContributions = ({
               Effect.gen(function* () {
                 const head = yield* jj.changeId('@', { cwd: entry.repo.path })
                 const expected = entry.unit.expectedSource
-                const source = expected === undefined ? '' : yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: entry.repo.path, ignoreWorkingCopy: true })
+                const source =
+                  expected === undefined
+                    ? ''
+                    : yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: entry.repo.path, ignoreWorkingCopy: true })
 
                 return {
                   head,

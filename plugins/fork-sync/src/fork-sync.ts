@@ -147,7 +147,9 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   const repositoryOf = (directory: string) =>
     Effect.gen(function* () {
       const jj = yield* fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false))
-      const gitDir = jj ? yield* text('jj', directory, ['--ignore-working-copy', 'git', 'root']) : yield* text('git', directory, ['rev-parse', '--absolute-git-dir'])
+      const gitDir = jj
+        ? yield* text('jj', directory, ['--ignore-working-copy', 'git', 'root'])
+        : yield* text('git', directory, ['rev-parse', '--absolute-git-dir'])
       const head = jj
         ? yield* text('jj', directory, ['log', '--no-graph', '-r', 'coalesce(@ ~ empty(), @-)', '-T', 'commit_id'])
         : yield* text('git', directory, ['rev-parse', 'HEAD'])

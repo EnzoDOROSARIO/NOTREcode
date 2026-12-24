@@ -353,9 +353,7 @@ describe('a turn whose session is stopped for the run of another reader', () => 
       const record = yield* thread.keeper
       yield* thread.turn('second', killAs(record, process.pid, false).pipe(Effect.asVoid, Effect.orDie, Effect.provideContext(services))).pipe(Effect.ignore)
       // The keeper tells the turn that the CLI ended before it writes its own last line.
-      const ends = yield* endsOf(dirs.workspace, record.runId).pipe(
-        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.length > 0 }),
-      )
+      const ends = yield* endsOf(dirs.workspace, record.runId).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.length > 0 }))
       assert.deepStrictEqual(ends[0], { cause: 'kill', by: process.pid, usedBy: undefined })
     }),
   )
