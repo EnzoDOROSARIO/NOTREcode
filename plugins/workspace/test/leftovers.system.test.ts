@@ -143,6 +143,45 @@ describe.concurrent('leftovers kind workspace', () => {
   )
 
   it.live(
+    'a copy jj forgot is listed as blocked with the reason, and every other leftover is still listed and removable',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const forgotten = yield* archivedWorkspace(kernel, root, 'forgotten by jj')
+        const healthy = yield* archivedWorkspace(kernel, root, 'healthy')
+        yield* jj.text(['workspace', 'forget', forgotten.workspace.name], { cwd: root })
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.kinds.map(kind => [kind.kind, kind.state]),
+          [['workspace', 'ok']],
+        )
+        assert.deepStrictEqual(
+          new Map(listed.items.map(item => [item.id, item.removable])),
+          new Map([
+            [`workspace:${forgotten.thread.id}`, false],
+            [`workspace:${healthy.thread.id}`, true],
+          ]),
+        )
+        assert.include(listed.items.find(item => !item.removable)?.blocker ?? '', 'could not be read')
+
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(item => item.id), confirm: true, olderThanDays: 0 })
+        assert.deepStrictEqual(
+          new Map(removed.outcomes.map(outcome => [outcome.id, outcome.removed])),
+          new Map([
+            [`workspace:${forgotten.thread.id}`, false],
+            [`workspace:${healthy.thread.id}`, true],
+          ]),
+        )
+        assert.isTrue(yield* fs.exists(forgotten.workspace.path))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'counts the grace period from the last message, so an auto-archived thread’s workspace does not wait it out twice',
     () =>
       Effect.gen(function* () {

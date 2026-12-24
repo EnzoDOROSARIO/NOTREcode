@@ -113,13 +113,11 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               title: `thread workspace ${workspace.name}`,
               detail: `its thread ${workspace.thread} no longer exists; removing forgets the workspace and deletes ${workspace.path}`,
               since: null,
-              removable: true,
-              blocker: null,
               owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
               ownerGone: true,
               project: workspace.project,
               path: workspace.path,
-              commits: yield* unlandedOf(deps, workspace),
+              ...(yield* removalOf(deps, workspace)),
             }
           const archivedAt = thread.value.archivedAt
           if (archivedAt === null || !(yield* pastGrace({ thread: thread.value, archivedAt, now, cutoff }))) return undefined
@@ -130,13 +128,11 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
             title: `thread workspace ${workspace.name}`,
             detail: `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}; removing forgets the workspace and deletes ${workspace.path}`,
             since: archivedAt,
-            removable: true,
-            blocker: null,
             owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
             ownerGone: true,
             project: workspace.project,
             path: workspace.path,
-            commits: yield* unlandedOf(deps, workspace),
+            ...(yield* removalOf(deps, workspace)),
           }
         }),
       { concurrency: 4 },
@@ -186,6 +182,23 @@ const unlandedOf = (deps: Deps, workspace: Workspace) =>
   // A folder that is gone holds nothing to land; the `workspace` kind lists it once its thread is archived.
   Effect.flatMap(checkoutPresent(deps, workspace), present => (present ? deps.unlanded(workspace) : Effect.succeed(0)))
 
+type Removal = Pick<Leftover, 'removable' | 'blocker' | 'commits'>
+
+/**
+ * Whether a present copy may be removed. Revisions nobody can read (a folder jj forgot) block that copy alone: failing
+ * the scan instead hid every other leftover, and the automatic sweep then removed nothing.
+ */
+const removalOf = (deps: Deps, workspace: Workspace) =>
+  unlandedOf(deps, workspace).pipe(
+    Effect.map((commits): Removal => ({ removable: true, blocker: null, commits })),
+    Effect.catch((error): Effect.Effect<Removal> =>
+      Effect.succeed({
+        removable: false,
+        blocker: `Its revisions could not be read (${leftoverFailure(error).message}), so unlanded work cannot be ruled out: look at ${workspace.path}, then remove it with \`workspaces.remove\` and \`force: true\`.`,
+      }),
+    ),
+  )
+
 /** The threads among `threads` the list draws under Done without a mark: the threads plugin's own `settled` fact. */
 const settledOf = (threads: ReadonlyArray<string>) =>
   Kernel.pipe(
@@ -212,7 +225,22 @@ const scanUnlanded = (deps: Deps) => (criteria: Criteria) =>
           if (!settled.has(workspace.thread)) return undefined
           const thread = yield* threadOf(workspace)
           if (Option.isNone(thread) || thread.value.archivedAt !== null) return undefined
-          const commits = yield* unlandedOf(deps, workspace)
+          const removal = yield* removalOf(deps, workspace)
+          if (removal.blocker !== null)
+            return {
+              id: `unlanded-thread:${workspace.thread}`,
+              kind: 'unlanded-thread',
+              title: thread.value.title,
+              detail: `settled, no write since ${new Date(thread.value.updatedAt).toISOString()}; the revisions in its workspace ${workspace.path} are unknown`,
+              since: thread.value.updatedAt,
+              removable: false,
+              blocker: removal.blocker,
+              owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
+              ownerGone: false,
+              project: workspace.project,
+              path: workspace.path,
+            } satisfies Leftover
+          const commits = removal.commits ?? 0
           if (commits === 0) return undefined
           const revisions = commits === 1 ? '1 unlanded revision' : `${String(commits)} unlanded revisions`
           const blocker = `It holds ${revisions}, so auto-archive keeps the thread: land or abandon them, and it archives on its own.`
