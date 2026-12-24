@@ -22,6 +22,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/disk/test/walk-child.test.ts",
+          "test": "answers what the walk in this process does: shared files, roles, times and a folder that is gone"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/disk/test/disk.test.ts",
           "test": "attributes a workspace to its thread, breaks it down by role and keeps the volume"
         },

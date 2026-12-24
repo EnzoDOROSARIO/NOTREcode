@@ -39,7 +39,10 @@ Every operation is exposed on every channel through the exposure entries: `notre
 - **Freed is measured**: every store prune and every Leftovers removal reads the volume's free space before and after and
   records both the walk's promise and the measured delta in the ledger (`store-prune`, `workspace-remove`); the removal
   answers `freedBytes`, which the Leftovers and Storage panels show after the run.
-- **Off the request path**: the walk runs in a detached fiber (`disk walk` span); every read answers from the SQLite
+- **Off the request path**: the walk runs in a process of its own (`walk-main.ts`; `notre __disk-walk` in a bundle), which
+  reads each folder in synchronous calls instead of one Effect per file: 3.0 s instead of 14.1 s for 131,643 files on a
+  busy machine ([numbers](../../verification/bench/disk-walk/README.md)), and the server's thread stays free. It ends with the scan, or with the server. A host application whose own bundle has no such entry walks inside its
+  process through Effect's `FileSystem`; both readers give the same answer (`test/walk.test.ts`). Every read answers from the SQLite
   snapshot with its age, schedules a refresh when it is stale, and never blocks. The warning check never walks.
 
 ## Safety
@@ -62,7 +65,9 @@ Every operation is exposed on every channel through the exposure entries: `notre
 ## Proof
 
 - `plugins/disk/test/walk.test.ts` — hard links counted once, order independence, role breakdown, set-level reclaimable,
-  a missing root.
+  a missing root; each with both folder readers.
+- `plugins/disk/test/walk-child.test.ts` — the walk in its own process answers what the walk in this one does, and a
+  process that ends early is an error, never a smaller disk.
 - `plugins/disk/test/disk.test.ts` — attribution and roles through a real kernel, the two seams (bytes by path with
   `null` for an unmeasured folder, liveness naming the process that holds one), the store-prune refusal changing
   nothing, the warning crossing, the headroom pre-flight.

@@ -75,6 +75,26 @@ describe('notre serve from the build', () => {
           )
           assert.strictEqual(built, 0)
 
+          // The server measures the disk in a child of the same bundle: a build that ships no such entry falls back to the
+          // slow walk in the server's own process, which no reader would notice.
+          const measured = path.join(work, 'measured')
+          yield* fs.makeDirectory(measured)
+          yield* fs.writeFileString(path.join(measured, 'one.txt'), 'one')
+          const request = JSON.stringify({
+            roots: [{ id: 'measured', path: measured, label: 'measured', kind: 'other', source: 'config' }],
+            maxFiles: 10,
+            deferDependencies: false,
+          })
+          const walked = yield* spawner.string(
+            ChildProcess.make('node', [path.join(dist, 'notre.mjs'), '__disk-walk'], {
+              cwd: work,
+              env,
+              extendEnv: true,
+              stdin: Stream.encodeText(Stream.make(request)),
+            }),
+          )
+          assert.include(walked, '"kind":"end","files":1,', 'the bundle carries the disk walk')
+
           assert.match(yield* firstServeLine(['node', path.join(dist, 'notre.mjs')], env, work), /^http:\/\/127\.0\.0\.1:\d+$/u)
           const binary = path.join(dist, 'notre-bun-bytecode')
           // The build skips the binary where Bun is missing; where it is built, it must serve like the bundle.

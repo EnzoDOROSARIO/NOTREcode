@@ -6,10 +6,14 @@
  *
  *   NOTRECODE_BENCH_ROOTS="$(ls -d /path/to/thread-workspaces/* | tr '\n' ':')" node verification/bench/disk-walk/measure.ts
  *
+ * `NOTRECODE_BENCH_CHILD=1` walks as the server does, in a child process that reads folders synchronously; without it the
+ * walk runs here, through Effect's `FileSystem`.
+ *
  * Answers one JSON line: how many roots, files and folders the walk read, how long it took, and its errors.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Path, Schema } from 'effect'
+import { makeWalkChild } from '../../../plugins/disk/src/walk-child.ts'
 import { walkRoots, type DiskRoot } from '../../../plugins/disk/src/walk.ts'
 import { DiskRoot as DiskRootSchema } from '../../../plugins/disk/src/contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -41,7 +45,8 @@ const program = Effect.gen(function* () {
   const roots = rootsOf(globalThis.process?.env?.['NOTRECODE_BENCH_ROOTS'])
   const started = WallClock.currentTimeMillis()
   const maxFiles = Number(globalThis.process?.env?.['NOTRECODE_BENCH_MAX_FILES'] ?? '2000000')
-  const walk = yield* walkRoots({ roots, maxFiles })
+  const child = globalThis.process?.env?.['NOTRECODE_BENCH_CHILD'] === '1' ? yield* makeWalkChild() : undefined
+  const walk = yield* child === undefined ? walkRoots({ roots, maxFiles }) : child({ roots, maxFiles })
   const total = walk.roots.reduce((sum, usage) => sum + usage.sizeBytes, 0)
   const json = JSON.stringify({
     roots: roots.length,

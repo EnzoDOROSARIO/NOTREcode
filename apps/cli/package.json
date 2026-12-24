@@ -36,6 +36,7 @@
     "@notrecode/config": "workspace:*",
     "@notrecode/decisions": "workspace:*",
     "@notrecode/delegation": "workspace:*",
+    "@notrecode/disk": "workspace:*",
     "@notrecode/drafts": "workspace:*",
     "@notrecode/drop": "workspace:*",
     "@notrecode/federation": "workspace:*",

@@ -49,6 +49,7 @@ import { diskUi } from './ui-metadata.ts'
 import { previewPrune } from './preview.ts'
 import { makeDiskStore, migrations, type DiskSnapshot } from './store.ts'
 import { walkRoots, type DiskRootUsage } from './walk.ts'
+import { makeWalkChild } from './walk-child.ts'
 import { probeClones, withClones } from './clone-probe.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -57,7 +58,7 @@ export interface DiskPluginOptions extends DiskConfig {
   readonly watch?: boolean | undefined
   /** How often the volume is checked while the installation runs. Default 5 minutes. */
   readonly watchIntervalMs?: number | undefined
-  /** Test seam: run the walk inside `disk.scan` and `disk.usage` instead of a background fiber, so a test needs no polling. */
+  /** Test seam: run the walk inside `disk.scan` and `disk.usage`, in this process, instead of a background fiber that starts one: a test needs no polling. */
   readonly inlineScan?: boolean | undefined
 }
 
@@ -118,6 +119,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'disk', migrations })
       const store = makeDiskStore(sql)
+      const walkChild = options.inlineScan === true ? undefined : yield* makeWalkChild()
       // The walk and the watcher live as long as the server: a walk forked out of it outlived a restart and wrote its
       // snapshot into the database the server had already closed (owner 2026-12-11).
       const forkScope = yield* Effect.scope
@@ -472,10 +474,10 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const [roots, rows, titles, caches] = yield* Effect.all([resolveRoots(), processes(), titleMap(), knownCaches()], { concurrency: 'unbounded' })
           const walkAccuracy = yield* accuracyOf()
           const clones = walkAccuracy.accuracy === 'estimated'
-          const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles, deferDependencies: clones }).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.provideService(Path.Path, path),
-          )
+          const request = { roots, maxFiles: settings.maxFiles, deferDependencies: clones }
+          const walk = yield* walkChild === undefined
+            ? walkRoots(request).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+            : walkChild(request)
           // A volume that clones: ask the filesystem which blocks each root alone holds, so unique bytes are what a removal frees.
           const probed = clones
             ? yield* probeClones({ paths: walk.roots.map(usage => usage.root.path) }).pipe(

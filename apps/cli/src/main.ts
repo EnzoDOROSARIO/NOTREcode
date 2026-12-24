@@ -128,6 +128,17 @@ const startGrep = () =>
     }),
   })
 
+/** `notre __disk-walk`: one disk scan outside the server (`plugins/disk/src/walk-child.ts`), re-entered the same way. */
+const startDiskWalk = () =>
+  startContributed({
+    name: 'disk-walk',
+    run: 'runDiskWalk',
+    lookup: entryNamed({
+      name: 'disk-walk',
+      missing: 'this build ships no disk walk: no plugin declares the "disk-walk" entry; enable disk (notre plugins enable disk)',
+    }),
+  })
+
 /** `notre __browser-sidecar <profile>`: one thread's browser (`plugins/agent-browser/src/supervisor.ts`), re-entered the same way. */
 const startBrowserSidecar = () =>
   startContributed({
@@ -230,6 +241,7 @@ const boot = () => {
   else if (args[0] === '__check-archive') startArchiveCheck().then(leaseDaemonBuild, bootFailed)
   // It ends within seconds, so it leases no build.
   else if (args[0] === '__grep') startGrep().catch(bootFailed)
+  else if (args[0] === '__disk-walk') startDiskWalk().catch(bootFailed)
   else if (args[0] === '__browser-sidecar') startBrowserSidecar().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === 'serve' && args.includes('--pinned') && globalThis.NOTRE_BUILD_ID === undefined) startPinned()
   else start()

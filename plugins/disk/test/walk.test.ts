@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { DiskRoot } from '../src/contracts.ts'
 import { withClones } from '../src/clone-probe.ts'
-import { reclaimableBytes, walkRoots } from '../src/walk.ts'
+import { readFolderSync } from '../src/folder-sync.ts'
+import { type DiskWalkInput, type FolderReader, reclaimableBytes, walkRoots } from '../src/walk.ts'
 
 const root = (id: string, at: string): DiskRoot => ({ id, path: at, label: id, kind: 'thread', source: 'config' })
 
@@ -28,14 +29,21 @@ const writeOfSize = (file: string, bytes: number) =>
     yield* fs.writeFileString(file, 'x'.repeat(bytes))
   })
 
-describe('the disk walk', () => {
+const readers: ReadonlyArray<{ readonly name: string; readonly readFolder: FolderReader | undefined }> = [
+  { name: 'one call per file', readFolder: undefined },
+  { name: 'folders read synchronously', readFolder: readFolderSync },
+]
+
+describe.each(readers)('the disk walk, $name', ({ readFolder }) => {
+  const walkWith = (input: Omit<DiskWalkInput, 'readFolder'>) => walkRoots({ ...input, readFolder })
+
   it.effect('counts a hard link shared by two roots once and attributes it to both as shared', () =>
     Effect.gen(function* () {
       const { one, two, fs, path } = yield* tree
       const shared = path.join(one, 'src', 'shared.bin')
       yield* writeOfSize(shared, 4096)
       yield* fs.link(shared, path.join(two, 'shared.bin'))
-      const walk = yield* walkRoots({ roots: [root('one', one), root('two', two)] })
+      const walk = yield* walkWith({ roots: [root('one', one), root('two', two)] })
       const first = walk.roots.find(usage => usage.root.id === 'one')
       const second = walk.roots.find(usage => usage.root.id === 'two')
       assert.isDefined(first)
@@ -56,8 +64,8 @@ describe('the disk walk', () => {
       yield* fs.link(shared, path.join(two, 'shared.bin'))
       yield* writeOfSize(path.join(one, 'src', 'only-one.txt'), 100)
       yield* writeOfSize(path.join(two, 'only-two.txt'), 50)
-      const forward = yield* walkRoots({ roots: [root('one', one), root('two', two)] })
-      const backward = yield* walkRoots({ roots: [root('two', two), root('one', one)] })
+      const forward = yield* walkWith({ roots: [root('one', one), root('two', two)] })
+      const backward = yield* walkWith({ roots: [root('two', two), root('one', one)] })
       const numbers = (walk: typeof forward) =>
         [...walk.roots]
           .sort((left, right) => left.root.id.localeCompare(right.root.id))
@@ -73,7 +81,7 @@ describe('the disk walk', () => {
       yield* writeOfSize(path.join(one, 'node_modules', 'pkg', 'index.js'), 20)
       yield* writeOfSize(path.join(one, '.tmp', 'scratch'), 30)
       yield* writeOfSize(path.join(one, 'dist', 'app.js'), 40)
-      const walk = yield* walkRoots({ roots: [root('one', one)] })
+      const walk = yield* walkWith({ roots: [root('one', one)] })
       const usage = walk.roots[0]
       assert.isDefined(usage)
       assert.isAtLeast(usage.roles.dependencies, 20)
@@ -90,7 +98,7 @@ describe('the disk walk', () => {
       const shared = path.join(one, 'src', 'shared.bin')
       yield* writeOfSize(shared, 4096)
       yield* fs.link(shared, path.join(two, 'shared.bin'))
-      const walk = yield* walkRoots({ roots: [root('one', one), root('two', two)] })
+      const walk = yield* walkWith({ roots: [root('one', one), root('two', two)] })
       const oneAlone = reclaimableBytes(walk, new Set(['one']))
       const both = reclaimableBytes(walk, new Set(['one', 'two']))
       assert.isBelow(oneAlone, both, 'deleting one holder keeps the shared bytes alive')
@@ -107,7 +115,7 @@ describe('the disk walk', () => {
       yield* fs.utimes(source, longAgo, longAgo)
       yield* fs.makeDirectory(path.join(one, '.jj', 'working_copy'), { recursive: true })
       yield* writeOfSize(path.join(one, '.jj', 'working_copy', 'checkout'), 10)
-      const walk = yield* walkRoots({ roots: [root('one', one)] })
+      const walk = yield* walkWith({ roots: [root('one', one)] })
       assert.strictEqual(walk.roots[0]?.lastWriteMs, longAgo.getTime())
       assert.isAtLeast(walk.roots[0]?.sizeBytes ?? 0, 20)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -116,7 +124,7 @@ describe('the disk walk', () => {
   it.effect('a missing root is reported, never counted', () =>
     Effect.gen(function* () {
       const { base, path } = yield* tree
-      const walk = yield* walkRoots({ roots: [{ ...root('gone', path.join(base, 'gone')), kind: 'store' }] })
+      const walk = yield* walkWith({ roots: [{ ...root('gone', path.join(base, 'gone')), kind: 'store' }] })
       assert.strictEqual(walk.files, 0)
       assert.strictEqual(walk.errors.length, 1)
       assert.isEmpty(walk.roots)
@@ -131,7 +139,7 @@ describe('the disk walk', () => {
       yield* writeOfSize(path.join(one, 'src', 'c.ts'), 10)
       yield* writeOfSize(path.join(two, 'd.ts'), 10)
       yield* writeOfSize(path.join(two, 'e.ts'), 10)
-      const walk = yield* walkRoots({ roots: [root('one', one), root('two', two)], maxFiles: 2 })
+      const walk = yield* walkWith({ roots: [root('one', one), root('two', two)], maxFiles: 2 })
       const first = walk.roots.find(usage => usage.root.id === 'one')
       const second = walk.roots.find(usage => usage.root.id === 'two')
       assert.strictEqual(second?.files, 2)
@@ -148,7 +156,7 @@ describe('the disk walk', () => {
       const { one, path } = yield* tree
       yield* writeOfSize(path.join(one, 'src', 'main.ts'), 10)
       yield* writeOfSize(path.join(one, 'node_modules', 'pkg', 'index.js'), 10)
-      const walk = yield* walkRoots({ roots: [root('one', one)], deferDependencies: true })
+      const walk = yield* walkWith({ roots: [root('one', one)], deferDependencies: true })
       const usage = walk.roots[0]
       assert.strictEqual(usage?.files, 1)
       assert.isTrue(usage?.dependenciesDeferred)
@@ -157,6 +165,28 @@ describe('the disk walk', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('a link is never followed, and a folder that cannot be read is an error beside the rest', () =>
+    Effect.gen(function* () {
+      const { one, two, fs, path } = yield* tree
+      yield* writeOfSize(path.join(one, 'src', 'main.ts'), 10)
+      yield* writeOfSize(path.join(two, 'outside.bin'), 4096)
+      yield* fs.symlink(two, path.join(one, 'to-folder'))
+      yield* fs.symlink(path.join(two, 'outside.bin'), path.join(one, 'to-file'))
+      const closed = path.join(one, 'closed')
+      yield* fs.makeDirectory(closed)
+      yield* fs.chmod(closed, 0o000)
+      yield* Effect.addFinalizer(() => Effect.ignore(fs.chmod(closed, 0o700)))
+      const walk = yield* walkWith({ roots: [root('one', one)] })
+      assert.strictEqual(walk.files, 1)
+      assert.deepStrictEqual(
+        walk.errors.map(error => error.path),
+        [closed],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('the clone probe beside the walk', () => {
   it('the probe fills in deferred dependencies; a root it did not answer stays incomplete', () => {
     const usage = {
       root: root('one', '/one'),

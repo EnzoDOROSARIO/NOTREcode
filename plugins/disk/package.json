@@ -10,10 +10,12 @@
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
     "./notification": "./src/notification.ts",
+    "./walk-main": "./src/walk-main.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/panel": "./src/ui/panel.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
@@ -26,13 +28,15 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {
-    "id": "disk"
+    "id": "disk",
+    "entries": {
+      "disk-walk": "./walk-main"
+    }
   }
 }

@@ -8,6 +8,7 @@ export const contributedEntries = new Map<string, () => Promise<PluginEntryModul
   ['keeper', () => import('@notrecode/agent-runtimes/keeper/keeper-main')],
   ['backup', () => import('@notrecode/backup/backup-main')],
   ['check-archive', () => import('@notrecode/backup/check-archive-main')],
+  ['disk-walk', () => import('@notrecode/disk/walk-main')],
   ['supervisor', () => import('@notrecode/processes/supervisor/daemon')],
   ['grep', () => import('@notrecode/tools-core/grep-main')],
 ])

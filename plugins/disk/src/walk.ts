@@ -39,6 +39,27 @@ export interface DiskLink {
   readonly holders: ReadonlyArray<string>
 }
 
+/**
+ * What the walk needs of one ordinary file. `key` names the file itself, whatever its path: null for a
+ * file with one link, which needs none, and where the platform cannot tell.
+ */
+export interface FileReading {
+  readonly bytes: number
+  readonly key: string | null
+  readonly links: number
+  readonly mtime: number | null
+}
+
+export interface FolderReading {
+  /** Names of the folders inside; a link to a folder is not one. */
+  readonly folders: ReadonlyArray<string>
+  readonly files: ReadonlyArray<FileReading>
+  readonly errors: ReadonlyArray<{ readonly path: string; readonly reason: string }>
+}
+
+/** Reads one folder without following a link. What cannot be read is an entry in `errors`, never a failure. */
+export type FolderReader = (dir: string) => Effect.Effect<FolderReading>
+
 export interface DiskWalkInput {
   readonly roots: ReadonlyArray<DiskRoot>
   /** Stop adding files to one root after this many and mark that root incomplete; the next root still gets its own. Default 2 000 000. */
@@ -48,8 +69,8 @@ export interface DiskWalkInput {
    * their own, yet they are most of a copy's files: the clone probe measures them in bulk far faster than a stat each.
    */
   readonly deferDependencies?: boolean | undefined
-  /** How many files are measured at once. Default 16. */
-  readonly concurrency?: number | undefined
+  /** How one folder is read. Default: through Effect's `FileSystem`, which leaves the thread free between files. */
+  readonly readFolder?: FolderReader | undefined
   /** Called after each root finishes, for a progress line. */
   readonly onRoot?: ((usage: DiskRootUsage) => Effect.Effect<void>) | undefined
 }
@@ -108,6 +129,43 @@ const onDisk = (info: FileSystem.File.Info): number => {
   return blocks !== null && blocks > 0 ? blocks * 512 : Number(info.size)
 }
 
+/** The reader for a thread others share: every file is a call of its own, 16 at a time. */
+const effectFolderReader = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  const read: FolderReader = dir =>
+    Effect.gen(function* () {
+      const errors: Array<{ path: string; reason: string }> = []
+      const entries = yield* fs.readDirectoryEntries(dir).pipe(
+        Effect.catch(error => {
+          errors.push({ path: dir, reason: `${error._tag}: the folder could not be read` })
+          return Effect.succeed([])
+        }),
+      )
+      const files = yield* Effect.forEach(
+        entries.filter(entry => entry.type === 'File'),
+        entry =>
+          fs.lstat(path.join(dir, entry.name)).pipe(
+            Effect.map((info): FileReading => ({ bytes: onDisk(info), key: keyOf(info), links: linksOf(info), mtime: mtimeOf(info) })),
+            Effect.catch(error => {
+              errors.push({ path: path.join(dir, entry.name), reason: `${error._tag}: the file could not be read` })
+              return Effect.succeed(null)
+            }),
+          ),
+        { concurrency: 16 },
+      )
+
+      return {
+        folders: entries.filter(entry => entry.type === 'Directory').map(entry => entry.name),
+        files: files.filter(file => file !== null),
+        errors,
+      }
+    })
+
+  return read
+})
+
 const linkedTotals = (links: Map<string, { bytes: number; links: number; holders: Map<string, number> }>, rootId: string, seen: Set<string>) => {
   let unique = 0
   let shared = 0
@@ -134,7 +192,7 @@ export const walkRoots = (input: DiskWalkInput) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const maxFiles = input.maxFiles ?? 2_000_000
-    const concurrency = input.concurrency ?? 16
+    const readFolder = input.readFolder ?? (yield* effectFolderReader)
     const startedAt = WallClock.currentTimeMillis()
     const errors: Array<{ path: string; reason: string }> = []
     const links = new Map<string, { bytes: number; links: number; holders: Map<string, number> }>()
@@ -170,41 +228,17 @@ export const walkRoots = (input: DiskWalkInput) =>
         const current = stack.pop()
         if (current === undefined) break
         dirs += 1
-        const entries = yield* fs.readDirectoryEntries(current.dir).pipe(
-          Effect.catch(error => {
-            noteError(current.dir, `${error._tag}: the folder could not be read`)
-            return Effect.succeed([])
-          }),
-        )
-        const ordinaryFiles = entries.filter(entry => entry.type === 'File')
-        for (const entry of entries) {
-          if (entry.type !== 'Directory') continue
-          if (input.deferDependencies === true && entry.name === 'node_modules') {
+        const folder = yield* readFolder(current.dir)
+        for (const error of folder.errors) noteError(error.path, error.reason)
+        for (const name of folder.folders) {
+          if (input.deferDependencies === true && name === 'node_modules') {
             dependenciesDeferred = true
             continue
           }
-          stack.push({ dir: path.join(current.dir, entry.name), segments: [...current.segments, entry.name] })
+          stack.push({ dir: path.join(current.dir, name), segments: [...current.segments, name] })
         }
-        const measured = yield* Effect.forEach(
-          ordinaryFiles,
-          entry =>
-            fs.lstat(path.join(current.dir, entry.name)).pipe(
-              Effect.map(info => ({
-                role: roleOf(root.kind, current.segments),
-                bytes: onDisk(info),
-                key: keyOf(info),
-                links: linksOf(info),
-                mtime: mtimeOf(info),
-              })),
-              Effect.catch(error => {
-                noteError(path.join(current.dir, entry.name), `${error._tag}: the file could not be read`)
-                return Effect.succeed(null)
-              }),
-            ),
-          { concurrency },
-        )
-        for (const file of measured) {
-          if (file === null) continue
+        const role = roleOf(root.kind, current.segments)
+        for (const file of folder.files) {
           if (rootFiles >= maxFiles) {
             complete = false
             break
@@ -221,7 +255,7 @@ export const walkRoots = (input: DiskWalkInput) =>
           if (linked && file.key !== null) seenLinks.add(file.key)
           sizeBytes += file.bytes
           if (!linked) singleLinkBytes += file.bytes
-          roleBytes[file.role] += file.bytes
+          roleBytes[role] += file.bytes
           // jj rewrites .jj/working_copy whenever any command snapshots the workspace, so it says nothing about a session.
           const mtime = current.segments[0] === '.jj' ? null : file.mtime
           if (mtime !== null && (lastWriteMs === null || mtime > lastWriteMs)) lastWriteMs = mtime

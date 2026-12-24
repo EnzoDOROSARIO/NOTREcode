@@ -69,6 +69,9 @@ export const adapters: ReadonlyArray<string> = [
   // The archive's gzip level: the Web `CompressionStream` ignores `level` in Node (measured: the same bytes at 1, 6 and 9),
   // and no Effect service compresses. Loaded lazily, so a host with no zlib keeps the Web encoder and its default.
   "plugins/backup/src/compression.ts: import('node:zlib",
+  // The disk scan's child reads folders synchronously: one Effect per file costs several times the read, and Effect's
+  // `FileSystem` has no synchronous call. Only that child loads it.
+  "plugins/disk/src/folder-sync.ts: from 'node:fs",
   // The fake language server the pool test writes logs each start and stop: the import is that child's, not the test's.
   "plugins/code-intel/test/server-pool.system.test.ts: from 'node:fs",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
@@ -252,6 +255,8 @@ export const processReaders: ReadonlyArray<string> = [
   'plugins/backup/src/check-archive-main.ts',
   // The search child of `fs.grep`, the same shape: it runs itself as `node grep-main.ts`, a bundle as `notre __grep`.
   'plugins/tools-core/src/grep-main.ts',
+  // The disk scan's child, the same shape: `node walk-main.ts`, a bundle as `notre __disk-walk`.
+  'plugins/disk/src/walk-main.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
   // The disk plugin reads the home it measures (`NOTRECODE_HOME`, then `HOME`) and the platform that says whether the volume
