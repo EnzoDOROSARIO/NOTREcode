@@ -10,6 +10,7 @@ import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/health/contracts'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
+  type Message,
   type MessagePart,
   type ModelChange,
   modelChangePartKind,
@@ -65,6 +66,7 @@ import { callBound } from './call-bound.ts'
 import { ContributedInstructions, type SessionInstructions } from './contributed-instructions.ts'
 import type { QueueAdd } from './contributions/sources.ts'
 import { CodexRollout } from './codex-rollout.ts'
+import { type LastStored, lastStoredLine } from './finished-lines.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
@@ -1043,6 +1045,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const recorded = yield* Ref.make<ModelRef | null | undefined>(undefined)
     /** Which message of this turn the next one is, for the step stamp that names its model. */
     const step = yield* Ref.make(0)
+    /** The line a drive resuming this run starts working at again (`lastStoredLine`), until it reaches it. */
+    let lastStored: LastStored | null = null
     /** What the CLI last reported on this turn's stream, else the model this turn asked for. */
     const reportedModel = () => Effect.map(Ref.get(model), reported => reported ?? runModel)
     /** The model a message answers on: the reported or configured one, else the protocol's default. */
@@ -1191,6 +1195,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const applyEvents = (events: ReadonlyArray<ExternalEvent>, live: boolean, key?: string, position?: string) =>
       Effect.gen(function* () {
         const effect = <E, R>(each: Effect.Effect<void, E, R>) => (live ? each : Effect.void)
+        if (live && lastStored !== null) {
+          // The lines before were not posted again, so what only a post counts (a subagent's thread) is not in the count.
+          if (lastStored.step !== null) yield* Ref.set(step, lastStored.step - 1)
+          lastStored = null
+        }
         let posted = 0
         let usages = 0
         // `kind` tells apart the messages of one line by what they are, not by their count: a marker is posted only by a
@@ -1440,6 +1449,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // Each subagent's own thread: made the first time it has something to say (this message names it), then given
         // what it did. An event with no part (a start with no task, a background command, an end) opens no thread.
         const mirrored = new Map<string, Array<MessagePart>>()
+        if (!live)
+          for (const event of events)
+            if (event._tag === 'Subagent' && event.activity._tag === 'Started')
+              startedByLaunch.set(launches.launchOf(event.parent), { name: event.activity.name, model: event.activity.model })
         if (live)
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const event of events) {
@@ -1988,6 +2001,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
 
+    /** What a session's kept lines say: the CLI session they name last, and where this run stopped working in them. */
+    const readSpooled = (lines: ReadonlyArray<{ readonly seq: number; readonly text: string }>, start: ExternalWarmTurn, messages: ReadonlyArray<Message>) => {
+      const parsed = lines.map(line => ({
+        seq: line.seq,
+        events: line.text.split('\n').flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => [])),
+      }))
+
+      return {
+        spooledSession: parsed.flatMap(line => line.events).findLast(event => event._tag === 'Session'),
+        stored: lastStoredLine({
+          runId,
+          prefix: start.retry === true ? 'retry:' : '',
+          messages,
+          lines: parsed.filter(line => line.seq > start.after).map(line => ({ seq: line.seq, parts: line.events.flatMap(event => partOf(event) ?? []) })),
+        }),
+      }
+    }
+
     /**
      * A warm-session turn resumed by a new drive: the session's keeper, if it still runs, is read from the line the turn
      * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
@@ -2015,10 +2046,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const steered = ExternalThreadHistory.steeredFor(history, runId).filter(uuid => read.has(uuid))
         const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
         // The CLI session the spool names: a turn whose keeper died unanswered resumes it, and never starts a fresh one.
-        const spooledSession = Option.match(spool, { onNone: () => [], onSome: each => each.lines })
-          .flatMap(line => line.text.split('\n'))
-          .flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => []))
-          .findLast(event => event._tag === 'Session')
+        // `history` is what others wrote. Where this run stopped is in its own messages, which only a resumed turn reads.
+        const posted = Option.isNone(spool) ? [] : yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(withInvocation(as))
+        const { spooledSession, stored } = readSpooled(Option.match(spool, { onNone: () => [], onSome: each => each.lines }), start, posted)
+        lastStored = Option.getOrNull(stored)
+        const finishedBefore = lastStored?.seq
         const result = yield* insidePlan(register =>
           runExternalProcess(deps.spawner, {
             binary: deps.binary,
@@ -2062,6 +2094,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ...limits,
                 asksAgain: input.asksAgain,
                 resume,
+                finishedBefore,
                 withdrawn: history
                   .filter(message => withdrawn.includes(message.id))
                   .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
