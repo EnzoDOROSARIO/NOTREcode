@@ -17,8 +17,8 @@ import { SshUses } from '../ssh-use.ts'
 
 /**
  * The Fleet panel (`fleet.hosts`): every machine this coordinator knows, the way dshfiles' Hosts page and Tailscale's
- * Machines list show them — one row per host with a status dot, its name, what it is, what it holds and when it was last
- * seen — and, pressed open, the controls Buildkite's agent page and dshfiles' Edit host carry: the Auto weight, a pause
+ * Machines list show them — one row per host with its state in words, its name, what it is doing or waiting for, its
+ * load, memory, disk and slots, and the one next step when it needs a person — and, pressed open, the controls Buildkite's agent page and dshfiles' Edit host carry: the Auto weight, a pause
  * for a while or until resumed, a note, Tailscale's rename and Forget (previewed first, golden rule 17). "Add a machine"
  * issues an enrollment token and shows the one command to run on the other machine, counting down to the lifetime the
  * coordinator enforces and replaced once it runs out, as GitHub's device-code page never leaves an expired code on
@@ -361,22 +361,22 @@ const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '
 
 type Tone = 'success' | 'accent' | 'warning' | 'muted'
 
-/** What a row's status dot and badge say. */
+/** What a row's status dot and status line say. */
 interface HostStatus {
   readonly tone: Tone
   readonly label: string
 }
 
-/** The badge of a host with no worker, by cause. When it was last seen stands beside the badge, so it is not repeated here. */
+/** The status of a host with no worker, by cause. When it was last seen stands under it, so it is not repeated here. */
 const absentLabels = {
   'worker-outdated': { tone: 'warning', label: 'Needs an update' },
   'server-outdated': { tone: 'warning', label: 'Server needs an update' },
   'signed-out': { tone: 'warning', label: 'Needs enrolling' },
-  'never-joined': { tone: 'muted', label: 'Never connected' },
+  'never-joined': { tone: 'muted', label: 'Not set up' },
   'not-running': { tone: 'muted', label: 'Offline' },
 } as const satisfies { readonly [Cause in HostAbsence['cause']]: HostStatus }
 
-/** The words a row's status dot and badge say. */
+/** The words a row's status dot and status line say. */
 const statusOf = (host: FleetHost, now: number): HostStatus => {
   // A pause is a person's decision, so it shows even on a host that is not connected right now.
   if (host.paused) return { tone: 'warning', label: host.pausedUntil === null ? 'Paused until resumed' : `Paused · ${left(host.pausedUntil, now)}` }
@@ -386,10 +386,11 @@ const statusOf = (host: FleetHost, now: number): HostStatus => {
   if (host.status === 'offline' && host.landing.length > 0)
     return { tone: 'accent', label: `Landing · lane ${host.landing.map(gate => gate.lane).join(', ')} · no worker` }
   // Outside its hours a host is away as asked, whether or not its machine is on.
-  if (host.hours?.open === false) return { tone: 'muted', label: HostHours.words(host.hours.allowed) }
+  if (host.hours?.open === false) return { tone: 'muted', label: 'Outside its hours' }
   if (absent !== null) return absent
-  if (host.status === 'busy') return { tone: 'accent', label: `Busy · ${host.outstanding}/${host.slots}` }
-  return { tone: 'success', label: 'Online' }
+  const free = host.slots - host.outstanding
+  if (host.status === 'busy') return { tone: 'accent', label: free > 0 ? `Busy · ${free} free` : 'Busy · full' }
+  return { tone: 'success', label: 'Ready' }
 }
 
 /** Paused, or outside its hours with nothing a person must fix first. */
@@ -408,12 +409,39 @@ const resourcesOf = (host: FleetHost) =>
     .filter(Boolean)
     .join(' · ')
 
-/** Beszel's thresholds: amber past 65 %, red past 90 %. */
-const meterThresholds = { warning: 0.65, danger: 0.9 }
+/** The one line under a host's name, with the attribute that marks which fact it is. */
+interface HostDetail {
+  readonly mark: string
+  readonly text: string
+}
+
+/** What matters most about the host now. The opened row says the rest. */
+const detailOf = (host: FleetHost, titles: HostsModel['titles'], now: number): HostDetail => {
+  if (host.threads.length > 0) return { mark: 'data-fleet-threads', text: `Working on ${workOf(host, titles)}` }
+  if (host.hours?.open === false) return { mark: 'data-fleet-hours-line', text: HostHours.words(host.hours.allowed) }
+  if (!host.connected && host.usedOverSsh !== null) return { mark: 'data-fleet-ssh-use', text: sshUseOf(host.usedOverSsh, now) }
+  if (host.note !== '') return { mark: 'data-fleet-note', text: host.note }
+  if (host.usedOverSsh !== null) return { mark: 'data-fleet-ssh-use', text: sshUseOf(host.usedOverSsh, now) }
+  if (host.hours !== null) return { mark: 'data-fleet-hours-line', text: HostHours.words(host.hours.allowed) }
+  return { mark: 'data-fleet-resources', text: resourcesOf(host) }
+}
+const workOf = (host: FleetHost, titles: HostsModel['titles']) => host.threads.map(id => titles[id] || id.slice(0, 8)).join(', ')
+const sshUseOf = (use: NonNullable<FleetHost['usedOverSsh']>, now: number) => `${SshUses.words(use)} · ${ago(use.at, now)}`
+
+/** The row's one button: the next step for a machine that needs a person, Pause or Resume for one that does not. */
+const nextStepOf = (host: FleetHost): 'resume' | 'pause' | 'set-up' | 'update' | 'reconnect' => {
+  if (host.paused) return 'resume'
+  if (host.absence === null || awayOnPurpose(host)) return 'pause'
+  if (host.absence.cause === 'never-joined' || host.absence.cause === 'signed-out') return 'set-up'
+  return host.absence.cause === 'not-running' ? 'reconnect' : 'update'
+}
+
+/** One scale for every health meter: green, amber from 80 %, red from 90 %. A disk at 69 % needs nothing, so it is not amber. */
+const meterThresholds = { warning: 0.8, danger: 0.9 }
 const percent = (share: number) => `${Math.round(share)}%`
 
 /**
- * One row's meters, Beszel's All Systems columns: CPU, memory, load over the cores, disk used, and the slots free. A
+ * One row's meters, Beszel's All Systems columns: CPU, memory, load over the cores, disk used, and the slots busy. A
  * column a host cannot fill keeps its cell, empty, so the columns line up down the list; a paused host has no free slot.
  */
 const meterColumns = [
@@ -436,7 +464,10 @@ const metersOf = (reading: HostReading | null, slots: { readonly outstanding: nu
             max: reading.memory.totalBytes,
             text: percent((reading.memory.usedBytes / reading.memory.totalBytes) * 100),
           },
-    load: reading.load === null || reading.host.cores === 0 ? null : { value: reading.load.one, max: reading.host.cores, text: reading.load.one.toFixed(2) },
+    load:
+      reading.load === null || reading.host.cores === 0
+        ? null
+        : { value: reading.load.one, max: reading.host.cores, text: `${reading.load.one.toFixed(1)}/${reading.host.cores}` },
     disk:
       reading.disk === null || reading.disk.totalBytes === 0
         ? null
@@ -445,28 +476,16 @@ const metersOf = (reading: HostReading | null, slots: { readonly outstanding: nu
             max: reading.disk.totalBytes,
             text: percent(((reading.disk.totalBytes - reading.disk.availableBytes) / reading.disk.totalBytes) * 100),
           },
-    slots:
-      slots === null || slots.slots === 0
-        ? null
-        : { value: slots.outstanding, max: slots.slots, text: `${Math.max(0, slots.slots - slots.outstanding)}/${slots.slots} free` },
+    slots: slots === null || slots.slots === 0 ? null : { value: slots.outstanding, max: slots.slots, text: `${slots.outstanding}/${slots.slots}` },
   }
   return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: measures[column.kind] }))
 }
 
 const mono = { fontFamily: 'mono', fontSize: 'xs' } as const
-const badge = {
-  paddingInline: 0.75,
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
-  borderRadius: 'sm',
-  fontSize: 'xs',
-  lineHeight: 'tight',
-  whiteSpace: 'nowrap',
-} as const
 // Lucide's copy and check, filled by the text colour: GitHub's and Tailscale's icon in the command's corner.
 const copyIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E")`
 const checkIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")`
+const chevronIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")`
 const glyph = { width: '14px', height: '14px', backgroundColor: 'currentColor', maskRepeat: 'no-repeat', maskSize: 'contain' } as const
 
 const styles = {
@@ -522,10 +541,10 @@ const styles = {
     phone: { position: 'absolute', top: 0, right: 0 },
     paneNarrow: { position: 'absolute', top: 0, right: 0 },
   }),
-  // A table row on a wide screen, Beszel's: the host, then its meters in the same columns on every row; a phone stacks them.
+  // A table row on a wide screen, Beszel's: the host, its status, then its meters in the same columns on every row; a phone stacks them.
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: '10px minmax(0, 15rem) minmax(0, 1fr)',
+    gridTemplateColumns: '10px minmax(0, 14rem) minmax(0, 8.5rem) minmax(0, 1fr)',
     alignItems: 'start',
     columnGap: 1.25,
     rowGap: 0.25,
@@ -539,6 +558,8 @@ const styles = {
     color: 'inherit',
     fontFamily: 'sans',
     fontSize: 'sm',
+    // This machine's row is a plain element and the others are buttons: without it only the first inherits the page's line height.
+    lineHeight: 'snug',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
@@ -561,57 +582,77 @@ const styles = {
     warning: css.class({ backgroundColor: 'warning' }),
     muted: css.class({ backgroundColor: 'fg-subtle' }),
   } satisfies Record<Tone, string>,
+  // A ring, not a filled dot: nothing runs on a machine that was never set up.
+  dotRing: css.class({ boxSizing: 'border-box', borderWidth: '2px', borderStyle: 'solid', borderColor: 'fg-subtle' }),
   main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   nameRow: css.class({
     display: 'flex',
-    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 0.75,
     minWidth: 0,
     phone: { $raw: { minHeight: '44px', paddingRight: '6rem' } },
     paneNarrow: { $raw: { minHeight: '44px', paddingRight: '6rem' } },
   }),
-  name: css.class({ fontWeight: 'semibold', overflowWrap: 'anywhere' }),
-  id: css.class(mono, { color: 'fg-subtle' }),
-  // One class per tone: two colour atoms on one badge resolve by stylesheet order, not by the order they are listed.
-  badge: css.class(badge, { color: 'fg-muted' }),
-  badgeWarning: css.class(badge, { color: 'warning-ink' }),
-  badgeAccent: css.class(badge, { color: 'accent-ink' }),
-  meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  usage: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  usageCode: css.class({ ...mono, color: 'fg' }),
+  name: css.class({ minWidth: 0, fontWeight: 'semibold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  chevron: css.class(glyph, { flexShrink: 0, color: 'fg-muted', maskImage: chevronIcon }),
+  chevronOpen: css.class({ transform: 'rotate(90deg)' }),
+  detail: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  // The status in words over when it was last seen, in the same place on every row: Tailscale's Machines list.
+  state: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    rowGap: 0.25,
+    columnGap: 1,
+    minWidth: 0,
+    fontSize: 'sm',
+    phone: { gridColumn: '2 / -1', flexDirection: 'row', flexWrap: 'wrap' },
+    paneTable: { gridColumn: '2 / -1', flexDirection: 'row', flexWrap: 'wrap' },
+  }),
+  statusTone: {
+    success: css.class({ color: 'success-ink' }),
+    accent: css.class({ color: 'accent-ink' }),
+    warning: css.class({ color: 'warning-ink' }),
+    muted: css.class({ color: 'fg' }),
+  } satisfies Record<Tone, string>,
+  meta: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  usage: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  usageCode: css.class({ ...mono, color: 'fg', whiteSpace: 'nowrap' }),
   meters: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
     maxWidth: '48rem',
-    columnGap: 2,
+    columnGap: 1.5,
     rowGap: 1,
-    paddingTop: 0.5,
     '@container (inline-size < 32rem)': { columnGap: 1 },
     phone: { gridColumn: '2 / -1' },
     paneTable: { gridColumn: '2 / -1' },
     paneNarrow: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
   }),
+  // With no reading there is nothing to stack under the name; the table keeps its columns.
+  metersNone: css.class({ phone: { display: 'none' }, paneTable: { display: 'none' } }),
   metersStale: css.class({ opacity: 0.5 }),
   meterCell: css.class({ display: 'grid', rowGap: 0.5, minWidth: 0 }),
   // A phone or a pane too tight for the table labels each meter in its cell instead: the meters fold under the host's name.
   columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' }, paneTable: { display: 'none' } }),
-  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', phone: { display: 'block' }, paneTable: { display: 'block' } }),
-  columnsHost: css.class({ paddingTop: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
-  meterLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
-  note: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'sm', phone: { display: 'block' }, paneTable: { display: 'block' } }),
+  columnsHost: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  meterLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  meterValue: css.class({
+    color: 'fg',
+    fontSize: 'sm',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  }),
+  meterDanger: css.class({ color: 'danger-ink', fontWeight: 'semibold' }),
+  seen: css.class({ color: 'fg-muted', whiteSpace: 'nowrap' }),
   absence: css.class({
-    gridColumn: '1 / -1',
     display: 'flex',
     flexDirection: 'column',
     gap: 0.5,
-    paddingBottom: 1.5,
-    paddingRight: 2,
-    $raw: { paddingLeft: '36px' },
     minWidth: 0,
-    fontSize: 'xs',
+    fontSize: 'sm',
     color: 'fg',
   }),
   controls: css.class({
@@ -686,6 +727,19 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     backgroundColor: 'bg-raised',
+  }),
+  // Inside a host's row the section is the row's own: no second border.
+  joinRow: css.class({
+    gridColumn: '1 / -1',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingTop: 0.5,
+    paddingBottom: 2,
+    paddingRight: 2,
+    $raw: { paddingLeft: '36px' },
+    minWidth: 0,
+    phone: { paddingLeft: 2 },
   }),
   codeBox: css.class({ position: 'relative', minWidth: 0 }),
   code: css.class(mono, {
@@ -935,12 +989,27 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       )
     }
 
+    /** What the row cuts short or leaves out, in full. */
+    const factsOf = (host: FleetHost) =>
+      [
+        { label: 'Machine', text: resourcesOf(host) },
+        { label: 'Working on', text: workOf(host, model.titles) },
+        { label: 'Over ssh', text: host.usedOverSsh === null ? '' : sshUseOf(host.usedOverSsh, model.now) },
+      ].filter(fact => fact.text !== '')
+
     const controls = (host: FleetHost) =>
       h.div
         .attr('data-fleet-controls', host.id)
         .attr('id', `fleet-controls-${host.id}`)
         .class(styles.controls)
         .children(
+          // A paused host, or one outside its hours, is away on purpose: it needs no advice until work may go there again.
+          ...(host.absence === null || awayOnPurpose(host) || model.join?.machine === host.id ? [] : [absenceNote(host, host.absence)]),
+          ...factsOf(host).map(fact =>
+            h.div
+              .class(styles.field)
+              .children(h.span.class(styles.label).children(fact.label), h.span.attr('data-fleet-fact', fact.label).class(styles.meta).children(fact.text)),
+          ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Name'),
             h.input
@@ -959,6 +1028,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .on('click', HostsMessage.NameSaved({ host: host.id }))
               .class(buttonClasses.secondary)
               .children('Rename'),
+            h.span.attr('data-fleet-id-line', '').class(styles.meta).children(`Id ${host.id}`),
           ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Auto weight'),
@@ -1040,25 +1110,30 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     const meters = (owner: string, reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
       h.div
         .attr('data-fleet-meters', reading === null ? 'none' : stale ? 'stale' : '')
-        .class(stale ? `${styles.meters} ${styles.metersStale}` : styles.meters)
+        .class([styles.meters, ...(reading === null ? [styles.metersNone] : []), ...(stale ? [styles.metersStale] : [])].join(' '))
         .children(
           ...metersOf(reading, slots).map(entry => {
             const cell = h.div.attr('data-fleet-meter', entry.kind).class(styles.meterCell)
             const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
             const measure = entry.measure
             if (measure === null) return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
+            const full = entry.kind !== 'slots' && measure.value / measure.max >= meterThresholds.danger
             return cell.children(
               label,
-              h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children(measure.text),
+              h.span
+                .attr('data-fleet-meter-value', '')
+                .class(full ? `${styles.meterValue} ${styles.meterDanger}` : styles.meterValue)
+                .children(measure.text),
               meterBar(h, {
                 key: `meter-${owner}-${entry.kind}`,
                 value: measure.value,
                 max: measure.max,
                 label: entry.label,
                 valueText: measure.text,
-                tone: 'auto',
+                // Full slots are a machine at work, not one in trouble.
+                tone: entry.kind === 'slots' ? 'accent' : 'health',
                 thresholds: meterThresholds,
-                size: 'md',
+                size: 'lg',
               }),
             )
           }),
@@ -1077,6 +1152,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             .children(
               h.span(),
               h.span.class(styles.columnsHost).children('Host'),
+              h.span.class(styles.columnsHost).children('Status'),
               h.div.class(styles.meters).children(...meterColumns.map(column => h.span.class(styles.meterLabel).children(column.label))),
             ),
         )
@@ -1094,13 +1170,12 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               h.span
                 .class(styles.main)
                 .children(
-                  h.span
-                    .class(styles.nameRow)
-                    .children(
-                      h.span.attr('data-fleet-name', '').class(styles.name).children(reading.host.name),
-                      h.span.class(styles.badge).children('This machine'),
-                    ),
+                  h.span.class(styles.nameRow).children(h.span.attr('data-fleet-name', '').class(styles.name).children(reading.host.name)),
+                  h.span.class(styles.detail).children('This machine'),
                 ),
+              h.span
+                .class(styles.state)
+                .children(h.span.class(styles.statusTone.success).children('Ready'), h.span.class(styles.seen).children('Last seen now')),
               meters('local', reading, null),
             ),
         )
@@ -1119,7 +1194,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           .children(h.span.attr('aria-hidden', 'true').class(box.copied ? styles.checkGlyph : styles.copyGlyph)),
       )
 
-    /** Why a host has no worker and what to do: under the row, because its command is copied and the row itself is a button. */
+    /** Why a host has no worker and what to do, first in its opened row. */
     const absenceNote = (host: FleetHost, absence: HostAbsence) =>
       h.div
         .attr('data-fleet-absence', absence.cause)
@@ -1135,13 +1210,34 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           }),
         )
 
+    /** The row's button. Set up, Update and Reconnect open the command that does it; nothing runs on the machine from here. */
+    const nextStep = (host: FleetHost) => {
+      const step = nextStepOf(host)
+      const joining = model.join?.machine === host.id
+      const asked = {
+        resume: HostsMessage.Resumed({ host: host.id }),
+        pause: HostsMessage.Paused({ host: host.id, minutes: 0 }),
+        'set-up': joining ? HostsMessage.JoinClosed() : HostsMessage.SetUpAsked({ machine: host.id }),
+        update: HostsMessage.Toggled({ host: host.id }),
+        reconnect: HostsMessage.Toggled({ host: host.id }),
+      }[step]
+      const label = { resume: 'Resume', pause: 'Pause', 'set-up': 'Set up', update: 'Update', reconnect: 'Reconnect' }[step]
+      return h.button
+        .attr('type', 'button')
+        .attr('aria-label', `${label} ${host.name === '' ? host.id : host.name}`)
+        .attr(`data-fleet-quick-${step}`, host.id)
+        .on('click', asked)
+        .class(`${buttonClasses.secondarySm} ${styles.quick}`)
+        .children(label)
+    }
+
     const hostRow = (host: FleetHost) => {
       const status = statusOf(host, model.now)
       const open = model.open === host.id
       const kept = host.connected ? model.readings[host.id] : undefined
       const stale = kept !== undefined && isStale(kept, model.now)
-      const resources = kept === undefined ? resourcesOf(host) : ''
-      const working = host.threads.map(id => model.titles[id] || id.slice(0, 8))
+      const detail = detailOf(host, model.titles, model.now)
+      const ring = host.lastSeenAt === 0 && !host.paused && status.tone === 'muted'
       return h.li
         .key(host.id)
         .attr('data-fleet-host', host.id)
@@ -1155,58 +1251,28 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             .on('click', HostsMessage.Toggled({ host: host.id }))
             .class(styles.row)
             .children(
-              h.span.attr('aria-hidden', 'true').class(`${styles.dot} ${styles.dotTone[status.tone]}`),
+              h.span.attr('aria-hidden', 'true').class(`${styles.dot} ${ring ? styles.dotRing : styles.dotTone[status.tone]}`),
               h.span.class(styles.main).children(
                 h.span.class(styles.nameRow).children(
                   h.span
                     .attr('data-fleet-name', '')
                     .class(styles.name)
                     .children(host.name === '' ? host.id : host.name),
-                  ...(host.name === '' ? [] : [h.span.attr('data-fleet-id', '').class(styles.id).children(host.id)]),
-                  h.span
-                    .attr('data-fleet-status', '')
-                    .class(status.tone === 'warning' ? styles.badgeWarning : status.tone === 'accent' ? styles.badgeAccent : styles.badge)
-                    .children(kept !== undefined && !host.paused && host.status === 'busy' ? 'Busy' : status.label),
-                  ...(kept === undefined || !stale
-                    ? []
-                    : [
-                        h.span
-                          .attr('data-fleet-stale', '')
-                          .class(styles.badgeWarning)
-                          .children(`Stale · read ${ago(kept.at, model.now)}`),
-                      ]),
-                  ...(host.connected || host.lastSeenAt === 0
-                    ? []
-                    : [
-                        h.span
-                          .attr('data-fleet-seen', '')
-                          .class(styles.seen)
-                          .children(`seen ${ago(host.lastSeenAt, model.now)}`),
-                      ]),
+                  h.span.attr('aria-hidden', 'true').class(open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron),
                 ),
-                ...(host.usedOverSsh === null
-                  ? []
-                  : [
-                      h.span
-                        .attr('data-fleet-ssh-use', host.usedOverSsh.what)
-                        .class(styles.meta)
-                        .children(`${SshUses.words(host.usedOverSsh)} · ${ago(host.usedOverSsh.at, model.now)}`),
-                    ]),
-                // The badge says them while closed; open or paused, they stand here.
-                ...(host.hours === null || status.label === HostHours.words(host.hours.allowed)
-                  ? []
-                  : [h.span.attr('data-fleet-hours-line', '').class(styles.meta).children(HostHours.words(host.hours.allowed))]),
-                ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.meta).children(`Weight ×${host.weight}`)]),
-                ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
-                ...(working.length === 0
-                  ? []
-                  : [
-                      h.span
-                        .attr('data-fleet-threads', '')
-                        .class(styles.meta)
-                        .children(`Working on ${working.join(', ')}`),
-                    ]),
-                ...(host.note === '' ? [] : [h.span.attr('data-fleet-note', '').class(styles.note).children(host.note)]),
+                ...(detail.text === '' ? [] : [h.span.attr(detail.mark, '').class(styles.detail).children(detail.text)]),
+              ),
+              h.span.class(styles.state).children(
+                h.span.attr('data-fleet-status', '').class(styles.statusTone[status.tone]).children(status.label),
+                kept !== undefined && stale
+                  ? h.span
+                      .attr('data-fleet-stale', '')
+                      .class(styles.statusTone.warning)
+                      .children(`Stale · read ${ago(kept.at, model.now)}`)
+                  : h.span
+                      .attr('data-fleet-seen', '')
+                      .class(styles.seen)
+                      .children(host.connected ? 'Last seen now' : host.lastSeenAt === 0 ? 'Never seen' : `Last seen ${ago(host.lastSeenAt, model.now)}`),
               ),
               meters(
                 host.id,
@@ -1215,20 +1281,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 stale,
               ),
             ),
-          // A host that never joined has nothing to stop yet: holding it before its first join stays in the opened row.
-          ...(!host.paused && host.lastSeenAt === 0
-            ? []
-            : [
-                h.button
-                  .attr('type', 'button')
-                  .attr('aria-label', `${host.paused ? 'Resume' : 'Pause'} ${host.name === '' ? host.id : host.name}`)
-                  .attr(host.paused ? 'data-fleet-quick-resume' : 'data-fleet-quick-pause', host.id)
-                  .on('click', host.paused ? HostsMessage.Resumed({ host: host.id }) : HostsMessage.Paused({ host: host.id, minutes: 0 }))
-                  .class(`${buttonClasses.secondarySm} ${styles.quick}`)
-                  .children(host.paused ? 'Resume' : 'Pause'),
-              ]),
-          // A paused host, or one outside its hours, is away on purpose: it needs no advice until work may go there again.
-          ...(host.absence === null || awayOnPurpose(host) ? [] : [absenceNote(host, host.absence)]),
+          nextStep(host),
+          ...(model.join?.machine === host.id ? [joinSection(model.join, true)] : []),
           ...(open ? [controls(host)] : []),
         )
     }
@@ -1282,13 +1336,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       ]
     }
 
-    const joinSection = (join: Join) => {
+    const joinSection = (join: Join, inRow = false) => {
       const loopback = loopbackHost(join.command)
       const self = model.candidates?.self
       return h.section
         .attr('aria-label', 'Add a machine')
         .attr('data-fleet-join', '')
-        .class(styles.join)
+        .class(inRow ? styles.joinRow : styles.join)
         .children(
           h.span
             .attr('data-fleet-join-target', join.machine ?? '')
@@ -1337,7 +1391,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               ),
             h.button.attr('type', 'button').on('click', HostsMessage.JoinClosed()).class(buttonClasses.secondary).children('Done'),
           ),
-          ...candidateList(model.candidates),
+          ...(inRow ? [] : candidateList(model.candidates)),
         )
     }
 
@@ -1347,11 +1401,11 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         .attr('data-fleet-usage', '')
         .class(styles.usage)
         .children(
-          'A machine gets only the work you send it: “Runs on” in a new thread, ',
-          h.code.class(styles.usageCode).children('notre tests run <files>'),
+          'These machines get only the work you send: “Runs on” in a new thread, ',
+          h.code.class(styles.usageCode).children('notre tests run'),
           ' or ',
-          h.code.class(styles.usageCode).children('notre fleet run --workspace <folder> -- <command>'),
-          '. Everything else runs on this machine, also the tests an agent starts by itself.',
+          h.code.class(styles.usageCode).children('notre fleet run'),
+          '. Everything else, agents’ own tests included, stays on this machine.',
         )
 
     const hosts = model.hosts ?? []
@@ -1393,7 +1447,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .class(`${buttonClasses.secondary} ${styles.add}`)
               .children('Add a machine'),
           ),
-        ...(model.join === null ? [] : [joinSection(model.join)]),
+        // The command for a machine already in the list stands in its own row.
+        ...(model.join === null || hosts.some(host => host.id === model.join?.machine) ? [] : [joinSection(model.join)]),
         ...(model.error === null ? [] : [h.p.attr('role', 'status').attr('data-fleet-state', 'error').class(styles.error).children(model.error)]),
         ...(hosts.length === 0 ? [] : [usageNote()]),
         body,

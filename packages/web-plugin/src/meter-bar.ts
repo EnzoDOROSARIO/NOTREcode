@@ -2,7 +2,7 @@ import type { Html } from '@effect/ui/html'
 import { Meter, Progress } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 
-type MeterBarTone = 'neutral' | 'accent' | 'warning' | 'danger'
+type MeterBarTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
 /**
  * A quantity against its limit as a thin bar (GitHub's storage meter, Linear's cycle progress): a muted track, a fill in
@@ -20,26 +20,31 @@ const styles = {
     backgroundColor: 'bg-muted',
     overflow: 'hidden',
     '&[data-size="md"]': { height: '6px' },
+    '&[data-size="lg"]': { height: '8px' },
   }),
   fill: css.class({
     display: 'block',
     backgroundColor: 'fg-muted',
     '&[data-tone="accent"]': { backgroundColor: 'accent' },
+    '&[data-tone="success"]': { backgroundColor: 'success' },
     '&[data-tone="warning"]': { backgroundColor: 'warning' },
     '&[data-tone="danger"]': { backgroundColor: 'danger' },
   }),
 }
 
-/** `auto`: the share of `max` read against the thresholds, so a budget or a quota keeps its ramp without painting the fill. */
+/**
+ * `auto`: the share of `max` read against the thresholds, so a budget or a quota keeps its ramp without painting the fill.
+ * `health` is the same ramp starting green, for a level where low is good news (a machine's CPU, memory, disk).
+ */
 const toneOf = (input: {
-  readonly tone: MeterBarTone | 'auto'
+  readonly tone: MeterBarTone | 'auto' | 'health'
   readonly share: number
   readonly thresholds: { readonly warning: number; readonly danger: number }
 }): MeterBarTone => {
-  if (input.tone !== 'auto') return input.tone
+  if (input.tone !== 'auto' && input.tone !== 'health') return input.tone
   if (input.share >= input.thresholds.danger) return 'danger'
   if (input.share >= input.thresholds.warning) return 'warning'
-  return 'accent'
+  return input.tone === 'health' ? 'success' : 'accent'
 }
 
 export const meterBar = <Msg>(
@@ -56,11 +61,11 @@ export const meterBar = <Msg>(
     readonly label: string
     readonly valueText?: string
     /** Default `neutral`. */
-    readonly tone?: MeterBarTone | 'auto'
-    /** Shares of `max` for `auto`; default `{ warning: 0.8, danger: 1 }`. */
+    readonly tone?: MeterBarTone | 'auto' | 'health'
+    /** Shares of `max` for `auto` and `health`; default `{ warning: 0.8, danger: 1 }`. */
     readonly thresholds?: { readonly warning: number; readonly danger: number }
-    /** Track height: `sm` 4 px (default), `md` 6 px. */
-    readonly size?: 'sm' | 'md'
+    /** Track height: `sm` 4 px (default), `md` 6 px, `lg` 8 px. */
+    readonly size?: 'sm' | 'md' | 'lg'
   },
 ) => {
   const max = input.max ?? 100

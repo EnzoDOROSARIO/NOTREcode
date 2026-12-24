@@ -43,3 +43,19 @@ joined, the `×N` chip has no label, `now` repeats on connected rows, and the Ad
 Round 2 asks left open, all in the panel's existing row chrome rather than the meters: a labelled column header with
 sort and filter, shorter rows, a placeholder where this machine has no slots. Tracked as plans/17 FR1; the meters land
 at median 7 with every seat choosing ours over Beszel for the need.
+
+## 2026-12-24: the rows say each machine's state in words
+
+Three visual rounds with two seats (Claude Opus and GPT; the Flash seat stayed empty), next to Beszel's All Systems and
+Tailscale's Machines list.
+
+| Seat        | Round 1 | Round 2 | Round 3 |
+| ----------- | ------- | ------- | ------- |
+| Claude Opus | 6       | 7       | 7       |
+| GPT         | 7       | 7       | 8       |
+| Median      | 6.5     | 7       | 7.5     |
+
+The bar is 8, so the page stays below it. Acted on: a status in words with the free slots, a labelled header, the next
+step as a button on the row, one detail line per row, bars that turn red from 90 %. Still asked for: larger secondary
+text, wider bars, tags instead of a cut-off note, a menu on every row, sortable columns. One ask of the last round, an
+offline state with its fix, exists (Reconnect opens the advice) but no picture of the round showed it.

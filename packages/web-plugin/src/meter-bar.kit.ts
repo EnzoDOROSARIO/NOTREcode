@@ -14,9 +14,13 @@ export const meterBarKit: KitEntry = {
     { name: 'max', type: 'number', description: 'Default 100.' },
     { name: 'role', type: "'meter' | 'progressbar'", description: 'progressbar for work toward done.' },
     { name: 'label', type: 'string', description: 'The accessible name.' },
-    { name: 'tone', type: "'neutral' | 'accent' | 'warning' | 'danger' | 'auto'", description: 'auto reads value/max against the thresholds.' },
-    { name: 'thresholds', type: '{ warning: number; danger: number }', description: 'Shares of max for auto; default 0.8 and 1.' },
-    { name: 'size', type: "'sm' | 'md'", description: '4 px or 6 px track.' },
+    {
+      name: 'tone',
+      type: "'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'auto' | 'health'",
+      description: 'auto reads value/max against the thresholds; health does too and starts green.',
+    },
+    { name: 'thresholds', type: '{ warning: number; danger: number }', description: 'Shares of max for auto and health; default 0.8 and 1.' },
+    { name: 'size', type: "'sm' | 'md' | 'lg'", description: '4, 6 or 8 px track.' },
   ],
   usage: "meterBar(h, { value: 42, label: 'Disk used', tone: 'auto' })",
   examples: [
@@ -47,6 +51,20 @@ export const meterBarKit: KitEntry = {
             meterBar(h, { value: 79, label: '79%', tone: 'auto', size: 'md' }),
             meterBar(h, { value: 80, label: '80%', tone: 'auto', size: 'md' }),
             meterBar(h, { value: 130, label: '130%', tone: 'auto', size: 'md' }),
+          ),
+    },
+    {
+      id: 'health',
+      label: 'Health: green while there is room',
+      states: ['variant'],
+      code: "meterBar(h, { value: 69, label: 'Disk used', tone: 'health', thresholds: { warning: 0.8, danger: 0.9 }, size: 'lg' })",
+      render: h =>
+        h.div
+          .class(kitLayout.column)
+          .children(
+            meterBar(h, { value: 69, label: '69%', tone: 'health', thresholds: { warning: 0.8, danger: 0.9 }, size: 'lg' }),
+            meterBar(h, { value: 85, label: '85%', tone: 'health', thresholds: { warning: 0.8, danger: 0.9 }, size: 'lg' }),
+            meterBar(h, { value: 95, label: '95%', tone: 'health', thresholds: { warning: 0.8, danger: 0.9 }, size: 'lg' }),
           ),
     },
     {
