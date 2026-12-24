@@ -209,7 +209,11 @@ const build = Effect.gen(function* () {
     const recorded = path.join(root, 'node_modules/.vitest/vitest')
     for (const folder of yield* fs.readDirectory(recorded))
       yield* Effect.ignore(fs.copyFile(path.join(recorded, folder, 'dependencies.json'), path.join(map, 'dependencies.json')))
-    yield* fs.writeFileString(path.join(map, 'reads.json'), JSON.stringify({ version: 1, files: {} }))
+    // A row for every recorded file, as main-check writes them: a file whose reads are unknown is picked for any edit.
+    const { projects } = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Recorded))(yield* fs.readFileString(path.join(map, 'dependencies.json')))
+    const reads = Object.fromEntries(Object.keys(projects['unit']?.files ?? {}).map(file => [file, { read: [], listed: [], probed: [] }]))
+    expect(Object.keys(reads)).toHaveLength(5)
+    yield* fs.writeFileString(path.join(map, 'reads.json'), JSON.stringify({ version: 1, files: reads }))
     yield* fs.writeFileString(path.join(map, 'sha'), `${'a'.repeat(40)}\n`)
     yield* forget
   })
