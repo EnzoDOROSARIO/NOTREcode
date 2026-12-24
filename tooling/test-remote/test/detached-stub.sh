@@ -186,6 +186,46 @@ kill -0 $held; alive=$?; touch "$T/go"; wait $held; rc=$?; rm "$T/go"
 check "it holds through every wait that ends first, and answers once" '[ $alive = 0 ] && [ $rc = 0 ] && grep -q "^Green: 1 files" "$T/held"'
 fi
 
+# `ps` names what the wait is now; the id of the process is the one the caller started.
+now_is() { for _ in $(seq 1 200); do ps -o command= -p "$1" | grep -q "$2" && return 0; sleep 0.05; done; return 1; }
+# child_of PID READER: what it asks with, once it is there: a program has its name before it starts another one. On Linux the reader
+# of its output is its child too.
+child_of() { for _ in $(seq 1 200); do pgrep -P "$1" | grep -vxF "${2:-none}" && return 0; sleep 0.05; done; return 1; }
+# Its reader is a process on an ordinary pipe, as a caller's is: macOS says nothing of a named one whose reader is gone.
+if want caller-gone; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1; id=$(remote submit unit t/hold.test.ts)
+node "$HERE/tooling/test-remote/main.ts" wait "$id" > >(exec bash -c 'echo $$ >"$1"; exec sleep 60' reads "$T/reader") 2>"$T/err" & waits=$!
+now_is $waits 'hold[.]pl'; until_file "$T/reader"; reader=$(cat "$T/reader"); asked=$(child_of $waits "$reader"); kill -STOP "$asked"; kill "$reader"
+wait $waits; rc=$?; kill -CONT "$asked" 2>/dev/null
+for _ in $(seq 1 100); do kill -0 "$asked" 2>/dev/null || break; sleep 0.05; done
+check "a wait nobody reads any more ends, also while its connection hangs, and takes that along" '[ $rc = 141 ] && [ -n "$asked" ] && ! kill -0 "$asked" 2>/dev/null'
+# The same command from a copy whose client somebody is editing.
+mkdir -p "$T/copy/tooling" && cp -R "$HERE/tooling/test-remote" "$T/copy/tooling/" && echo 'const = 1' >"$T/copy/tooling/test-remote/main.ts"
+out=$(node "$T/copy/tooling/test-remote/again.ts" wait "$id" 2>&1); rc=$?
+check "a client that no longer loads is not a red run: exit 75, and the command that collects it" '[ $rc = 75 ] && echo "$out" | grep -q "The run is fine" && echo "$out" | grep -q -- "-- wait $id$"'
+touch "$T/go"; remote wait "$id" 20 >/dev/null; rm "$T/go"
+fi
+
+if want stands-in; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1
+echo '// HOLD TALKS RED' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts)
+node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/waited" 2>"$T/err" & waits=$!
+now_is $waits 'hold[.]pl'; small=$?
+for _ in $(seq 1 200); do grep -q "and more" "$T/waited" && break; sleep 0.05; done; grep -q "and more" "$T/waited"; live=$?
+touch "$T/go"; wait $waits; rc=$?; rm "$T/go"
+check "a wait whose run goes on is no Node process, and still shows what the run prints" '[ $small = 0 ] && [ $live = 0 ]'
+check "the same process then answers for the run, and repeats no line it has shown" '[ $rc = 1 ] && grep -q "✗ t/hold.test.ts > is red" "$T/waited" && [ "$(grep -c "and more" "$T/waited")" = 1 ]'
+echo '// HOLD ended' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts)
+node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/waited" 2>"$T/err" & waits=$!
+now_is $waits 'hold[.]pl'; until_file "$T/a/d/runs/$id/pid"; asked=$(child_of $waits); kill $waits; wait $waits; rc=$?
+for _ in $(seq 1 100); do kill -0 "$asked" 2>/dev/null || break; sleep 0.05; done
+check "a wait that is ended takes its connection along, and leaves the run" '[ $rc = 143 ] && [ -n "$asked" ] && ! kill -0 "$asked" 2>/dev/null && [ "$(state "$id")" = running ]'
+node "$HERE/tooling/test-remote/main.ts" wait "$id" >"$T/waited" 2>"$T/err" & waits=$!
+now_is $waits 'hold[.]pl'; asked=$(child_of $waits); kill "$asked"
+for _ in $(seq 1 200); do [ "$(grep -c "Still running" "$T/err")" -ge 1 ] && now_is $waits again.ts && break; sleep 0.05; done; touch "$T/go"; wait $waits; rc=$?; rm "$T/go"
+check "a connection that breaks is made again" '[ $rc = 0 ] && grep -q "^Green: 1 files" "$T/waited"'
+fi
+
 if want whole; then
 # One look lasts a second here, and the run ends only after three.
 hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1

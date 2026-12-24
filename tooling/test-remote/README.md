@@ -29,6 +29,8 @@ covers the packages the line can reach, as the landing gate's does.
 | `changed.ts`           | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                        |
 | `worker.ts`            | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and which of them are paused; no machine is named in the repository                               |
 | `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, log, stop, ls, recordings brought back                                                                                                                                       |
+| `hold.pl`              | the small program that stands in for a `wait` while there is nothing to do                                                                                                                                                         |
+| `again.ts`             | starts the client again after `hold.pl`                                                                                                                                                                                            |
 | `connection.ts`        | the ssh options of every call to a host: one shared connection per host, kept for ten idle minutes                                                                                                                                 |
 | `detached.ts`          | the split of a run over the hosts, what a host answers, and the verdict                                                                                                                                                            |
 | `host.sh`              | what runs on a host: the queue, its lanes, the time limit and the kept results                                                                                                                                                     |
@@ -50,7 +52,13 @@ system file that needs over 10 minutes ends `Incomplete`.
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
 later, from any workspace, and ends with the run: exit 0 green, 1 red, 75 when a host stayed silent. `run` does both. An agent starts
 either as a background command and goes on, because its end wakes the agent; `wait <id> <seconds>` answers after that time, 75 while it
-still runs. An agent whose command is cut, or whose session ends, loses nothing. `submit typecheck` does the same for the whole repository's typecheck.
+still runs. An agent whose command is cut, or whose session ends, loses nothing.
+`submit typecheck` does the same for the whole repository's typecheck.
+
+While there is nothing to do, a `wait <id>` is not a Node process: `hold.pl` stands in for it under the same process id, prints the
+run's output as it comes, and starts the client again (`again.ts`) when the run has ended, when its connection broke, or every 5
+minutes while the run may still move to a freer host. On the Mac a waiting command then holds 7.6 MB, ssh included, instead of some 60
+(2026-12-24, 42 of them held 3.4 GB). A wait in a terminal, `run`, and a run with parts on several hosts keep the Node process.
 
 Two reads answer what an agent otherwise opens an ssh session for:
 

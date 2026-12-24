@@ -401,6 +401,10 @@ export const processReaders: ReadonlyArray<string> = [
   // A measured CLI child prints its own resident memory as it exits, from the hook this bench gives it on its command line:
   // no Effect runtime of ours lives in that child, and Linux carries the parent's peak into `resourceUsage().maxRSS`.
   'verification/bench/slim-distribution/measure.ts',
+  // `test:remote -- wait` hands its own process to hold.pl (`process.execve`), which Effect has no way to do.
+  'tooling/test-remote/main.ts',
+  // Started again by hold.pl: when the client itself does not load, no Effect runtime is there to set the exit code.
+  'tooling/test-remote/again.ts',
 ]
 
 /**

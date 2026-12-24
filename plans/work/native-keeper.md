@@ -59,7 +59,7 @@ after its TypeScript is already good. The keeper is the one clear case.
 | ---- | ----- | -------- | ------- |
 | Disk scan (`plugins/disk/src/walk.ts`) | **Measured**: 131,609 files in 16.2 s (6.4 to 40.9), 7.6 s of processor; 5 minutes for 9.6 M files on the Mac (2026-12-07) | **Measured**: 0.51 s. The same scan in plain Node: 1.04 s. Same answer from all three | Fix the TypeScript: it takes nearly all of the gain. Blood adds a factor of two and a program to ship |
 | `notre mcp serve`, one per Codex or OpenCode turn | About 107 MB each | Not measured; it waits as the keeper does, so perhaps under 1 MB | Not worth it: the keeper already holds the tools address, so this process can go away instead |
-| Processes that wait for a fleet run (`test:remote wait`) | About 25 at once on the Mac, 40 to 60 MB each, over 1 GB together | Not measured; perhaps under 1 MB each | Not worth it: let the server watch the runs and wake the thread, then there is no process |
+| Processes that wait for a fleet run (`test:remote wait`) | About 25 at once on the Mac, 40 to 60 MB each, over 1 GB together | Not measured; perhaps under 1 MB each | Not worth it: a small Perl program stands in for the waiting command, 7.6 MB with its ssh (measured; 42 at once held 3.4 GB) |
 | The hook around every shell command | 14 ms, a shell script | Not measured; a few ms at best | Not worth it: about 10 ms a command, for a program on every platform |
 | `notre supervisor` | One process, 45 MB | Not measured | Not worth it: one per machine |
 | Source scans of a web build, sizes of traced answers | 12 to 64 ms for 25 MB ([poc/native-cores](../../poc/native-cores/README.md)) | 2 to 43 ms | Not worth it: milliseconds per build |
@@ -70,4 +70,4 @@ and files with several links were not measured. The plain Node version reads syn
 server, not in it.
 
 - [ ] Make the disk scan several times faster in TypeScript: read each folder synchronously in a process or worker of its own instead of one Effect per file; same answer on a tree with shared files, and measure a Mac ^dsk5cnfs state:open owner:agent #internal
-- [ ] Replace the processes that wait for fleet runs with one watcher in the server that wakes the thread ^fwt4chrs state:open owner:agent #internal
+- [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs state:done owner:agent #internal

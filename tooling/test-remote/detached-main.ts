@@ -1,5 +1,21 @@
 import { SshUseNotes } from '@notrecode/host/ssh-use-notes'
-import { Clock, Config, Console, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schedule, Schema, Semaphore, Stream, Terminal } from 'effect'
+import {
+  Clock,
+  Config,
+  Console,
+  Context,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  type PlatformError,
+  Ref,
+  Schedule,
+  Schema,
+  Semaphore,
+  Stream,
+  Terminal,
+} from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -46,6 +62,20 @@ class NoHostTakesIt extends Schema.TaggedError<NoHostTakesIt>()('NoHostTakesIt',
   tried: Schema.Array(Schema.String),
 }) {}
 
+/**
+ * Lets another program take the place of this process, with its id, its output and its caller. Only the command itself offers it
+ * (main.ts): a client inside another process keeps its wait.
+ */
+export class InPlace extends Context.Service<
+  InPlace,
+  {
+    /** The words that start this command again, before its arguments. */
+    readonly command: ReadonlyArray<string>
+    /** Comes back only where the system cannot do it (Windows): the wait then goes on here. */
+    readonly become: (program: string, args: ReadonlyArray<string>) => Effect.Effect<void>
+  }
+>()('test-remote/InPlace') {}
+
 export const detachedVerbs: ReadonlyArray<string> = ['submit', 'run', 'wait', 'log', 'stop', 'ls']
 
 export const detachedUsage = [
@@ -87,6 +117,21 @@ const sentFolder = `${keptFolder}/sent`
 /** Between two calls to a host that stopped answering while a part waited there. */
 const askSilentAgain = '5 seconds'
 /** The one word of `submit` and `run` that is not a file. */
+/** What stands in for a wait (hold.pl) runs in this, which every machine of the queue has: host.sh needs it too. */
+const perl = '/usr/bin/perl'
+/**
+ * Seconds a wait looks itself before hold.pl stands in: a short look that says where the run is and moves a part that waits, and
+ * once, for a run that may still move, the soon looks of `lookAgain`.
+ */
+const shortLook = 3
+const soonLooks = 68
+/**
+ * Seconds hold.pl stands in for a run that may still move to a freer host, and for one that cannot. Each return is a Node start of
+ * 0.7 s of processor time (2026-12-24, M4): with forty waits, every 5 minutes is a tenth of one core.
+ */
+const standInMovable = 300
+const standIn = 3600
+
 const flags: ReadonlySet<string> = new Set(['--fresh', '--keep-older', '--main-red', '--urgent'])
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
 const silentRounds = 3
@@ -309,6 +354,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // One look. A wait takes as many as the run needs: a connection that broke is made again, and a part that still waits can move.
     waitSeconds: Config.Number('NOTRECODE_TEST_DETACHED_WAIT_SECONDS').pipe(Config.withDefault(240)),
+    // Set by hold.pl for the wait it becomes again: the host it asked, how many lines it has shown, and whether that host answered.
+    held: Config.String('NOTRECODE_TEST_REMOTE_HELD').pipe(Config.withDefault('')),
   })
   const recording = [
     ...(env.screenshots === '' ? [] : [`NOTRECODE_SCREENSHOTS=${env.screenshots}`]),
@@ -349,6 +396,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   // The script travels with every call of a command, on a connection that is open anyway, and is kept by hash. Only a whole one
   // takes the name, and one that is there is not written again: a run is still collected from a host whose disk is full.
   const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} exit 0 if (-s $ARGV[0]||0)==length $d; my $t="$ARGV[0].$$"; (open(F,">",$t) && print(F $d) && close(F) && rename($t,$ARGV[0])) or do { my $why=$!; unlink $t; die "The queue script could not be written there, so nothing ran: $why\\n" }' ${String(script.length)} "$R/${scriptName}"`
+  const asks = (args: ReadonlyArray<string>) => `exec bash "$R/${scriptName}" ${args.join(' ')}`
   // One empty file per host that is off, for every workspace of this machine: each call to it costs the whole connect time.
   const shared = path.join(env.cache === '' ? path.join(env.userHome, '.cache') : env.cache, 'notrecode', 'test-remote')
   const off = path.join(shared, 'off')
@@ -367,7 +415,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
     return yield* exec({
       binary: 'ssh',
-      args: sshArgs(worker.sshTarget, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`, wasOff ? 2 : 10, args[0]),
+      args: sshArgs(worker.sshTarget, `${place}; ${settings}; ${install} && ${asks(args)}`, wasOff ? 2 : 10, args[0]),
       stdin: concat(script, input ?? new Uint8Array(0)),
       onChunk,
     }).pipe(
@@ -974,9 +1022,46 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             Effect.andThen(Console.error('[remote] stopped on the hosts too')),
           ),
     )
+  /**
+   * `wait <id>`: as `hold`, but between its looks hold.pl stands in for this process. For one part only, because hold.pl listens
+   * to one host. In a terminal it stays: only this client knows a person's width and keys.
+   */
+  const waitFor = Effect.fn('detached wait')(function* (id: string) {
+    const offered = yield* Effect.serviceOption(InPlace)
+    if (Option.isNone(offered) || person || !(yield* fs.exists(perl))) return (yield* hold(id)).code
+    const inPlace = offered.value
+    const [heldBy = '', lines = '0', how = ''] = env.held.split(' ')
+    if (Number(lines) > 0) shown.set(shownAs(id, heldBy), Number(lines))
+    // A host that did not answer hold.pl is asked with this client's own patience, not in a circle.
+    const own = env.waitSeconds
+    let seconds = how === 'broken' ? own : Math.min(own, shortLook)
+    let soon = how === ''
+    for (let silent = 0; silent < silentRounds;) {
+      const answer = yield* look(id, (yield* Clock.currentTimeMillis) + seconds * 1000, { goesOn: true })
+      seconds = own
+      if (answer.state === 'ended') return answer.code
+      silent = answer.state === 'silent' ? silent + 1 : 0
+      const [part, ...others] = newestParts(answer.reports).filter(report => report.state !== 'done')
+      const worker = parsed.workers.find(candidate => candidate.workerId === part?.workerId)
+      if (answer.state === 'silent' || part === undefined || worker === undefined || others.length > 0) continue
+      const movable = part.state === 'waiting' && pauses.kept.length > 1
+      if (movable && soon) {
+        soon = false
+        seconds = Math.min(own, soonLooks)
+        continue
+      }
+      const until = String(movable ? standInMovable : standIn)
+      const seen = String(shown.get(shownAs(id, worker.workerId)) ?? 0)
+      const asking = ['ssh', ...sshArgs(worker.sshTarget, `${place}; ${settings}; ${asks(['wait', id, until, 'live', seen])}`, 10, 'wait')]
+      const standsIn = [path.join(import.meta.dirname, 'hold.pl'), worker.workerId, until, seen, String(asking.length)]
+      yield* inPlace.become(perl, [...standsIn, ...asking, ...inPlace.command, 'wait', id])
+    }
+
+    return exitStillRunning
+  })
   if (verb === 'wait') {
     const [id = '', seconds] = rest
-    if (seconds === undefined) return (yield* hold(id)).code
+    if (seconds === undefined) return yield* waitFor(id)
 
     return (yield* look(id, (yield* Clock.currentTimeMillis) + Number(seconds) * 1000, { goesOn: false })).code
   }

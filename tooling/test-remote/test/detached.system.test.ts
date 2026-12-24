@@ -5,4 +5,6 @@ import { stubPart } from './stub-part.ts'
 describe('the processes of a detached run', () => {
   stubPart('stop', 5)
   stubPart('held', 1)
+  stubPart('stands-in', 4)
+  stubPart('caller-gone', 2)
 })

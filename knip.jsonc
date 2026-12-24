@@ -71,6 +71,8 @@
         "tooling/land-queue/gate-steps-main.ts",
         // tooling/test-remote/host.sh names `detached-reporter.ts` as Vitest's reporter by path, on the host that runs the files.
         "tooling/test-remote/detached-reporter.ts",
+        // tooling/test-remote/hold.pl starts the waiting client again through `again.ts`, by path.
+        "tooling/test-remote/again.ts",
         // `node tooling/land-line/resolve.ts <path>` is the landing helper landq.sh stage runs by path; no module imports it.
         "tooling/land-line/resolve.ts",
         // `node tooling/land-line/set-budgets.ts` is the budget step landq.sh stage and the fleet lander run by path.
