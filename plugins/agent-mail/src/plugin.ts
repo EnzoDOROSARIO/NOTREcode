@@ -1022,10 +1022,27 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           return delivered
         }).pipe(Effect.withSpan('agent mail send', { attributes: { reply: input.replyTo !== undefined } }))
 
+      /** The mails these ids name, each checked as `agents.mail` checks one: an id that names none takes no other with it. */
+      const readNamed = (ids: ReadonlyArray<string>, participant: Participant) =>
+        Effect.gen(function* () {
+          const found = yield* Effect.forEach([...new Set(ids)], ref =>
+            Effect.gen(function* () {
+              const named = yield* mailNamed(ref, participant)
+              if (named._tag !== 'Found') return []
+
+              return Option.toArray(Option.map(yield* store.get(named.id), mail => ({ ref, mail })))
+            }),
+          )
+          const settled = new Map((yield* settle(found.flat().map(({ mail }) => mail))).map(mail => [mail.id, mail]))
+
+          return found.flat().map(({ ref, mail }) => ({ ...(settled.get(mail.id) ?? mail), ref }))
+        }).pipe(Effect.withSpan('mails read by id', { attributes: { asked: ids.length } }))
+
       const readBox = (input: typeof agentsRead.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           const participant = invocation.participant
+          if (input.ids !== undefined) return yield* readNamed(input.ids, participant)
           const agent = agentIdOf(participant)
           const box = input.box ?? 'in'
           const incoming: MailFilter['any'] = [

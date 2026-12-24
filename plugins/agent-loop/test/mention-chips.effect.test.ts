@@ -147,7 +147,7 @@ const sources = [
     input: {},
     target: 'id',
     chip: {
-      read: { operation: 'agents.mail', input: { id: '{target}' } },
+      read: { operation: 'agents.read', input: { ids: '{targets}' }, match: 'ref' },
       label: ['{body}'],
       open: { command: 'page.thread.open', input: { threadId: '{thread}', newTab: true } },
     },
@@ -446,12 +446,39 @@ describe("another agent's mail reads as a mail card (owner plan item 35)", () =>
         scene: 'mail-refs',
         // The page reads the sources once for its life: the list every test here answers declares the mail source too.
         fixtures: [{ operation: 'ui.contributions', reply: { ok: true, output: sources } }],
-        call: operation => (operation === 'agents.mail' ? { ok: true, output: { id: 'mail-7', thread: 'th-9', body: 'Owner additions' } } : undefined),
+        call: operation =>
+          operation === 'agents.read' ? { ok: true, output: [{ ref: 'mail-7', id: 'mail-7', thread: 'th-9', body: 'Owner additions' }] } : undefined,
       })
       const client = Layer.succeed(KernelClient, KernelClient.of(scene.client))
       const labels = yield* MentionLabelReads.resolve([{ kind: 'mail', target: 'mail-7' }]).pipe(Effect.provide(client))
       const open = { command: 'page.thread.open', input: { threadId: 'th-9', newTab: true } }
       assert.deepInclude(labels['mail:mail-7'], { found: true, label: 'Owner additions', open })
+    }),
+  )
+
+  // A long thread sent up to 12 single reads of its mails before anyone scrolled (2026-12-24).
+  it.effect('the mails a draw names are read in one call, a shortened id and one that names no mail included', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      const scene = yield* SceneKernel.make({
+        scene: 'mail-refs-together',
+        fixtures: [{ operation: 'ui.contributions', reply: { ok: true, output: sources } }],
+        call: operation => {
+          if (operation !== 'agents.read') return undefined
+          asked.push(operation)
+          const mail = (ref: string, id: string) => ({ ref, id, thread: 'th-9', body: `Body of ${id}` })
+          return { ok: true, output: [mail('mail-11', 'mail-11'), mail('abcdef12', 'abcdef12-long')] }
+        },
+      })
+      const targets = ['abcdef12', 'mail-gone', 'mail-11']
+      const labels = yield* MentionLabelReads.resolve(targets.map(target => ({ kind: 'mail', target }))).pipe(
+        Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))),
+      )
+      assert.deepStrictEqual(asked, ['agents.read'])
+      assert.deepStrictEqual(
+        targets.map(target => labels[`mail:${target}`]?.label),
+        ['Body of abcdef12-long', '', 'Body of mail-11'],
+      )
     }),
   )
 })

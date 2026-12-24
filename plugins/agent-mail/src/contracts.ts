@@ -118,14 +118,23 @@ export const agentsRead = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Messages agents sent: `in` (default) what was sent to the caller (its agent id, its thread, or to a person their own), `out` what the caller sent, `all` both (a person sees every message). Newest first, with each delivery state. Read-only.',
+    'Messages agents sent: `in` (default) what was sent to the caller (its agent id, its thread, or to a person their own), `out` what the caller sent, `all` both (a person sees every message). Newest first, with each delivery state. `ids` reads those messages instead, as agents.mail reads one. Read-only.',
   input: Schema.Struct({
     box: Schema.optionalKey(MailBox),
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only messages posted to or sent from this thread.' }),
     state: Schema.optionalKey(MailState),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+    ids: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(100))).annotate({
+      description:
+        'Exactly these messages, up to 100, in this order; the other fields are ignored. An id may be shortened. One that names no message, or several, is left out.',
+    }),
   }),
-  output: Schema.Array(Mail),
+  output: Schema.Array(
+    Schema.Struct({
+      ...Mail.fields,
+      ref: Schema.optionalKey(Schema.String).annotate({ description: 'The id as `ids` gave it, which may be a shortened one.' }),
+    }),
+  ),
   error: MailError,
 })
 

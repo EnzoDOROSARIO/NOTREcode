@@ -36,7 +36,7 @@ export const mailMentionSource = {
   label: ['{body}'],
   detail: ['{from.id}', '{createdAt|ago}'],
   chip: {
-    read: { operation: 'agents.mail', input: { id: '{target}' } },
+    read: { operation: 'agents.read', input: { ids: '{targets}' }, match: 'ref' },
     label: ['{body}'],
     card: ['From {from.id}', 'To {to}', 'Sent {createdAt|ago}'],
     open: { command: 'page.thread.open', input: { threadId: '{thread}', newTab: true } },

@@ -19,6 +19,7 @@ import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSn
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
 import {
   agentMailPlugin,
@@ -209,7 +210,7 @@ const session = <A, E>(
     readonly steers?: Steers
     readonly children?: Ref.Ref<ReadonlyArray<string>>
   },
-  use: Effect.Effect<A, E, Kernel | Scope.Scope>,
+  use: Effect.Effect<A, E, Kernel | SqlClient.SqlClient | Scope.Scope>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -757,6 +758,45 @@ describe('agent mail', () => {
             [mail.id],
             'a refused address leaves no message behind',
           )
+        }),
+      ),
+    // Boots the local runtime (SQLite).
+    15_000,
+  )
+  // Each mail a page's text names asked for itself: a long thread sent up to 12 `agents.mail` before anyone scrolled.
+  it.live(
+    'several messages are read at once: each under the id it was asked by, and one that names none, several or a hidden one leaves the others',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const send = (body: string) => kernel.invoke(agentsSend, { to: `thread:${thread.id}`, body, wake: false })
+          const first = yield* send('first')
+          const second = yield* send('second')
+          // Two ids that start alike: their common start names both, so neither may answer to it.
+          const sql = yield* SqlClient.SqlClient
+          yield* Effect.forEach(['twins-ab1', 'twins-ab2'], id => sql`UPDATE agent_mail SET id = ${id} WHERE id = ${id === 'twins-ab1' ? first.id : second.id}`)
+          const third = yield* send('third')
+          const short = third.id.slice(0, 8)
+
+          const read = yield* kernel.invoke(agentsRead, { ids: ['twins-ab2', 'twins-ab', 'no-such-mail', short, 'twins-ab1', third.id] })
+          assert.deepStrictEqual(
+            read.map(mail => [mail.ref, mail.id, mail.body]),
+            [
+              ['twins-ab2', 'twins-ab2', 'second'],
+              [short, third.id, 'third'],
+              ['twins-ab1', 'twins-ab1', 'first'],
+              [third.id, third.id, 'third'],
+            ],
+          )
+
+          // A peer's agent reads the same ids: it neither sent nor received one, so it learns of none.
+          const peer = yield* kernel
+            .invoke(agentsRead, { ids: ['twins-ab1', third.id] })
+            .pipe(withInvocation({ participant: { id: 'did:key:peer', kind: 'agent', installation: 'did:key:other' }, scope: {}, correlationId: 'peer' }))
+          assert.deepStrictEqual(peer, [])
         }),
       ),
     // Boots the local runtime (SQLite).
