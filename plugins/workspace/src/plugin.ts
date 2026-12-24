@@ -16,6 +16,7 @@ import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
 import { localMainGuardContributions } from './local-main-guard.ts'
 import { tscMemoryGuardContributions } from './tsc-memory-guard.ts'
+import { endlessReadGuardContributions } from './endless-read-guard.ts'
 import { liveStoreGuardContributions } from './live-store-guard.ts'
 import { type AutoLandingNotice, landingContributions } from './landing.ts'
 import { messageAnchorContributions } from './message-anchor.ts'
@@ -294,6 +295,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...localMainGuardContributions({ fs, path }),
         // TypeScript 7's tsc grows past 15 GB uncapped: a shell command that starts it without GOMEMLIMIT is refused.
         ...tscMemoryGuardContributions,
+        // `read -t 8 < /dev/zero` never times out in zsh and crashes it at 1 GiB: an agent waiting that way is refused.
+        ...endlessReadGuardContributions,
         // An agent's cleanup once took `~/.notrecode/artifacts` for a cache: removing a live store is refused.
         ...(options.liveStores === undefined ? [] : liveStoreGuardContributions(options.liveStores)),
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
