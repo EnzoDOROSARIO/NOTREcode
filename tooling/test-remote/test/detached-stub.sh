@@ -106,6 +106,7 @@ end_queue() { # SIGNAL, for host a
   all=" $(serving | tr '\n' ' ')"
   # The queue is the one whose parent is another program; a subshell that ended meanwhile has no parent to show.
   queue=; for pid in $all; do parent=$(ps -o ppid= -p "$pid" | tr -d ' '); [[ -z $parent || $all = *" $parent "* ]] || queue=$pid; done
+  [ -n "$queue" ] || { echo "end_queue: no queue among:$all"; grep . "$T"/a/d/runs/*/state; tail -5 "$T/a/d/drain.log"; } >&2
   kill "$1" "$queue"
   for _ in $(seq 1 60); do serving >/dev/null || break; sleep 0.1; done
 }
@@ -535,6 +536,9 @@ check "a run goes on without its queue, and the next one still waits" '[ -n "$qu
 mv "$T/a/d/runs/$next/state" "$T/a/d/runs/$next/taken"; : >"$T/a/d/runs/$next/state"
 serve & served=$!; touch "$T/go"; one=$(remote wait "$going" 20); two=$(remote wait "$next" 20); wait $served; rm "$T/go"
 check "the next queue ends the one, starts the other though its state is empty, and runs neither twice" 'echo "$one" | grep -q "^Green: 1 files" && echo "$two" | grep -q "^Green: 1 files" && [ "$(sort "$T/ran" | uniq -c | awk "{print \$1}" | sort -u)" = 1 ] && [ ! -e "$T/a/d/runs/$going/requeued" ]'
+drained a; echo '// looked at' >t/two.test.ts; id=$(queue unit t/two.test.ts)
+(exec 9>"$T/a/d/drain.lock"; flock 9; : >"$T/held"; sleep 0.3) & until_file "$T/held"; serve; wait $!
+check "a queue that starts while another call looks at its lock serves the run" '[ "$(state "$id")" = done ]'
 unset NOTRECODE_TEST_DETACHED_LANES
 fi
 

@@ -292,7 +292,7 @@ const parts = {
   heavy: 3,
   live: 5,
   workers: 5,
-  takeover: 2,
+  takeover: 3,
   limits: 6,
   full: 6,
   verbs: 7,

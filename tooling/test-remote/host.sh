@@ -500,7 +500,9 @@ let_lanes_go() {
 
 stop_sampling() { pkill -P "$sampler" 2>/dev/null; kill "$sampler" 2>/dev/null; }
 drain() {
-  exec 9>"$root/drain.lock"; flock -n 9 || return 0 # `submit` refused a host without flock, so this is "held"
+  # `queue_free` holds the lock for an instant to look at it, so a queue that starts just then waits rather than ending with
+  # nobody to serve the run. `submit` refused a host without flock, so after a second this is "held".
+  exec 9>"$root/drain.lock"; flock -w 1 9 || return 0
   [[ -p $root/wake ]] || mkfifo "$root/wake"
   exec 8<>"$root/wake"
   mkdir -p -- "$root/served"
