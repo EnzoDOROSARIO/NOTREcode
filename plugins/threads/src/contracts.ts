@@ -908,13 +908,16 @@ export const messagesList = defineOperation({
     cursor: Schema.optionalKey(Seq),
     around: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
       description:
-        'The page that holds this message id, oldest first: a quarter of `limit` before it, the rest from it on. Replaces `cursor` and `order`; an id the thread does not hold answers an empty page.',
+        'The page that holds this message id, oldest first: a quarter of `limit` before it; `maxBytes` keeps the nearest. Replaces `cursor` and `order`; empty when the thread does not hold it.',
+    }),
+    lines: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
+      description: 'With `around`: the drawn lines on each side.',
     }),
     order: Schema.optionalKey(Schema.Literals(['asc', 'desc'])),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000_000 }))).annotate({
       description:
-        'The page stops once it reaches this many JSON bytes, keeping at least one message; `next` continues from the last one it kept. A message heavier than this still answers on its own page. Default: as many messages as `limit` asks for.',
+        'The page stops once it reaches this many JSON bytes, keeping at least one message; `next` continues from the last one it kept. Default: as many messages as `limit` asks for.',
     }),
     correlationId: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the messages posted under this correlation id (an idempotency key).',

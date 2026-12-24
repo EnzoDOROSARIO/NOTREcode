@@ -1507,7 +1507,10 @@ export const makePortableThreadsPlugin = (
         contribute(messagesList).finalize({
           name: 'byte-bound',
           band: 'resilience',
-          map: (page, input) => Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes)),
+          map: (page, input) => {
+            if (input.around !== undefined) return Effect.succeed(MessageViews.around(page, { ...input, around: input.around }))
+            return Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes))
+          },
         }),
         // One light row per turn, for a rail over the whole thread: the same thread guard and redactions as a page
         // (`store.getThread` refuses a thread this caller may not read), and none of the bodies.

@@ -109,6 +109,38 @@ const outline = (message: Message): Message => ({
   parts: message.parts.flatMap((part): Message['parts'] => (part._tag === 'Extension' ? [{ ...part, data: null }] : [])),
 })
 
+/** Characters a drawn line holds at a desktop's reading width; a phone wraps earlier, so a page fills more of it. */
+const lineWidth = 110
+
+/** Lines a person's message draws before it folds behind "Show all". */
+const foldedLines = 12
+
+/** The lines a message's own words draw, its author's line included; 0 when it has none, such as a tool call. */
+const drawnLines = (message: Message): number => {
+  let lines = 0
+  for (const part of message.parts)
+    if (part._tag === 'Text' && part.text.trim() !== '') for (const line of part.text.split('\n')) lines += 1 + Math.floor(line.length / lineWidth)
+  if (lines === 0) return 0
+  return 1 + (message.author.kind === 'human' ? Math.min(lines, foldedLines) : lines)
+}
+
+/** How many of `messages`, nearest first, one side of a jump keeps: until `lines` are drawn or `bytes` are used. */
+const filled = (messages: ReadonlyArray<Message>, bound: { readonly lines: number; readonly bytes: number }): number => {
+  let lines = 0
+  let bytes = 0
+  let folding = false
+  for (const [index, message] of messages.entries()) {
+    if (lines >= bound.lines) return index
+    if (bound.bytes !== Number.POSITIVE_INFINITY) bytes += encoder.encode(JSON.stringify(message)).length
+    if (index > 0 && bytes > bound.bytes) return index
+    const drawn = drawnLines(message)
+    // Tool calls in a row are one row of the timeline, however many there are.
+    lines += drawn > 0 ? drawn : folding ? 0 : 1
+    folding = drawn === 0
+  }
+  return messages.length
+}
+
 /** How much of one text the short view keeps, in characters: past the 200 a line shows, so a redaction still sees whole keys. */
 export const briefText = 2_000
 /** The blank space the short view drops before a text: the four characters the statement gives `ltrim`. */
@@ -161,6 +193,30 @@ export class MessageViews {
     if (kept === page.messages.length) return page
     const messages = page.messages.slice(0, kept)
     return { messages, next: messages.at(-1)?.seq ?? page.next }
+  }
+
+  /**
+   * The page around one message, cut from both ends to what a reader who jumps there needs: enough on each side to fill
+   * the screen and some more, never the message itself. An agent's work folds into few rows, so a fixed number of
+   * messages was one time a tenth of a screen and another time ten of them.
+   */
+  static readonly around = (
+    page: MessagePage,
+    {
+      around,
+      lines = Number.POSITIVE_INFINITY,
+      maxBytes = Number.POSITIVE_INFINITY,
+    }: { readonly around: string; readonly lines?: number; readonly maxBytes?: number },
+  ): MessagePage => {
+    const at = page.messages.findIndex(message => message.id === around)
+    if (at === -1 || (lines === Number.POSITIVE_INFINITY && maxBytes === Number.POSITIVE_INFINITY)) return page
+    const bound = { lines, bytes: maxBytes / 2 }
+    const before = page.messages.slice(0, at).toReversed()
+    // Nearest first, so the message before a heavy one is kept; the first of a side may be over the bound by itself.
+    const from = at - filled(before, bound)
+    const until = at + filled(page.messages.slice(at), bound)
+    const messages = page.messages.slice(from, until)
+    return { messages, next: until === page.messages.length ? page.next : (messages.at(-1)?.seq ?? page.next) }
   }
   static readonly page = page
   static readonly outline = outline

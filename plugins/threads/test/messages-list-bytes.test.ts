@@ -3,6 +3,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { Effect } from 'effect'
 import { type Message, messagesList } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
+import { MessageViews } from '../src/message-view.ts'
 import { createThread, database, send } from './harness.ts'
 
 /** One page of `messages.list`, named so the walk's cursor and page keep their types. */
@@ -12,6 +13,26 @@ type Page = typeof messagesList.output.Type
 const heavy = (index: number) => `message ${index}: ${'the reader walks this thread a page at a time. '.repeat(450)}`
 
 const bytesOf = (messages: ReadonlyArray<Message>) => new TextEncoder().encode(JSON.stringify(messages)).length
+
+const said = (seq: number, text: string): Message => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts: text === '' ? [{ _tag: 'ToolCall', callId: `c${seq}`, tool: 'shell', input: {} }] : [{ _tag: 'Text', text }],
+  author: { id: 'agent', kind: 'agent', installation: null },
+  onBehalfOf: null,
+  correlationId: 'run',
+  at: seq,
+})
+
+describe('a page around a message', () => {
+  it('counts tool calls in a row as the one line they fold into', () => {
+    // Fifty calls, two sentences, fifty calls, two sentences: the calls draw one line each time.
+    const messages = Array.from({ length: 104 }, (_, index) => said(index + 1, index % 52 < 50 ? '' : 'Done.'))
+    const page = MessageViews.around({ messages, next: 104 }, { around: 'm1', lines: 7 })
+    assert.deepStrictEqual([page.messages.length, page.next], [103, 103], 'the reader gets both sentences and what follows the second run of calls')
+  })
+})
 
 describe('messages.list with a byte bound', () => {
   it.layer(database)(it => {

@@ -41,5 +41,27 @@ describe('messages.list around a message', () => {
         )
       }),
     )
+
+    it.effect('stops on each side once the page fills the lines asked for, and never leaves the message out', () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([threadsPlugin])
+        const thread = yield* createThread(kernel)
+        // Every message draws its author's line and one of its own.
+        const sent = yield* Effect.forEach(
+          Array.from({ length: 40 }, (_, index) => `message ${index + 1}`),
+          text => send(kernel, thread.id, text),
+        )
+        const around = sent[19]?.id ?? ''
+        const first = sent[0]?.seq ?? 0
+        const read = (bound: { readonly lines?: number; readonly maxBytes?: number }) =>
+          kernel
+            .invoke(messagesList, { thread: thread.id, around, limit: 40, ...bound })
+            .pipe(Effect.map(page => ({ places: page.messages.map(item => item.seq - first + 1), next: page.next === null ? null : page.next - first + 1 })))
+
+        assert.deepStrictEqual(yield* read({ lines: 6 }), { places: [17, 18, 19, 20, 21, 22], next: 22 }, 'three before it, and three from it on')
+        assert.deepStrictEqual(yield* read({ maxBytes: 1 }), { places: [19, 20], next: 20 }, 'however few bytes, the message and the one before it')
+        assert.deepStrictEqual(yield* read({ lines: 5_000 }), yield* read({}), 'a bound the page does not reach changes nothing')
+      }),
+    )
   })
 })

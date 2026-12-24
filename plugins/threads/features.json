@@ -532,6 +532,16 @@
           "kind": "screenshot",
           "desktop": "plugins/threads/artifacts/own-last-desktop.png",
           "phone": "plugins/threads/artifacts/own-last-phone.png"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/jump-fills.system.test.ts",
+          "test": "lands on a full screen, with half a screen more on both sides, before any other page is answered, on a desktop"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/jump-fills-desktop.webp",
+          "phone": "plugins/threads/artifacts/jump-fills-phone.webp"
         }
       ]
     },

@@ -1288,6 +1288,14 @@ class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', {
 const aroundBefore = 20
 
 /**
+ * What one jump to a message reads: about three screens of a desktop on each side of it, whatever number of messages that
+ * is, as a page of `timelinePage` was often less than one screen once an agent's work had folded, and the reader saw grey
+ * right under the message they went to (2026-12-24). In the owner's longest thread half of such reads weigh about 200 kB
+ * before compression; `maxBytes` ends the heavy ones.
+ */
+const jumpPage = { limit: windowLimit, lines: 120, maxBytes: 300_000 } as const
+
+/**
  * The page around a place the window does not hold: one read however far back it sits (Slack's and Discord's jump to a
  * date), never the history in between. A message is named by its id, a place (a fork point, the reader's unread line) by
  * its seq. `opened` is the open that asked: an answer for a tab that moved on draws nothing.
@@ -1307,8 +1315,7 @@ class LoadAround extends Command.Service<LoadAround>()('LoadAround', {
             {
               thread: threadId,
               order: 'asc',
-              ...(messageId === '' ? { cursor: Math.max(0, seq - aroundBefore) } : { around: messageId }),
-              limit: timelinePage,
+              ...(messageId === '' ? { cursor: Math.max(0, seq - aroundBefore), limit: timelinePage } : { around: messageId, ...jumpPage }),
               view: 'page',
             },
             pageRead(tries),
@@ -2613,6 +2620,16 @@ const readPage = (model: ThreadViewModel, ask: typeof PageAsk.Type, now = false)
   // The page after the window never takes the place of the newest one: the reader asked for that.
   if (!now && (current.ask === ask || current.ask === 'newest')) return only(model)
   return askPage(now ? { ...model, late: null } : model, { ...current, ask: now ? current.ask : ask, tries: current.tries + 1 })
+}
+
+/**
+ * The pages on both sides of a place the reader jumped to, asked for with the jump and not once they scroll to its edge:
+ * the first scroll after a jump goes either way, and an ask made at the edge shows grey for a whole answer.
+ */
+const readBeside = (step: ThreadViewStep): ThreadViewStep => {
+  const later = readPage(step.model, 'later')
+  const earlier = readPage(later.model, 'earlier')
+  return { ...step, model: earlier.model, commands: [...step.commands, ...later.commands, ...earlier.commands] }
 }
 
 /** An answer came for the page asked for at one end, drawn or not: a later need of the same page asks for it again. */
@@ -4142,7 +4159,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model: { ...page.model, shown: Math.max(timelinePage, rowsOf(page.model).length) },
       })
       const landing = landed.commands.some(command => command.name === 'RevealMessage')
-      return findAfterLoad({ ...landed, model: { ...landed.model, landing, seek: answered ? null : landed.model.seek } })
+      const there = findAfterLoad({ ...landed, model: { ...landed.model, landing, seek: answered ? null : landed.model.seek } })
+      return landing ? readBeside(there) : there
     },
     ReceivedTail: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened || model.asking.later?.ask !== 'newest') return only(model)
@@ -4213,6 +4231,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     MeasuredWindow: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened || model.find.open || model.seek !== null) return only(model)
+      // The pane was measured before the jump scrolled it: what it shows is not where the reader is about to be.
+      if (model.landing) return only(model)
       const messages = MessageWindow.cut(model.messages, message)
       if (messages === model.messages) return only(model)
       const [oldest, newest] = [messages[0]?.seq ?? 0, messages.at(-1)?.seq ?? 0]

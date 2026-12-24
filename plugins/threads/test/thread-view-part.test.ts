@@ -1130,9 +1130,14 @@ describe('the bounded first page', () => {
     const found = send(asked.model, answer)
     assert.deepStrictEqual(
       found.commands.map(command => [command.name, argsOf(command)]),
-      [['RevealMessage', { root: 'thread-scroll', messageId: 'm5', wash: true }]],
+      [
+        ['RevealMessage', { root: 'thread-scroll', messageId: 'm5', wash: true }],
+        ['LoadLater', { threadId: 't1', opened: model.opened, cursor: 40, tries: 1 }],
+        ['WatchPage', { threadId: 't1', asked: { ask: 'later', cursor: 40, opened: model.opened, tries: 1 } }],
+      ],
+      'the page after it is asked for with the jump; the thread has none before it',
     )
-    assert.deepStrictEqual([found.model.earlier, found.model.later], [null, 40], 'the pages on both sides stay on the server until they are asked for')
+    assert.deepStrictEqual([found.model.earlier, found.model.later], [null, 40])
     // A loaded message is revealed at once.
     assert.deepStrictEqual(
       send(found.model, { _tag: 'RevealedMessage', messageId: 'm15', root: 'thread-scroll' }).commands.map(command => command.name),
@@ -1151,7 +1156,7 @@ describe('the bounded first page', () => {
     const found = send(asked.model, { _tag: 'ReceivedAround', threadId: 't1', opened: model.opened, messageId: '', seq: 7, messages: page(1, 40), next: 40 })
     assert.deepStrictEqual(
       found.commands.map(command => command.name),
-      ['RevealMessage'],
+      ['RevealMessage', 'LoadLater', 'WatchPage'],
     )
     assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm7', wash: true })
   })
@@ -1284,15 +1289,19 @@ describe('thread view "Since you left" line', () => {
     const meanwhile = send(asked.model, received({ _tag: 'Delta', message: fromAgent(5_001), cursor: 5_001 }))
     assert.deepStrictEqual(reads(meanwhile), [])
     const landed = around(meanwhile.model, { messageId: target, seq: 0 }, range(281, 360), 360)
-    assert.deepStrictEqual(reads(landed), [])
+    assert.deepStrictEqual(reads(landed), ['LoadLater', 'LoadEarlier'], 'the pages on both sides are asked for with the jump, not at their edge')
     assert.deepInclude(argsOf(landed.commands.find(command => command.name === 'RevealMessage')), { messageId: target })
     assert.strictEqual(landed.model.seek, null)
     assert.deepInclude(landed.model, { later: 360, latest: 5_001 })
     // Until the message is scrolled to, the reader stands at the page's end without having gone there.
     assert.deepStrictEqual(reads(send(landed.model, ThreadViewMessage.ShowedLater())), [])
+    const { opened } = landed.model
+    const beside = send(landed.model, ThreadViewMessage.ReceivedLater({ threadId: 't1', opened, cursor: 360, messages: range(361, 440), next: 440 }))
+    assert.deepInclude(beside.model, { later: 440, landing: true }, 'a page that comes before the scroll joins the rows')
     // Whoever scrolled past the page meanwhile said so once, to no effect: nothing would say it again.
-    const there = send(landed.model, ThreadViewMessage.RevealSettled({ found: true }))
-    assert.deepStrictEqual(reads(there), ['LoadLater'], 'the page after the message is read as soon as the message is in view')
+    assert.deepStrictEqual(reads(send(landed.model, ThreadViewMessage.RevealSettled({ found: true }))), [], 'the page already asked for is not asked for twice')
+    const there = send(beside.model, ThreadViewMessage.RevealSettled({ found: true }))
+    assert.deepStrictEqual(reads(there), ['LoadLater'], 'one more is read ahead once the message is in view')
     assert.deepStrictEqual(reads(send(there.model, ThreadViewMessage.ShowedLater())), [], 'and once')
   })
 
@@ -1452,7 +1461,7 @@ describe('thread view "Since you left" line', () => {
   it('the page after the window, and the newest one, are asked for again the same way', () => {
     const open = readingUp()
     const jumped = send(open, ThreadViewMessage.RevealedMessage({ messageId: '', root: 'thread-scroll', seq: 1_000 })).model
-    const later = send(around(jumped, { messageId: '', seq: 1_000 }, range(981, 1_060), 1_060).model, ThreadViewMessage.RevealSettled({ found: true }))
+    const later = around(jumped, { messageId: '', seq: 1_000 }, range(981, 1_060), 1_060)
     assert.deepStrictEqual(reads(waited(later)), ['LoadLater'])
     const newest = send(later.model, ThreadViewMessage.ReturnedToNewest())
     assert.deepStrictEqual(reads(newest), ['LoadTail'], 'the reader who wants the newest message does not wait for the page between')
