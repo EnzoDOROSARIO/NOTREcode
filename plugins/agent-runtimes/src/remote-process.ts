@@ -174,6 +174,7 @@ export const runRemoteExternalProcess = <E>(
         ...request.protocol.args({
           prompt: request.prompt,
           sessionId: request.sessionId,
+          forkAt: request.forkAt,
           fullAccess: ApprovalModes.allowsUnasked(request.approvalMode),
           model: request.model,
           effort: request.effort ?? null,

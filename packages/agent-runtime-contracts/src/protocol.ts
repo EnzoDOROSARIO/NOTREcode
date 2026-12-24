@@ -53,6 +53,8 @@ export interface ExternalImage {
 export interface ExternalProtocolArgs {
   readonly prompt: string
   readonly sessionId: string | null
+  /** Resume a copy of `sessionId` cut after this message of the CLI (`ExternalProtocol.forksSession`), not the session itself. */
+  readonly forkAt?: string | undefined
   /**
    * The thread's approval mode lets tools run unasked (`full-access`, alias `full-auto`). Only then may a protocol pass
    * its own auto-approve flag: a headless CLI refuses a tool it would have to ask about, which is the default.
@@ -262,6 +264,8 @@ export interface ExternalProtocol {
    * through it. Absent: the documents plugins contribute open the session's first message instead.
    */
   readonly appendsInstructions?: true
+  /** The CLI can continue in a copy of a session, cut after a message it named (`Reached`): `args` passes `forkAt`. */
+  readonly forksSession?: true
   /** A model label for usage when the CLI reports none. */
   readonly defaultModel: string
   /**

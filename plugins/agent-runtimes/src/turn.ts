@@ -814,6 +814,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const markerData = (session: string, account: string | null, instructions: SessionInstructions | null) => ({
       agent: input.agent,
+      thread: input.threadId,
       sessionId: session,
       account,
       ...(runModel === null ? {} : { model: runModel }),
@@ -1002,6 +1003,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const freshSessionCause = (at: { readonly lost: boolean; readonly to: string | null }) => {
       if (at.lost) return `${deps.binary} could not find the earlier session`
       if (input.freshCause === 'asked') return 'a fresh session was asked for'
+      if (input.freshCause === 'copied-thread') return 'this thread is a copy, and the session of the thread it came from stays with that thread'
       if (input.freshCause === 'model-changed') return 'another model or reasoning effort was asked for, which this CLI cannot switch inside a session'
       if (input.sessionId === null) return 'no earlier session could be resumed'
       return `the earlier session ran as ${input.sessionAccount ?? 'the default login'} and could not be carried to ${at.to ?? 'the default login'}`
@@ -1173,6 +1175,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * it comes here as a replay: the call still ends in this run's record, or the 30-minute check would fail the run for it.
      */
     const openCalls = new Set<string>()
+    /** The calls of the session with no result yet, replayed lines included: it can be cut only where none is left. */
+    const unansweredCalls = new Set<string>()
     /**
      * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
      * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice. `key` names the line under a
@@ -1191,6 +1195,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return post(parts, key === undefined ? undefined : `${key}/${String(posted)}`, position === undefined ? undefined : `${position}/${kind}`)
         }
         const parts: Array<MessagePart> = []
+        let reached: string | null = null
         if (!live) yield* Ref.set(spanTiming, { started: null, firstPartAt: null })
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
@@ -1237,6 +1242,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Model') {
             yield* Ref.set(model, event.model)
+            continue
+          }
+          if (event._tag === 'Reached') {
+            reached = event.messageId
             continue
           }
           if (event._tag === 'Failure') {
@@ -1386,12 +1395,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // The step the message posted below will carry, so the web drops its streamed preview once that message lands.
           const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
+            unansweredCalls.add(event.callId)
             if (live) openCalls.add(event.callId)
             yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started', ...callBound(event.input) }))
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
             const interrupted = isInterruptedOutput(event.output)
+            unansweredCalls.delete(event.callId)
             if (openCalls.delete(event.callId) || live)
               yield* scope.progress({ key: event.callId, label: null, phase: event.isError && !interrupted ? 'failed' : 'succeeded' })
             yield* effect(
@@ -1456,6 +1467,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               promptThrough: input.through,
               model: modelRefOf(yield* reportedModel()),
               ...(size === null ? {} : { context: size }),
+              // Where a fork of the thread may cut a copy of the CLI's session (`ExternalThreadHistory.forkPoint`).
+              ...(reached === null || unansweredCalls.size > 0 ? {} : { reached }),
             },
           }
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
@@ -2144,6 +2157,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             : !sessionLost && (leased.account === (input.sessionAccount ?? null) || (local && (yield* carrySession(leased.account))))
               ? input.sessionId
               : null
+        /** The session is another thread's: continue in a copy, on every attempt that still names it. */
+        const forkAt = resumable === input.sessionId ? input.forkAt : undefined
         // A fresh session on a thread the agent already worked in is told what it continues.
         const continuation =
           resumable === null && input.freshCause !== 'never-resumes'
@@ -2212,6 +2227,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
               sessionId: resumable,
+              forkAt,
               approvalMode,
               // A worker's `notre mcp serve` would reach another installation: the remote runner never passes it on. A warm
               // session's CLI outlives this turn and is reused while its launch stays the same, so its gateway names the
@@ -2341,6 +2357,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 prompt: 'Reply with ok.',
                 images: [],
                 sessionId: warmSession,
+                forkAt: undefined,
                 exportDir: null,
                 askPermission: request.askPermission === undefined ? undefined : () => Effect.succeed(false),
                 askQuestion: request.askQuestion === undefined ? undefined : () => Effect.succeed([]),

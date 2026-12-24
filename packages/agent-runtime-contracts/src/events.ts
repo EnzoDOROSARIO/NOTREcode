@@ -51,6 +51,8 @@ export const ExternalEvent = Schema.Union([
   Schema.TaggedStruct('Subagent', { parent: Schema.String, activity: SubagentActivity }),
   Schema.TaggedStruct('Session', { sessionId: Schema.String }),
   Schema.TaggedStruct('Model', { model: Schema.String }),
+  /** The CLI's own name for the message this line completed: where a copy of its session can start (`forkAt`). */
+  Schema.TaggedStruct('Reached', { messageId: Schema.String }),
   Schema.TaggedStruct('Text', { text: Schema.String }),
   Schema.TaggedStruct('Reasoning', { text: Schema.String }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),

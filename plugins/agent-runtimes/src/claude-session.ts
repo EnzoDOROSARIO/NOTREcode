@@ -24,15 +24,16 @@ const fnv = (text: string) => {
 }
 
 /**
- * The keeper id of a warm session: what the CLI is fixed to at spawn (its arguments, a resumed session aside, so a turn
- * that resumes the same session reuses it) and the thread. Another signature is another generation. The account is not
+ * The keeper id of a warm session: what the CLI is fixed to at spawn (its arguments, a resumed or copied session aside, so a
+ * turn that resumes the same session reuses it) and the thread. Another signature is another generation. The account is not
  * part of it: a turn leased on another account than the one the session runs on (a restart failed the run that drove it,
  * the next message leased elsewhere) reuses the live session instead of starting a second CLI on the same thread.
  */
 const keeperIdOf = (input: { readonly threadId: string; readonly args: ReadonlyArray<string> }) => {
   const signature: Array<string> = []
   for (let index = 0; index < input.args.length; index += 1) {
-    if (input.args[index] === '--resume') {
+    if (input.args[index] === '--fork-session') continue
+    if (input.args[index] === '--resume' || input.args[index] === '--resume-session-at') {
       index += 1
       continue
     }

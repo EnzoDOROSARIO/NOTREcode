@@ -482,6 +482,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly localEnvironment?: Record.ReadonlyRecord<string, string> | undefined
   readonly prompt: string
   readonly sessionId: string | null
+  /** Continue in a copy of `sessionId` cut after this message (`ExternalProtocolArgs.forkAt`). */
+  readonly forkAt?: string | undefined
   /** The model the runtime asks for; the CLI's own default when null. */
   readonly model: string | null
   /** The directory the CLI writes its report to (`protocol.report.flag`), or null when it reports nothing. */
@@ -666,6 +668,7 @@ export const runExternalProcess = <E>(
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,
+        forkAt: request.forkAt,
         fullAccess,
         model: request.model,
         exportDir: request.exportDir,

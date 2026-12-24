@@ -168,9 +168,10 @@ interface JoinedTurn {
 
 /** After this agent claimed or started a run for the thread, a later call joins it instead of spawning a second CLI. */
 /** Why a turn opens a new CLI session although the thread recorded one (`ExternalTurnInput.freshCause`). */
-const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: boolean; readonly dropped: boolean }) => {
+const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: boolean; readonly copied: boolean; readonly dropped: boolean }) => {
   if (input.neverResumes) return 'never-resumes' as const
   if (input.asked) return 'asked' as const
+  if (input.copied) return 'copied-thread' as const
   if (input.dropped) return 'model-changed' as const
   return undefined
 }
@@ -1265,10 +1266,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
               const effort = yield* effortFor(askedEffort, requested ?? stored?.model ?? definition.model ?? protocol.defaultModel)
               const switched = stored !== null && ((requested !== undefined && stored.model !== requested) || stored.effort !== (effort ?? null))
-              const session = switched && definition.protocol === vibeProtocolId ? null : stored
+              // A copied thread holds its source's marker: only a copy of that session may continue here. An import may come
+              // from another machine, so it starts from its messages.
+              const inherited = stored !== null && ExternalThreadHistory.isInherited(stored, thread)
+              const forkAt =
+                inherited && thread.importedFrom === null && protocol.forksSession === true
+                  ? ExternalThreadHistory.forkPoint(messages, { agent: definition.id, marker: stored.seq })
+                  : null
+              const session = (inherited && forkAt === null) || (switched && definition.protocol === vibeProtocolId) ? null : stored
               const freshCause = freshCauseOf({
                 neverResumes: definition.resume === false,
                 asked: input.freshSession === true,
+                copied: inherited && session === null,
                 dropped: stored !== null && session === null,
               })
               const sessionSpent =
@@ -1291,6 +1300,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 after,
                 through,
                 session,
+                forkAt,
                 freshCause,
                 selectedModel,
                 route,
@@ -1313,6 +1323,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             through: claimed.through,
             sessionId: claimed.session?.sessionId ?? null,
             sessionAccount: claimed.session?.account ?? null,
+            ...(claimed.session === null || claimed.forkAt === null ? {} : { forkAt: claimed.forkAt }),
           }
           const anyAccount: typeof ExternalTurnInput.Type = claimed.freshCause === undefined ? fromThread : { ...fromThread, freshCause: claimed.freshCause }
           // A route that names an account: the turn leases only that one.

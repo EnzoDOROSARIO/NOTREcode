@@ -97,9 +97,15 @@ export const ExternalTurnInput = Schema.Struct({
   /**
    * Why `sessionId` is null although the thread recorded a session: `asked` (agent.run with `freshSession`),
    * `model-changed` (a CLI that keeps a session's model was asked for another), `never-resumes` (the runtime opens a new
-   * session every turn, so it gets no continuation brief). Absent: no session was recorded, or it is resumed.
+   * session every turn, so it gets no continuation brief), `copied-thread` (the session is the one of the thread this one
+   * was copied from, and cannot be copied where the copy starts). Absent: no session was recorded, or it is resumed.
    */
-  freshCause: Schema.optionalKey(Schema.Literals(['asked', 'model-changed', 'never-resumes'])),
+  freshCause: Schema.optionalKey(Schema.Literals(['asked', 'model-changed', 'never-resumes', 'copied-thread'])),
+  /**
+   * `sessionId` belongs to the thread this one was copied from: the turn continues in a copy of that session, cut after
+   * the CLI's message named here, and never writes into the session itself.
+   */
+  forkAt: Schema.optionalKey(Schema.String),
   /**
    * A wake turn (plans/work/claude-runtime.md S10): no message of its own, it reads what a warm Claude Code session printed
    * after its keeper's line `after` (a background task finished after the turn that started it) up to the session's next

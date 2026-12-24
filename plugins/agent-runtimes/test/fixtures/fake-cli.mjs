@@ -7,12 +7,18 @@ const flag = name => {
   const index = argv.indexOf(name)
   return index >= 0 ? argv[index + 1] : null
 }
-const print = (line, printed) => process.stdout.write(`${JSON.stringify(line)}\n`, printed)
+// `--fork-session` on a resume copies that conversation to a session of its own (claude 2.1.354 `--help`).
+const forks = argv.includes('--fork-session')
+const sessionId = forks ? `${flag('--resume')}-fork` : (flag('--resume') ?? 'sess-1')
+// Every assistant and user line has an id of its own, as the real CLI's do: a session copy is cut after one of them.
+let named = 0
+const print = (line, printed) =>
+  process.stdout.write(`${JSON.stringify(line.type === 'assistant' || line.type === 'user' ? { uuid: `line-${++named}`, ...line } : line)}\n`, printed)
 // A message written with a `uuid` is followed by name, as the real CLI does (recorded, claude 2.1.314 and 2.1.332,
 // fixtures/claude-live/two-turns.ndjson): `started`, a result listing it in `user_message_uuids`, then `completed`. A
 // warm session's turn ends on that name and on nothing else, since the CLI keeps running while its stdin is open.
 const answering = []
-const lifecycle = (uuid, state) => print({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: flag('--resume') ?? 'sess-1' })
+const lifecycle = (uuid, state) => print({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: sessionId })
 const read = uuid => {
   if (uuid === undefined) return
   answering.push(uuid)
@@ -37,7 +43,6 @@ const profile = process.env.CLAUDE_CONFIG_DIR ?? 'default'
 
 let requests = 0
 const claude = prompt => {
-  const session = flag('--resume') ?? 'sess-1'
   if (profile.endsWith('/exhausted')) {
     write({ type: 'system', subtype: 'init', session_id: 'sess-exhausted', model: 'claude-sonnet-4-5' })
     if (prompt.includes('answer-first')) write({ type: 'assistant', session_id: 'sess-exhausted', message: { content: [{ type: 'text', text: 'half done' }] } })
@@ -88,13 +93,13 @@ const claude = prompt => {
     return
   }
   // A prompt asking for it reports no model, as a warm session's wake turn does: it prints no init line.
-  if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  if (!prompt.includes('silent-model')) write({ type: 'system', subtype: 'init', session_id: sessionId, model: 'claude-sonnet-4-5' })
   // The CLI shortens its conversation before it answers (2.1.314): the start, its 30 s repeat, then the end.
   if (prompt.includes('COMPACTS')) {
-    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: session })
-    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: session })
-    write({ type: 'system', subtype: 'status', status: null, compact_result: 'success', session_id: session })
-    write({ type: 'system', subtype: 'status', status: 'requesting', session_id: session })
+    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: sessionId })
+    write({ type: 'system', subtype: 'status', status: 'compacting', session_id: sessionId })
+    write({ type: 'system', subtype: 'status', status: null, compact_result: 'success', session_id: sessionId })
+    write({ type: 'system', subtype: 'status', status: 'requesting', session_id: sessionId })
   }
   // A prompt naming `wait-for:<file>` has read its prompt (it writes `<file>.started`), then holds until `<file>` exists:
   // a message posted meanwhile arrives after the turn read its input.
@@ -131,7 +136,7 @@ const claude = prompt => {
       isUsingOverage: false,
       unifiedWindows: { five_hour: { utilization: 0.42, resetsAt: 1792833000 } },
     },
-    session_id: session,
+    session_id: sessionId,
   })
   // A prompt naming `cache-call:<uncached>/<read>/<written>` spends exactly that in one model request, and its result counts
   // it since the previous one (recorded shape, claude 2.1.332): the request is two lines with one id.
@@ -147,13 +152,13 @@ const claude = prompt => {
       output_tokens: 5,
     }
     for (const text of ['counting', 'counted'])
-      write({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { id, content: [{ type: 'text', text }], usage } })
+      write({ type: 'assistant', session_id: sessionId, parent_tool_use_id: null, message: { id, content: [{ type: 'text', text }], usage } })
     write({
       type: 'result',
       subtype: 'success',
       is_error: false,
       result: 'counted',
-      session_id: session,
+      session_id: sessionId,
       total_cost_usd: 0.01,
       usage,
       model_usage_since_last_result: {
@@ -164,14 +169,14 @@ const claude = prompt => {
   }
   write({
     type: 'assistant',
-    session_id: session,
+    session_id: sessionId,
     message: {
       content: [
         // A prompt asking for it carries a content block a newer CLI might add, beside the answer.
         ...(prompt.includes('newer-block') ? [{ type: 'citations_delta_v9', id: 'x1' }] : []),
         {
           type: 'text',
-          text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} profile:${profile}${echoes()}`,
+          text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'}${forks ? ` forked at:${flag('--resume-session-at')}` : ''} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} profile:${profile}${echoes()}`,
         },
         { type: 'tool_use', id: 'toolu-1', name: 'Read', input: { path: 'README.md' } },
       ],
@@ -187,12 +192,12 @@ const claude = prompt => {
   if (prompt.includes('shell-no-match')) {
     write({
       type: 'assistant',
-      session_id: session,
+      session_id: sessionId,
       message: { content: [{ type: 'tool_use', id: 'toolu-shell', name: 'Bash', input: { command: 'ls private-name-*; true' } }] },
     })
     write({
       type: 'user',
-      session_id: session,
+      session_id: sessionId,
       message: {
         content: [{ type: 'tool_result', tool_use_id: 'toolu-shell', content: '(eval):1: no matches found: private-name-*', is_error: false }],
       },
@@ -201,10 +206,10 @@ const claude = prompt => {
   const rest = () => {
     write({
       type: 'user',
-      session_id: session,
+      session_id: sessionId,
       message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-1', content: 'file body', is_error: false }] },
     })
-    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'done' }] } })
+    write({ type: 'assistant', session_id: sessionId, message: { content: [{ type: 'text', text: 'done' }] } })
     // A background subagent makes the CLI print two result lines (claude 2.1.314, recorded 2026-12-07): each carries its
     // own segment's `usage`, and both carry the same process-wide ledger, `modelUsage` and `total_cost_usd`.
     if (prompt.includes('background-agent')) {
@@ -216,7 +221,7 @@ const claude = prompt => {
         subtype: 'success',
         is_error: false,
         result: 'done',
-        session_id: session,
+        session_id: sessionId,
         total_cost_usd: 0.014734605,
         usage,
         modelUsage: ledger,
@@ -230,7 +235,7 @@ const claude = prompt => {
       subtype: 'success',
       is_error: false,
       result: 'done',
-      session_id: session,
+      session_id: sessionId,
       total_cost_usd: 0.012,
       usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
     })

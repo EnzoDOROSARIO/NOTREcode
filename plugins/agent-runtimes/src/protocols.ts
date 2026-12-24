@@ -163,6 +163,7 @@ const ClaudeLine = Schema.Union([
   Schema.Struct({
     type: Schema.Literal('assistant'),
     session_id: Schema.String,
+    uuid: Schema.optionalKey(Schema.String),
     parent_tool_use_id: parentToolUseId,
     // Each block is decoded on its own (`decodeClaudeBlock`), so one the protocol does not know leaves the others.
     message: Schema.Struct({
@@ -189,6 +190,7 @@ const ClaudeLine = Schema.Union([
   Schema.Struct({
     type: Schema.Literal('user'),
     session_id: Schema.String,
+    uuid: Schema.optionalKey(Schema.String),
     parent_tool_use_id: parentToolUseId,
     tool_use_result: Schema.optionalKey(Schema.Json),
     message: Schema.Struct({ content: Schema.Union([Schema.String, Schema.Array(Schema.Json)]) }),
@@ -311,6 +313,10 @@ const claudeSubagentStart = (block: { readonly id: string; readonly name: string
   ]
 }
 
+/** The line's own id, when a session can be cut after it: an answer or a tool's result, never a call or a thought alone. */
+const claudeReached = (uuid: string | undefined, events: ReadonlyArray<ExternalEvent>): ReadonlyArray<ExternalEvent> =>
+  uuid !== undefined && events.some(event => event._tag === 'Text' || event._tag === 'ToolResult') ? [{ _tag: 'Reached', messageId: uuid }] : []
+
 const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
@@ -410,7 +416,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       if (block.type === 'thinking') events.push({ _tag: 'Reasoning', text: block.thinking })
       if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input }, ...claudeSubagentStart(block))
     }
-    return Option.some(events)
+    return Option.some([...events, ...claudeReached(value.uuid, events)])
   }
   if (value.type === 'user') {
     const sent = crossSessionText(value.message.content)
@@ -439,7 +445,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       }
       events.push(parent === null ? result : { _tag: 'Subagent', parent, activity: result })
     }
-    return Option.some(events)
+    return Option.some([...events, ...claudeReached(value.uuid, events)])
   }
   // `result`: `is_error` carries the CLI's own failure text. The result text itself duplicates the assistant messages,
   // which are already in the thread, so it is not posted again.
@@ -741,6 +747,7 @@ const claudeArgsOf = (input: ExternalProtocolArgs) => [
   ...(input.instructions == null || input.instructions === '' ? [] : ['--append-system-prompt', input.instructions]),
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
+  ...(input.sessionId === null || input.forkAt === undefined ? [] : ['--fork-session', '--resume-session-at', input.forkAt]),
 ]
 
 /**
@@ -909,6 +916,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   defaultModel: 'claude-code',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: claudeArgs,
+  forksSession: true,
   appendsInstructions: true,
   stdin: claudeStdin,
   images: true,

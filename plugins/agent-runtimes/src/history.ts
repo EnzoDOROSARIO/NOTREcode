@@ -1,5 +1,14 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { interruptPartKind, type Message, messagesList, ModelChanges, type ModelRef, modelChangePartKind, Quotes } from '@notrecode/threads/contracts'
+import {
+  interruptPartKind,
+  type Message,
+  messagesList,
+  ModelChanges,
+  type ModelRef,
+  modelChangePartKind,
+  Quotes,
+  type Thread,
+} from '@notrecode/threads/contracts'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Effect, Option, Schema } from 'effect'
@@ -31,6 +40,8 @@ const SessionData = Schema.Struct({
   effort: Schema.optionalKey(ReasoningEffort),
   instructions: Schema.optionalKey(SessionInstructions),
   compactWindow: Schema.optionalKey(Schema.Number),
+  /** The thread whose turn opened the session: a copy of the thread holds the same marker. */
+  thread: Schema.optionalKey(Schema.String),
 })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
@@ -39,6 +50,7 @@ const decodeSpent = Schema.decodeUnknownOption(SpentData)
 
 /** The last seq a message's turn read: the agent loop's step stamp (`agent.step`). */
 const StepRead = Schema.Struct({ promptThrough: Schema.Number })
+const decodeStepReached = Schema.decodeUnknownOption(Schema.Struct({ reached: Schema.String }))
 const decodeStepRead = Schema.decodeUnknownOption(StepRead)
 
 /** The extension a steer written into a live warm session carries (`plugin.ts`): the running turn read that message on
@@ -377,6 +389,10 @@ export class ExternalThreadHistory {
     readonly effort: ReasoningEffort | null
     readonly instructions: SessionInstructions | null
     readonly compactWindow: number | null
+    /** The thread that opened it (null on a marker older than that field), and where its marker sits in this one. */
+    readonly thread: string | null
+    readonly seq: number
+    readonly at: number
   } | null => {
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
@@ -392,8 +408,40 @@ export class ExternalThreadHistory {
             effort: decoded.value.effort ?? null,
             instructions: decoded.value.instructions ?? null,
             compactWindow: decoded.value.compactWindow ?? null,
+            thread: decoded.value.thread ?? null,
+            seq: message.seq,
+            at: message.at,
           }
       }
+    }
+    return null
+  }
+
+  /**
+   * Whether a stored session belongs to the thread this one was copied from (a fork, an import): resumed as it is, this
+   * thread's turns would be written into the other thread's conversation. A marker that names no thread is older than the
+   * field: it was copied when it is not past the fork point, or was written before the import's export.
+   */
+  static readonly isInherited = (
+    session: { readonly thread: string | null; readonly seq: number; readonly at: number },
+    thread: Pick<Thread, 'id' | 'forkedFrom' | 'importedFrom'>,
+  ): boolean =>
+    session.thread === null
+      ? (thread.forkedFrom !== null && session.seq <= thread.forkedFrom.seq) || (thread.importedFrom !== null && session.at <= thread.importedFrom.exportedAt)
+      : session.thread !== thread.id
+
+  /**
+   * The CLI's message a copy of the session is cut after: the last step that left no tool call open. Null when no step
+   * recorded one, or when the agent went on to a later prompt since, which a session cut there would not hold.
+   */
+  static readonly forkPoint = (messages: ReadonlyArray<Message>, input: { readonly agent: string; readonly marker: number }): string | null => {
+    for (const message of messages.toReversed()) {
+      if (message.seq <= input.marker) return null
+      if (message.author.kind !== 'agent' || message.author.id !== participantIdOf(input.agent)) continue
+      const reached = message.parts.flatMap(part =>
+        part._tag === 'Extension' && part.kind === 'agent.step' ? Option.toArray(decodeStepReached(part.data)) : [],
+      )[0]?.reached
+      if (reached !== undefined) return answeredThrough(message) < ExternalThreadHistory.lastOwnSeq(messages, input.agent) ? null : reached
     }
     return null
   }
