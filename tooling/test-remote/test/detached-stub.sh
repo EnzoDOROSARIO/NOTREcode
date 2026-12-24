@@ -439,8 +439,10 @@ hosts a=a; export NOTRECODE_TEST_DETACHED_LANES=1; echo '// HOLD takeover' >t/ho
 going=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$going/pid"; next=$(remote submit unit t/one.test.ts)
 end_queue -TERM
 check "a run goes on without its queue, and the next one still waits" '[ -n "$queue" ] && ! serving && kill -0 "$(cat "$T/a/d/runs/$going/pid")" && [ "$(state "$going")" = running ] && [ "$(state "$next")" = waiting ]'
+# As after a machine that went down in the middle of a start: the run is taken, and its new state came back empty.
+mv "$T/a/d/runs/$next/state" "$T/a/d/runs/$next/taken"; : >"$T/a/d/runs/$next/state"
 serve & served=$!; touch "$T/go"; one=$(remote wait "$going" 20); two=$(remote wait "$next" 20); wait $served; rm "$T/go"
-check "the next queue ends the one, starts the other, and runs neither twice" 'echo "$one" | grep -q "^Green: 1 files" && echo "$two" | grep -q "^Green: 1 files" && [ "$(sort "$T/ran" | uniq -c | awk "{print \$1}" | sort -u)" = 1 ] && [ ! -e "$T/a/d/runs/$going/requeued" ]'
+check "the next queue ends the one, starts the other though its state is empty, and runs neither twice" 'echo "$one" | grep -q "^Green: 1 files" && echo "$two" | grep -q "^Green: 1 files" && [ "$(sort "$T/ran" | uniq -c | awk "{print \$1}" | sort -u)" = 1 ] && [ ! -e "$T/a/d/runs/$going/requeued" ]'
 unset NOTRECODE_TEST_DETACHED_LANES
 fi
 

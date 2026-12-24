@@ -166,6 +166,42 @@ describe('the verdict of a detached run', () => {
     assert.include(verdictOf([green]), { _tag: 'Incomplete', unheard: 1 })
   })
 
+  it('is not green when a run was stopped, lost, came back empty or ran no test', () => {
+    const tag = (...lines: ReadonlyArray<string>) => verdictOf([report('one', lines)])._tag
+    const passed = ['whole 1', 'want a.test.ts', done('a.test.ts')]
+    assert.deepStrictEqual(
+      {
+        stopped: tag('state done', 'rc 143', 'whole 1', 'want a.test.ts'),
+        stoppedAndEmptied: tag('state done', 'rc 143', 'whole '),
+        lost: tag('state unknown'),
+        emptyState: tag('state ', 'rc 0', ...passed),
+        emptyExitCode: tag('state done', 'rc ', ...passed),
+        zeroBytes: tag('state done', 'rc \0\0', ...passed),
+        noExitCode: tag('state done', ...passed),
+        noFiles: tag('state done', 'rc 0', 'whole 0'),
+        everythingEmpty: tag('state done', 'rc ', 'whole ', 'attempt '),
+        noTest: tag('state done', 'rc 0', 'whole 1', 'want a.test.ts', done('a.test.ts').replace('"passed":2', '"passed":0')),
+      },
+      {
+        stopped: 'Incomplete',
+        stoppedAndEmptied: 'Incomplete',
+        lost: 'Unknown',
+        emptyState: 'Unknown',
+        emptyExitCode: 'Incomplete',
+        zeroBytes: 'Incomplete',
+        noExitCode: 'Incomplete',
+        noFiles: 'Incomplete',
+        everythingEmpty: 'Incomplete',
+        noTest: 'Incomplete',
+      },
+    )
+  })
+
+  it('is green without a count of tests for a typecheck, which reports none', () => {
+    const whole = '@@notre-file {"file":"typecheck","state":"passed","at":1,"ms":5}'
+    assert.strictEqual(verdictOf([report('one', ['state done', 'rc 0', 'whole 1', 'want typecheck', whole])])._tag, 'Green')
+  })
+
   it('is not green when a file never finished, when a run ended badly, or while one still runs', () => {
     const cut = report('two', ['state done', 'rc 0', 'whole 2', 'want b.test.ts', '@@notre-file {"file":"b.test.ts","state":"started","at":1}'])
     assert.deepStrictEqual(verdictOf([green, cut]).missing, ['b.test.ts'])

@@ -390,7 +390,7 @@ drain() {
   local id lane l r used free want waited oldest disk
   prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between.
-  for l in "$runs"/*/taken; do [[ ! -e $l || -e ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
+  for l in "$runs"/*/taken; do [[ ! -e $l || -s ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
   while :; do
     [[ -z $ending ]] || exit 0
     # A run whose process died with the host (a reboot) goes back to the queue once.

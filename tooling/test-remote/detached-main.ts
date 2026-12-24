@@ -416,8 +416,14 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       )
       return { code: verdict.reds.length === 0 ? exitStillRunning : 1, state: 'waiting', reports } as const
     }
-    if (verdict._tag === 'Incomplete')
+    if (verdict.missing.length > 0 && verdict._tag === 'Incomplete')
       yield* Console.log(`${String(verdict.missing.length)} requested files never finished: ${verdict.missing.slice(0, 20).join(' ')}`)
+    else if (verdict._tag === 'Incomplete' && verdict.unheard === 0)
+      yield* Console.log(
+        verdict.files > 0 && verdict.tests === 0
+          ? 'No test ran: every test in these files was skipped.'
+          : 'A host lost the exit code or the file list of this run, so nothing says whether it passed.',
+      )
     if (verdict.unheard > 0)
       yield* Console.log(`${String(verdict.unheard)} requested files are on a host that did not answer. Ask again with: node --run test:remote -- wait ${id}`)
     const project = reports.find(part => part.project !== '')?.project ?? '<project>'

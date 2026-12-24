@@ -318,7 +318,8 @@ export const parseReport = (workerId: string, text: string): PartReport => {
   return {
     workerId,
     state: state === 'waiting' || state === 'running' || state === 'done' ? state : 'unknown',
-    exitCode: rc === undefined ? undefined : Number(rc),
+    // A host that went down may leave the file empty, or full of zero bytes; `Number('')` would read it as 0.
+    exitCode: rc !== undefined && /^\d+$/u.test(rc) ? Number(rc) : undefined,
     workers: Number(fields.get('workers') ?? 0),
     load: fields.get('load') ?? '',
     events,
@@ -360,7 +361,14 @@ export const redsOf = (result: FileReport): ReadonlyArray<string> => {
   return result.reds?.length ? result.reds.map(name => `${result.file} > ${name}`) : [result.file]
 }
 
-/** Green needs every part ended with code 0, every requested file reported (over all hosts), and none red. */
+/** Vitest reports a count of tests for each file, a typecheck and a preflight do not. Files with counts and no test that ran prove nothing. */
+const ranNoTest = (finished: ReadonlyArray<FileReport>): boolean => {
+  const counted = finished.filter(result => result.passed !== undefined)
+
+  return counted.length > 0 && counted.every(result => (result.passed ?? 0) + (result.failed ?? 0) === 0)
+}
+
+/** Green needs every part ended with code 0, every requested file reported (over all hosts), at least one test run, and none red. */
 export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
   const parts = newestParts(reports)
   const finished = parts.flatMap(part => part.results.filter(result => result.state !== 'started'))
@@ -373,7 +381,9 @@ export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
   if (parts.length === 0) return { _tag: 'Unknown', ...base }
   if (parts.some(part => part.state !== 'done')) return { _tag: 'Waiting', ...base }
   if (reds.length > 0) return { _tag: 'Red', ...base }
-  if (missing.length > 0 || unheard > 0) return { _tag: 'Incomplete', ...base }
+  // A part without its file list or its exit code lost them with its host: nothing says it was green.
+  const lost = parts.some(part => part.exitCode === undefined || part.wanted.length === 0)
+  if (missing.length > 0 || unheard > 0 || lost || ranNoTest(finished)) return { _tag: 'Incomplete', ...base }
 
   return { _tag: parts.every(part => part.exitCode === 0) ? 'Green' : 'Red', ...base }
 }

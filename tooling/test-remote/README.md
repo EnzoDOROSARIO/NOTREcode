@@ -128,7 +128,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - A host a person paused in the fleet roster takes no new run; `wait` still collects what it already holds.
 - A host needs `flock`; one without it is left out by name, with what to install.
 - **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not
-  answer makes the verdict `Incomplete`.
+  answer makes the verdict `Incomplete`, and so does one that lost the exit code or the file list, or a run in which no test ran.
+  A change that needs no test sends nothing and says `nothing to run`.
 - A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
   (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), one wait lasts 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 3 GB of free disk (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`).
 

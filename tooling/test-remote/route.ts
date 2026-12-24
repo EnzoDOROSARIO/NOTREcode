@@ -132,7 +132,8 @@ interface ChosenRun {
 
 /** What `--changed` runs: the chosen files, or no test at all when the change needs none (the typecheck alone, if asked). */
 export const fromSelection = (input: { readonly request: TestRequest; readonly files: ReadonlyArray<string> }): ChosenRun => {
-  if (input.files.length === 0) return { request: { ...input.request, project: 'none', files: [] }, note: '[remote] checks.select selected no unit file' }
+  if (input.files.length === 0)
+    return { request: { ...input.request, project: 'none', files: [] }, note: '[remote] nothing to run: checks.select selected no unit file for this change' }
 
   return {
     request: { ...input.request, files: input.files },
