@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Semaphore, Struct } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { TurnState, TurnSummary } from './contracts.ts'
+import { type TurnState, type TurnSummary, TurnWork } from './contracts.ts'
 
 /**
  * The turns of a thread, one short row each, kept once worked out. Messages are only ever added after a thread's newest, so
@@ -31,10 +31,23 @@ export const threadTurnsMigration: Migration = {
   ),
 }
 
+/**
+ * How the work after a person's message went on (`TurnWork`). The kept rows are dropped with it: they come from the
+ * messages alone, so the next read of each thread works them out again, with what they did not hold.
+ */
+export const threadTurnWorkMigration: Migration = {
+  id: '024-thread-turn-work',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(Effect.all([sql`ALTER TABLE thread_turns ADD COLUMN work TEXT`, sql`DELETE FROM thread_turns`, sql`DELETE FROM thread_turn_reads`])),
+  ),
+}
+
 /** Messages one statement folds: a few milliseconds of bodies, then the server answers whoever else asked. */
 const foldedAtOnce = 256
 
 const Tools = Schema.fromJsonString(Schema.Array(Schema.String))
+/** The failures are the turn's own column (`failed`). */
+const Work = Schema.NullOr(Schema.fromJsonString(TurnWork.mapFields(Struct.omit(['failures']))))
 
 const TurnRow = Schema.Struct({
   /** Read from the message itself, so the kept rows need no column for it; null for one they fold or the archive holds. */
@@ -45,7 +58,9 @@ const TurnRow = Schema.Struct({
   label: Schema.String,
   preview: Schema.NullOr(Schema.String),
   tools: Tools,
+  /** How many tool results failed. */
   failed: Schema.Number,
+  work: Work,
 })
 type TurnRow = typeof TurnRow.Type
 
@@ -57,6 +72,7 @@ const FoldedRow = Schema.Struct({
   asked: Schema.Number,
   words: Schema.NullOr(Schema.String),
   first: Schema.NullOr(Schema.String),
+  last: Schema.NullOr(Schema.String),
   tools: Schema.NullOr(Tools),
   failed: Schema.NullOr(Schema.Number),
 })
@@ -67,10 +83,11 @@ const decodeTurns = Schema.decodeUnknownEffect(Schema.Array(TurnRow))
 const decodeFolded = Schema.decodeUnknownEffect(Schema.Array(FoldedRow))
 const decodeReadTo = Schema.decodeUnknownEffect(Schema.Array(ReadTo))
 const encodeTools = Schema.encodeEffect(Tools)
+const encodeWork = Schema.encodeEffect(Work)
 
-/** A turn's title: the person's words in one line, clipped where the rail stops reading. */
+/** A turn's title: the person's words in one line, clipped where a list row stops reading. */
 const maxLabel = 120
-/** The start of a turn's answer, clipped as the rail's card shows two lines of it. */
+/** The start of a turn's answer, and its last words, clipped where a list row stops reading. */
 const maxPreview = 240
 
 /** One line out of a message's text, or `''`: every run of space, tab and newline becomes a single space. */
@@ -78,7 +95,7 @@ const oneLine = (text: string | null): string => (text ?? '').replace(/\s+/gu, '
 
 const clipped = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 
-/** The tools that change what they point at, and those that run something, as the rail words them (`turnKind`). */
+/** The tools that change what they point at, and those that run something, as a list words them (`turnKind`). */
 const editTools = /write|edit|patch|move|delete|remove|create/u
 const shellTools = /shell|exec|run|command/u
 /** The tools a turn asks a person something with. */
@@ -101,14 +118,37 @@ const toTurn = (row: TurnRow): TurnSummary => ({
   state: turnState(row.tools),
   failed: row.failed !== 0,
   question: row.tools.some(tool => questionTools.has(tool)),
+  work: row.work === null ? null : { ...row.work, failures: row.failed },
 })
+
+/** The work of a turn with one more message: the newest that says something is the one a jump lands on, else the newest. */
+const worked = (work: TurnRow['work'], row: typeof FoldedRow.Type): NonNullable<TurnRow['work']> => {
+  const said = clipped(oneLine(row.last), maxPreview)
+  const end = work === null || said !== '' || work.last === '' ? { id: row.id, seq: row.seq, last: said } : { id: work.id, seq: work.seq, last: work.last }
+  return {
+    ...end,
+    until: row.at,
+    messages: (work?.messages ?? 0) + 1,
+    edits: (work?.edits ?? 0) + (row.tools ?? []).filter(tool => editTools.test(tool)).length,
+  }
+}
 
 /** The turns `rows` changed: `open`, the thread's newest so far, with what they add to it, and those they opened. */
 const fold = (open: TurnRow | undefined, rows: ReadonlyArray<typeof FoldedRow.Type>): ReadonlyArray<TurnRow> => {
   const turns: Array<TurnRow> = open === undefined ? [] : [open]
   for (const row of rows) {
     if (row.asked === 1) {
-      turns.push({ by: null, id: row.id, seq: row.seq, at: row.at, label: clipped(oneLine(row.words), maxLabel), preview: null, tools: [], failed: 0 })
+      turns.push({
+        by: null,
+        id: row.id,
+        seq: row.seq,
+        at: row.at,
+        label: clipped(oneLine(row.words), maxLabel),
+        preview: null,
+        tools: [],
+        failed: 0,
+        work: null,
+      })
       continue
     }
     const turn = turns.at(-1)
@@ -118,7 +158,8 @@ const fold = (open: TurnRow | undefined, rows: ReadonlyArray<typeof FoldedRow.Ty
       ...turn,
       preview: turn.preview ?? (row.first === null ? null : clipped(oneLine(row.first), maxPreview)),
       tools: row.tools === null ? turn.tools : [...new Set([...turn.tools, ...row.tools])],
-      failed: Math.max(turn.failed, row.failed ?? 0),
+      failed: turn.failed + (row.failed ?? 0),
+      work: worked(turn.work, row),
     }
   }
 
@@ -126,6 +167,9 @@ const fold = (open: TurnRow | undefined, rows: ReadonlyArray<typeof FoldedRow.Ty
 }
 
 export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
+  /** One long read for the whole server: after a restart several threads open at once, and their parts together would stop it. */
+  const longRead = Semaphore.makeUnsafe(1)
+
   const readTo = (thread: string) =>
     Effect.map(
       Effect.flatMap(
@@ -147,11 +191,15 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
           CASE WHEN json_extract(author, '$.kind') <> 'human' AND parts LIKE '%"Text"%' THEN
             (SELECT json_extract(part.value, '$.text') FROM json_each(parts) part WHERE json_extract(part.value, '$._tag') = 'Text' ORDER BY part.key LIMIT 1)
           END AS first,
+          CASE WHEN json_extract(author, '$.kind') <> 'human' AND parts LIKE '%"Text"%' THEN
+            (SELECT json_extract(part.value, '$.text') FROM json_each(parts) part
+              WHERE json_extract(part.value, '$._tag') = 'Text' AND trim(json_extract(part.value, '$.text')) <> '' ORDER BY part.key DESC LIMIT 1)
+          END AS last,
           CASE WHEN parts LIKE '%"ToolCall"%' THEN
-            (SELECT json_group_array(DISTINCT json_extract(part.value, '$.tool')) FROM json_each(parts) part WHERE json_extract(part.value, '$._tag') = 'ToolCall')
+            (SELECT json_group_array(json_extract(part.value, '$.tool')) FROM json_each(parts) part WHERE json_extract(part.value, '$._tag') = 'ToolCall')
           END AS tools,
           CASE WHEN parts LIKE '%"ToolResult"%' THEN
-            (SELECT MAX(COALESCE(json_extract(part.value, '$.isError'), 0)) FROM json_each(parts) part WHERE json_extract(part.value, '$._tag') = 'ToolResult')
+            (SELECT SUM(COALESCE(json_extract(part.value, '$.isError'), 0)) FROM json_each(parts) part WHERE json_extract(part.value, '$._tag') = 'ToolResult')
           END AS failed
         FROM messages WHERE thread_id = ${thread} AND seq > ${after} ORDER BY seq LIMIT ${foldedAtOnce}`,
       decodeFolded,
@@ -159,7 +207,7 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
 
   const rowsOf = (thread: string, from: number, last: number) =>
     Effect.flatMap(
-      sql`SELECT id, seq, at, label, preview, tools, failed,
+      sql`SELECT id, seq, at, label, preview, tools, failed, work,
           (SELECT json_extract(author, '$.id') FROM messages WHERE messages.id = thread_turns.id) AS by FROM thread_turns
         WHERE thread_id = ${thread} AND seq >= ${from} ORDER BY seq DESC LIMIT ${last}`,
       decodeTurns,
@@ -174,9 +222,9 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
         turns,
         turn =>
           Effect.flatMap(
-            encodeTools(turn.tools),
-            tools => sql`INSERT OR REPLACE INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed)
-              VALUES (${thread}, ${turn.seq}, ${turn.id}, ${turn.at}, ${turn.label}, ${turn.preview}, ${tools}, ${turn.failed})`,
+            Effect.all([encodeTools(turn.tools), encodeWork(turn.work)]),
+            ([tools, work]) => sql`INSERT OR REPLACE INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed, work)
+              VALUES (${thread}, ${turn.seq}, ${turn.id}, ${turn.at}, ${turn.label}, ${turn.preview}, ${tools}, ${turn.failed}, ${work})`,
           ),
         { discard: true },
       )
@@ -184,7 +232,7 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
     }).pipe(sql.withTransaction)
 
   /** Folds the messages that came since the last read, up to the newest when this one began: a busy thread never holds it. */
-  const catchUp = Effect.fnUntraced(function* (thread: string) {
+  const foldAll = Effect.fnUntraced(function* (thread: string) {
     const begun = yield* readTo(thread)
     let after = begun?.read_to ?? 0
     while (begun !== undefined && after < begun.newest) {
@@ -204,6 +252,13 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
       if (now === undefined) return
       after = now.read_to
     }
+  })
+
+  /** What one part covers is read at once; a longer way waits for the long read before it, and finds it done when that was the same thread. */
+  const catchUp = Effect.fnUntraced(function* (thread: string) {
+    const now = yield* readTo(thread)
+    if (now === undefined || now.newest <= now.read_to) return
+    yield* now.newest - now.read_to <= foldedAtOnce ? foldAll(thread) : Semaphore.withPermit(longRead)(foldAll(thread))
   })
 
   const listTurns = (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>

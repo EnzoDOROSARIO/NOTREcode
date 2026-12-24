@@ -54,13 +54,21 @@ export const agentRedactionPlugin = (options: { readonly patterns?: ReadonlyArra
         match: { participant: 'agent' },
         map: page => Effect.succeed({ ...page, messages: page.messages.map(redactMessage) }),
       }),
-      // A turn's label and preview are the words of messages an agent may not read whole: the rail's rows go the same way.
+      // A turn's label, preview and last words come from messages an agent may not read whole: its row goes the same way.
       contribute(threadsTurns).finalize({
         name: 'agents-see-redacted',
         band: 'policy',
         match: { participant: 'agent' },
         map: page =>
-          Effect.succeed({ ...page, turns: page.turns.map(turn => ({ ...turn, label: redactText(turn.label), preview: redactText(turn.preview) })) }),
+          Effect.succeed({
+            ...page,
+            turns: page.turns.map(turn => ({
+              ...turn,
+              label: redactText(turn.label),
+              preview: redactText(turn.preview),
+              work: turn.work === null ? null : { ...turn.work, last: redactText(turn.work.last) },
+            })),
+          }),
       }),
     ]),
   })

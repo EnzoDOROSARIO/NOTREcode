@@ -21,7 +21,7 @@ import {
 } from './contracts.ts'
 import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
 import { briefText } from './message-view.ts'
-import { makeThreadTurns, threadTurnsMigration } from './thread-turns.ts'
+import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
 const titleEntryId = (thread: string): string => `title:${thread}`
@@ -281,6 +281,7 @@ export const migrations: ReadonlyArray<Migration> = [
         ),
       ),
   }),
+  threadTurnWorkMigration,
 ]
 
 /**

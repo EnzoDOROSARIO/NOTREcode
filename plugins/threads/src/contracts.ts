@@ -984,13 +984,35 @@ export const messagesWatch = defineOperation({
   resume: { cursor: event => String(event.cursor), from: (input, cursor) => ({ ...input, cursor: Number(cursor) }) },
 })
 
-/** What a turn did, from the tools its answer called: the rail words it (`Edited files`, `Ran commands`, …). */
+/** What a turn did, from the tools its answer called: a list words it (`Edited files`, `Ran commands`, …). */
 export const TurnState = Schema.Literals(['answered', 'edited', 'commands', 'tools'])
 export type TurnState = typeof TurnState.Type
 
 /**
- * One turn of a thread as a rail over the whole thread needs it: the message a person sent opens it, its answers say what
- * it did. No message body travels: a label, the start of the answer, and what the rail draws from.
+ * What agents did after a person's message, until the next one: how long it went on, how much, and how it ended. A night of
+ * agents mailing each other is thousands of messages under one turn, so a list of a person's messages needs this to say
+ * what happened in between.
+ */
+export const TurnWork = Schema.Struct({
+  /** The newest message that carries words, else the newest one: what a jump to the end of the work lands on. */
+  id: Schema.String,
+  seq: Seq,
+  /** When the newest message arrived (ms since the epoch). */
+  until: Schema.Int,
+  /** How many messages the turn holds after the person's. */
+  messages: Schema.Int,
+  /** How many tool results failed. */
+  failures: Schema.Int,
+  /** How many tool calls changed something: a file written, moved or removed. */
+  edits: Schema.Int,
+  /** The start of the last words said, in one line, at most 240 characters; `''` when nobody said any. */
+  last: Schema.String,
+})
+export type TurnWork = typeof TurnWork.Type
+
+/**
+ * One turn of a thread as a list of the whole thread needs it: the message a person sent opens it, its answers say what
+ * it did. No message body travels: a label, the start of the answer, and what the list draws from.
  */
 export const TurnSummary = Schema.Struct({
   /** The message a person sent that opened the turn, as `messages.list` names it: what a jump lands on. */
@@ -1010,6 +1032,8 @@ export const TurnSummary = Schema.Struct({
   failed: Schema.Boolean,
   /** It asked a person something (`questions.ask` and the other question tools). */
   question: Schema.Boolean,
+  /** What followed the person's message; `null` while nothing did. */
+  work: Schema.NullOr(TurnWork),
 })
 export type TurnSummary = typeof TurnSummary.Type
 
@@ -1018,7 +1042,7 @@ export const threadsTurns = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, who sent it and when, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies, so a rail over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
+    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, who sent it and when, a short label, the start of what answered it, what that answer did, whether it failed or asked a person something, and how the work after it went on: until when, how many messages, failures and edits, and its last words. No message bodies, so a list over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
     from: Schema.optionalKey(Seq).annotate({

@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { threadsGet, threadsList, threadsSearch } from '../src/contracts.ts'
+import { threadsGet, threadsList, threadsSearch, threadsTurns } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { migrations } from '../src/store.ts'
 import { createThread, database, send } from './harness.ts'
@@ -81,7 +81,28 @@ describe('threads migrations', () => {
           '021-message-marks',
           '022-thread-turns',
           '023-card-and-subagent-marks',
+          '024-thread-turn-work',
         ],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('turns kept before 024 are worked out again, with how the work after them went on', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'threads', migrations: migrations.filter(migration => migration.id < '024') })
+      const bot = JSON.stringify({ id: 'bot', kind: 'agent', installation: null })
+      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at)
+        VALUES ('kept', 'Kept', 'web', ${participant}, 1000, 1000, NULL)`
+      yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
+        VALUES ('k1', 'kept', 1, ${parts(['Ask'])}, ${participant}, NULL, 'c1', 1000), ('k2', 'kept', 2, ${parts(['Done'])}, ${bot}, NULL, 'c2', 2000)`
+      yield* sql`INSERT INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed) VALUES ('kept', 1, 'k1', 1000, 'Ask', 'Done', '[]', 0)`
+      yield* sql`INSERT INTO thread_turn_reads (thread_id, read_to) VALUES ('kept', 2)`
+
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsTurns, { thread: 'kept' })).turns.map(turn => [turn.label, turn.work]),
+        [['Ask', { id: 'k2', seq: 2, until: 2000, messages: 1, failures: 0, edits: 0, last: 'Done' }]],
       )
     }).pipe(Effect.provide(database)),
   )

@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect, Tracer } from 'effect'
+import { Effect, Fiber, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type MessagePart, messagesSend, threadsTurns } from '../src/contracts.ts'
 import { agentRedactionPlugin, threadsPlugin } from '../src/index.ts'
@@ -9,12 +9,24 @@ import { agent, alice, createThread, database, send, text } from './harness.ts'
 
 /**
  * `threads.turns`: every turn of a thread as one light row — the message a person sent, its time, a short label, the start
- * of what answered it and what that answer did — so a rail over a whole thread costs one read instead of every page. The
+ * of what answered it and what that answer did — so a list over a whole thread costs one read instead of every page. The
  * bodies stay on the server: a tool call with a large payload must not ride along, and an agent reads the labels redacted
  * as it reads the messages themselves.
  */
 
 const turns = (kernel: Parameters<typeof createThread>[0], thread: string) => kernel.invoke(threadsTurns, { thread }).pipe(withInvocation(alice))
+
+/** Messages 2 to 1,000 of a thread: one turn of 400 messages, longer than a part, then short ones. */
+const fill = (thread: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < 1000)
+      INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+      SELECT ${thread} || '-m' || seq, ${thread}, seq,
+        json_array(json_object('_tag', 'Text', 'text', CASE WHEN seq > 400 AND seq % 10 = 1 THEN 'Question ' ELSE 'Answer ' END || seq)),
+        CASE WHEN seq > 400 AND seq % 10 = 1 THEN ${JSON.stringify({ id: 'alice', kind: 'human' })} ELSE ${JSON.stringify({ id: 'bot', kind: 'agent' })} END,
+        NULL, NULL, 'c' || seq, seq FROM n`
+  })
 
 describe('threads.turns', () => {
   it.live('reads one row per turn of the whole thread, oldest first, without the bodies', () =>
@@ -56,6 +68,14 @@ describe('threads.turns', () => {
       assert.strictEqual(answer.turns[0]?.preview, 'Answer 1: renamed the helper.')
       assert.strictEqual(answer.turns[1]?.preview, '')
       assert.deepStrictEqual(new Set(answer.turns.map(turn => turn.by)), new Set(['alice']), 'each turn names who sent it')
+      // How the work after each message went on: the last words when somebody said any, else the newest message.
+      assert.deepStrictEqual(
+        answer.turns.map(turn => (turn.work === null ? null : [turn.work.seq, turn.work.messages, turn.work.failures, turn.work.edits, turn.work.last])),
+        [
+          [2, 1, 0, 1, 'Answer 1: renamed the helper.'],
+          [4, 1, 1, 0, ''],
+        ],
+      )
       assert.notInclude(JSON.stringify(answer), 'x'.repeat(100), 'no message body travels with the turns')
       assert.isBelow(JSON.stringify(answer).length, 2000, 'a thread of two turns reads a couple of hundred bytes')
       // A question tool is what a person is asked with, whatever the turn's other tools did.
@@ -72,7 +92,7 @@ describe('threads.turns', () => {
       // The newest turns alone, still oldest first, with the same rows a whole read gives them.
       const newest = yield* kernel.invoke(threadsTurns, { thread: thread.id, last: 2 }).pipe(withInvocation(alice))
       assert.deepStrictEqual(newest.turns, blank.turns.slice(-2))
-      // A long message is clipped where the rail stops reading it.
+      // A long message is clipped where a list row stops reading it.
       yield* send(kernel, thread.id, 'w'.repeat(400))
       const clipped = yield* turns(kernel, thread.id)
       assert.strictEqual(clipped.turns.at(-1)?.label.length, 120)
@@ -92,7 +112,9 @@ describe('threads.turns', () => {
 
       const human = yield* turns(kernel, thread.id)
       assert.strictEqual(human.turns[0]?.label, 'key sk-live1234567890abcdef')
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text('it is sk-live1234567890abcdef')] }).pipe(withInvocation(agent))
       const bot = yield* kernel.invoke(threadsTurns, { thread: thread.id }).pipe(withInvocation(agent))
+      assert.strictEqual(bot.turns[0]?.work?.last, 'it is [redacted]', 'the last words go the same way')
       assert.strictEqual(bot.turns[0]?.label, 'key [redacted]', 'an agent reads the redacted label, as it reads the message')
     }).pipe(Effect.provide(database)),
   )
@@ -103,7 +125,7 @@ describe('threads.turns', () => {
       const thread = yield* createThread(kernel)
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text('only the agent spoke')] }).pipe(withInvocation(agent))
       const answer = yield* turns(kernel, thread.id)
-      assert.deepStrictEqual(answer.turns, [], 'a thread whose turns a person never opened has no marks')
+      assert.deepStrictEqual(answer.turns, [], 'a thread whose turns a person never opened has no rows')
     }).pipe(Effect.provide(database)),
   )
 
@@ -177,6 +199,8 @@ describe('threads.turns', () => {
           [3, 'Two', 'Answer two', 'edited', true],
         ],
       )
+      const work = grown.turns[1]?.work
+      assert.deepStrictEqual([work?.seq, work?.messages, work?.failures, work?.edits, work?.last], [5, 2, 1, 1, 'More of it'])
     }).pipe(Effect.provide(database)),
   )
 
@@ -185,14 +209,7 @@ describe('threads.turns', () => {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'Question 1')
-      const sql = yield* SqlClient.SqlClient
-      // One turn of 400 messages, longer than a part, then short ones up to 1,000.
-      yield* sql`WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < 1000)
-        INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
-        SELECT 'm' || seq, ${thread.id}, seq,
-          json_array(json_object('_tag', 'Text', 'text', CASE WHEN seq > 400 AND seq % 10 = 1 THEN 'Question ' ELSE 'Answer ' END || seq)),
-          CASE WHEN seq > 400 AND seq % 10 = 1 THEN ${JSON.stringify({ id: 'alice', kind: 'human' })} ELSE ${JSON.stringify({ id: 'bot', kind: 'agent' })} END,
-          NULL, NULL, 'c' || seq, seq FROM n`
+      yield* fill(thread.id)
       const [one, other] = yield* Effect.all([turns(kernel, thread.id), turns(kernel, thread.id)], { concurrency: 'unbounded' })
       const expected = [
         [1, 'Question 1', 'Answer 2'],
@@ -203,6 +220,45 @@ describe('threads.turns', () => {
         expected,
       )
       assert.deepStrictEqual(other.turns, one.turns)
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-25: after a restart several long threads open at once, and their parts together would stop the server.
+  it.live('works out one long thread at a time, and a short one does not wait for it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const sql = yield* SqlClient.SqlClient
+      const long = yield* Effect.forEach([1, 2, 3], () =>
+        Effect.gen(function* () {
+          const thread = yield* createThread(kernel)
+          yield* send(kernel, thread.id, 'Question 1')
+          yield* fill(thread.id)
+
+          return thread.id
+        }),
+      )
+      const short = yield* createThread(kernel)
+      yield* send(kernel, short.id, 'A short one')
+
+      const reads = yield* Effect.forkChild(Effect.forEach(long, thread => turns(kernel, thread), { concurrency: 'unbounded' }))
+      const begun = () => sql<{ read_to: number }>`SELECT read_to FROM thread_turn_reads WHERE read_to > 1`
+      // Every look between two parts: how many threads are begun and not finished.
+      const partly: Array<number> = []
+      let beforeShort: number | undefined
+      while (true) {
+        const rows = yield* begun()
+        const done = rows.filter(row => row.read_to === 1000).length
+        partly.push(rows.length - done)
+        if (rows.length > 0 && beforeShort === undefined) {
+          assert.strictEqual((yield* turns(kernel, short.id)).turns.length, 1)
+          beforeShort = (yield* begun()).filter(row => row.read_to === 1000).length
+        }
+        if (done === long.length) break
+        yield* Effect.yieldNow
+      }
+      assert.strictEqual(Math.max(...partly), 1, 'one long read at a time, seen on its way')
+      assert.isBelow(beforeShort ?? long.length, long.length, 'the short thread answered while long ones were still to read')
+      for (const answer of yield* Fiber.join(reads)) assert.strictEqual(answer.turns.length, 61)
     }).pipe(Effect.provide(database)),
   )
 
@@ -218,15 +274,20 @@ describe('threads.turns', () => {
       yield* answers({ _tag: 'ToolCall', callId: 'c1', tool: 'fs.write', input: { kind: 'Text' } })
       yield* answers(text('Answer two,'), text('its second part'))
       yield* answers(text('A later answer'))
+      yield* answers({ _tag: 'ToolCall', callId: 'c2', tool: 'shell.run', input: { command: 'ls' } })
       yield* send(kernel, thread.id, 'Three')
 
       const whole = yield* turns(kernel, thread.id)
+      // The last words are the newest message that has any, not the tool call after it; the count takes them all.
+      const work = whole.turns[1]?.work
+      assert.deepStrictEqual([work?.seq, work?.messages, work?.edits, work?.last], [6, 4, 1, 'A later answer'])
+      assert.strictEqual(whole.turns[2]?.work, null, 'nothing followed the newest message')
       assert.deepStrictEqual(
         whole.turns.map(turn => [turn.seq, turn.label, turn.preview, turn.state]),
         [
           [1, 'One', 'Answer one', 'answered'],
           [3, 'Two', 'Answer two,', 'edited'],
-          [7, 'Three', '', 'answered'],
+          [8, 'Three', '', 'answered'],
         ],
       )
       const later = yield* kernel.invoke(threadsTurns, { thread: thread.id, from: 3 }).pipe(withInvocation(alice))
