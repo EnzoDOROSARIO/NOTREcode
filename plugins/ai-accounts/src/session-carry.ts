@@ -49,24 +49,31 @@ const startsWith = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, name:
   return true
 }, Effect.scoped)
 
+interface CloneInput {
+  readonly fs: FileSystem.FileSystem
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly platform: string
+}
+
 /**
  * A copy that shares the source's blocks where the file system can: a long session is over 200 MB, and every change of
  * account wrote it again whole. macOS clones only when asked (`cp -c`, a full copy where the volume cannot);
  * elsewhere the file system's own copy may share them.
  */
-const cloneFile = (
-  input: { readonly fs: FileSystem.FileSystem; readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']; readonly platform: string },
-  from: string,
-  to: string,
-) => {
-  const plain = input.fs.copyFile(from, to)
+const cloneOr = <E>(input: CloneInput, args: ReadonlyArray<string>, plain: Effect.Effect<void, E>) => {
   if (input.platform !== 'darwin') return plain
 
-  return input.spawner.exitCode(ChildProcess.make('/bin/cp', ['-c', from, to])).pipe(
+  return input.spawner.exitCode(ChildProcess.make('/bin/cp', [...args])).pipe(
     Effect.catch(() => Effect.succeed(1)),
     Effect.flatMap(code => (code === 0 ? Effect.void : plain)),
   )
 }
+
+const cloneFile = (input: CloneInput, from: string, to: string) => cloneOr(input, ['-c', from, to], input.fs.copyFile(from, to))
+
+/** Merges a folder into `to`: `<from>/.` names what it holds, where the bare name would nest inside a folder already there. */
+const cloneFolder = (input: CloneInput, from: string, to: string) =>
+  Effect.andThen(input.fs.makeDirectory(to, { recursive: true }), cloneOr(input, ['-cR', `${from}/.`, to], input.fs.copy(from, to, { overwrite: true })))
 
 /**
  * Claude Code keeps a session as `<profile>/projects/<project>/<session>.jsonl`, beside a `<session>/` folder of subagent
@@ -120,13 +127,13 @@ const carryClaude = Effect.fn('claude session carry')(function* (input: {
   // a reason to start blank.
   const extras = Effect.gen(function* () {
     const sideFolder = path.join(projectsOf(input.from), project, input.sessionId)
-    if (yield* fs.exists(sideFolder)) yield* fs.copy(sideFolder, path.join(targetDirectory, input.sessionId), { overwrite: true })
+    if (yield* fs.exists(sideFolder)) yield* cloneFolder(input, sideFolder, path.join(targetDirectory, input.sessionId))
     const todos = path.join(input.from, 'todos')
     const plans = (yield* fs.readDirectory(todos).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))).filter(name =>
       name.startsWith(`${input.sessionId}-`),
     )
     if (plans.length > 0) yield* fs.makeDirectory(path.join(input.to, 'todos'), { recursive: true })
-    yield* Effect.forEach(plans, name => fs.copyFile(path.join(todos, name), path.join(input.to, 'todos', name)), { discard: true })
+    yield* Effect.forEach(plans, name => cloneFile(input, path.join(todos, name), path.join(input.to, 'todos', name)), { discard: true })
   })
   const extrasFailed = yield* extras.pipe(
     Effect.as(null),

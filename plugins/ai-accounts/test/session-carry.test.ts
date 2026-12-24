@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SessionCarry } from '../src/session-carry.ts'
 
 /**
@@ -23,6 +23,25 @@ const profiles = Effect.gen(function* () {
 
   return { fs, path, spawner, platform: 'linux', from, to, sessionId: 'sess-1', target: path.join(to, 'projects', project, 'sess-1.jsonl') }
 })
+
+const run = (command: string, args: ReadonlyArray<string>) =>
+  Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.string(ChildProcess.make(command, [...args], { stdin: 'ignore' })))
+
+/** The bytes a file alone owns on APFS (`ATTR_CMNEXT_PRIVATESIZE`), which `stat` cannot tell. */
+const privateBytes = (file: string) =>
+  Effect.map(
+    run('python3', [
+      '-I',
+      '-c',
+      `import ctypes, os, sys
+attrs = (ctypes.c_uint32 * 6)(5, 0, 0, 0, 0, 8)
+data = (ctypes.c_uint32 * 3)()
+assert ctypes.CDLL(None).getattrlist(os.fsencode(sys.argv[1]), attrs, data, 12, 33) == 0 and data[0] == 12
+print(data[1] + (data[2] << 32))`,
+      file,
+    ]),
+    Number,
+  )
 
 describe('carrying a Claude Code session to another profile', () => {
   it.effect('copies the complete records and the side folder under the same project, leaving the source in place', () =>
@@ -97,6 +116,36 @@ describe('carrying a Claude Code session to another profile', () => {
       assert.include((yield* carry).detail, 'copied')
       assert.isTrue((yield* setup.fs.readFileString(setup.target)) === records, 'a copy that diverged late is replaced')
       assert.deepStrictEqual((yield* setup.fs.readDirectory(setup.path.dirname(setup.target))).toSorted(), ['sess-1', 'sess-1.jsonl'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Only a Mac can say which blocks a file shares; elsewhere the same carry proves the plain copy.
+  it.effect.each(['darwin', 'linux'])('merges the side folder and plan files into the ones already there, as clones on a Mac (%s)', platform =>
+    Effect.gen(function* () {
+      const setup = yield* profiles
+      const { fs, path } = setup
+      const text = 'x'.repeat(500_000)
+      const from = path.join(setup.from, 'projects', project, 'sess-1')
+      const to = path.join(path.dirname(setup.target), 'sess-1')
+      const plan = path.join('todos', 'sess-1-agent-sess-1.json')
+      yield* fs.writeFileString(`${from}.jsonl`, '{"a":1}\n')
+      yield* fs.writeFileString(path.join(from, 'result.txt'), text)
+      yield* fs.makeDirectory(path.join(setup.from, 'todos'))
+      yield* fs.writeFileString(path.join(setup.from, plan), text)
+      yield* fs.makeDirectory(path.join(setup.to, 'todos'), { recursive: true })
+      yield* fs.writeFileString(path.join(setup.to, plan), 'older')
+      yield* fs.makeDirectory(to, { recursive: true })
+      yield* fs.writeFileString(path.join(to, 'result.txt'), 'older')
+      yield* fs.writeFileString(path.join(to, 'own.txt'), 'only here')
+      assert.notInclude((yield* SessionCarry.claude({ ...setup, platform })).detail, 'were not')
+      const copies = [path.join(to, 'result.txt'), path.join(setup.to, plan)]
+      for (const copy of copies) assert.isTrue((yield* fs.readFileString(copy)) === text, copy)
+      assert.deepStrictEqual((yield* fs.readDirectory(to)).toSorted(), ['own.txt', 'result.txt', 'subagents'], 'merged, not nested')
+      assert.strictEqual(yield* fs.readFileString(path.join(to, 'own.txt')), 'only here')
+      if (platform === 'darwin' && (yield* run('uname', ['-s'])).trim() === 'Darwin')
+        for (const copy of copies) assert.strictEqual(yield* privateBytes(copy), 0, `${copy} shares its blocks`)
+      yield* fs.writeFileString(path.join(to, 'result.txt'), 'changed')
+      assert.isTrue((yield* fs.readFileString(path.join(from, 'result.txt'))) === text, 'a change in the new profile never reaches the source')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
