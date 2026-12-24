@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 // oxlint-disable-next-line no-restricted-imports -- the same hook, before any Effect runtime loads.
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 // oxlint-disable-next-line no-restricted-imports -- `module.registerHooks` is Node's own loader API: no Effect service decides what a module's source is.
-import { registerHooks } from 'node:module'
+import nodeModule from 'node:module'
 // oxlint-disable-next-line no-restricted-imports -- the same hook: Effect's `Path` answers through an Effect.
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -184,7 +184,8 @@ export const pinModules = (revision: SourceRevision) => {
   /** The path of a module of this checkout's own; installed packages are not. */
   const ownPath = (url: string | undefined) => (url?.startsWith(base) === true && !url.includes('/node_modules/') ? fileURLToPath(url) : undefined)
 
-  registerHooks({
+  // Through the module object: Bun has no such export, and a named import would end its binary before the first line.
+  nodeModule.registerHooks({
     resolve: (specifier, context, next) => {
       const from = ownPath(context.parentURL)
       if (/^(?:\.{1,2}\/|\/|file:)/u.test(specifier)) {
