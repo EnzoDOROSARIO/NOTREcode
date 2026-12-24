@@ -4,7 +4,7 @@ import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** The parts of `job-runner-stub.sh` and how many checks each makes: one that ran fewer is red. */
-const parts = { floor: 5, shard: 3, checkout: 10 }
+const parts = { floor: 5, shard: 4, checkout: 10 }
 
 describe.concurrent('the job runner of a fleet host', () => {
   for (const [part, checks] of Object.entries(parts))

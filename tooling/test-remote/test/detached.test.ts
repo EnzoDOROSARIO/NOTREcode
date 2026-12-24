@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
 import { sshArgs } from '../connection.ts'
-import { freerHost, hasPlace, joins, ownRuns, parseReport, parseStatus, planParts, replacedBy, verdictOf } from '../detached.ts'
+import { freerHost, hasPlace, joins, ownRuns, parseReport, parseStatus, planParts, replacedBy, slowedByGate, verdictOf } from '../detached.ts'
 import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
@@ -108,6 +108,14 @@ describe('a run that still waits', () => {
     assert.isUndefined(from([status('here', 0, waits(4, 4)), status('now', 2)]))
     assert.isUndefined(from([status('here', 0, waits(90, 90))]))
     assert.isUndefined(from([status('now', 2)]))
+  })
+
+  it('leaves a host a landing gate has kept busy for ten minutes, also for a longer line, but not for another gate', () => {
+    const here = (seconds: number) => status('here', 0, [...waits(300, 300), 'gate yes', `behind-gate ${String(seconds)}`])
+    const line = status('line', 0, waits(400, 400))
+    assert.isUndefined(from([here(599), line]))
+    assert.strictEqual(from([here(600), line]), 'line')
+    assert.isUndefined(from([here(600), status('gated', 0, [...waits(400, 400), 'gate yes'])]))
   })
 
   it('stays when the other host has no disk, no flock or a part of this same run', () => {
@@ -238,6 +246,22 @@ describe('the verdict of a detached run', () => {
     assert.strictEqual(verdictOf([red])._tag, 'Red')
   })
 
+  it('names the host of a gate when every red is a time limit, and not when one is something else', () => {
+    const late = (host: string, file: string, slow: number, gate: ReadonlyArray<string>) =>
+      report(host, [
+        'state done',
+        'rc 1',
+        'whole 2',
+        ...gate,
+        `want ${file}`,
+        `@@notre-file ${JSON.stringify({ file, state: 'failed', at: 5, ms: 1, passed: 0, failed: 1, reds: ['late'], slow })}`,
+      ])
+    const beside = late('one', 'a.test.ts', 1, ['gate yes'])
+    assert.deepStrictEqual([...slowedByGate([beside, other])], ['one'])
+    assert.deepStrictEqual([...slowedByGate([beside, late('two', 'b.test.ts', 0, [])])], [])
+    assert.deepStrictEqual([...slowedByGate([late('one', 'a.test.ts', 1, [])])], [])
+  })
+
   it('names each red test', () => {
     const red = report('two', ['state done', 'rc 1', 'whole 2', 'want b.test.ts', done('b.test.ts', 'failed'), '@@log', 'AssertionError'])
     assert.deepStrictEqual(verdictOf([green, red]).reds, ['b.test.ts > breaks'])
@@ -250,8 +274,10 @@ const parts = {
   verdict: 8,
   log: 6,
   files: 5,
-  gate: 4,
-  seat: 2,
+  gate: 5,
+  fenced: 4,
+  slowed: 2,
+  leaves: 2,
   order: 5,
   limit: 5,
   newer: 7,
@@ -281,7 +307,9 @@ const parts = {
 const slow = new Set([
   'verdict',
   'gate',
-  'seat',
+  'fenced',
+  'slowed',
+  'leaves',
   'order',
   'limit',
   'newer',

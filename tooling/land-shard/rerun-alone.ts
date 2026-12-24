@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, Fiber, FileSystem, Option, Schema, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
+import { HostSlice } from './host-slice.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan } from './shard-plan.ts'
@@ -183,7 +184,7 @@ export const program = Effect.gen(function* () {
     .pipe(
       Effect.catchTag('PlatformError', error => Console.error(`rerun-alone: ${error.message}`).pipe(Effect.andThen(Effect.fail(new ToolExit({ code: 64 }))))),
     )
-  const rpath = `${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}${Runner.remoteTimeout}`
+  const rpath = `${main ? HostSlice.background : HostSlice.gate}${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}${Runner.remoteTimeout}`
   const sshCommand = (port: string) => `ssh -p ${port} -o ConnectTimeout=6 -o BatchMode=yes`
   const rsshArgs = (target: string, port: string, script: string) => [
     '-n',

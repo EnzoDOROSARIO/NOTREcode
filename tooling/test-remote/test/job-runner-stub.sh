@@ -7,13 +7,13 @@ T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
-export HOME=$T/h FJ_GATE_LOCK=$T/gate FJ_GATE_SHARDS=$T/shards GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HOME=$T/h XDG_RUNTIME_DIR=$T FJ_PROC=$T/proc FJ_QUEUE=$T/queue FJ_GATE_LOCK=$T/gate FJ_GATE_SHARDS=$T/shards GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB
 S=$HOME/fleet/scratch bin=$HOME/.nix-profile/bin
 mkdir -p "$bin" "$S"
 printf '#!/bin/sh\necho head; echo "x x x $(cat "%s/free") x x"\n' "$T" >"$bin/df"
 printf '#!/bin/sh\necho "pnpm $*"\n' >"$bin/pnpm"
-printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' >"$bin/systemd-run"
+printf '#!/bin/sh\necho "$*" >>"%s/boxed"\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' "$T" >"$bin/systemd-run"
 printf '#!/bin/sh\n' | tee "$bin/systemctl" >"$bin/taskpolicy"
 chmod +x "$bin"/*
 command -v flock >/dev/null && ln -s "$(command -v flock)" "$bin/flock"
@@ -44,13 +44,20 @@ shard)
   check "a marker whose shard has ended holds nothing back" 'settle "$two_job"'
   touch "$T/go"; fj wait "$one_job" 20 >/dev/null; fj wait "$two_job" 20 >/dev/null; rm "$T/go"
   sleep 300 & shard=$!; : >"$T/shards/$shard"
-  beside=1; [ "$(uname)" = Darwin ] && beside=0
-  first_job=$(hold first); [ $beside = 0 ] || settle "$first_job"; second_job=$(hold second)
-  # The second one waits for a slot: it holds the turn, so the wait is reached and not only not yet begun.
-  for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; sleep 2
-  check "beside a shard of a gate elsewhere at most one job runs, and none on a Mac" '[ "$(cat "$S/fj/$first_job/state" "$S/fj/$second_job/state" | grep -c running)" = $beside ]'
+  first_job=$(hold first); second_job=$(hold second)
+  # One of them holds the turn, so the wait is reached and not only not yet begun.
+  turn_taken() { for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; sleep 2; }
+  running() { cat "$S/fj/$first_job/state" "$S/fj/$second_job/state" | grep -c running; }
+  turn_taken
+  check "beside a shard of a gate elsewhere that is not in gate.slice no job runs" '[ "$(running)" = 0 ]'
   kill "$shard"; wait "$shard" 2>/dev/null
-  check "once the shard ends the waiting job starts" 'settle "$second_job"'
+  check "once the shard ends the waiting jobs start, without a memory limit" 'settle "$first_job" && settle "$second_job" && ! grep -q MemoryMax "$T/boxed" 2>/dev/null'
+  touch "$T/go"; fj wait "$first_job" 20 >/dev/null; fj wait "$second_job" 20 >/dev/null; rm "$T/go"
+  beside=1; [ "$(uname)" = Darwin ] && beside=0
+  sleep 300 & shard=$!; mkdir -p "$T/proc/$shard"; echo "0::/user.slice/gate.slice/x.scope" >"$T/proc/$shard/cgroup"; echo "MemAvailable: 9000000 kB" >"$T/proc/meminfo"; : >"$T/shards/$shard"
+  first_job=$(hold first); [ $beside = 0 ] || settle "$first_job"; second_job=$(hold second); turn_taken
+  check "beside one in gate.slice one job runs, under a memory limit, and none on a Mac" '[ "$(running)" = $beside ] && [ "$(cat "$T/boxed" 2>/dev/null | grep -c MemoryMax=3000M)" = $beside ]'
+  kill "$shard"; wait "$shard" 2>/dev/null
   touch "$T/go"; fj wait "$first_job" 20 >/dev/null; fj wait "$second_job" 20 >/dev/null
   ;;
 checkout)

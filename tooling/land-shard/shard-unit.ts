@@ -4,6 +4,7 @@ import { LanderTestLog } from '@notrecode/integration-queue/lander-test-log'
 import { Clock, Console, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
 import { HostCommands } from './host-commands.ts'
+import { HostSlice } from './host-slice.ts'
 import { SystemProject } from '../land-queue/system-project.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
@@ -348,10 +349,12 @@ const program = Effect.gen(function* () {
   const remoteId = `${remoteDir}.tree`
   // Marks this remote shell as a live gate shard so an ad-hoc test:remote run on the host yields (test-remote/host.sh).
   const gateMarker = "mkdir -p /tmp/land-shard-gates && : >/tmp/land-shard-gates/$$ && trap 'rm -f /tmp/land-shard-gates/$$' EXIT; "
+  // main-check is no gate: its shard runs with the fleet jobs, behind the gate of that host.
+  const background = tag === 'main-check'
   const rpath =
-    gateMarker +
+    (background ? HostSlice.background : gateMarker + HostSlice.gate) +
     `${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}${Runner.remoteTimeout}` +
-    (promote ? promotion : '')
+    (promote && !background ? promotion : '')
 
   const sshCommand = (port: string) => `ssh -p ${port} -o ConnectTimeout=6 -o BatchMode=yes`
   const rsshArgs = (target: string, port: string, script: string) => [

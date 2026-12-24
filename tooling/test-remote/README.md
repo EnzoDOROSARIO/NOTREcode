@@ -56,16 +56,16 @@ Two reads answer what an agent otherwise opens an ssh session for:
 
 - **No service to install.** `host.sh` travels with each call. A run is a folder under
   `$XDG_CACHE_HOME/notrecode/test-remote/detached/runs`; one `drain` process per host starts runs while there are any, and
-  ends with the last. A run whose process died with the host goes back to the queue once.
+  ends with the last. A run whose process died with the host goes back to the queue once, also when its state file came back empty.
 - **Never "no free slot".** A busy host queues. Each start takes as many workers as its files can use and the
   host has room for at that moment: the idle CPU of the last five seconds and the free memory (both kept in the run's `measured`, with whether a landing gate was running; a second not measured yet counts as 30 %);
   next comes the owner (the workspace) with the fewest running workers, then the one served longest ago; one never served there counts from when its
   run was sent, so a new owner name does not go first. A run that waited
-  20 s on a host that never gets idle starts with one worker at low priority.
+  20 s on a host that never gets idle, and has no landing gate, starts with one worker at low priority.
 - **A short run does not wait behind long ones.** A run of at most 240 seconds, by the times the host recorded
   (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones that are not landing runs, until one of those has waited 5 minutes
   (`NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS`): that one is next. On a host with no room, one short unit run at a time still starts,
-  with one worker, beside the long ones or a gate, and only while its memory is free. The nightly run never uses the 5 minutes.
+  with one worker, beside the long ones but not beside a gate, and only while its memory is free. The nightly run never uses the 5 minutes.
 - **A run starts only in memory that is free for it.** A worker counts as 900 MB (`NOTRECODE_TEST_DETACHED_WORKER_MB`), a typecheck, a preflight
   and a system or acceptance run as at least 3 GB (`NOTRECODE_TEST_DETACHED_HEAVY_MB`), and 1.5 GB always stay free
   (`NOTRECODE_TEST_DETACHED_RESERVE_MB`). In a run's first 60 s (`NOTRECODE_TEST_DETACHED_GROW_SECONDS`) the memory it has not taken yet is
@@ -114,8 +114,18 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.
-- **A landing gate comes first.** While its lock is held, or a gate elsewhere has a shard here, a host runs one worker, plus one for a short run, or starts none when memory is short.
-  Runs that had started before keep their workers.
+- **A landing gate comes first.** While its lock is held, or a gate elsewhere has a shard here:
+  - Runs that had started before go on and are never paused: a stopped test hits its time limits. On a Linux host they are in
+    `fj.slice` of the user's own systemd (`NOTRECODE_TEST_DETACHED_SLICE`; empty: none) at the idle CPU weight, main-check's
+    helper with them. Weights count only between neighbours, so the gate has to be in a user slice too, `gate.slice`:
+    `land-shard/host-slice.ts` puts its shards there. A Mac has no such weights: there a run has the lowest priority.
+  - No new run starts, with two exceptions, each only while no other run is there. One is a gate whose every part is in
+    `gate.slice`: one run with one worker beside it, ended as a whole at 3 GB without swap (`NOTRECODE_TEST_DETACHED_BESIDE_MB`),
+    and only while 1.5 GB more are free for the gate. The other: after each gate that ended while runs waited, one of them
+    starts, also when the next gate is already there, so gates back to back do not hold a run for ever.
+  - A run a gate has kept waiting for 10 minutes goes to another allowed host without one, and says so. `run` and `wait` move
+    it, `wait` only from the workspace that sent it. With one allowed host it stays, and `wait` says why.
+  - A red run whose every red is a time limit, beside a gate, says so in one line. It stays red: run it again.
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
   runs. `test:remote -- ls` says how big they are. Only the stub test has exercised this so far: it has not yet run on a real host.
@@ -149,6 +159,8 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
 
 - **Under 10 GB of free disk no job starts** (`FJ_MIN_DISK_MB`): `run` ends with 75 and the same list of folders, and a job that waited
   while the disk filled ends the same way.
+- **Beside a landing gate no job starts**, with two exceptions: one that waited while a gate ended, and on Linux one job, with at most
+  3000 MB of memory, beside a gate in `gate.slice`. Jobs there have the idle CPU weight; beside a gate outside that slice they keep to 4 of 12 CPUs.
 - **`fjbin checkout <thread> <revision>` instead of a copy.** It moves a free checkout the thread already has on that host (a third argument names which one), or makes its first: a
   git worktree of one shared repository, with packages that are second names of the pnpm store's files. `--more` adds another. It refuses to
   move a checkout with unsaved edits, or one a job uses. An older folder joins with `echo thread:<id> > <folder>/.owner`.

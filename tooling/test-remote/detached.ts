@@ -31,6 +31,10 @@ export interface HostStatus {
   readonly queued: number
   /** Seconds before a run sent now would start here, by the times this host recorded: a short run waits for short ones only. */
   readonly ahead: { readonly short: number; readonly any: number }
+  /** A landing gate keeps it: nothing starts there now. */
+  readonly gated: boolean
+  /** Seconds this host's part of the request has waited, while a gate keeps the host. */
+  readonly behindGate: number
   /** Under its free-disk floor: a run would wait there until somebody makes room. */
   readonly diskFull: boolean
   /** The tool this host is without; the queue needs it, so nothing may be sent there. */
@@ -69,6 +73,8 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
     runningWorkers: count('running-workers'),
     queued: count('queued'),
     ahead: { short: count('ahead-short'), any: count('ahead-any') },
+    gated: fields.get('gate') === 'yes',
+    behindGate: count('behind-gate'),
     diskFull: count('free-disk-mb') < count('min-disk-mb'),
     lacks: fields.get('lacks'),
     known: fields.has('known')
@@ -145,6 +151,8 @@ export interface Part {
 
 /** host.sh's `short_seconds`: a run of at most this many recorded seconds goes before longer ones. */
 const shortSeconds = 240
+/** So long a run waits behind a landing gate before it takes any host without one, however long the queue there. */
+export const behindGateSeconds = 600
 /** A run that waits moves only when it would start at least this much sooner elsewhere. */
 const worthMoving = 5
 
@@ -168,7 +176,7 @@ export const freerHost = (input: {
   const here = input.hosts.find(host => host.workerId === input.from)
   if (here === undefined) return undefined
   const seconds = Math.max(...input.hosts.map(host => secondsOf(host, input.files)))
-  const [best] = input.hosts
+  const candidates = input.hosts
     .filter(
       host =>
         host.workerId !== input.from &&
@@ -178,8 +186,11 @@ export const freerHost = (input: {
         (input.landing === true || hasPlace(host, [])),
     )
     .sort((left, right) => waitOn(left, seconds) - waitOn(right, seconds) || right.room - left.room)
+  const [best] = candidates
 
-  return best !== undefined && waitOn(best, seconds) + worthMoving <= waitOn(here, seconds) ? best : undefined
+  if (best !== undefined && waitOn(best, seconds) + worthMoving <= waitOn(here, seconds)) return best
+
+  return here.behindGate >= behindGateSeconds ? candidates.find(host => !host.gated) : undefined
 }
 
 /** A second worker, or a second host, must save more than the seconds its own start costs. */
@@ -261,6 +272,8 @@ const FileResult = Schema.Struct({
   failed: Schema.optional(Schema.Number),
   skipped: Schema.optional(Schema.Number),
   reds: Schema.optional(Schema.Array(Schema.String)),
+  /** How many of the reds are nothing but a time limit. */
+  slow: Schema.optional(Schema.Number),
 })
 export type FileReport = typeof FileResult.Type
 const decodeFile = Schema.decodeUnknownOption(Schema.fromJsonString(FileResult))
@@ -284,6 +297,10 @@ export interface PartReport {
   readonly recorded: number
   /** The run of a newer version that took this one's place before it started; empty for every other run. */
   readonly replacedBy: string
+  /** A landing gate ran on the host during some of this run. */
+  readonly besideGate: boolean
+  /** Seconds it has waited on a host that a landing gate holds now; `undefined` when none keeps it. */
+  readonly behindGate: number | undefined
   readonly results: ReadonlyArray<FileReport>
   readonly log: ReadonlyArray<string>
 }
@@ -330,6 +347,8 @@ export const parseReport = (workerId: string, text: string): PartReport => {
     note: Result.getOrElse(Base64Url.decodeString((fields.get('note') ?? '-').replace(/^-$/u, '')), () => ''),
     recorded: Number(fields.get('recorded') ?? 0),
     replacedBy: fields.get('replaced') ?? '',
+    besideGate: fields.get('gate') === 'yes',
+    behindGate: fields.has('behind-gate') ? Number(fields.get('behind-gate')) : undefined,
     results,
     log: logAt === -1 ? [] : lines.slice(logAt + 1),
   }
@@ -398,6 +417,17 @@ export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
   if (missing.length > 0 || unheard > 0 || lost || ranNoTest(finished)) return { _tag: 'Incomplete', ...base }
 
   return { _tag: parts.every(part => part.exitCode === 0) ? 'Green' : 'Red', ...base }
+}
+
+/** The hosts where a landing gate ran beside a run that is red by time limits alone; empty when any red says more. */
+export const slowedByGate = (reports: ReadonlyArray<PartReport>): ReadonlyArray<string> => {
+  const parts = newestParts(reports)
+  const red = parts.filter(part => part.results.some(result => result.state === 'failed'))
+  const limitsAlone = red
+    .flatMap(part => part.results)
+    .every(result => result.state !== 'failed' || ((result.failed ?? 0) > 0 && result.slow === result.failed))
+
+  return limitsAlone && red.every(part => part.besideGate) ? red.map(part => part.workerId) : []
 }
 
 /**

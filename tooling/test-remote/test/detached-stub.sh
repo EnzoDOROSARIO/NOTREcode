@@ -60,7 +60,7 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
     fs.writeFileSync('shots/budget.txt', 'budget 2\n')
   }
   if (red) rc = 1
-  console.log(`\n@@notre-file ${JSON.stringify({ file, state: red ? 'failed' : 'passed', at, ms: 5, passed: red ? 0 : 1, failed: red ? 1 : 0, skipped: 0, reds: red ? ['is red'] : [] })}`)
+  console.log(`\n@@notre-file ${JSON.stringify({ file, state: red ? 'failed' : 'passed', at, ms: 5, passed: red ? 0 : 1, failed: red ? 1 : 0, skipped: 0, reds: red ? ['is red'] : [], slow: text.includes('LATE') ? 1 : 0 })}`)
 }
 process.exit(rc)
 E
@@ -78,7 +78,7 @@ for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t
 mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
 git init -q -b main . && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
 export PATH=$T/bin:$PATH NOTRECODE_TEST_DETACHED_ROOT='$HOME/d' NOTRECODE_TEST_DETACHED_STARVE_SECONDS=0
-export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_HEAVY_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards
+export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_HEAVY_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards NOTRECODE_TEST_DETACHED_SLICE=
 hosts() { export NOTRECODE_TEST_REMOTE_WORKERS=$1; }
 client() { node "$HERE/tooling/test-remote/main.ts" "$@" 2>"$T/err"; }
 remote() {
@@ -178,31 +178,65 @@ fi
 gate_starts() { mkfifo "$T/gate-ends"; (read -r _ <>"$T/gate-ends") & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; }
 gate_ends() { echo >"$T/gate-ends"; wait $gate; gate=; rm -r "$T/gate" "$T/gate-ends"; }
 if want gate; then
-hosts a=a; gate_starts; echo '// HOLD gate' >t/hold.test.ts
-id=$(remote submit unit t/hold.test.ts); other=$(remote submit unit t/three.test.ts); until_file "$T/a/d/runs/$id/pid"
-touch "$T/go"; remote wait "$id" 20 >/dev/null; remote wait "$other" 20 >/dev/null; rc=$?; rm "$T/go"
-check "beside a landing gate one worker runs and the next waits for it" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ "$(at "$other" picked)" -ge "$(at "$id" ended)" ]'
-check "and the run says that a gate was there" 'grep -q "free-mb [0-9]* gate$" "$T/a/d/runs/$id/measured"'
-drained a; echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
-check "and none while the memory is short" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
-remote stop "$id" >/dev/null; drained a; mv "$T/gate" "$T/was-gate"
-free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); mv "$T/was-gate" "$T/gate"; gate_ends
+hosts a=a; gate_starts
+id=$(remote submit unit t/one.test.ts); remote wait "$id" 1 >/dev/null; rc=$?; cp "$T/err" "$T/said-wait"
+check "beside a landing gate that is not in its slice nothing starts, and the wait says why it stays" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ] && grep -q "waits for a landing gate there.*the only host it may use" "$T/said-wait"'
+other=$(remote submit unit t/two.test.ts)
+# The gate ends while two runs wait, and the next one is there before the queue looks again: one run starts, not both.
+echo '// HOLD owed' >t/hold.test.ts; mkfifo "$T/gate-ends-2"; (read -r _ <>"$T/gate-ends-2") & next=$!
+echo $next >"$T/gate/pid"; echo >"$T/gate-ends"; wait $gate; gate=$next; mv "$T/gate-ends-2" "$T/gate-ends"
+remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$other" 1 >/dev/null; held=$?
+echo "the first wait ended $rc, the second $held; runs with a process: $(cd "$T/a/d/runs" && ls -d */pid | tr '\n' ' ')"
+check "after a gate one waiting run starts, also when the next gate is already there, and only one" '[ $rc = 0 ] && [ $held = 75 ] && [ ! -e "$T/a/d/runs/$other/pid" ]'
+check "and the run says that a gate was there" 'grep -q "free-mb [0-9]* gate$" "$T/a/d/runs/$id/measured" && [ -e "$T/a/d/runs/$id/gate" ]'
+mv "$T/gate" "$T/was-gate"; remote wait "$other" 20 >/dev/null; rc=$?
+check "and the other one when no gate is left" '[ $rc = 0 ]'
+drained a; free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); mv "$T/was-gate" "$T/gate"; gate_ends
 check "a shard of a gate on another host counts as a gate, and a dead one's file does not" '! echo "$free" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
 fi
 
-if want seat; then
-hosts a=a; gate_starts
-# One long run holds the gate's one worker; a short one starts beside it, a second long one does not.
-printf 't/hold.test.ts\t900000\nt/three.test.ts\t900000\n' >>"$T/a/d/durations.tsv"; echo '// HOLD seat' >t/hold.test.ts
-long=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$long/pid"; other=$(remote submit unit t/three.test.ts)
-none=$(remote submit unit t/two.test.ts); out=$(remote wait "$none" 10); rc=$?
-check "a short run starts beside a long one while a gate runs, and a long one does not" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$long/state")" = running ] && [ "$(cat "$T/a/d/runs/$other/state")" = waiting ]'
-echo '// HOLD short' >t/one.test.ts; short=$(remote submit unit t/one.test.ts); until_file "$T/a/d/runs/$short/pid"
-echo '// second short' >t/two.test.ts; none=$(remote submit unit t/two.test.ts)
-# Its recorded seconds are read when the queue first weighs it: before that, "not started" would say nothing.
-until_file "$T/a/d/runs/$none/seconds"; remote wait "$none" 1 >/dev/null; rc=$?
-check "and only one short run has that seat" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$none/pid" ]'
-touch "$T/go"; for id in "$long" "$short" "$other" "$none"; do remote wait "$id" 20 >/dev/null; done; rm "$T/go"; gate_ends
+if want fenced; then
+# A stand-in systemd: it notes each move in a /proc of the test's own, where the host script looks.
+hosts a=a; mkdir -p "$T/proc/self"
+cat >"$T/bin/busctl" <<'E'
+#!/usr/bin/env bash
+all="$*"; set -- ${all#*PIDs au 1 }
+mkdir -p "$STUB/proc/$1"; echo "0::/none/$4/x.scope" >"$STUB/proc/$1/cgroup"; echo "$all" >>"$STUB/moves"
+E
+printf '#!/usr/bin/env bash\necho "$*" >>"$STUB/weights"\n' >"$T/bin/systemctl"; chmod +x "$T/bin/busctl" "$T/bin/systemctl"
+# The host script puts the system's folders before the test's.
+for tool in busctl systemctl; do ln -s "$T/bin/$tool" "$T/a/.nix-profile/bin/$tool"; done
+export NOTRECODE_TEST_DETACHED_SLICE=fj.slice NOTRECODE_TEST_DETACHED_PROC=$T/proc NOTRECODE_TEST_DETACHED_BESIDE_MB=7 NOTRECODE_TEST_DETACHED_GATE_GROWS_MB=1
+gate_starts; mkdir -p "$T/proc/$gate"; echo '0::/none/gate.slice/x.scope' >"$T/proc/$gate/cgroup"; echo '// HOLD fenced' >t/hold.test.ts
+id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; other=$(remote submit unit t/three.test.ts); remote wait "$other" 1 >/dev/null; rc=$?
+check "beside a gate in its slice one run starts, and a second one waits" '[ $rc = 75 ] && [ "$(state "$id")" = running ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ ! -e "$T/a/d/runs/$other/pid" ]'
+touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$other" 20 >/dev/null; rm "$T/go"
+check "it runs in the slice of the idle weight, its tests under the memory limit without swap" '[ $rc = 0 ] && grep -q "Slice s fj.slice" "$T/moves" && grep -q "MemoryMax t 7340032 MemorySwapMax t 0" "$T/moves" && grep -q "fj.slice CPUWeight=idle" "$T/weights"'
+drained a; echo '// low' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_BESIDE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
+check "and none when its limit and room for the gate are not free" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
+remote stop "$id" >/dev/null; drained a; gate_ends; : >"$T/moves"
+id=$(remote submit unit t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+check "without a gate a run has the idle weight and no memory limit" '[ $rc = 0 ] && grep -q "Slice s fj.slice" "$T/moves" && ! grep -q MemoryMax "$T/moves"'
+fi
+
+if want slowed; then
+hosts a=a; gate_starts; : >"$T/a/d/owed"; echo '// RED LATE' >t/one.test.ts
+id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "a red of time limits alone beside a gate says so in one line, and stays red" '[ $rc = 1 ] && [ "$(echo "$out" | grep -c "Every red here is a time limit, and a landing gate ran on a")" = 1 ]'
+: >"$T/a/d/owed"; echo '// RED real' >t/one.test.ts; id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "another red beside a gate does not" '[ $rc = 1 ] && ! echo "$out" | grep -q "time limit"'
+gate_ends
+fi
+
+if want leaves; then
+# Only a has a gate, and b is off at submit: the later wait finds b and takes the run there.
+hosts a=a,b=b; gate_starts; touch "$T/off-b"; echo 'export NOTRECODE_TEST_DETACHED_GATE_LOCK=$STUB/none' >"$T/env-b"
+id=$(remote submit unit t/one.test.ts); [ -e "$T/a/d/runs/$id/order" ]; there=$?; rm "$T/off-b"
+echo $(( ($(date +%s) - 700) * 1000 )) >"$T/a/d/runs/$id/order"
+out=$(remote wait "$id" 20); rc=$?
+check "a run a gate kept waiting for ten minutes goes to another host when its wait is asked, and says so" '[ $there = 0 ] && [ $rc = 0 ] && [ -e "$T/b/d/runs/$id/pid" ] && grep -q "a landing gate has kept this run waiting on a for 1[12] minutes: it goes to b" "$T/err"'
+out=$(remote wait "$id" 5); check "and a later wait finds it there" '[ $? = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
+gate_ends
 fi
 
 if want order; then
@@ -416,6 +450,8 @@ fi
 if want workers; then
 # The host's own CPU stays out of these: the queue under test takes no reading of its own while they run.
 hosts a=a; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; mkdir -p "$T/a/d"
+# Nor its CPU count: this test itself may run beside a landing gate, on four CPUs, and `nproc` counts only those.
+printf '#!/bin/sh\necho 12\n' >"$T/a/.nix-profile/bin/nproc"; chmod +x "$T/a/.nix-profile/bin/nproc"
 long_files() { printf 't/one.test.ts\t20000\nt/two.test.ts\t20000\n' >>"$T/a/d/durations.tsv"; }
 long_files; printf '100\n100\n100\n100\n0\n' >"$T/a/d/idle"
 id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
@@ -431,7 +467,7 @@ unset NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS; drained a
 echo '// HOLD killed' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 end_queue -9
 check "a killed queue leaves nothing that measures on" '[ -n "$queue" ] && ! serving'
-touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go"
+touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go" "$T/a/.nix-profile/bin/nproc"
 fi
 
 if want takeover; then

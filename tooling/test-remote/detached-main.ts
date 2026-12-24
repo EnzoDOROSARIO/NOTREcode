@@ -7,7 +7,9 @@ import { HostRoster } from '../../plugins/fleet/src/host-roster.ts'
 import { configuredWorkers } from './configured.ts'
 import { sshArgs } from './connection.ts'
 import {
+  behindGateSeconds,
   freerHost,
+  slowedByGate,
   hasPlace,
   type HostStatus,
   joins,
@@ -206,6 +208,28 @@ export interface HeldRuns {
   /** Takes what the hosts said about each run once it has ended, for a caller that words the verdict itself. */
   readonly heard?: ((reports: ReadonlyArray<PartReport>) => Effect.Effect<void>) | undefined
 }
+
+/** A run as this workspace sent it, kept beside `sentFolder`'s list of hosts: enough to send a part again. */
+const Sent = Schema.Struct({
+  id: Schema.String,
+  sha: Schema.String,
+  base: Schema.String,
+  owner: Schema.String,
+  project: Schema.String,
+  /** The files of every part together. */
+  files: Schema.Number,
+  attempt: Schema.Number,
+  note: Schema.String,
+  recording: Schema.String,
+  request: Schema.String,
+  line: Schema.String,
+  rank: Schema.String,
+  status: Schema.Array(Schema.String),
+  parts: Schema.Array(Schema.Struct({ workerId: Schema.String, files: Schema.Array(Schema.String), workers: Schema.Number, expectedSeconds: Schema.Number })),
+})
+type Sent = typeof Sent.Type
+const encodeSent = Schema.encodeEffect(Schema.fromJsonString(Sent))
+const decodeSent = Schema.decodeUnknownEffect(Schema.fromJsonString(Sent))
 
 /** What it takes to send a part of a run that still waits to another host. */
 interface Moves {
@@ -420,6 +444,15 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       return { code: 2, state: 'ended', reports } as const
     }
     if (verdict._tag === 'Waiting') {
+      for (const part of newestParts(reports))
+        if (part.behindGate !== undefined)
+          yield* Console.error(
+            `[${part.workerId}] this run waits for a landing gate there, ${String(Math.round(part.behindGate / 60))} minutes so far. ${
+              pauses.kept.length > 1
+                ? `After ${String(behindGateSeconds / 60)} minutes \`wait\` sends it to a host without one.`
+                : 'It stays: that is the only host it may use.'
+            }`,
+          )
       yield* Console.error(
         `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. Collect it with: node --run test:remote -- wait ${id}`,
       )
@@ -435,6 +468,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       )
     if (verdict.unheard > 0)
       yield* Console.log(`${String(verdict.unheard)} requested files are on a host that did not answer. Ask again with: node --run test:remote -- wait ${id}`)
+    const slowed = verdict._tag === 'Red' ? slowedByGate(reports) : []
+    if (slowed.length > 0)
+      yield* Console.log(
+        `Every red here is a time limit, and a landing gate ran on ${slowed.join(', ')} beside this run: it may only have been slow. Run it again.`,
+      )
     const project = reports.find(part => part.project !== '')?.project ?? '<project>'
     // The caller of a held run says what it left out; `wait` reads it from the run itself.
     const note = project === 'unit' ? (known ?? reports.find(part => part.note !== '')?.note ?? '') : ''
@@ -462,7 +500,6 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     return { code: exitStillRunning, reports: [] }
   })
 
-  if (verb === 'wait') return (yield* collect(rest[0] ?? '', Number(rest[1] ?? env.waitSeconds))).code
   if (verb === 'log') {
     const [id = '', ...options] = rest
     const grepAt = options.indexOf('--grep')
@@ -539,6 +576,61 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     Effect.map(answer => (/^[a-z-]{4,}$/u.test(answer) ? answer : '-')),
     Effect.orElseSucceed(() => '-'),
   )
+  /** Sends a part to a host, for the command that made the run and for a later one that moves it. */
+  const putter = (sent: Sent, replaced: ReadonlyArray<string>) =>
+    Effect.fn('detached put')(function* (host: HostStatus, part: Part, moved = false) {
+      const worker = parsed.workers.find(candidate => candidate.workerId === host.workerId)
+      if (worker === undefined) return
+      // Only what the host lacks travels: everything since the base, or since the newest main it has.
+      const have = host.hasBase ? [sent.base] : host.tip === '' ? [] : [host.tip]
+      const revs = [sent.sha, ...have.map(sha => `^${sha}`)].join('\n')
+      const pack = yield* exec({
+        binary: 'git',
+        args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
+        stdin: utf8.encode(`${revs}\n`),
+      })
+      const mine = utf8.encode(`${part.files.join('\n')}\n`)
+      // Before it is sent: a connection that breaks on the way back leaves the run there.
+      const sentFile = path.resolve(sentFolder, sent.id)
+      yield* fs.makeDirectory(path.dirname(sentFile), { recursive: true })
+      yield* fs.writeFileString(sentFile, `${host.workerId}\n`, { flag: 'a' })
+      // What a later `wait` needs to send this part to another host.
+      const parts = [...sent.parts.filter(other => other.files[0] !== part.files[0]), { ...part, workerId: host.workerId }]
+      if (moved) yield* fs.writeFileString(`${sentFile}.json`, yield* Effect.orDie(encodeSent({ ...sent, parts })))
+      yield* call(
+        worker,
+        [
+          'submit',
+          sent.id,
+          sent.sha,
+          sent.base,
+          sent.owner,
+          sent.project,
+          String(part.workers),
+          String(mine.length),
+          String(sent.files),
+          String(sent.attempt),
+          sent.note,
+          sent.recording,
+          sent.request,
+          sent.line,
+          sent.rank,
+          // It had a place when it was sent, so a move never loses it one.
+          moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
+        ],
+        concat(mine, pack),
+      )
+      // The Fleet page reads this: a host reached over ssh has no worker connection to show that it was used.
+      if (home !== undefined)
+        yield* SshUseNotes.note({
+          stateDirectory: path.join(home, 'data'),
+          host: worker.fleetHost ?? worker.workerId,
+          at: yield* Clock.currentTimeMillis,
+        })
+      yield* Console.error(
+        `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
+      )
+    })
   const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '', owner = env.owner) {
     const fresh = words.includes('--fresh')
     const landing = landingWorkspace || words.includes('--main-red')
@@ -646,55 +738,23 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (wholeTree.has(project)) return { ...part, workers: wholeTreeWorkers }
         return project === 'unit' ? part : { ...part, workers: Math.min(heavyWorkers, part.workers) }
       })
-      const put = Effect.fn('detached put')(function* (host: HostStatus, part: Part, moved = false) {
-        const worker = parsed.workers.find(candidate => candidate.workerId === host.workerId)
-        if (worker === undefined) return
-        // Only what the host lacks travels: everything since the base, or since the newest main it has.
-        const have = host.hasBase ? [snapshot.base] : host.tip === '' ? [] : [host.tip]
-        const revs = [snapshot.sha, ...have.map(sha => `^${sha}`)].join('\n')
-        const pack = yield* exec({
-          binary: 'git',
-          args: ['pack-objects', '--stdout', '--revs', '--thin', '--delta-base-offset', '-q'],
-          stdin: utf8.encode(`${revs}\n`),
-        })
-        const mine = utf8.encode(`${part.files.join('\n')}\n`)
-        // Before it is sent: a connection that breaks on the way back leaves the run there.
-        yield* fs.makeDirectory(path.dirname(sentFile), { recursive: true })
-        yield* fs.writeFileString(sentFile, `${host.workerId}\n`, { flag: 'a' })
-        yield* call(
-          worker,
-          [
-            'submit',
-            id,
-            snapshot.sha,
-            snapshot.base,
-            from,
-            project,
-            String(part.workers),
-            String(mine.length),
-            String(files.length),
-            String(attempt),
-            note === '' ? '-' : Base64Url.encode(note),
-            recording === '' ? '-' : recording,
-            request,
-            line,
-            rank,
-            // It had a place when it was sent, so a move never loses it one.
-            moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
-          ],
-          concat(mine, pack),
-        )
-        // The Fleet page reads this: a host reached over ssh has no worker connection to show that it was used.
-        if (home !== undefined)
-          yield* SshUseNotes.note({
-            stateDirectory: path.join(home, 'data'),
-            host: worker.fleetHost ?? worker.workerId,
-            at: yield* Clock.currentTimeMillis,
-          })
-        yield* Console.error(
-          `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
-        )
-      })
+      const sent: Sent = {
+        id,
+        sha: snapshot.sha,
+        base: snapshot.base,
+        owner: from,
+        project,
+        files: files.length,
+        attempt,
+        note: note === '' ? '-' : Base64Url.encode(note),
+        recording: recording === '' ? '-' : recording,
+        request,
+        line,
+        rank,
+        status,
+        parts,
+      }
+      const put = putter(sent, replaced)
       yield* Effect.forEach(
         parts,
         part => {
@@ -703,6 +763,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         },
         { concurrency: 'unbounded' },
       ).pipe(Effect.tapError(() => drop(() => attempt)))
+      yield* fs.writeFileString(`${sentFile}.json`, yield* encodeSent(sent))
       // After the new one is in: a send that failed must not have cost the older one its place.
       for (const old of replaced) {
         const answers = yield* everyWorker(pauses.kept, worker => call(worker, ['replace', old, id]))
@@ -722,9 +783,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
    * Follows the parts just sent until each has started, and sends one that still waits to a host where it would start
    * sooner: a queue is only a guess when a run is sent. Taken back first, because a run started twice costs a host more
    * than a run that moves late; both steps end once begun. A host that stops answering may have started its part, so that
-   * part goes nowhere until the host says that it still waits.
+   * part goes nowhere until the host says that it still waits. With `asksOn` false such a host ends the looking, and the
+   * caller's own question says that it is silent.
    */
-  const settle = Effect.fn('detached settle')(function* (moves: Moves, until: number) {
+  const settle = Effect.fn('detached settle')(function* (moves: Moves, until: number, asksOn = true) {
     const follow = Effect.fnUntraced(function* (first: Part) {
       let part = first
       let silent = false
@@ -735,6 +797,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         const seconds = Math.min(left, lookAgain[Math.min(round, lookAgain.length - 1)] ?? 30)
         const answer = yield* call(worker, ['started', moves.id, String(seconds)]).pipe(Effect.timeout((seconds + 12) * 1000), Effect.result)
         if (answer._tag === 'Failure') {
+          if (!asksOn) return
           if (!silent)
             yield* Console.error(
               `[remote] ${part.workerId} does not answer. Its part may have started there, so it is not started elsewhere; ${part.workerId} is asked again until it answers`,
@@ -756,7 +819,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         if (freer === undefined || here === undefined) continue
         const moved = yield* Effect.gen(function* () {
           if ((yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim() !== 'released') return undefined
-          yield* Console.error(`[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`)
+          yield* Console.error(
+            here.behindGate >= behindGateSeconds
+              ? `[remote] a landing gate has kept this run waiting on ${part.workerId} for ${String(Math.round(here.behindGate / 60))} minutes: it goes to ${freer.workerId}`
+              : `[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`,
+          )
 
           return yield* moves.put(freer, part, true).pipe(
             Effect.as(freer.workerId),
@@ -788,6 +855,29 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             Effect.andThen(Console.error('[remote] stopped on the hosts too')),
           ),
     )
+  if (verb === 'wait') {
+    const id = rest[0] ?? ''
+    const seconds = Number(rest[1] ?? env.waitSeconds)
+    const until = (yield* Clock.currentTimeMillis) + seconds * 1000
+    // Only the workspace that sent a run has its commit; another one waits where the run is.
+    const sent = /^[\da-f]{16}$/u.test(id)
+      ? yield* fs.readFileString(path.resolve(sentFolder, `${id}.json`)).pipe(
+          Effect.flatMap(decodeSent),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined
+    if (sent !== undefined && pauses.kept.length > 1)
+      yield* settle(
+        { id, attempt: sent.attempt, status: sent.status, landing: sent.rank === 'landing', parts: sent.parts, put: putter(sent, []) },
+        until,
+        false,
+      )
+    const answer = yield* collect(id, Math.max(0, Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000)))
+    // Every host answered and the run is over: nothing is left to send elsewhere.
+    if (answer.state === 'ended' && answer.reports.length === parsed.workers.length) yield* fs.remove(path.resolve(sentFolder, `${id}.json`), { force: true })
+
+    return answer.code
+  }
   if ('runs' in asked) {
     const snapshot = yield* snapshotCommit(asked.merged)
     const sent = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))

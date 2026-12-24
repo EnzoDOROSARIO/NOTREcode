@@ -45,6 +45,16 @@ keep_days=${NOTRECODE_TEST_DETACHED_KEEP_DAYS:-3}
 gate_lock=${NOTRECODE_TEST_DETACHED_GATE_LOCK:-/tmp/land-git.lock}
 # A gate on another host sends shards here: one file per live shard, named by its shell's pid (shard-unit.ts).
 gate_shards=${NOTRECODE_TEST_DETACHED_GATE_SHARDS:-/tmp/land-shard-gates}
+# Where a run keeps its processes on a Linux host: a slice of the user's own systemd with the idle CPU weight, so whatever
+# else is in a slice there goes first. A landing gate in `gate_slice` (land-git.sh, shard-unit.ts) is safe from a run beside
+# it; one still in its login session is not, because weights count only between neighbours. Empty: no slices.
+run_slice=${NOTRECODE_TEST_DETACHED_SLICE-fj.slice}
+gate_slice=gate.slice
+proc=${NOTRECODE_TEST_DETACHED_PROC:-/proc}
+# All the memory a run started beside a gate may take, without swap, and what stays free for the gate to grow into.
+beside_mb=${NOTRECODE_TEST_DETACHED_BESIDE_MB:-3000}
+gate_grows_mb=${NOTRECODE_TEST_DETACHED_GATE_GROWS_MB:-1500}
+gate_seconds=300
 # Every submit adds a pack to repo.git; past this many, git makes one of them when nothing runs.
 max_packs=${NOTRECODE_TEST_DETACHED_MAX_PACKS:-20}
 mkdir -p -- "$root/runs" "$root/lanes"
@@ -68,11 +78,40 @@ take() { mv -- "$runs/$1/state" "$runs/$1/$2" 2>/dev/null; }
 wake() { [[ -p $root/wake ]] && { exec 7<>"$root/wake"; echo x >&7; exec 7>&-; }; return 0; }
 valid_id() { [[ $1 =~ ^[a-z0-9-]{6,64}$ ]] || { echo "bad run id" >&2; exit 2; }; }
 alive() { [[ ${1:-} =~ ^[0-9]+$ ]] && kill -0 "$1" 2>/dev/null; }
-gate_runs() {
+gate_holder() { local pid; pid=$(cat "$gate_lock/pid" 2>/dev/null); alive "$pid" && echo "$pid"; }
+gate_shells() {
   local marker
-  alive "$(cat "$gate_lock/pid" 2>/dev/null)" && return 0
-  for marker in "$gate_shards"/*; do alive "${marker##*/}" && return 0; done
-  return 1
+  gate_holder
+  for marker in "$gate_shards"/*; do alive "${marker##*/}" && echo "${marker##*/}"; done
+  return 0
+}
+gate_runs() { [[ -n $(gate_shells) ]]; }
+# Every part of the gate here is in its slice, so it gets the CPU before a run does.
+gate_fenced() {
+  local pid
+  [[ -n $run_slice ]] || return 1
+  for pid in $(gate_shells); do grep -q "/$gate_slice/" "$proc/$pid/cgroup" 2>/dev/null || return 1; done
+}
+# Beside a gate nothing starts, with two exceptions, each while no other run is there: one run when the gate is fenced, and
+# one after each gate that ended while runs waited (`owed`), so gates back to back do not hold a run for ever.
+beside_gate() {
+  local spare
+  [[ -z $(ids running) ]] || return 1
+  spare=$(spare_mb)
+  if [[ -e $root/owed ]]; then [[ $spare -gt $worker_mb ]]; else gate_fenced && [[ $spare -ge $((beside_mb + gate_grows_mb)) ]]; fi
+}
+# Moves a process, and what it starts from then on, into the runs' slice; with MEMORY_MB it ends as a whole at that limit.
+enter_slice() { # PID [MEMORY_MB]
+  local looks=0 count=3 slice group; local -a limit; limit=()
+  [[ -n $run_slice ]] && command -v busctl >/dev/null || return 0
+  export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  [[ -n ${2:-} ]] && { count=6; limit=(MemoryMax t $(($2 * 1048576)) MemorySwapMax t 0 OOMPolicy s kill); }
+  busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' \
+    "notrecode-run-$1-$RANDOM.scope" fail "$count" PIDs au 1 "$1" Slice s "$run_slice" CollectMode s inactive-or-failed ${limit[@]+"${limit[@]}"} 0 >/dev/null || return 1
+  # The answer comes before the move, and a child started in between would stay behind.
+  while ! grep -q "/$run_slice/" "$proc/$1/cgroup" 2>/dev/null; do looks=$((looks + 1)); [[ $looks -lt 100 ]] || return 1; sleep 0.02; done
+  group=$(cut -d: -f3- "$proc/$1/cgroup"); slice=${group%"/$run_slice/"*}/$run_slice
+  [[ $(cat "/sys/fs/cgroup$slice/cpu.idle" 2>/dev/null) = 1 ]] || systemctl --user set-property --runtime "$run_slice" CPUWeight=idle
 }
 disk_short() { local free; free=$(disk_mb); [[ $free -ge $min_disk_mb ]] || disk_refusal "$free" "$min_disk_mb"; }
 packs() { git -C "$root/repo.git" count-objects -v 2>/dev/null | awk '/^packs:/{p=$2} /^size-pack:/{s=int($2/1024)} END{print p+0, s+0}'; }
@@ -164,10 +203,8 @@ room() {
   local cpu=$(( $(cores) * idle / 100 - young ))
   [[ $mem -lt $cpu ]] && cpu=$mem
   [[ $cpu -lt 0 ]] && cpu=0
-  # A landing gate has the host: one worker beside it, and only while the memory is there.
-  if gate_runs; then
-    if [[ -z $(ids running) && $spare -gt $worker_mb ]]; then cpu=1; else cpu=0; fi
-  fi
+  # A landing gate has the host.
+  if gate_runs; then if beside_gate; then cpu=1; else cpu=0; fi; fi
   echo "$cpu"
 }
 # Run ids in a state, oldest first (a submit writes `order` once). No process per run: a host keeps a thousand of them.
@@ -198,6 +235,7 @@ is_short() { [[ $(seconds_of "$1") -le $short_seconds ]]; }
 short_seat() { [[ $(cat "$runs/$1/project") = unit ]] && is_short "$1" && seat_free; }
 seat_free() {
   local r
+  gate_runs && return 1
   for r in $(ids running); do is_short "$r" && return 1; done
   [[ $(spare_mb) -gt $worker_mb ]]
 }
@@ -253,6 +291,8 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -)
     done
     total=$((total + ${first:-20}))
   fi
+  # A gate that keeps this host says nothing about its end; it is here five to ten minutes.
+  [[ $2 -lt 1 ]] && gate_runs && total=$((total + gate_seconds))
   echo "$total"
 }
 # The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then
@@ -305,6 +345,7 @@ run_one() { # ID LANE WORKERS, in its own session
   echo 73 >"$dir/rc.lost"; echo 'done' >"$dir/state.lost"
   sha=$(cat "$dir/sha"); project=$(cat "$dir/project")
   exec >>"$dir/log" 2>&1
+  enter_slice $$ || echo "[queue] this run is not in $run_slice, so it has the same CPU weight as a gate here"
   if [[ ! -e $lane/.git ]]; then
     git -C "$root/repo.git" worktree prune
     git -C "$root/repo.git" worktree add -q --detach "$lane" "$sha" || rc=70
@@ -329,9 +370,11 @@ run_one() { # ID LANE WORKERS, in its own session
     command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
     [[ $project = typecheck ]] && command=(node tooling/typecheck/main.ts --all --allow-local)
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
+    local -a limited; limited=()
+    [[ -s $dir/limit ]] && limited=(bash "$0" _limited "$(cat "$dir/limit")")
     local began; began=$(now_ms)
     # The run is one process group: the cap, a stop and a normal end all leave nothing of it behind.
-    env CI=1 NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" ${recording[@]+"${recording[@]}"} nice -n 10 perl -e '
+    ${limited[@]+"${limited[@]}"} env CI=1 NOTRECODE_HOST_SLICES=off NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" ${recording[@]+"${recording[@]}"} nice -n 19 perl -e '
       my ($m, $stop) = (shift, shift); my ($p, $asked);
       my $end = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; exit shift };
       $SIG{TERM} = $SIG{INT} = sub { $p ? $end->(143) : ($asked = 1) }; $SIG{ALRM} = sub { $end->(124) };
@@ -340,6 +383,7 @@ run_one() { # ID LANE WORKERS, in its own session
       $p = $child; $end->(143) if $asked;
       alarm $m; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$dir/stop" "${command[@]}"
     rc=$?
+    [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended at the $(cat "$dir/limit") MB a run may take beside a landing gate: not a red test, send it again"
     # These two have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
     if [[ $project = typecheck || $project = preflight ]] && [[ $rc = [01] ]]; then
       printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))" || rc=73
@@ -392,9 +436,10 @@ drain() {
   trap stop_sampling EXIT
   # Asked to end, it ends between two looks at the queue, never between a run's start and the note of its pid.
   local ending=; trap 'ending=yes' TERM
-  local id lane l r used free want waited oldest disk
+  local id lane l r used free want waited oldest disk gate last_gate='' holder
   prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
-  # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between.
+  # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
+  # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
   for l in "$runs"/*/taken; do [[ ! -e $l || -s ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
   while :; do
     [[ -z $ending ]] || exit 0
@@ -405,8 +450,12 @@ drain() {
         else : >"$runs/$id/requeued"; rm -f -- "$runs/$id/taken"; set_state "$id" waiting; fi
       fi
     done
+    gate=; if gate_runs; then holder=$(gate_holder); gate=${holder:-shards}; for r in $(ids running); do : >"$runs/$r/gate"; done; fi
+    # Another gate, or none: the last one ended. Shards of one from elsewhere are not known apart.
+    if [[ -n $last_gate && $gate != "$last_gate" && ( $last_gate != shards || -z $gate ) && -n $(ids waiting) ]]; then : >"$root/owed"; fi
+    last_gate=$gate
     id=$(next_run)
-    if [[ -z $id && -z $(ids running) && -z $(ids waiting) ]]; then break; fi
+    if [[ -z $id && -z $(ids running) && -z $(ids waiting) ]]; then rm -f -- "$root/owed"; break; fi
     if [[ -n $id ]]; then
       lane=; used=" "
       for r in $(ids running); do used="$used$(cat "$runs/$r/lane") "; done
@@ -419,13 +468,17 @@ drain() {
       [[ $disk -lt $min_disk_mb ]] && lane=
       free=$(room); want=$(cat "$runs/$id/want")
       oldest=$(( $(cat "$runs/$id/order") / 1000 )); waited=$(( $(date +%s) - oldest ))
-      # A machine that is always busy (a gate all night) still serves: one worker at low priority, memory permitting.
-      [[ $free -lt 1 && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
+      # A machine that is always busy still serves: one worker at low priority, memory permitting.
+      [[ $free -lt 1 && -z $gate && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
       heavy_waits "$(cat "$runs/$id/project")" && free=0
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         take "$id" taken || continue # its client took it back this moment
+        rm -f -- "$root/owed" "$runs/$id/limit"
+        # A gate that ended since this look at the queue owes its start to this run, not to a second one.
+        last_gate=
+        [[ -n $gate && -n $run_slice && -d $proc/self ]] && echo "$beside_mb" >"$runs/$id/limit"
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"
         echo "idle $(paste -sd' ' "$root/idle" 2>/dev/null) free-mb $(free_mb) $(gate_runs && echo gate || echo no-gate)" >"$runs/$id/measured"
         [[ -d $root/lanes/$lane ]] && touch "$root/lanes/$lane"
@@ -489,6 +542,8 @@ start_drain() {
   wake
 }
 
+# Seconds a run has waited, asked while a gate holds this host.
+behind_gate() { echo $(( ($(now_ms) - $(cat "$runs/$1/order")) / 1000 )); }
 report() { # ID
   local id=$1 dir=$runs/$1
   echo "state $(state_of "$id")"
@@ -497,6 +552,8 @@ report() { # ID
   [[ -f $dir/load ]] && echo "load $(sed 's/.*average[s]*: *//' "$dir/load")"
   echo "whole $(cat "$dir/whole")"; echo "attempt $(cat "$dir/attempt")"; echo "project $(cat "$dir/project")"; echo "note $(cat "$dir/note" 2>/dev/null || echo -)"
   [[ -f $dir/replaced ]] && echo "replaced $(cat "$dir/replaced")"
+  [[ -e $dir/gate ]] && echo 'gate yes'
+  [[ $(state_of "$id") = waiting ]] && gate_runs && ! beside_gate && echo "behind-gate $(behind_gate "$id")"
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids waiting | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
@@ -533,9 +590,11 @@ case $verb in
     if [[ -f $runs/${1:-none}/state ]]; then
       echo "known $(state_of "$1")"; echo "known-attempt $(cat "$runs/$1/attempt")"; echo "known-files $(wc -l <"$runs/$1/files" | tr -d ' ')"
       joinable "$1" && echo "joinable yes"
+      [[ $(state_of "$1") = waiting ]] && gate_runs && [[ $space -lt 1 ]] && echo "behind-gate $(behind_gate "$1")"
     fi
     [[ -d $root/repo.git ]] && echo "tip $(git -C "$root/repo.git" rev-parse -q --verify refs/heads/main 2>/dev/null)"
     [[ -n ${2:-} ]] && git -C "$root/repo.git" cat-file -e "$2^{commit}" 2>/dev/null && echo "has-base yes"
+    gate_runs && ! beside_gate && echo "gate yes"
     echo "waiting-limit $waiting_limit"
     waiting_of "${3:-}" "${4:-}" | sed 's/^/mine /'
     # The requested files arrive on fd 0; the times this host recorded for them go back.
@@ -651,5 +710,8 @@ case $verb in
   disk) start_drain; disk_short;; # a queue start is what lets idle lanes go
   drain) drain;;
   _run) run_one "$@";;
+  _limited) # MEMORY_MB COMMAND...: a process of its own, so the limit ends the command and not the shell that notes the result
+    enter_slice $$ "$1" || echo "[queue] this run has no memory limit beside the gate"
+    shift; exec "$@";;
   *) echo "unknown verb $verb" >&2; exit 2;;
 esac
