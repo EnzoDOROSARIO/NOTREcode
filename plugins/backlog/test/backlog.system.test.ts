@@ -231,6 +231,10 @@ describe('web: backlog board', () => {
             yield* seeAttached(page, cardIn('todo', title))
             yield* seeAttached(page, '#backlog-start')
             yield* Effect.promise(() => page.locator('#backlog-start').click())
+            // Start asks what runs before anything does (owner, 2026-12-15): it opens on the installation's route, the
+            // scripted model here, and Start confirms it.
+            yield* seeText(page, '[id^="backlog-start-runs-"]', 'Runs scripted/default')
+            yield* Effect.promise(() => page.locator('[id^="backlog-start-confirm-"]').click())
             yield* seeAttached(page, cardIn('review', title))
             yield* seeText(page, '#backlog-attention', 'review')
             // A card waiting on a person is not a failed run: only its attention diamond is amber (the word is in the
