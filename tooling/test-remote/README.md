@@ -105,7 +105,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   those that wait: put its files into one run with theirs. A long batch or a preflight that is sent as several runs is one
   command, a run asked for again joins as ever, and a run that moves keeps its place.
 - **A newer version replaces the older one that has not started.** Same workspace, same project, same jj change (the one of `@`,
-  or its parent when `@` is empty), and every file of the older run asked for again. `wait` on the replaced id names the new one and
+  or its parent when `@` is empty), and every file of the older run asked for again. The older one may wait on any configured
+  host, also when `NOTRECODE_TEST_REMOTE_WORKERS` limits the new one to another. `wait` on the replaced id names the new one and
   exits 2. A run that has started, that asked for other files or that may be running on a host that did not answer stays;
   `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
 - **A typecheck or a preflight says first that a handover does not need it**, in one line with the two cases that do (a changed shared

@@ -302,13 +302,20 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     ...(env.commandBudget === '' ? [] : [`NOTRE_COMMAND_BUDGET=${env.commandBudget}`]),
   ].join(',')
   const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
-  const { parsed, home } = yield* configuredWorkers(path.resolve('.'))
+  const { parsed, home, everyHost } = yield* configuredWorkers(path.resolve('.'))
   if (parsed._tag === 'Unconfigured') return yield* new NoHostTakesIt({ message: parsed.message, hint: parsed.hint, tried: [] })
   if (parsed._tag !== 'Workers') return yield* new DetachedFailure({ message: parsed.message, hint: parsed.hint })
   // A host the fleet roster holds back (paused, or with allowed hours) takes no new run; `wait` still asks it for what it already holds.
   const now = yield* Clock.currentTimeMillis
   const roster = home === undefined ? '' : ((yield* readList(path.join(home, 'data', 'fleet', 'hosts.json'))) ?? '')
-  const pauses = withoutHeld({ workers: parsed.workers, held: HostRoster.heldIn({ text: roster, now }), now })
+  const paused = HostRoster.heldIn({ text: roster, now })
+  const pauses = withoutHeld({ workers: parsed.workers, held: paused, now })
+  /** The hosts this command may not use, asked only for an older version of the change it sends. */
+  const elsewhere = withoutHeld({
+    workers: everyHost.filter(host => !parsed.workers.some(worker => worker.sshTarget === host.sshTarget)),
+    held: paused,
+    now,
+  }).kept
   /** What a host runs, in this order: the queue's version is both files, so both decide whether it is main's. */
   const scriptParts = ['disk.sh', 'host.sh']
   const script = concat(...(yield* Effect.forEach(scriptParts, part => fs.readFile(path.join(import.meta.dirname, part)))))
@@ -661,14 +668,17 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       utf8.encode([snapshot.sha, project, ...(recording === '' ? [] : [recording]), ...files].join('\n')),
     )).slice(0, 16)
     const fileList = utf8.encode(`${files.join('\n')}\n`)
-    const status = ['status', id, snapshot.base, from, request, project, words.includes('--keep-older') ? '-' : line, rank]
+    const changeLine = words.includes('--keep-older') ? '-' : line
+    const status = ['status', id, snapshot.base, from, request, project, changeLine, rank]
     const synced = yield* Clock.currentTimeMillis
     for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
     const hosts: Array<HostStatus> = []
     const silent: Array<string> = []
-    for (const [at, outcome] of (yield* everyWorker(pauses.kept, worker =>
-      call(worker, status, fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
-    )).entries()) {
+    const statusOf = (worker: RemoteWorker) => call(worker, status, fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer)))
+    const [asking, others] = yield* Effect.all([everyWorker(pauses.kept, statusOf), everyWorker(changeLine === '-' ? [] : elsewhere, statusOf)], {
+      concurrency: 'unbounded',
+    })
+    for (const [at, outcome] of asking.entries()) {
       if (outcome._tag === 'Success' && outcome.success.lacks === undefined) hosts.push(outcome.success)
       else if (outcome._tag === 'Success')
         yield* Console.error(
@@ -703,7 +713,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           if (answer._tag === 'Success' && answer.success.trim() === 'raised')
             yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''}: it still waited and moves up, as ${rank}`)
     } else {
-      const replaced = replacedBy(hosts)
+      // A host that says nothing here only leaves the older version where it is: `replacedBy` wants every part of it seen.
+      const replaced = replacedBy([...hosts, ...others.flatMap(answer => (answer._tag === 'Success' ? [answer.success] : []))])
       const free = landing ? hosts : hosts.filter(host => hasPlace(host, replaced))
       if (free.length === 0)
         return yield* new DetachedFailure({
@@ -776,7 +787,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       yield* fs.writeFileString(`${sentFile}.json`, yield* encodeSent(sent))
       // After the new one is in: a send that failed must not have cost the older one its place.
       for (const old of replaced) {
-        const answers = yield* everyWorker(pauses.kept, worker => call(worker, ['replace', old, id]))
+        const answers = yield* everyWorker([...pauses.kept, ...elsewhere], worker => call(worker, ['replace', old, id]))
         if (answers.some(answer => answer._tag === 'Success' && answer.success.trim() === 'replaced'))
           yield* Console.error(`[remote] ${old} was an older version of this change and had not started: this run replaces it (--keep-older keeps both)`)
       }

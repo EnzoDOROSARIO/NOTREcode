@@ -6,7 +6,8 @@ import { parseRemoteWorkers } from './worker.ts'
  * The fleet workers this checkout is configured with, for every tool that reaches one (`test:remote` queues runs there,
  * `node --run t` copies the test map from there): the environment, the untracked `.notrecode/test-workers.json`, then
  * `$NOTRECODE_HOME/test-workers.json`, because a fresh jj workspace has no `.notrecode/`. `home` is the installation home
- * that last file lives in.
+ * that last file lives in. `everyHost` is what the files alone name: a run limited to one host by the environment still has
+ * its older version on another.
  */
 export const configuredWorkers = Effect.fn('remote workers configured here')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
@@ -25,13 +26,8 @@ export const configuredWorkers = Effect.fn('remote workers configured here')(fun
   const file = yield* contents(path.join(root, '.notrecode/test-workers.json'))
   const home = installationHomeOf({ env: { NOTRECODE_HOME: env.notrecodeHome, HOME: env.userHome }, path })
   const userFile = home === undefined ? undefined : yield* contents(path.join(home, 'test-workers.json'))
-  const parsed = parseRemoteWorkers({
-    workers: env.workers,
-    worker: env.worker,
-    ssh: env.ssh,
-    file,
-    userFile,
-  })
+  const parsed = parseRemoteWorkers({ workers: env.workers, worker: env.worker, ssh: env.ssh, file, userFile })
+  const listed = parseRemoteWorkers({ workers: undefined, worker: undefined, ssh: undefined, file, userFile })
 
-  return { parsed, home }
+  return { parsed, home, everyHost: listed._tag === 'Workers' ? listed.workers : [] }
 })

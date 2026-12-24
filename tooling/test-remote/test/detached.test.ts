@@ -310,7 +310,7 @@ const parts = {
   order: 7,
   turns: 5,
   limit: 5,
-  newer: 9,
+  newer: 11,
   edited: 1,
   landing: 3,
   urgent: 3,
