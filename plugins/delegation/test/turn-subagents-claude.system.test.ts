@@ -8,9 +8,10 @@ import { openSession, platform, type Viewport } from '@notrecode/web-plugin/test
  * (plans/work/subagents-all-runtimes.md S6): the `claude-code` runtime spawns `fake-claude.mjs` replaying
  * `real-nested-agent.ndjson` (claude 2.1.314, haiku, recorded 2026-12-12), held while the inner subagent's `Bash` call
  * runs. The turn's subagent list shows the outer row with its live step; opened from the keyboard, the inner row one level
- * in; once released, the turn answers `inner` and both rows read finished.
+ * in; once released, the turn answers `inner`, both rows read finished and the list stays open until a press folds it, also
+ * after a reload.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/delegation/artifacts/turn-subagents/claude-nested-{desktop,phone}-{running,finished}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/delegation/artifacts/turn-subagents/claude-nested-{desktop,phone}-{running,folded,finished}.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -67,15 +68,14 @@ const see = (page: Page, selector: string, hasText?: string | RegExp) =>
       .waitFor({ state: 'visible', timeout: 30_000 }),
   )
 
-/** Opens a row from the keyboard, as someone without a pointer would: focus, then Enter. */
-const openWithKeyboard = (page: Page, id: string) =>
+/** Presses a control from the keyboard, as someone without a pointer would: focus, then Enter. */
+const pressEnter = (page: Page, selector: string) =>
   Effect.promise(async () => {
-    await page
-      .locator(`${row(id)}:visible`)
-      .first()
-      .focus()
+    await page.locator(`${selector}:visible`).first().focus()
     await page.keyboard.press('Enter')
   })
+
+const openWithKeyboard = (page: Page, id: string) => pressEnter(page, row(id))
 
 describe('web: a recorded Claude Code turn draws its nested subagents', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -145,13 +145,18 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
           for (const [index, viewport] of viewports.entries()) {
             const page = pages[index]
             if (page === undefined) continue
-            // Every subagent succeeded: the turn's footer starts folded to its one line, and opens on Enter.
-            const summary = '[data-turn-subagents-run] [data-part="summary"][aria-label="1 subagent · 1 succeeded"]'
-            yield* see(page, summary)
-            yield* Effect.promise(async () => {
-              await page.locator(`${summary}:visible`).first().focus()
-              await page.keyboard.press('Enter')
-            })
+            // The page drew the list open while the turn ran, so its end leaves it open (owner 2026-12-23): only a press folds it.
+            const summary = (open: boolean) => `[data-turn-subagents-run] [data-part="summary"][aria-label="1 subagent · 1 succeeded"][aria-expanded="${open}"]`
+            yield* see(page, summary(true))
+            yield* see(page, `${row(outer)}[data-state="finished"]`)
+            yield* pressEnter(page, summary(true))
+            yield* see(page, summary(false))
+            yield* paths.shoot(page, `turn-subagents/claude-nested-${viewport.name}-folded.png`)
+            // The person's fold survives a reload of the tab.
+            yield* Effect.promise(() => page.reload())
+            yield* see(page, summary(false))
+            assert.strictEqual(yield* Effect.promise(() => page.locator(row(outer)).count()), 0, 'a folded list draws no row')
+            yield* pressEnter(page, summary(false))
             yield* see(page, `${row(outer)}[data-state="finished"]`)
             yield* openWithKeyboard(page, outer)
             yield* see(page, `${row(inner)}[data-depth="1"][data-state="finished"]`)

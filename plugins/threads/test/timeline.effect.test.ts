@@ -920,7 +920,7 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
         items: [{ _tag: 'Working', key: 'working', since: 42, thought: '', runId: '' }],
       })
       s.expect(Locator.inside(Locator.attr('data-part', 'working'), Locator.attr('data-slot-item', 'demo.work'))).toExist()
-      assert.deepInclude(seen, { threadId: 't1', runId: '', turn: 'running', since: '42' })
+      assert.deepInclude(seen, { threadId: 't1', panel: 't-mirror', runId: '', turn: 'running', since: '42' })
     }).pipe(Effect.scoped),
   )
 

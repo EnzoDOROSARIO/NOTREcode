@@ -25,11 +25,11 @@ import threadRemindersIsland, {
 
 const part = Locator.attr('data-part', 'reminders')
 
-const started = (threadId: string) =>
+const started = (threadId: string, panel = 'p1') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ThreadRemindersNoDeps, {})
 
-    s.expectHas(StartThreadReminders.make()).resolve(StartThreadReminders, ThreadRemindersMessage.Started({ threadId }))
+    s.expectHas(StartThreadReminders.make()).resolve(StartThreadReminders, ThreadRemindersMessage.Started({ threadId, panel }))
     s.expectHas(LoadReminders.make({ threadId }))
     return s
   })
@@ -78,6 +78,9 @@ describe('the thread automations dock item', () => {
       const other = yield* started('t2')
       other.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w3')] }))
       other.expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      const otherTab = yield* started('t1', 'p2')
+      otherTab.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1')] }))
+      otherTab.expect(toggle).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

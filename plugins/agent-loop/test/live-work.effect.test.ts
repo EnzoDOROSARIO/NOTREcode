@@ -31,10 +31,10 @@ const appeared = (element: Element, selector: string, text: string) =>
     return Effect.sync(() => observer.disconnect())
   })
 
-const placed = (runId: string) =>
+const placed = (runId: string, panel = 'p1') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(LiveWorkNoDeps, {})
-    s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId }))
+    s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId, panel }))
 
     return s
   })
@@ -67,13 +67,14 @@ describe('the Working row', () => {
   it.effect("the next turn's row keeps the steps open once the person opened them", () =>
     Effect.gen(function* () {
       const toggle = Locator.attr('data-part', 'working-toggle')
-      const working = (runId: string) =>
+      const working = (runId: string, panel = 'p1') =>
         Effect.gen(function* () {
-          const s = yield* placed(runId)
+          const s = yield* placed(runId, panel)
           s.subscription(
             Subscription.keyOf('calls', ['t1']),
             LiveWorkMessage.Called({ runId, callId: 'c1', tool: 'fs.glob', detail: 'Fs glob', input: { pattern: '*.md' }, at: 1_500 }),
           )
+
           return s
         })
       const first = yield* working('r1')
@@ -81,6 +82,8 @@ describe('the Working row', () => {
       first.click(toggle)
       const next = yield* working('r2')
       next.expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      const otherTab = yield* working('r2', 'p2')
+      otherTab.expect(toggle).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 
@@ -209,7 +212,7 @@ describe('the Working row', () => {
   it.effect('as the turn live view, names what the thread waits on with its clock, opens each, and sweeps its words', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LiveWorkNoDeps, {})
-      s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId: '', mode: 'live', workingSince: 1_000 }))
+      s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId: '', panel: 'p1', mode: 'live', workingSince: 1_000 }))
       const work = Subscription.keyOf('work', ['t1', '', '1000'])
       assert.includeMembers([...s.subscriptions], [work, 'tick'])
       assert.notInclude([...s.subscriptions], Subscription.keyOf('calls', ['t1']))
@@ -262,7 +265,7 @@ describe('the Working row', () => {
   it.effect('the turn live view draws nothing when the thread waits on nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LiveWorkNoDeps, {})
-      s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId: '', mode: 'live', workingSince: 1_000 }))
+      s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId: '', panel: 'p1', mode: 'live', workingSince: 1_000 }))
       s.subscription(Subscription.keyOf('work', ['t1', '', '1000']), LiveWorkMessage.WorkLoaded({ now: 66_000, items: [] }))
       s.expect(Locator.attr('data-part', 'turn-work')).toHaveAttribute('hidden', '')
     }),

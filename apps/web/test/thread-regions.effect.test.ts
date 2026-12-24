@@ -237,12 +237,12 @@ describe('the thread panel’s region items as data', () => {
     assert.deepStrictEqual(summary(slots), summary(expected))
   })
 
-  it('hands the Working line’s region the running turn, and every other region just the thread', () => {
+  it('hands the Working line’s region the running turn, it and the dock their panel, and every other region just the thread', () => {
     // The Working line draws only while a turn runs, and its items read that turn from `runId` (the delegation line says
-    // how many subagents it keeps at work; `packages/runtime-contracts/src/ui.ts` declares the slot's params); every other
-    // region takes the thread and the agent only, the dock's context coming from its items' `when`.
-    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerWorking, runId: 'r-1' }), { runId: 'r-1' })
-    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerDock, runId: 'r-1' }), {})
-    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.body, runId: 'r-1' }), {})
+    // how many subagents it keeps at work; `packages/runtime-contracts/src/ui.ts` declares the slot's params); it and the
+    // dock take the panel their strips keep a fold for; every other region takes the thread and the agent only.
+    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerWorking, runId: 'r-1', panel: 'p1' }), { runId: 'r-1', panel: 'p1' })
+    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerDock, runId: 'r-1', panel: 'p1' }), { panel: 'p1' })
+    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.body, runId: 'r-1', panel: 'p1' }), {})
   })
 })

@@ -122,10 +122,10 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer.dock',
-    params: ['threadId', 'context'],
-    what: 'The stack above the composer card: live work, the goal, reminders, plan steps; `context` is for `when` only.',
+    params: ['threadId', 'panel', 'context'],
+    what: 'The stack above the composer card: live work, the goal, reminders, plan steps; `panel` is the tab a strip keeps its fold for, `context` is for `when` only.',
   },
-  { name: 'thread.composer.working', params: ['threadId', 'runId'], what: "The running turn's Working line." },
+  { name: 'thread.composer.working', params: ['threadId', 'runId', 'panel'], what: "The running turn's Working line." },
   {
     name: 'thread.composer.meter',
     params: ['threadId', 'anchor'],
@@ -173,10 +173,10 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['threadId', 'messageId', 'at', 'excerpt'],
     what: "Beside a message's Copy; an item marked `data-meta-pinned` keeps the row's actions visible without hover.",
   },
-  { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
+  { name: 'timeline.turn.footer', params: ['threadId', 'runId', 'panel'], what: 'Under a finished turn; `panel` is the tab a list keeps its fold for.' },
   {
     name: 'timeline.turn.live',
-    params: ['threadId', 'runId', 'turn', 'since'],
+    params: ['threadId', 'runId', 'turn', 'since', 'panel'],
     what: "Under a running turn's Working line, or a thread mirroring a CLI subagent: what the thread waits on.",
   },
   { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },

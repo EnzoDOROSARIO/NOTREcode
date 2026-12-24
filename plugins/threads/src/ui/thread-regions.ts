@@ -63,14 +63,19 @@ export type ThreadRegions = typeof ThreadRegions
 /** One region's name: what `data-ui-region` carries and what a plugin fills. */
 export type ThreadRegionName = ThreadRegions[keyof ThreadRegions]
 
+/** The slot params only some regions take. */
+type ThreadRegionExtra = { readonly runId: string; readonly panel: string } | { readonly panel: string } | Readonly<Record<never, string>>
+
 /**
- * What the shell adds to a region's input beside the thread and the agent (`shell-view.ts`): the Working line takes the
- * turn it draws, which its items read from `runId` (the slot declares that param, `packages/runtime-contracts/src/ui.ts`);
- * every other region takes the thread and the agent only. The dock needs none: its items' `when` reads where the context
- * column stands, which stays out of their params.
+ * What the shell adds to a region's input beside the thread and the agent (`shell-view.ts`; the slots declare them,
+ * `packages/runtime-contracts/src/ui.ts`): the dock and the Working line take the `panel` that draws them, which their
+ * strips keep their fold for (`StripFold`), and the Working line the turn it draws (`runId`). Every other region takes the
+ * thread and the agent only. Where the context column stands is for the dock items' `when`, out of their params.
  */
-export const threadRegionExtra = (input: { readonly name: ThreadRegionName; readonly runId: string }): Record<string, string> =>
-  input.name === ThreadRegions.composerWorking ? { runId: input.runId } : {}
+export const threadRegionExtra = (input: { readonly name: ThreadRegionName; readonly runId: string; readonly panel: string }): ThreadRegionExtra => {
+  if (input.name === ThreadRegions.composerWorking) return { runId: input.runId, panel: input.panel }
+  return input.name === ThreadRegions.composerDock ? { panel: input.panel } : {}
+}
 
 /**
  * DSH's `conversation.input.overlay` (owner round 35, item 7): the popover hanging above the focused composer card. It has

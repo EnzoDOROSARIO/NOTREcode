@@ -152,13 +152,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-running.png",
-          "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-running.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-running.webp",
+          "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-running.webp"
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-finished.png",
-          "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-finished.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-finished.webp",
+          "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-finished.webp"
         }
       ]
     },

@@ -29,6 +29,8 @@ import { StripFold } from '@notrecode/web-plugin/strip-fold'
  * `paused`: the thread's last turn was stopped or failed, which sends nothing from the queue until a person does.
  */
 const QueueProps = Schema.Struct({
+  /** The tab that draws the card: two tabs on one thread fold apart. */
+  panel: Schema.String,
   threadId: Schema.String,
   version: Schema.String,
   busy: Schema.Boolean,
@@ -449,7 +451,14 @@ const QueueDef = Html.component({ name: 'Queue', props: QueueProps, model: Queue
 
 /** The queue part on Effect UI: its read goes through the page's connection, provided by the panel at mount. */
 export const Queue = QueueDef.make({
-  init: $ => $.set({ messages: [], paused: false, error: '', folded: StripFold.read('queue', [$.props.threadId]) === false, drag: null }),
+  init: $ =>
+    $.set({
+      messages: [],
+      paused: false,
+      error: '',
+      folded: StripFold.read('queue', [{ panel: $.props.panel, thread: $.props.threadId }]) === false,
+      drag: null,
+    }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
     // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
@@ -459,7 +468,7 @@ export const Queue = QueueDef.make({
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => {
-      StripFold.press('queue', [$.props.threadId], $.model.folded)
+      StripFold.press('queue', [{ panel: $.props.panel, thread: $.props.threadId }], $.model.folded)
       return $.evolve({ folded: !$.model.folded })
     },
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),

@@ -50,8 +50,8 @@ const reminderOf = (trigger: {
 const After = Schema.Literals(['30m', '2h', '1d'])
 
 export const ThreadRemindersMessage = UiSchema.TaggedEnum({
-  /** The slot's thread, read from the island's params once it mounts. */
-  Started: { threadId: Schema.String },
+  /** The slot's thread and the tab that draws the item, read from the island's params once it mounts. */
+  Started: { threadId: Schema.String, panel: Schema.String },
   Loaded: { reminders: Schema.Array(Reminder) },
   Failed: { message: Schema.String },
   Cancelled: { id: Schema.String },
@@ -64,6 +64,8 @@ type ThreadRemindersMessage = typeof ThreadRemindersMessage.Type
 
 const Model = Schema.Struct({
   threadId: Schema.String,
+  /** The tab that draws the item: two tabs on one thread fold apart. */
+  panel: Schema.String,
   reminders: Schema.Array(Reminder),
   error: Schema.String,
   picking: Schema.Boolean,
@@ -101,9 +103,9 @@ export class StartThreadReminders extends Command.Service<StartThreadReminders>(
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const threadId = (yield* IslandParams).threadId ?? ''
+      const params = yield* IslandParams
 
-      return () => Effect.succeed(ThreadRemindersMessage.Started({ threadId }))
+      return () => Effect.succeed(ThreadRemindersMessage.Started({ threadId: params.threadId ?? '', panel: params['panel'] ?? '' }))
     }),
   )
 }
@@ -174,19 +176,19 @@ const picks = [
 const Def = Html.component({ name: 'ThreadReminders', model: Model, message: ThreadRemindersMessage, events: IslandEvents })
 
 export const ThreadRemindersNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', reminders: [], error: '', picking: false, open: false }).run(StartThreadReminders.make()),
+  init: $ => $.set({ threadId: '', panel: '', reminders: [], error: '', picking: false, open: false }).run(StartThreadReminders.make()),
   update: {
-    Started: ($, { threadId }) =>
+    Started: ($, { threadId, panel }) =>
       threadId === ''
         ? $.evolve({ threadId })
-        : $.evolve({ threadId, open: StripFold.read('automations', [threadId]) ?? false }).run(LoadReminders.make({ threadId })),
+        : $.evolve({ threadId, panel, open: StripFold.read('automations', [{ panel, thread: threadId }]) ?? false }).run(LoadReminders.make({ threadId })),
     Loaded: ($, { reminders }) => $.evolve({ reminders, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Cancelled: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id })),
     RanNow: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id, now: true })),
     ToggledRemind: $ => $.evolve({ picking: !$.model.picking }),
     ToggledOpen: $ => {
-      StripFold.press('automations', [$.model.threadId], !$.model.open)
+      StripFold.press('automations', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.open)
       return $.evolve({ open: !$.model.open })
     },
     PickedRemind: ($, { after }) =>

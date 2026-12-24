@@ -35,12 +35,14 @@ const part = (name: string) => Locator.attr('data-goal-part', name)
 const action = (name: string) => Locator.attr('data-goal-action', name)
 const watched = Subscription.keyOf('goal', 't1')
 
-const started = Effect.gen(function* () {
-  const s = yield* HtmlScene.make(GoalRowNoDeps, {})
+const startedIn = (panel: string) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(GoalRowNoDeps, {})
 
-  s.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
-  return s
-})
+    s.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1', panel }))
+    return s
+  })
+const started = startedIn('p1')
 
 const withGoal = (seed: Partial<Fields> = {}) =>
   Effect.gen(function* () {
@@ -77,7 +79,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(GoalRowNoDeps, {})
       assert.deepStrictEqual([...s.subscriptions], [])
-      s.resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
+      s.resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1', panel: 'p1' }))
       assert.deepStrictEqual([...s.subscriptions], [watched])
       s.expect(row).toHaveAttribute('hidden')
       s.subscription(watched, GoalRowMessage.Watched({ goal: null }))
@@ -182,6 +184,9 @@ describe('the Ongoing Goal row of the composer stack', () => {
       const again = yield* withGoal()
       again.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
       again.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
+      const otherTab = yield* startedIn('p2')
+      otherTab.subscription(watched, GoalRowMessage.Watched({ goal: goal() }))
+      otherTab.expect(action('fold')).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

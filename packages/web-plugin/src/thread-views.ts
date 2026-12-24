@@ -48,6 +48,8 @@ interface PendingQueued {
 interface QueueAdd<M> {
   readonly key: string
   readonly props: {
+    /** The tab that draws the card. */
+    readonly panel: string
     readonly threadId: string
     /** Changes whenever the queue or the turn did, so the row reads again. */
     readonly version: string

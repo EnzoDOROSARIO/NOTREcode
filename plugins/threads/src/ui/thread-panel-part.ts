@@ -1696,6 +1696,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                     pageThreadViews.of().queue(h, {
                                       key: `queue:${inputs.panel}:${view.threadId}`,
                                       props: {
+                                        panel: inputs.panel,
                                         threadId: view.threadId,
                                         version,
                                         busy: view.busy,

@@ -15,7 +15,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
-import { StripFold } from '@notrecode/web-plugin/strip-fold'
+import { StripFold, type StripPlace } from '@notrecode/web-plugin/strip-fold'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { delegationPageTurnChildren, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
@@ -46,7 +46,7 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  */
 
 export const TurnSubagentsMessage = UiSchema.TaggedEnum({
-  /** `ended`: the turn that started them is over (its footer), so a child still running outlived it. `banner`: the thread's one list above the composer. */
+  /** `ended`: the turn that started them is over (its footer), so a child still running outlived it. `banner`: the thread's one list above the composer. `panel`: the tab that draws it. */
   Loaded: {
     threadId: Schema.String,
     runId: Schema.String,
@@ -54,6 +54,7 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
     now: Schema.Number,
     ended: Schema.Boolean,
     banner: Schema.Boolean,
+    panel: Schema.String,
   },
   /** What this turn's list or the thread's subagents source last drew, at mount: drawn until the read answers. */
   Recalled: {
@@ -63,6 +64,7 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
     now: Schema.Number,
     ended: Schema.Boolean,
     banner: Schema.Boolean,
+    panel: Schema.String,
   },
   /** Nothing kept for it yet. */
   Missed: {},
@@ -131,6 +133,7 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
       // The one subagents banner above the composer (owner 2026-12-17): the running turn's line, else the thread's last
       // footer, also lists the thread's subagents still running from an earlier turn or from outside one.
       const banner = !ended || params['latest'] === 'true'
+      const panel = params['panel'] ?? ''
       const readTurn = turnRowsOf(client)
       const turnRows = runId === '' ? Effect.succeed([]) : readTurn({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
       const threadRunning = banner
@@ -142,13 +145,13 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
         : Effect.succeed([])
       return () =>
         threadId === '' || (runId === '' && !banner)
-          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended, banner }))
+          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended, banner, panel }))
           : Effect.all([turnRows, threadRunning, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
               Effect.match({
                 onSuccess: ([turn, thread, now]) => {
                   const rows = TurnSubagentRows.withRunning({ turn, thread })
                   keep(keyOf({ threadId, runId, banner }), rows)
-                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended, banner })
+                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended, banner, panel })
                 },
                 onFailure: error => TurnSubagentsMessage.Failed({ message: `This turn's subagents could not be read: ${describeError(error)}` }),
               }),
@@ -181,6 +184,7 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
     readonly runId: string
     readonly ended: boolean
     readonly banner: boolean
+    readonly panel: string
     readonly now: number
   }): typeof TurnSubagentsMessage.Type => {
     if (input.threadId === '') return TurnSubagentsMessage.Missed()
@@ -201,6 +205,7 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
           now: input.now,
           ended: input.ended,
           banner: input.banner,
+          panel: input.panel,
         }),
     })
   }
@@ -212,8 +217,9 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
       const runId = params['runId'] ?? ''
       const ended = params['turn'] !== 'running'
       const banner = !ended || params['latest'] === 'true'
+      const panel = params['panel'] ?? ''
 
-      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, runId, ended, banner, now }))
+      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, runId, ended, banner, panel, now }))
     }),
   )
 }
@@ -735,6 +741,8 @@ const Model = Schema.Struct({
   runId: Schema.String,
   /** The turn that started them is over. */
   ended: Schema.Boolean,
+  /** The tab that draws the list: two tabs on one thread fold apart. */
+  panel: Schema.String,
   /** The thread's one banner above the composer: its fold is the thread's, any other list's is its turn's. */
   banner: Schema.Boolean,
   /**
@@ -759,7 +767,6 @@ const Def = Html.component({ name: 'TurnSubagents', model: Model, message: TurnS
 /** Every subagent of the turn succeeded or was redone: nothing left to watch or decide. */
 const allSucceeded = (rows: ReadonlyArray<TurnChild>) => rows.length > 0 && rows.every(row => shownOf(row) === 'finished' || shownOf(row) === 'redone')
 
-
 /**
  * Under a running turn's Working line the list is for what still runs or failed (owner 2026-12-11: a "2 subagents · 2
  * succeeded" card stayed there for the rest of a long turn); the turn's footer keeps the record once it ends.
@@ -770,7 +777,10 @@ const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.ro
  * The names the list's fold is kept under. Each turn mounts its own list, live and then as its footer, so the banner goes
  * by its thread first; it is kept under its turn too, for the day a newer turn takes the banner over.
  */
-const placesOf = (model: Model) => [...(model.banner ? [model.threadId] : []), ...(model.runId === '' ? [] : [`${model.threadId}/${model.runId}`])]
+const placesOf = ({ panel, threadId: thread, runId: turn, banner }: Model): ReadonlyArray<StripPlace> => [
+  ...(banner ? [{ panel, thread }] : []),
+  ...(turn === '' ? [] : [{ panel, thread, turn }]),
+]
 
 /** Places the fold on the first rows drawn; what the subagents do afterwards never moves it (owner 2026-12-23). */
 const placed = (model: Model): Model =>
@@ -1126,6 +1136,7 @@ export const TurnSubagentsNoDeps = Def.make({
       error: '',
       threadId: '',
       runId: '',
+      panel: '',
       banner: false,
       folded: null,
       open: [],
@@ -1135,11 +1146,11 @@ export const TurnSubagentsNoDeps = Def.make({
       stale: false,
     }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
   update: {
-    Loaded: ($, { threadId, runId, rows, now, ended, banner }) =>
-      settled($, placed({ ...$.model, threadId, runId, rows, ended, banner, now: Math.max($.model.now, now), error: '' })),
+    Loaded: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
+      settled($, placed({ ...$.model, threadId, runId, rows, ended, banner, panel, now: Math.max($.model.now, now), error: '' })),
     // A read that answered first is newer than anything recalled.
-    Recalled: ($, { threadId, runId, rows, now, ended, banner }) =>
-      $.model.threadId === '' ? $.set(placed({ ...$.model, threadId, runId, rows, now, ended, banner })) : $,
+    Recalled: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
+      $.model.threadId === '' ? $.set(placed({ ...$.model, threadId, runId, rows, now, ended, banner, panel })) : $,
     Missed: $ => $,
     Failed: ($, { message }) => settled($, { ...$.model, error: message }),
     Refresh: $ => read($, $.model),

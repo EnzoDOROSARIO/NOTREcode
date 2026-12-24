@@ -57,6 +57,7 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
   Placed: {
     threadId: Schema.String,
     runId: Schema.String,
+    panel: Schema.String,
     mode: Schema.optionalKey(Schema.Literals(['composer', 'live'])),
     workingSince: Schema.optionalKey(Schema.Number),
   },
@@ -93,6 +94,8 @@ const LiveWorkModel = Schema.Struct({
   threadId: Schema.String,
   /** The turn the panel placed this row for; `''` until the params are read. */
   runId: Schema.String,
+  /** The tab that draws the row: two tabs on one thread unfold apart. */
+  panel: Schema.String,
   /** `live` is the timeline's turn live view under a Working line; `composer` is the Working card above the composer. */
   mode: Schema.Literals(['composer', 'live']),
   /** When the thread's current work started, the fallback start for a process with no recorded start of its own. */
@@ -120,6 +123,7 @@ export class ReadPlace extends Command.Service<ReadPlace>()('agent-loop/live-wor
           LiveWorkMessage.Placed({
             threadId: params.threadId ?? '',
             runId: params.runId ?? '',
+            panel: params['panel'] ?? '',
             mode: params['turn'] === 'running' ? 'live' : 'composer',
             workingSince: Number.isFinite(workingSince) ? workingSince : 0,
           }),
@@ -375,9 +379,17 @@ const stepTime = (step: Step, now: number) => TextKit.duration({ millis: (step.e
 /** The Working row without its params read: a test places it with `Placed`. */
 export const LiveWorkNoDeps = LiveWorkDef.make({
   init: $ =>
-    $.set({ threadId: '', runId: '', mode: 'composer', workingSince: 0, now: 0, turn: { runId: '', startedAt: 0, steps: [] }, work: [], working: false }).run(
-      ReadPlace.make(),
-    ),
+    $.set({
+      threadId: '',
+      runId: '',
+      panel: '',
+      mode: 'composer',
+      workingSince: 0,
+      now: 0,
+      turn: { runId: '', startedAt: 0, steps: [] },
+      work: [],
+      working: false,
+    }).run(ReadPlace.make()),
   subscriptions: $ => {
     const composer = $.model.mode === 'composer'
     const running = $.model.runId !== ''
@@ -392,12 +404,13 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     ]
   },
   update: {
-    Placed: ($, { threadId, runId, mode, workingSince }) =>
+    Placed: ($, { threadId, runId, panel, mode, workingSince }) =>
       $.evolve({
         threadId,
         runId,
+        panel,
         // The row mounts again at every turn: the thread keeps whether its steps show.
-        working: StripFold.read('working', [threadId]) ?? false,
+        working: StripFold.read('working', [{ panel, thread: threadId }]) ?? false,
         ...(mode === undefined ? {} : { mode }),
         ...(workingSince === undefined ? {} : { workingSince }),
       }),
@@ -450,7 +463,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     Ticked: ($, { now }) => $.evolve({ now }),
     WorkLoaded: ($, { items, now }) => $.evolve({ work: items, now: Math.max($.model.now, now) }),
     ToggledWorking: $ => {
-      StripFold.press('working', [$.model.threadId], !$.model.working)
+      StripFold.press('working', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.working)
       return $.evolve({ working: !$.model.working })
     },
     PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),

@@ -85,17 +85,31 @@ const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
 
     s.expectHas(LoadTurnSubagents.make()).resolve(
       LoadTurnSubagents,
-      TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, ended, banner: false }),
+      TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, ended, banner: false, panel: 'p1' }),
     )
     return s
   })
 
 /** One list of a coordinator thread's banner, as the page mounts it: a running turn's line, or its last turn's footer. */
-const banner = (input: { readonly threadId: string; readonly runId: string; readonly ended: boolean; readonly rows: ReadonlyArray<TurnChild> }) =>
+const banner = (input: {
+  readonly threadId: string
+  readonly runId: string
+  readonly ended: boolean
+  readonly rows: ReadonlyArray<TurnChild>
+  readonly panel?: string
+}) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
     const loadedWith = (rows: ReadonlyArray<TurnChild>) =>
-      TurnSubagentsMessage.Loaded({ threadId: input.threadId, runId: input.runId, rows, now: 66_000, ended: input.ended, banner: true })
+      TurnSubagentsMessage.Loaded({
+        threadId: input.threadId,
+        runId: input.runId,
+        rows,
+        now: 66_000,
+        ended: input.ended,
+        banner: true,
+        panel: input.panel ?? 'p1',
+      })
     s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
     s.expectHas(LoadTurnSubagents.make()).resolve(LoadTurnSubagents, loadedWith(input.rows))
 
@@ -357,6 +371,7 @@ describe('the subagents under a turn', () => {
           now: 66_000,
           ended: true,
           banner: false,
+          panel: 'p1',
         }),
       )
       s.expect(steps).toHaveText(/^counted\s*Bash sleep 20; echo counted\s*Counting now\.$/u)
@@ -418,6 +433,7 @@ describe('the subagents under a turn', () => {
           now: 67_000,
           ended: false,
           banner: false,
+          panel: 'p1',
         }),
       )
       s.expect(row('run-c')).toHaveAttribute('data-state', 'failed')
@@ -437,11 +453,11 @@ describe('the subagents under a turn', () => {
       assert.deepStrictEqual([...s.interrupted], [])
       s.resolve(
         LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false, banner: false }),
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false, banner: false, panel: 'p1' }),
       )
       s.expectHas(LoadTurnSubagents.make()).resolve(
         LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, ended: true, banner: false }),
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, ended: true, banner: false, panel: 'p1' }),
       )
       assert.strictEqual(s.pending.length, 0)
       assert.deepStrictEqual([...s.subscriptions], [])
@@ -487,6 +503,7 @@ describe('the subagents under a turn', () => {
           now: 67_000,
           ended: false,
           banner: false,
+          panel: 'p1',
         }),
       )
       s.expect(row('run-b')).toHaveAttribute('data-state', 'running')
@@ -627,6 +644,20 @@ describe('the subagents under a turn', () => {
       settled.s.expect(head).toHaveAttribute('aria-expanded', 'true')
       const other = yield* banner({ threadId: 'another', runId: 'turn-1', ended: false, rows: [child('a')] })
       other.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  it.effect('two tabs on one thread open and close the banner apart, over a new turn too', () =>
+    Effect.gen(function* () {
+      const drawn = (panel: string, runId: string) => banner({ threadId: 'shared', runId, ended: false, rows: [child('a')], panel })
+      const left = yield* drawn('p1', 'turn-1')
+      const right = yield* drawn('p2', 'turn-1')
+      left.s.click(head)
+      right.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      const leftNext = yield* drawn('p1', 'turn-2')
+      const rightNext = yield* drawn('p2', 'turn-2')
+      leftNext.s.expect(head).toHaveAttribute('aria-expanded', 'false')
+      rightNext.s.expect(head).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 

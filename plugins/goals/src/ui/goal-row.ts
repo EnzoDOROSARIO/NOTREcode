@@ -56,8 +56,8 @@ const rowOf = (goal: Goal): GoalRowFields => ({
 })
 
 export const GoalRowMessage = UiSchema.TaggedEnum({
-  /** The slot's thread, read from the island's params once it mounts. */
-  Started: { threadId: Schema.String },
+  /** The slot's thread and the tab that draws the row, read from the island's params once it mounts. */
+  Started: { threadId: Schema.String, panel: Schema.String },
   Watched: { goal: Schema.NullOr(GoalRowFields) },
   /** The fold: open reads the goal's history for its last progress. */
   Folded: {},
@@ -85,9 +85,9 @@ const answered = (goal: Goal) => GoalRowMessage.Answered({ goal: rowOf(goal) })
 export class StartGoalRow extends Command.Service<StartGoalRow>()('goal-row/Start', { args: {}, success: GoalRowMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const threadId = (yield* IslandParams).threadId ?? ''
+      const params = yield* IslandParams
 
-      return () => Effect.succeed(GoalRowMessage.Started({ threadId }))
+      return () => Effect.succeed(GoalRowMessage.Started({ threadId: params.threadId ?? '', panel: params['panel'] ?? '' }))
     }),
   )
 }
@@ -268,6 +268,8 @@ const verdictDots = { met: statusDot.success, unmet: statusDot.warning, unknown:
 
 const Model = Schema.Struct({
   threadId: Schema.String,
+  /** The tab that draws the row: two tabs on one thread fold apart. */
+  panel: Schema.String,
   goal: Schema.NullOr(GoalRowFields),
   busy: Schema.Boolean,
   error: Schema.String,
@@ -285,10 +287,12 @@ const Def = Html.component({ name: 'GoalRow', model: Model, message: GoalRowMess
 
 export const GoalRowNoDeps = Def.make({
   init: $ =>
-    $.set({ threadId: '', goal: null, busy: false, error: '', draft: null, open: false, whole: false, last: null, evidence: null }).run(StartGoalRow.make()),
+    $.set({ threadId: '', panel: '', goal: null, busy: false, error: '', draft: null, open: false, whole: false, last: null, evidence: null }).run(
+      StartGoalRow.make(),
+    ),
   subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('goal', model.threadId, watchGoal)],
   update: {
-    Started: ($, { threadId }) => $.evolve({ threadId, open: StripFold.read('goal', [threadId]) ?? false }),
+    Started: ($, { threadId, panel }) => $.evolve({ threadId, panel, open: StripFold.read('goal', [{ panel, thread: threadId }]) ?? false }),
     Watched: ($, { goal }) => {
       const next = $.evolve({ goal, busy: false })
       return goal === null || !$.model.open ? next : next.run(ReadGoalHistory.make({ id: goal.id }))
@@ -296,7 +300,7 @@ export const GoalRowNoDeps = Def.make({
     Folded: $ => {
       const goal = $.model.goal
       if (goal === null) return $
-      StripFold.press('goal', [$.model.threadId], !$.model.open)
+      StripFold.press('goal', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.open)
       if ($.model.open) return $.evolve({ open: false })
       return $.evolve({ open: true }).run(ReadGoalHistory.make({ id: goal.id }))
     },

@@ -464,7 +464,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           // `agent`: the agent profile (role) the thread runs, apart from its model route (`roleOf`; `''` lets an item read
           // the thread's own), so an item names who answers next. `reader`: who sits in the composer's place, so a
           // plugin's item can stand in for the reader's line (`readerOf`). The Working line's items also read the turn they
-          // count from `runId`, which `threadRegionExtra` hands only that region.
+          // count from `runId`, and it and the dock their `panel` (`threadRegionExtra`).
           input:
             threadId === ''
               ? { threadId, agent: ThreadViewPart.roleOf(threadView), ...seat }
@@ -473,7 +473,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   agent: ThreadViewPart.roleOf(threadView),
                   reader: ThreadAccess.readerOf(threadView.rights),
                   ...seat,
-                  ...threadRegionExtra({ name, runId: threadView.runId }),
+                  ...threadRegionExtra({ name, runId: threadView.runId, panel }),
                 },
           // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
           // and a remote view keeps neither — the starters are what the card hands over to (`firstRun` gates their item).
