@@ -231,11 +231,12 @@ Three rounds, three providers (GPT Astra, Claude Opus, DeepSeek Flash). Round 1 
 
 ## Open work
 
-Both come from the owner's question of 2026-12-23, "why are our tests slow? how can we improve it further?".
+These come from the owner's question of 2026-12-23, "why are our tests slow? how can we improve it further?".
 
 - [x] Make the four landing-gate tests faster (`tooling/land-queue/test`: triage-beside, early-triage, floor-early, derived-preflight). Lines landed on 2026-12-23 had already done it: 446 recorded seconds became 88 of 8,364 on 2026-12-24, and the four take 12.2 s together on emi-wsl with four workers. Nothing more was changed ^mpfyxse7
 - [x] Run the lander commands of `tooling/land-queue/test/lint-scope-stub.sh` in the test's own process, as the four above do (`warm-lander.sh`): 29.2 and 25.8 s before, 9.3 and 5.9 s after, old and new in turn on m1 on 2026-12-24; its 20 checks and a real start of the planner are kept ^w4kq8tzn
 - [x] Close the review points left on running a tool in the test's own process (`tooling/vitest/run-program.ts`): each program has an exit code of its own, also under `runCoded`, so any number run side by side; a served command keeps its time limit and ends with 124; temporary folders, file URLs, inherited input and output and printed values are those of a real start ^b03q72tm
+- [ ] Merge the storage migrations into one starting schema, while no user has a home to migrate: a first start in a new home runs 227 to 230 of them, about 0.5 s (967 ms against 458 ms in a used home, plain Node on emi-wsl on 2026-12-24; SQLite is 327 ms of it in 2,876 calls, `ALTER` 178 ms). Every test that starts the CLI in a new home pays it too ^tr7qdvsg
 
 ## Resume here
 
