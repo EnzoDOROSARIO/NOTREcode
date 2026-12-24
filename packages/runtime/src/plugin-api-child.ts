@@ -36,6 +36,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/kernel/plan', () => import('@notrecode/kernel/plan')],
   ['@notrecode/kernel/plan-cache', () => import('@notrecode/kernel/plan-cache')],
   ['@notrecode/kernel/plugin', () => import('@notrecode/kernel/plugin')],
+  ['@notrecode/kernel/shared-reads', () => import('@notrecode/kernel/shared-reads')],
   ['@notrecode/kernel/vocabulary', () => import('@notrecode/kernel/vocabulary')],
   ['@notrecode/kernel/when-loaded', () => import('@notrecode/kernel/when-loaded')],
   ['@notrecode/mcp', () => loadPlugin('@notrecode/mcp')],
