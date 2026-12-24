@@ -29,6 +29,29 @@ Nothing about what a tool call writes changed, so the small difference in the lo
 A table of keys filled by triggers was measured first: 2.0–2.3 ms in the last tenth, but 19.8 kB of log per event (+22%),
 because each key touches one more page.
 
+## The watchdog's looks
+
+The watchdog asks three questions about running turns on every look: which calls hang (`hungCalls`), which runs stand
+still (`stalledRuns`) and how often a call was started again (`countRedrive`). They read every event of each run too.
+Now the journal also remembers which calls are open, and a look at a run that moved ends at its newest event.
+
+```sh
+node verification/bench/run-events/watchdog.ts 10 1000   # 10 runs of 1,000 calls
+```
+
+2026-12-24, `emi`, median of five looks in milliseconds, both versions in one run:
+
+| look                           | 10 runs × 1,000 calls | 1 run × 4,000 calls |
+| ------------------------------ | --------------------- | ------------------- |
+| `hungCalls`                    | 52.9 → 4.6            | 19.3 → 0.84         |
+| `hungCalls`, first after start | 60 → 176              | 21 → 64             |
+| `stalledRuns`, runs that moved | 8.8 → 0.26            | 2.6 → 0.35          |
+| `stalledRuns`, quiet runs      | 8.8 → 6.0             | 3.8 → 4.0           |
+| `countRedrive`, every run      | 19.8 → 5.0            | 7.2 → 0.8           |
+
+The first look after a start costs about three times what it did, once, and a single quiet run gains nothing in
+`stalledRuns`. The journal remembers 64 runs: with more quiet runs than that, some are read again on each look.
+
 ## Limits
 
 - The first call after a restart reads all the events of its run once.

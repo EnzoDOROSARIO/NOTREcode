@@ -433,9 +433,8 @@ const decodeRecords = Schema.decodeUnknownEffect(
 const heldAgainMillis = { first: 1_000, most: 5 * 60_000 }
 const unsettledStates = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
-const decodeHungCalls = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })),
-)
+const HungCallRow = Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })
+const decodeHungCalls = Schema.decodeUnknownEffect(Schema.Array(HungCallRow))
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
 const decodeTakers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ pid: Schema.Number, settings: Schema.NullOr(Schema.String) })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
@@ -498,6 +497,11 @@ const isTerminal = (state: string): boolean => RunStates.terminal.some(each => e
 /** What the journal remembers of one run's events: where each key is, and the last event read. */
 interface EventKeys {
   last: typeof EventKeyRow.Type | null
+  /** How many progress reports the run has, and when the newest was written. */
+  reports: number
+  reportedAt: number | null
+  /** The `started` reports of each call with no `succeeded` or `failed` report after them. */
+  readonly open: Map<string, Array<number>>
   readonly seqs: Map<string, Array<number>>
 }
 
@@ -597,7 +601,13 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
    */
   const keysOf = (runId: string): Effect.Effect<EventKeys, unknown> =>
     Effect.gen(function* () {
-      const known = eventKeys.get(runId) ?? { last: null, seqs: new Map<string, Array<number>>() }
+      const known = eventKeys.get(runId) ?? {
+        last: null,
+        reports: 0,
+        reportedAt: null,
+        open: new Map<string, Array<number>>(),
+        seqs: new Map<string, Array<number>>(),
+      }
       const last = known.last
       const rows = yield* decodeEventKeys(
         yield* sql`SELECT seq, at, CASE json_extract(body, '$._tag')
@@ -616,6 +626,13 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         if (known.last !== null && row.seq <= known.last.seq) continue
         known.last = row
         if (row.key === null) continue
+        const [, phase, call] = /^progress:([a-z]+):(.*)$/su.exec(row.key) ?? []
+        if (phase !== undefined && call !== undefined) {
+          known.reports += 1
+          known.reportedAt = Math.max(known.reportedAt ?? row.at, row.at)
+          if (phase === 'started') known.open.set(call, [...(known.open.get(call) ?? []), row.seq])
+          else known.open.delete(call)
+        }
         const seqs = known.seqs.get(row.key)
         if (seqs === undefined) known.seqs.set(row.key, [row.seq])
         else seqs.push(row.seq)
@@ -907,7 +924,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     countRedrive: (options: { readonly runId: string; readonly epoch: number; readonly handedOver: boolean }) =>
       query('countRedrive')(
         Effect.gen(function* () {
-          const point = sql`(SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) + (SELECT COUNT(*) FROM run_events WHERE run_id = ${options.runId} AND body LIKE '{"_tag":"Progress"%')`
+          const keys = yield* keysOf(options.runId)
+          // The reports read so far, and any written since.
+          const point = sql`(SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) + ${keys.reports}
+              + (SELECT COUNT(*) FROM run_events WHERE run_id = ${options.runId} AND seq > ${keys.last?.seq ?? 0} AND body LIKE '{"_tag":"Progress"%')`
           const rows = yield* sql`UPDATE runs SET
               redrives = CASE WHEN ${point} > redrive_point THEN ${options.handedOver ? 0 : 1} ELSE redrives + 1 END,
               redrive_point = ${point}
@@ -941,12 +961,14 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     /**
      * Running runs nothing heard of for `before` millis or more: no run update and no progress event at or after `before`.
      * A run still driven by a hung process keeps its lease alive, so the stall watchdog settles these past the lease.
+     * A run whose last event is newer is told apart by that one event; only the others have all their events compared.
      */
     stalledRuns: (options: { readonly before: number; readonly limit: number; readonly among: Among }) =>
       query('stalledRuns')(
         Effect.flatMap(
           sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND ${amongRuns(options.among)} AND r.updated_at <= ${options.before}
-              AND COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before}
+              AND CASE WHEN (SELECT e.at FROM run_events e WHERE e.run_id = r.run_id ORDER BY e.seq DESC LIMIT 1) > ${options.before} THEN 0
+                ELSE COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before} END
               ORDER BY r.updated_at LIMIT ${options.limit}`,
           decodeRunIds,
         ),
@@ -960,19 +982,37 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      */
     hungCalls: (options: { readonly before: number; readonly now: number; readonly limit: number; readonly among: Among }) =>
       query('hungCalls')(
-        Effect.flatMap(
-          sql`SELECT r.run_id, MIN(s.seq) AS first, json_extract(s.body, '$.key') AS key, json_extract(s.body, '$.label') AS label
-              FROM runs r JOIN run_events s ON s.run_id = r.run_id
-              WHERE r.state = 'running' AND ${amongRuns(options.among)}
-                AND (SELECT MAX(p.at) FROM run_events p WHERE p.run_id = r.run_id AND p.body LIKE '{"_tag":"Progress"%') <= ${options.before}
-                AND s.body LIKE '{"_tag":"Progress"%' AND json_extract(s.body, '$.phase') = 'started'
-                AND COALESCE(json_extract(s.body, '$.background'), 0) = 0
-                AND s.at + COALESCE(json_extract(s.body, '$.timeoutMillis'), 0) <= ${options.now}
-                AND NOT EXISTS (SELECT 1 FROM run_events t WHERE t.run_id = r.run_id AND t.seq > s.seq AND t.body LIKE '{"_tag":"Progress"%'
-                  AND json_extract(t.body, '$.key') = json_extract(s.body, '$.key') AND json_extract(t.body, '$.phase') IN ('succeeded', 'failed'))
-              GROUP BY r.run_id ORDER BY r.run_id LIMIT ${options.limit}`,
-          decodeHungCalls,
-        ),
+        Effect.gen(function* () {
+          // A run's last activity is its newest report of a new step, so a later one says something moved.
+          const quiet = yield* decodeRunIds(
+            yield* sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND ${amongRuns(options.among)} AND r.last_activity_at <= ${options.before}
+                ORDER BY r.run_id`,
+          )
+          const oldestOpenCall = Effect.fnUntraced(function* (runId: string) {
+            const keys = yield* keysOf(runId)
+            const open = [...keys.open.values()].flat()
+            if (open.length === 0 || keys.reportedAt === null || keys.reportedAt > options.before) return []
+            // An event since the keys were read may be the answer: the next look decides.
+            const rows = yield* sql`SELECT s.run_id, json_extract(s.body, '$.key') AS key, json_extract(s.body, '$.label') AS label
+                FROM run_events s JOIN runs r ON r.run_id = s.run_id
+                WHERE ${sql.in('s.seq', open)} AND r.state = 'running'
+                  AND COALESCE(json_extract(s.body, '$.background'), 0) = 0
+                  AND s.at + COALESCE(json_extract(s.body, '$.timeoutMillis'), 0) <= ${options.now}
+                  AND NOT EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = ${runId} AND e.seq > ${keys.last?.seq ?? 0})
+                ORDER BY s.seq LIMIT 1`
+
+            return yield* decodeHungCalls(rows)
+          })
+          const hung: Array<typeof HungCallRow.Type> = []
+          // One run after the other, and none once there are enough.
+          yield* Effect.forEach(
+            quiet,
+            run => (hung.length >= options.limit ? Effect.void : Effect.map(oldestOpenCall(run.run_id), calls => void hung.push(...calls))),
+            { discard: true },
+          )
+
+          return hung
+        }),
       ),
 
     /** Says that this server takes the runs short commands leave, and under which settings, now and at each call. */
