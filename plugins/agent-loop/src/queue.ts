@@ -380,15 +380,17 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
       const wait = temporary(error) ? retryMillis[attempts] : undefined
       if (wait === undefined) {
         const reason = temporary(error) ? `${reasonOf(error)}; it was tried ${attempts + 1} times` : reasonOf(error)
-        yield* sql`UPDATE message_queue SET state = 'failed', error = ${reason}, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending'`
+        yield* sql`UPDATE message_queue SET state = 'failed', error = ${reason}, sending_until = NULL, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending'`
         return
       }
       const retryAt = (yield* Clock.currentTimeMillis) + wait
       yielded.set(row.id, retryAt + 2 * retryPoll)
-      yield* sql`UPDATE message_queue SET state = 'queued', error = ${reasonOf(error)}, retry_at = ${retryAt}, attempts = ${attempts + 1}, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending'`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = ${reasonOf(error)}, sending_until = NULL, retry_at = ${retryAt}, attempts = ${attempts + 1}, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending'`
     }).pipe(
       // The row must not stay `sending` because its thread could not be read.
-      Effect.catch(() => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id} AND state = 'sending'`),
+      Effect.catch(
+        () => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)}, sending_until = NULL WHERE id = ${row.id} AND state = 'sending'`,
+      ),
     )
 
   /**
@@ -485,7 +487,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
   const stillQueued = (options: { readonly row: Row; readonly heldBy: string; readonly copy: string | undefined; readonly why: string }) =>
     Effect.gen(function* () {
       if (options.copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${options.copy} AND thread_id = ${options.row.thread_id}`
-      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${options.heldBy} WHERE id = ${options.row.id} AND state = 'sending'`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${options.heldBy}, sending_until = NULL WHERE id = ${options.row.id} AND state = 'sending'`
 
       return yield* new QueueFailure({
         message: `${options.why}; the message stays queued in its place`,
@@ -613,7 +615,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
             })
           if (busy) {
             const [updated] =
-              yield* sql<Row>`UPDATE message_queue SET thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL, retry_at = NULL, attempts = 0, posted_seq = NULL WHERE id = ${id} AND state != 'sending' RETURNING ${columns}`
+              yield* sql<Row>`UPDATE message_queue SET thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL, retry_at = NULL, sending_until = NULL, attempts = 0, posted_seq = NULL WHERE id = ${id} AND state != 'sending' RETURNING ${columns}`
 
             return updated === undefined ? { kind: 'missing' as const, row: null } : { kind: 'queued' as const, row: updated }
           }
@@ -648,8 +650,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
           const page = yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })
           // A retry of a message already posted: only its turn was to start, so trying again repeats nothing.
           yield* Array.isReadonlyArrayEmpty(page.messages) || toMessage(row).posted
-            ? sql`UPDATE message_queue SET state = 'queued', error = NULL, retry_at = ${toMessage(row).posted ? 0 : null} WHERE id = ${row.id} AND ${lapsed}`
-            : sql`UPDATE message_queue SET state = 'uncertain', error = ${uncertainReason} WHERE id = ${row.id} AND ${lapsed}`
+            ? sql`UPDATE message_queue SET state = 'queued', error = NULL, sending_until = NULL, retry_at = ${toMessage(row).posted ? 0 : null} WHERE id = ${row.id} AND ${lapsed}`
+            : sql`UPDATE message_queue SET state = 'uncertain', error = ${uncertainReason}, sending_until = NULL WHERE id = ${row.id} AND ${lapsed}`
         }),
       { discard: true },
     )
@@ -660,6 +662,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
   /** What a stopped server left: its lapsed sends, then the next row of every thread whose last turn completed while nobody watched. */
   const recover = Effect.gen(function* () {
     yield* settleLapsed('boot')
+    // A row in line with the time of an earlier claim: an older server's claim does not write that time, so it would look lapsed.
+    yield* sql`UPDATE message_queue SET sending_until = NULL WHERE state != 'sending' AND sending_until IS NOT NULL`
     const threads = yield* sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM message_queue WHERE state = 'queued'`
     yield* Effect.forEach(threads, row => sendAfter(row.thread_id, undefined), { discard: true })
   })
