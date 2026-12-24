@@ -64,7 +64,7 @@ import { profileOf } from './profile-accounts.ts'
 import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
 import { UnreadNotice } from './unread-notice.ts'
 import { UnreadRetry, unreadRetryDefaultMs } from './unread-retry.ts'
-import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
+import { type BackgroundReport, backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
 import { steeringDomain } from './contributions/steering.ts'
@@ -462,9 +462,38 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               Effect.catchCause(cause => Effect.as(backgroundStepFailed({ step: 'start', kind: backgroundKind, work })(cause), true)),
             )
           if (!startedHere) return yield* release
-          const settled = kernel
-            .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
-            .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
+          const report = (data: BackgroundReport) =>
+            kernel
+              .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work), data })
+              .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
+          const settled = report({ waitsFor: null })
+          const wakeInput = {
+            ...wake.turn,
+            wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
+          }
+          /**
+           * Takes the session for this wake. While another wake reads it, this one stays on disk and its background run names
+           * that wake: the other may end before the line this one is for. A server that dies meanwhile loses neither, since
+           * the next one drives the other wake on and follows this one again.
+           */
+          const takeSession = Effect.gen(function* () {
+            while (true) {
+              // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
+              if (ClaudeSessions.liveBusy(wake.keeperId, armedBy)) return 'folded' as const
+              const reading = yield* claimWake(wake, wakeInput)
+              if (Option.isNone(reading)) return 'taken' as const
+              yield* report({ waitsFor: reading.value })
+              yield* kernel.stream(runsWatch, { runId: reading.value }).pipe(
+                Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+                // An end from before a retry is in its past: only one that still stands frees the session.
+                Stream.filterEffect(event => Effect.map(kernel.invoke(runsGet, { runId: event.runId }), run => RunStates.isTerminal(run.state))),
+                Stream.runHead,
+              )
+            }
+          }).pipe(
+            Effect.catchTag('OperationDenied', denied => Effect.as(leftPending(denied), 'denied' as const)),
+            Effect.tapCause(() => settled),
+          )
           yield* Effect.gen(function* () {
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
             const reported = Option.isNone(record)
@@ -489,22 +518,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   Effect.option,
                   Effect.map(ended => Option.isSome(Option.flatten(ended))),
                 )
+            const taken = reported ? yield* takeSession : 'folded'
             // The wake turn starts before the background run ends, so the thread never looks idle between the two.
             const leftOnDisk = yield* Effect.gen(function* () {
-              if (!reported) return false
-              // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
-              if (ClaudeSessions.liveBusy(wake.keeperId, armedBy)) return false
-              const wakeInput = {
-                ...wake.turn,
-                wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
-              }
+              if (taken !== 'taken') return taken === 'denied'
               const woken = yield* kernel
-                .invoke(runsStart, {
-                  kind,
-                  runId: WarmSpool.wakeRunIdOf(wake),
-                  input: wakeInput,
-                  threadId: wake.turn.threadId,
-                })
+                .invoke(runsStart, { kind, runId: WarmSpool.wakeRunIdOf(wake), input: wakeInput, threadId: wake.turn.threadId })
                 .pipe(Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
 
               return !woken
@@ -615,12 +634,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 )
                 return { mode, runId, after, unposted, started: false, recovered: posted.filter(Boolean).length, reason: null }
               }
-              yield* kernel.invoke(runsStart, {
-                kind,
-                runId: WarmSpool.wakeRunIdOf({ keeperId, after }),
-                input: { ...turn, wake: { keeperId, after } },
-                threadId: input.threadId,
-              })
+              const woken = { ...turn, threadId: input.threadId, wake: { keeperId, after } }
+              const reading = yield* claimWake({ keeperId, after }, woken)
+              if (Option.isSome(reading))
+                return refused(
+                  `Run ${reading.value} reads this session now and posts what it printed: when it has ended, ask again if an answer is still missing.`,
+                )
+              yield* kernel.invoke(runsStart, { kind, runId: WarmSpool.wakeRunIdOf({ keeperId, after }), input: woken, threadId: input.threadId })
 
               return { mode, runId, after, unposted, started: true, recovered: 0, reason: null }
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path), Effect.orDie),
@@ -702,8 +722,31 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       })
       const kind = externalTurnKindOf(definition.id)
       const backgroundKind = `${kind}.background`
-      /** Held by the one turn of this agent the thread runs at a time, whichever server started it. A wake holds none: a turn folds it. */
+      /** Held by the one turn of this agent the thread runs at a time, whichever server started it. */
       const turnKeyOf = (threadId: string) => `${kind}:${threadId}`
+      /** Held by the one wake run that reads a warm session at a time, whichever server started it: two would post its lines twice. */
+      const wakeKeyOf = (keeperId: string) => `${kind}.wake:${keeperId}`
+      /**
+       * Writes a wake's run down under its session's key, driven by nobody yet, or answers the wake run that is in its way. One
+       * that waits for a person or a quota gave the key up and still needs it to go on, so an open one is looked for first.
+       */
+      const claimWake = Effect.fnUntraced(function* (wake: Pick<PendingWake, 'keeperId' | 'after'>, turn: typeof ExternalTurnInput.Type) {
+        const kernel = yield* Kernel
+        const runId = WarmSpool.wakeRunIdOf(wake)
+        const open = yield* kernel.invoke(runsList, { kind, threadId: turn.threadId, states: [...activeStates], limit: 1000 })
+        const reading = open.find(run => run.runId !== runId && WarmSpool.isWakeOf(wake.keeperId, run.runId))
+        if (reading !== undefined) return Option.some(reading.runId)
+        const written = yield* kernel.invoke(runsStart, {
+          kind,
+          runId,
+          input: turn,
+          threadId: turn.threadId,
+          exclusiveKey: wakeKeyOf(wake.keeperId),
+          deferDrive: true,
+        })
+
+        return written.runId === runId ? Option.none<string>() : Option.some(written.runId)
+      })
       const keeperHome = (yield* CliLedger).home
       /**
        * The boot sweep, once `runs.recover` re-drove the runs this home left running (each settles from its keeper or its

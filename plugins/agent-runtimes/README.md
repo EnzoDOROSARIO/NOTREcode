@@ -281,7 +281,9 @@ is not a failure, and `SteerDelivery` events on agent.events say `queued`, `deli
 `applied` (a result answered it). A turn that settles while its CLI's background tasks still run is followed: at the
 first sign of their end (a `task_notification`, or the CLI's own next result) a wake run (`ExternalTurnInput.wake`)
 reads the session from that turn's last line up to the CLI's next result, posts the late output on the thread and
-records the ended task ids (`external-wake` in its run record). Until then the thread holds a run of its own kind
+records the ended task ids (`external-wake` in its run record). One wake run reads a session at a time, on every server of the home: a later one stays on disk, its background run says
+"Waiting for an earlier report to be posted" and names the run it waits for, and it starts when that run has ended.
+Until then the thread holds a run of its own kind
 (`agent.external.<id>.background`, `background-<keeper>-<line>`) waiting on that end with the reason "N background tasks
 are still running", so the thread list shows the thread working; it is not a turn, so a new message still starts one. Crash recovery (S11): before a turn writes its messages
 it records where it starts in the session's lines (`external-warm`: keeper, line, message ids). A drive that resumes the

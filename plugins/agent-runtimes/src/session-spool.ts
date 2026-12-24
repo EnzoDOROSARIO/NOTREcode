@@ -1,7 +1,7 @@
 import type { Message } from '@notrecode/threads/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
-import { type RunSummary, RunStates, runsList, runsRecord } from '@notrecode/runs/contracts'
+import { RunStates, runsList, runsRecord } from '@notrecode/runs/contracts'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ExternalReceipt, type ExternalWarmTurn, warmStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
@@ -44,8 +44,6 @@ const otherRuns = Effect.fn('session spool runs')(function* (turn: SpoolTurn) {
   return runs.filter(run => run.runId !== turn.runId)
 })
 
-const isWakeOf = (keeperId: string, run: RunSummary) => run.runId.startsWith(WarmSpool.wakeRunIdOf({ keeperId, after: 0 }).slice(0, -1))
-
 /** The lines a live turn posts itself: from its start through the result that answers its messages. */
 const claimOf = (options: { readonly spool: Spooled; readonly start: ExternalWarmTurn; readonly uuids: ReadonlyArray<string>; readonly settled: boolean }) => {
   const own = options.spool.lines.findLast(line => {
@@ -63,7 +61,7 @@ const settledLimit = 20
 
 /** The spool without the lines the thread's live turns post themselves: what is left is a wake's to post. */
 const withoutLiveTurns = Effect.fn('session spool claims')(function* (turn: SpoolTurn, spool: Spooled, history: ReadonlyArray<Message>) {
-  const runs = (yield* otherRuns(turn)).filter(run => !isWakeOf(turn.keeperId, run))
+  const runs = (yield* otherRuns(turn)).filter(run => !WarmSpool.isWakeOf(turn.keeperId, run.runId))
   const unsettled = runs.filter(run => !RunStates.isTerminal(run.state))
   const settled = runs.filter(run => run.state === 'completed').slice(0, settledLimit)
   const claims = yield* Effect.forEach([...unsettled, ...settled], run =>
@@ -112,7 +110,7 @@ const release = (turn: SpoolTurn) =>
     const waits = (runId: string) => !over.has(runId) && !settled.has(runId)
     if ((yield* pendingWakes(turn)).some(waits)) return
     const unsettled = runs.filter(run => waits(run.runId))
-    if (unsettled.some(run => isWakeOf(turn.keeperId, run))) return
+    if (unsettled.some(run => WarmSpool.isWakeOf(turn.keeperId, run.runId))) return
     const needed = yield* Effect.findFirst(unsettled, run => Effect.map(warmOn(turn, run.runId), Option.isSome))
     if (Option.isSome(needed)) return
     yield* KeeperClient.finish({ home: turn.home, runId: turn.keeperId })

@@ -1,7 +1,8 @@
 import { claudeBackgroundPinDefaultMs } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import type { Contribution } from '@notrecode/kernel/contribution'
-import { Duration, Effect, Schema } from 'effect'
+import type { WaitOutcome } from '@notrecode/runs/contracts'
+import { Duration, Effect, Option, Schema } from 'effect'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
 /** The background work one warm session reports after its turn settled: the thread, the session and its running tasks. */
@@ -12,9 +13,21 @@ const BackgroundWork = Schema.Struct({
   tasks: Schema.Int,
 })
 
+/** What its session's watcher tells the background run: the wake run that reads the session first, or that nothing is left to wait for. */
+export interface BackgroundReport {
+  readonly [key: string]: string | null
+  readonly waitsFor: string | null
+}
+const decodeReport = Schema.decodeUnknownOption(Schema.Struct({ waitsFor: Schema.NullOr(Schema.String) }))
+
 export const backgroundEventOf = (work: { readonly keeperId: string; readonly after: number }) => `agent.background:${work.keeperId}:${String(work.after)}`
 
 export const backgroundRunIdOf = (work: { readonly keeperId: string; readonly after: number }) => `background-${work.keeperId}-${String(work.after)}`
+
+const waitsFor = (outcome: WaitOutcome) =>
+  outcome._tag === 'Received' ? Option.getOrNull(Option.map(decodeReport(outcome.data), report => report.waitsFor)) : null
+
+const plainReason = { hint: null, attempt: null, attempts: null, retryNow: null }
 
 /**
  * The two run kinds this runtime owns: one CLI turn on a thread, and the background work a warm session keeps running
@@ -45,20 +58,26 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     // It only waits for an event the current runtime still delivers, so a restart onto other plugins continues it.
     repinOnDrift: true,
     run: work =>
-      sources
-        .awaitEvent(backgroundEventOf(work), {
+      Effect.gen(function* () {
+        const tasks = work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`
+        const timeout = Duration.millis(sources.definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs)
+        const outcome = yield* sources.awaitEvent(backgroundEventOf(work), {
           key: 'background',
-          timeout: Duration.millis(sources.definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs),
-          reason: {
-            label: work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`,
-            detail: `${sources.definition.id} reports their end on this thread`,
-            hint: null,
-            attempt: null,
-            attempts: null,
-            retryNow: null,
-          },
+          timeout,
+          reason: { ...plainReason, label: tasks, detail: `${sources.definition.id} reports their end on this thread` },
         })
-        .pipe(Effect.as({})),
+        let first = waitsFor(outcome)
+        // The work reported while another wake reads the session: this one's turn comes when that run has ended.
+        for (let turn = 1; first !== null; turn += 1)
+          first = waitsFor(
+            yield* sources.awaitEvent(backgroundEventOf(work), {
+              key: `reader:${String(turn)}`,
+              reason: { ...plainReason, label: 'Waiting for an earlier report to be posted', detail: `Run ${first} reads the same session and goes first` },
+            }),
+          )
+
+        return {}
+      }),
   }),
 ]
 

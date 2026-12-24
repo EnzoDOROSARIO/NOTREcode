@@ -4,7 +4,8 @@ import { agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsList, runsStart } from '@notrecode/runs'
+import { runsGet, runsList, runsRecover, runsStart } from '@notrecode/runs'
+import { RunStates } from '@notrecode/runs/contracts'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -43,10 +44,18 @@ const wakesOf = (threadId: string) =>
   })
 
 const eventually = <A, E, R>(what: string, read: Effect.Effect<A, E, R>, until: (value: A) => boolean) =>
-  read.pipe(
-    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until }),
-    Effect.timeoutOrElse({ duration: '20 seconds', orElse: () => Effect.die(new Error(`never seen: ${what}`)) }),
-  )
+  Effect.suspend(() => {
+    let last: A | undefined
+
+    return read.pipe(
+      Effect.tap(value => Effect.sync(() => (last = value))),
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until }),
+      Effect.timeoutOrElse({
+        duration: '20 seconds',
+        orElse: () => Effect.die(new Error(`never seen: ${what}; last: ${JSON.stringify(last)?.slice(0, 4000)}`)),
+      }),
+    )
+  })
 
 const countOf = (messages: ReadonlyArray<Message>, text: string) => textOf(messages).split(text).length - 1
 
@@ -356,6 +365,94 @@ describe('one message two servers start a turn for', () => {
     // Two boots of the built-in plugins, one in a process of its own.
     60_000,
   )
+})
+
+/** One warm session, its first turn run by another server and its second by this one: the report of its task wakes both. */
+const twoWatchers = (options: { readonly killReader: boolean }) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const beside = (name: string) => path.join(path.dirname(dirs.home), name)
+    const script = yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
+    const claude = beside('claude')
+    yield* fs.writeFileString(
+      claude,
+      `#!/bin/sh\nexec env FAKE_WARM_TASK_GATE='${beside('tasks')}' FAKE_WARM_REPORT_GATE='${beside('report')}' '${process.execPath}' '${script}' "$@"\n`,
+    )
+    yield* fs.chmod(claude, 0o755)
+    yield* Effect.addFinalizer(() => reapSessions(dirs.home))
+    const go = yield* Deferred.make<void>()
+    /** The other server's wake reads the session first: this one's starts wait for it. */
+    const second = definePlugin({
+      id: 'test-goes-second',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(runsStart).around({
+          name: 'second',
+          wrap: next => input => (input.runId?.startsWith('wake-') === true ? Effect.andThen(Deferred.await(go), next(input)) : next(input)),
+        }),
+      ]),
+    })
+    yield* session(
+      {
+        ...dirs,
+        mode: 'claude',
+        keepers: true,
+        claudeBinary: claude,
+        runtimeOptions: { claudeSessions: true },
+        runs: shortLease,
+        plugins: [second],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const other = yield* serverProcess({ ...dirs, claudeBinary: claude, runs: shortLease })
+        const threadId = yield* threadSaying('start a BACKGROUND task')
+        yield* other.tell({ _tag: 'ask', threadId, wait: true })
+        yield* other.next('answer')
+        yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a question meanwhile' }] })
+        assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+        yield* fs.writeFileString(beside('tasks'), '')
+        const [reader] = yield* eventually("the other server's wake reads the session", wakesOf(threadId), runs => runs.some(run => run.state === 'running'))
+        yield* Deferred.succeed(go, undefined)
+        const everyRun = kernel.invoke(runsList, { threadId, limit: 100 })
+        const asideOf = (runs: Effect.Success<typeof everyRun>) =>
+          runs.flatMap(run =>
+            run.state === 'waiting' && run.pendingWait?.reason?.detail?.includes('reads the same session') === true ? [run.pendingWait.reason.detail] : [],
+          )
+        const isWake = (run: { readonly runId: string }) => run.runId.startsWith('wake-')
+        const held = yield* eventually("this server's wake started or was put aside", everyRun, runs => runs.filter(isWake).length + asideOf(runs).length === 2)
+        assert.deepStrictEqual(
+          held.filter(isWake).map(run => run.runId),
+          [reader?.runId],
+          'one wake reads the session',
+        )
+        assert.include(asideOf(held)[0], reader?.runId ?? 'none', 'the other says which run it waits for')
+        if (options.killReader) yield* other.kill
+        yield* fs.writeFileString(beside('report'), '')
+        yield* eventually(
+          'both wakes ended',
+          everyRun,
+          each => each.filter(isWake).length === 2 && each.filter(isWake).every(run => RunStates.isTerminal(run.state)),
+        )
+        // A dead server leaves its "background task is still running" entry, which the next pass of a server ends.
+        if (options.killReader) yield* kernel.invoke(runsRecover, {})
+        const runs = yield* eventually('every run ended', everyRun, each => each.every(run => RunStates.isTerminal(run.state)))
+        assert.deepStrictEqual(
+          runs.filter(isWake).map(run => run.state),
+          ['completed', 'completed'],
+          'the wake that waited ran once',
+        )
+        assert.strictEqual(countOf(yield* messagesOf(threadId), 'noted the background result'), 1, 'the report is stored once')
+      }).pipe(Effect.scoped),
+    )
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('one session whose report wakes two servers', () => {
+  // Two boots of the built-in plugins, one in a process of its own.
+  it.live('the later wake waits for the first, says so, and then runs', () => twoWatchers({ killReader: false }), 60_000)
+
+  it.live('the server of the first wake dies: its wake is finished here, and the waiting one runs once', () => twoWatchers({ killReader: true }), 60_000)
 })
 
 describe('one line of a session read by two servers', () => {

@@ -160,5 +160,8 @@ const wakeRunIdOf = (wake: { readonly keeperId: string; readonly after: number }
 /** The key a recovered answer is posted under, so a repeated recovery finds it instead of posting it twice. */
 const recoveredKeyOf = (answer: { readonly keeperId: string; readonly seq: number }) => `recover:${answer.keeperId}:${String(answer.seq)}`
 
+/** Whether a run is one of this session's wakes, whichever line it reads from. */
+const isWakeOf = (keeperId: string, runId: string) => runId.startsWith(`wake-${keeperId}-`)
+
 /** Reading a warm session's spool for what no run read, and the ids its wake or recovery is keyed by. */
-export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, wakeRunIdOf, recoveredKeyOf } as const
+export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, wakeRunIdOf, isWakeOf, recoveredKeyOf } as const

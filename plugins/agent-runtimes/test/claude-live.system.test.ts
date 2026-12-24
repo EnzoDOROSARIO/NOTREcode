@@ -9,14 +9,14 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { Runtime } from '@notrecode/runtime'
-import { runsApprove, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsStart } from '@notrecode/runs'
+import { runsApprove, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsSignal, runsStart, runsWatch } from '@notrecode/runs'
 import { RunStates, runsDrive } from '@notrecode/runs/contracts'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -1018,6 +1018,303 @@ describe('background tasks of a warm Claude Code session', () => {
             usage.groups.find(entry => entry.key === thread.id),
             { calls: 2, inputTokens: 20 },
           )
+        }),
+      )
+    }),
+  )
+})
+
+/** What a thread's runs say about the wakes of its session: those not ended, and those put aside with the reason shown. */
+const wakesNow = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runs = yield* kernel.invoke(runsList, { threadId, limit: 100 })
+    const wakes = runs.filter(run => run.runId.startsWith('wake-'))
+
+    return {
+      wakes,
+      open: wakes.filter(run => !RunStates.isTerminal(run.state)).map(run => run.runId),
+      aside: runs.flatMap(run => {
+        const reason = run.state === 'waiting' ? run.pendingWait?.reason : undefined
+        return reason?.label === 'Waiting for an earlier report to be posted' ? [reason.detail ?? ''] : []
+      }),
+      settled: runs.every(run => RunStates.isTerminal(run.state)),
+      all: runs.map(run => `${run.runId} ${run.state} ${run.pendingWait?.reason?.label ?? ''}`),
+    }
+  })
+
+const wakesUntil = (threadId: string, until: (now: Effect.Success<ReturnType<typeof wakesNow>>) => boolean) =>
+  wakesNow(threadId).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until }),
+    Effect.timeoutOption('20 seconds'),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.flatMap(wakesNow(threadId), now => Effect.die(new Error(`the wakes never got there: ${now.all.join('; ')}`))),
+        onSome: Effect.succeed,
+      }),
+    ),
+  )
+
+/** Holds each wake just before it reads its session, so that every watcher of one report has fired before the first reads. */
+const holdsReaders = Effect.gen(function* () {
+  const go = yield* Deferred.make<void>()
+  const held: Array<string> = []
+
+  return {
+    held,
+    go: Deferred.succeed(go, undefined),
+    plugin: definePlugin({
+      id: 'test-holds-readers',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(runsStart).around({
+          name: 'held',
+          wrap: next => input => {
+            if (input.runId?.startsWith('wake-') !== true || input.deferDrive === true) return next(input)
+            held.push(input.runId)
+            return Effect.andThen(Deferred.await(go), next(input))
+          },
+        }),
+      ]),
+    }),
+  }
+})
+
+/**
+ * A server that stopped while `count` wakes of one session waited for the same report: each has its file on disk, reading
+ * from a line of its own, and the next server follows them all again.
+ */
+const leftWakes = (options: { readonly dirs: Scratch; readonly claude: string; readonly message: string; readonly count: number }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const keepers = path.join(options.dirs.home, 'agent-runtimes', 'keepers')
+    const threadId = yield* session(
+      { ...options.dirs, mode: 'claude', keepers: true, claudeBinary: options.claude, runtimeOptions: { claudeSessions: true } },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'wakes left behind' })
+        assert.strictEqual((yield* turn(thread.id, options.message)).state, 'completed')
+
+        return thread.id
+      }),
+    )
+    const [file] = (yield* fs.readDirectory(keepers)).filter(name => name.endsWith('.wake.json'))
+    const found = /^(?<keeper>.+)\.(?<after>\d+)\.wake\.json$/u.exec(file ?? '')?.groups
+    const [keeper, after] = [found?.keeper ?? '', Number(found?.after)]
+    const text = yield* fs.readFileString(path.join(keepers, file ?? 'the wake was not written down'))
+    for (let more = 1; more < options.count; more += 1)
+      yield* fs.writeFileString(
+        path.join(keepers, `${keeper}.${String(after + more)}.wake.json`),
+        text.replace(`"after":${String(after)}`, `"after":${String(after + more)}`),
+      )
+
+    return threadId
+  })
+
+/** When a run started and ended, from its own events. */
+const spanOf = (runId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const events = yield* kernel.stream(runsWatch, { runId }).pipe(
+      Stream.takeUntil(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+      Stream.runCollect,
+    )
+
+    return { from: events[0]?.cursor ?? 0, to: events.at(-1)?.cursor ?? 0 }
+  })
+
+// 34 pairs of wake runs read one session at once in the days before 2026-12-24, up to 62 minutes, and 21 answers were
+// stored twice: a session has one watcher per settled turn that left work running, and one report woke them all.
+describe('wake runs of one session', () => {
+  live('three wakes wait for the same tasks: they run one after the other, and each report is posted once, in order', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      const threadId = yield* leftWakes({ dirs, claude, message: 'start BACKGROUND2 tasks', count: 3 })
+      const readers = yield* holdsReaders
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [readers.plugin] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {})
+          yield* fs.writeFileString(files.tasks, '')
+          // The report is held after its first sign, which every watcher wakes on.
+          const held = yield* wakesUntil(threadId, now => readers.held.length + now.aside.length >= 3)
+          assert.lengthOf(readers.held, 1, 'one wake reads the session')
+          assert.deepStrictEqual(
+            held.aside.map(detail => detail.includes(readers.held[0] ?? 'none')),
+            [true, true],
+            'the two others say which run they wait for',
+          )
+          yield* readers.go
+          yield* fs.writeFileString(files.report, '')
+          yield* fs.writeFileString(`${files.tasks}-2`, '')
+          const after = yield* wakesUntil(threadId, now => now.settled)
+          // The third may find the second reading by then, and leaves its lines to it.
+          assert.isAtLeast(after.wakes.length, 2, 'a wake that was put aside still ran')
+          assert.isTrue(
+            after.wakes.every(run => run.state === 'completed'),
+            JSON.stringify(after.wakes.map(run => [run.runId, run.state, run.reason])),
+          )
+          const spans = (yield* Effect.forEach(after.wakes, run => spanOf(run.runId))).sort((a, b) => a.from - b.from)
+          assert.isTrue(
+            spans.every((span, at) => at === 0 || span.from > (spans[at - 1]?.to ?? 0)),
+            'no wake started before the one ahead of it ended',
+          )
+          const posted = textOf(yield* messagesOf(threadId))
+          const said = ['noted the background result', 'noted the second background result']
+          assert.deepStrictEqual(
+            said.map(text => posted.split(text).length - 1),
+            [1, 1],
+            'each report is posted once',
+          )
+          assert.deepStrictEqual(
+            said.map(text => posted.indexOf(text)),
+            said.map(text => posted.indexOf(text)).sort((a, b) => a - b),
+            'in the order the CLI gave them',
+          )
+        }),
+      )
+    }),
+  )
+
+  live('a wake whose reader ends while it is being put aside still starts', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      const threadId = yield* leftWakes({ dirs, claude, message: 'start a BACKGROUND task', count: 2 })
+      const readers = yield* holdsReaders
+      const told = yield* Deferred.make<void>()
+      const go = yield* Deferred.make<void>()
+      // Between finding the reader and following it: the later wake tells its background run whom it waits for.
+      const held = definePlugin({
+        id: 'test-holds-aside',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsSignal).around({
+            name: 'held',
+            wrap: next => input =>
+              JSON.stringify(input.data ?? null).includes('wake-')
+                ? Effect.andThen(Effect.andThen(Deferred.succeed(told, undefined), Deferred.await(go)), next(input))
+                : next(input),
+          }),
+        ]),
+      })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [held, readers.plugin] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {})
+          yield* fs.writeFileString(files.tasks, '')
+          let isTold = false
+          yield* Effect.forkChild(
+            Effect.andThen(
+              Deferred.await(told),
+              Effect.sync(() => (isTold = true)),
+            ),
+          )
+          yield* wakesUntil(threadId, () => isTold || readers.held.length > 1)
+          assert.lengthOf(readers.held, 1, 'one wake reads the session')
+          yield* readers.go
+          yield* fs.writeFileString(files.report, '')
+          yield* wakesUntil(threadId, now => now.wakes.length === 1 && now.open.length === 0)
+          yield* Deferred.succeed(go, undefined)
+          const after = yield* wakesUntil(threadId, now => now.settled)
+          assert.deepStrictEqual(
+            after.wakes.map(run => run.state),
+            ['completed', 'completed'],
+          )
+          assert.strictEqual(textOf(yield* messagesOf(threadId)).split('noted the background result').length - 1, 1)
+        }),
+      )
+    }),
+  )
+
+  live('a wake written down and never driven, its server gone, is read by the next server and does not block the wakes after it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const threadId = yield* leftWakes({ dirs, claude, message: 'start a BACKGROUND task', count: 2 })
+      const refused: Array<string> = []
+      const refusesDrive = definePlugin({
+        id: 'test-refuses-drive',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsStart).admit({
+            name: 'refuses-drive',
+            guard: input =>
+              Effect.sync(() => {
+                if (input.runId?.startsWith('wake-') !== true || input.deferDrive === true) return Verdict.allow
+                refused.push(input.runId)
+                return Verdict.deny('this server handed its port to a successor and starts no new run')
+              }),
+          }),
+        ]),
+      })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const left = yield* session(
+        { ...options, plugins: [refusesDrive] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {})
+          yield* fs.writeFileString(files.tasks, '')
+
+          return yield* wakesUntil(threadId, now => refused.length > 0 && now.aside.length === 1)
+        }),
+      )
+      assert.deepStrictEqual(
+        left.wakes.map(run => [run.runId, run.state]),
+        [[refused[0], 'queued']],
+        'one wake holds the session, driven by nobody',
+      )
+      yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {})
+          const after = yield* wakesUntil(threadId, now => now.settled && now.wakes.length === 2)
+          assert.deepStrictEqual(
+            after.wakes.map(run => run.state),
+            ['completed', 'completed'],
+          )
+          assert.strictEqual(textOf(yield* messagesOf(threadId)).split('noted the background result').length - 1, 1)
+        }),
+      )
+    }),
+  )
+
+  live('wakes of two sessions do not wait for each other', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_REPORT_GATE: files.report })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true, maxWarmIdleSessions: 4 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threads = yield* Effect.forEach(['one', 'two'], title => kernel.invoke(threadsCreate, { title }))
+          for (const thread of threads) assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* fs.writeFileString(files.tasks, '')
+          for (const thread of threads) assert.deepStrictEqual((yield* wakesUntil(thread.id, now => now.open.length === 1)).aside, [])
+          // The first still runs once the second does: both are held at the same gate.
+          assert.lengthOf((yield* wakesNow(threads[0]?.id ?? '')).open, 1)
+          yield* fs.writeFileString(files.report, '')
+          for (const thread of threads) {
+            yield* wakesUntil(thread.id, now => now.settled)
+            assert.include(textOf(yield* messagesOf(thread.id)), 'noted the background result')
+          }
         }),
       )
     }),
@@ -2186,6 +2483,13 @@ describe('a warm Claude Code turn across a server crash', () => {
           const other = yield* kernel.invoke(threadsCreate, { title: 'another thread' })
           const refused = yield* kernel.invoke(agentExternalSessionsWake, { threadId: other.id, keeperId, confirm: true })
           assert.isFalse(refused.started, "another thread's session is never posted there")
+          // Another wake of the session, written down and not driven yet: a second reader beside it would post its lines twice.
+          const reading = `wake-${keeperId}-1`
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.claude-code', runId: reading, input: {}, threadId, deferDrive: true })
+          const second = yield* kernel.invoke(agentExternalSessionsWake, { threadId, keeperId, confirm: true })
+          assert.isFalse(second.started, 'one wake of a session at a time')
+          assert.include(second.reason ?? '', reading, 'the answer names the run that reads the session')
+          yield* kernel.invoke(runsCancel, { runId: reading })
           assert.isTrue((yield* kernel.invoke(agentExternalSessionsWake, { threadId, keeperId, confirm: true })).started)
           yield* messagesOf(threadId).pipe(
             Effect.map(textOf),
