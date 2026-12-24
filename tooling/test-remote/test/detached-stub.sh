@@ -357,6 +357,14 @@ check "a run that has started is never replaced" '[ "$running" = running ] && [ 
 rm "$T/go" "$T/bin/jj"
 fi
 
+if want edited; then
+# Two edits and the look between them in one second, made certain: every time is the same, and ctime, which nobody can set, is left out.
+hosts a=a; git config core.trustctime false; same='touch -t 202601010000'
+echo '// v2' >t/one.test.ts; $same t/one.test.ts; before=$(queue unit t/one.test.ts); $same .notrecode/test-remote-index
+echo '// v3' >t/one.test.ts; $same t/one.test.ts; after=$(queue unit t/one.test.ts)
+check "an edit of the same length in the second of the last submit is sent, not answered by the run before it" '[ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ] && [ "$(git -C "$T/a/d/repo.git" show "$(cat "$T/a/d/runs/$after/sha"):t/one.test.ts")" = "// v3" ]'
+fi
+
 if want landing; then
 hosts a=a; mkdir -p "$T/a/d" .notrecode; long='t/one.test.ts t/two.test.ts t/three.test.ts'
 for f in $long t/silent.test.ts; do echo "// landing" >"$f"; printf '%s	500000

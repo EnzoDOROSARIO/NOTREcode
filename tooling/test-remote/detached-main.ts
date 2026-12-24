@@ -172,7 +172,12 @@ const snapshotCommit = Effect.fn('detached snapshot')(function* (merged: MergedT
   const base = merged === undefined ? yield* execText({ binary: 'git', args: ['merge-base', 'HEAD', 'refs/remotes/origin/main'] }) : merged.base
   if (merged === undefined) {
     const gitDir = yield* execText({ binary: 'git', args: ['rev-parse', '--absolute-git-dir'] })
-    yield* fs.copyFile((yield* fs.exists(kept)) ? kept : path.join(gitDir, 'index'), index)
+    const from = (yield* fs.exists(kept)) ? kept : path.join(gitDir, 'index')
+    yield* fs.copyFile(from, index)
+    // Git reads a file again when its time is not before the index's own. A copy with a new time hides an edit of the same
+    // length made in the second of the last submit, and the hosts would answer for the code before it.
+    const second = Option.match((yield* fs.stat(from)).mtime, { onNone: () => 1, onSome: time => Math.floor(time.getTime() / 1000) })
+    yield* fs.utimes(index, second, second)
     yield* exec({ binary: 'git', args: ['add', '-A'], env })
   } else yield* exec({ binary: 'git', args: ['read-tree', merged.tree], env })
   const changed = (yield* execText({ binary: 'git', args: ['diff', '--cached', '--name-only', '-z', base], env })).split('\0').filter(Boolean)
