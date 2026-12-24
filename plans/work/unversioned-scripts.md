@@ -37,6 +37,7 @@ itself, which retires the hand-run `install-lander.sh`.
 - [ ] Delete the executor-era scripts and old queue copies beside the thread workspaces, after a person confirms: no launch agent names them and their last writes are from 2 to 18 December ^deadmacs
 - [ ] Retire the lead's private folder (`land-runner.sh`, `land.sh`, `land-after.sh`, `deploy-lander`, `flash-seat.sh`, `cachyos-keeper.sh`, `clean-stale-pkgdirs.sh`, `after-lander-fixes.sh`) with the old queue entry points, R8 of [one-landing-path](one-landing-path.md) ^eadtxxs0
 - [ ] Run `tooling/land-queue/test/system-deadline-stub.sh` to its end in a test: `stub-watch.test.ts` only cuts it off, so its 23 checks run by hand alone (found with the 3280 restore fix, ask `^6rwndw2c`) ^stbrdwn2
+- [ ] Cancelling or replacing a queued line asks for its reason, `replaced by <line>` or `dropped because …`, and `landq.sh status` lists the cancelled lines that have neither (the lead's request, mail f99e2cc4, 24 December 2026) ^cancwhy5
 
 ## Resume here
 
