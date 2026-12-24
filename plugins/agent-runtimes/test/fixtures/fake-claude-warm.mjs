@@ -64,8 +64,7 @@
 // result).
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync, watch, writeFileSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const spawns = process.env.FAKE_CLI_SPAWNS
 if (spawns !== undefined) appendFileSync(spawns, `${process.pid} ${process.argv.slice(2).join(' ')}\n`)
@@ -86,20 +85,17 @@ if (resumed >= 0 && toolFile !== undefined && existsSync(toolFile))
 const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
 if (process.env.FAKE_WARM_ALIVE_MS !== undefined) setInterval(() => write({ type: 'keep_alive' }), Number(process.env.FAKE_WARM_ALIVE_MS)).unref()
 const gate = process.env.FAKE_WARM_GATE
-// Waits on the gate's directory, so a held turn ends the moment the test writes the file.
+// Looks for the file itself: on macOS `fs.watch` starts listening after it returns, and a gate written in that gap was never
+// seen, so the turn stayed held (3 of 20 missed 100 ms after the call, 2026-12-24).
 const gated = file =>
   file === undefined || existsSync(file)
     ? Promise.resolve()
     : new Promise(resolve => {
-        const watcher = watch(dirname(file), (_, name) => {
-          if (name !== basename(file) || !existsSync(file)) return
-          watcher.close()
+        const look = setInterval(() => {
+          if (!existsSync(file)) return
+          clearInterval(look)
           resolve()
-        })
-        if (existsSync(file)) {
-          watcher.close()
-          resolve()
-        }
+        }, 10)
       })
 const opened = () => gated(gate)
 
