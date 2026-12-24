@@ -1,6 +1,7 @@
 import { assert, describe } from '@effect/vitest'
 import { AgentNotFound, agentRun, agentsGet, agentSteer } from '@notrecode/agent-loop'
 import type { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -16,7 +17,7 @@ import { configResolve, type ResolvedSource } from '@notrecode/runtime-contracts
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { RuntimeServices } from '@notrecode/runtime'
 import { messagesWatch } from '@notrecode/threads/contracts'
-import { Clock, Effect, FileSystem, Option, Ref, Schedule, Schema, Stream } from 'effect'
+import { Clock, Effect, Fiber, FileSystem, Option, Ref, Schedule, Schema, Stream } from 'effect'
 import { claudeCodeProtocol, codexProtocol, opencodeProtocol } from '../src/index.ts'
 import { detailOf, leasedAs, listing, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
@@ -831,4 +832,41 @@ describe.concurrent('the effort of a saved agent on an external CLI', () => {
         ),
       spawns(2),
     )
+
+  live(
+    'keeps a saved Vibe agent when a queued message with an attachment starts the next turn, whose CLI resumes its session',
+    () =>
+      Effect.flatMap(scratch, dirs =>
+        session(
+          {
+            ...dirs,
+            mode: 'vibe',
+            config: true,
+            agentLoop: { agents: [{ id: 'vibe-medium', harness: 'vibe', model: 'vibe/thinker', reasoningEffort: 'medium' as const }] },
+            plugins: [listing({ thinker: ['off', 'medium', 'high'] })],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first')
+            const opened = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe-medium', wait: true })
+            assert.strictEqual(opened.state, 'completed')
+            const answered = yield* Effect.forkChild(
+              kernel.stream(runsWatch, { fromNow: true }).pipe(
+                Stream.filter(entry => entry.runId !== opened.runId && entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+                Stream.runHead,
+              ),
+              { startImmediately: true },
+            )
+            const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-effort/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
+            yield* kernel.invoke(agentQueueAdd, { threadId, text: 'look at this', attachments: [picture] })
+            yield* Fiber.join(answered)
+            const text = textOf(yield* messagesOf(threadId))
+            assert.include(text, 'prompt:first resume:none model:thinker thinking:medium')
+            assert.include(text, 'resume:vibe-sess-1 model:none thinking:none')
+            assert.strictEqual(text.split('resume:none').length - 1, 1, 'the next turn resumed the session instead of opening a new one')
+          }),
+        ),
+      ),
+    spawns(2),
+  )
 })

@@ -1,6 +1,8 @@
-import { agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentInterrupt, agentRun, agentsGet, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { agentTurnEnding, agentTurnRoom, QueueFailure } from '@notrecode/agent-loop/queue'
+import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { agentExternalRoom } from '@notrecode/agent-runtime-contracts/accounts'
+import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-accounts'
 import { Host } from '@notrecode/host'
 import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -194,25 +196,56 @@ const workerOf = Effect.fnUntraced(function* (sources: RuntimeSources, runId: st
 
 /**
  * Until when a turn sent by hand now would wait: it runs on the model and the account the thread asks for at that moment,
- * not on those of the turn that waits. Null while no account plugin answers for this agent.
+ * not on those of the turn that waits. A saved agent the thread keeps for this CLI runs that turn too, so its model and
+ * profile accounts follow the same precedence as `plugin.ts` gives a turn. Null while no account plugin answers for this
+ * agent.
  */
 const roomFor = Effect.fnUntraced(function* (sources: RuntimeSources, threadId: string) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation(agentExternalRoom.id)))) return { waitsUntil: null }
   const agent = sources.definition.id
-  const { ambientModel, kept } = yield* threadRoute({ threadId, agent })
-  const asked = kept?.model ?? ambientModel
+  const saved = yield* ThreadSettings.savedAgentFor(threadId, agent)
+  const profile = Option.isNone(saved)
+    ? undefined
+    : yield* kernel.invoke(agentsGet, { id: saved.value.profile }).pipe(
+        Effect.catchTag('AgentNotFound', () => Effect.succeed(undefined)),
+        Effect.catch(() =>
+          Effect.fail(
+            new AgentLoopFailure({
+              message: `the agent profile ${saved.value.profile} could not be read, so its brief and its account cannot ride on this turn`,
+              hint: "Pick the agent again in the composer's agent select (`notre agents list` names them), then send again.",
+            }),
+          ),
+        ),
+      )
+  // A profile deleted since its saved agent was read runs as no saved agent, as upstream did.
+  const loaded = profile === undefined ? undefined : { profile, model: Option.getOrUndefined(Option.map(saved, entry => entry.model)) }
+  const savedModel = loaded?.model
+  const { ambientModel, storedRoute, kept } = yield* threadRoute({ threadId, agent })
+  // The route a Send now turn gets with `route` unnamed and `model` the saved agent's, as `plugin.ts` resolves it.
+  const route = savedModel === undefined || savedModel === storedRoute?.model ? kept : undefined
+  const selectedModel = route?.model ?? ambientModel
+  const asked = route?.model ?? savedModel ?? selectedModel
   const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(agent, asked))
   const session =
     requested === undefined && sources.definition.resume !== false ? yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent }) : null
-  const account = kept?.account ?? null
-
-  return yield* kernel.invoke(agentExternalRoom, {
-    agent,
-    threadId,
-    model: requested ?? session?.model ?? sources.definition.model ?? null,
-    ...(account === null ? {} : { requiredAccount: account }),
+  const model = requested ?? session?.model ?? sources.definition.model ?? null
+  const pinned = route?.account ?? null
+  const ofProfile = accountsOfProfile(loaded?.profile, agent, savedModel)
+  const room = { agent, threadId, model }
+  if (pinned !== null) return yield* kernel.invoke(agentExternalRoom, { ...room, requiredAccount: pinned })
+  if (ofProfile.account !== undefined) return yield* kernel.invoke(agentExternalRoom, { ...room, requiredAccount: ofProfile.account })
+  if (ofProfile.accounts === undefined || ofProfile.accounts.rest === 'any') return yield* kernel.invoke(agentExternalRoom, room)
+  const answers = yield* Effect.forEach(ofProfile.accounts.ids, id => kernel.invoke(agentExternalRoom, { ...room, requiredAccount: id }), {
+    concurrency: 'unbounded',
   })
+  const waits = answers.flatMap(answer => (answer.waitsUntil === null ? [] : [answer.waitsUntil]))
+  if (answers.every(answer => answer.waitsUntil !== null)) return { waitsUntil: Math.min(...waits) }
+  if (waits.length === 0) return { waitsUntil: null }
+  // Null means "has room" or "cannot be used": ask every account once to tell the unusable ones from real room.
+  const anyRoom = yield* kernel.invoke(agentExternalRoom, room)
+
+  return { waitsUntil: anyRoom.waitsUntil === null ? null : Math.min(...waits) }
 })
 
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */

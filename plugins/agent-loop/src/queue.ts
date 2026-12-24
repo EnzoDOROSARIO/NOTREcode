@@ -32,6 +32,7 @@ import {
   quotaResumePrefix,
 } from './queue-contracts.ts'
 import { participantIdOf } from './settings.ts'
+import { ThreadSettings } from './thread-settings.ts'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -239,6 +240,22 @@ const automationOf = (row: Row) =>
 
 /** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
 const decodeWakeTurn = Schema.decodeUnknownOption(Schema.Struct({ wake: Schema.Struct({ keeperId: Schema.String }) }))
+
+/**
+ * The turn that follows `last`: the external CLI that served it (`nextTurnOf`) and the saved agent (its profile and
+ * model) the thread's current `agent-loop.agent` names for that CLI (none when it names none, was deleted, or runs
+ * another CLI). A native turn stays the loop's `{ threadId }`.
+ */
+const continueTurn = Effect.fn('queued turn continue')(function* (
+  threadId: string,
+  last: Option.Option<{ readonly runId: string; readonly kind: string }>,
+): Effect.fn.Return<typeof agentRun.input.Type, never, Kernel> {
+  const turn = nextTurnOf(threadId, Option.getOrUndefined(last))
+  if (turn.agent === undefined) return turn
+  const saved = yield* ThreadSettings.savedAgentFor(threadId, turn.agent)
+
+  return Option.isSome(saved) ? { ...turn, ...saved.value } : turn
+})
 
 const toMessage = (row: Row): QueuedMessage => ({
   id: row.id,
@@ -483,8 +500,13 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const kernel = yield* Kernel
       const [message] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, cursor: seq - 1, limit: 1 })).messages
       if (Option.isSome(last) && message !== undefined && last.value.createdAt >= message.at) return { runId: last.value.runId }
+      // A mail addressed to another agent runs as that agent alone, as it does without a restart.
+      const turn: typeof agentRun.input.Type =
+        row.posted_for === null || row.posted_for === undefined
+          ? yield* continueTurn(row.thread_id, last)
+          : nextTurnOf(row.thread_id, Option.getOrUndefined(last), row.posted_for)
 
-      return yield* kernel.invoke(agentRun, nextTurnOf(row.thread_id, Option.getOrUndefined(last), row.posted_for)).pipe(
+      return yield* kernel.invoke(agentRun, turn).pipe(
         Effect.map(started => ({ runId: started.runId })),
         Effect.catchTag('NothingToRun', error => (Option.isSome(last) ? Effect.succeed({ runId: last.value.runId }) : Effect.fail(error))),
       )
@@ -557,7 +579,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           // The turn that starts now reads the refused message too, so `agent.run` ends the one that waited for the refill
           // under the thread's own lock: ended here, its follow-up started an ordinary turn first, on the spent account. It
           // passes the same account check: with no account proven to have room it waits like the one before.
-          const turn = nextTurnOf(row.thread_id, Option.getOrUndefined(previous))
+          const turn = yield* continueTurn(row.thread_id, previous)
           const refill = refilling === undefined ? {} : { runId: `${quotaResumePrefix}1-${row.id}` }
 
           return { runId: (yield* kernel.invoke(agentRun, { ...turn, ...refill }).pipe(posted)).runId }

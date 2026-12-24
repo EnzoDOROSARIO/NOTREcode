@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { configSet } from '@notrecode/config/contracts'
+import { configSet, configUnset } from '@notrecode/config/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -14,9 +14,9 @@ import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { deliveryUncertain } from '../src/contracts.ts'
 import { DraftDocuments } from '@notrecode/drafts/document'
 import { draftsOpen } from '@notrecode/drafts/contracts'
-import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer, agentTurnEnding } from '../src/queue-contracts.ts'
+import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer } from '../src/queue-contracts.ts'
 import { threadsShare } from '../../members/src/contracts.ts'
-import { fixtureTools, scratch, session } from './harness.ts'
+import { externalRuntime, fixtureTools, scratch, session, settled } from './harness.ts'
 
 /**
  * The thread message queue: a message queued while a turn runs waits unposted and becomes the next turn once that one
@@ -32,6 +32,9 @@ const texts = (messages: ReadonlyArray<Message>) =>
 const messagesOf = (threadId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => texts(page.messages)))
 
+/** What the fixture's external turn journaled as the saved agent and model it was asked to carry. */
+const decodeTurnInput = Schema.decodeUnknownSync(Schema.Struct({ profile: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) }))
+
 /** The next turn that completes other than `runId`, watched before it can start. */
 const nextCompleted = (runId: string) =>
   Effect.gen(function* () {
@@ -44,74 +47,6 @@ const nextCompleted = (runId: string) =>
       { startImmediately: true },
     )
   })
-
-/**
- * An external runtime as agent-runtimes contributes one: its own turn kind started by `agent.run { agent: 'ext' }`, and
- * a steer on one of its turns posts the message and starts the next turn once that one ended. Its first turn waits on
- * `gates`; every turn records the thread it ran on.
- */
-const externalRuntime = (
-  gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly followed: Deferred.Deferred<void> },
-  turns: Ref.Ref<number>,
-  /** The first turn, once released, fails with this reason instead of completing. */
-  failWith?: string,
-  /** Whether the process of its failed turn still works, as a runtime that can tell answers. */
-  worker?: Effect.Effect<'gone' | 'running' | 'unknown'>,
-) => {
-  const kind = 'fixture.external.turn'
-  const start = (threadId: string) =>
-    Effect.flatMap(Effect.service(Kernel), kernel =>
-      kernel
-        .invoke(runsStart, { kind, input: { threadId }, threadId })
-        .pipe(Effect.forkDetach, Effect.as({ runId: 'pending', started: true, state: 'queued' as const })),
-    )
-  return definePlugin({
-    id: 'fixture-external-runtime',
-    version: '1.0.0',
-    setup: Effect.succeed([
-      ...runKind({
-        kind,
-        description: 'A fixture external turn.',
-        input: Schema.Struct({ threadId: Schema.String }),
-        output: Schema.Struct({}),
-        startOperation: agentRun.id,
-        run: () =>
-          Effect.gen(function* () {
-            if ((yield* Ref.getAndUpdate(turns, count => count + 1)) > 0) return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
-            yield* Deferred.succeed(gates.reached, undefined)
-            yield* Deferred.await(gates.release)
-            if (failWith !== undefined) return yield* Effect.die(failWith)
-
-            return {}
-          }),
-      }),
-      contribute(agentRun).impl({ name: 'ext', strength: 'normal', match: { keys: ['ext'] }, run: input => start(input.threadId) }),
-      ...(worker === undefined
-        ? []
-        : [
-            contribute(agentTurnEnding).around({
-              name: 'ext',
-              band: 'policy',
-              wrap: next => input => Effect.flatMap(next(input), ending => Effect.map(worker, found => ({ ...ending, worker: found }))),
-            }),
-          ]),
-      contribute(agentSteer).around({
-        name: 'ext',
-        band: 'policy',
-        wrap: next => input =>
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
-            if (run.kind !== kind || run.threadId === null) return yield* next(input)
-            const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
-            const started = yield* start(run.threadId)
-
-            return { runId: started.runId, messageSeq: message.seq, delivered: 'new-run' as const }
-          }),
-      }),
-    ]),
-  })
-}
 
 /**
  * An external runtime whose steer lands while a wake run answers (agent-runtimes: a background task's output is read by
@@ -659,6 +594,307 @@ describe('the message queue', () => {
           assert.strictEqual(sent?.author.id, 'person-a', 'posted as the person who queued it')
           assert.include(yield* messagesOf(thread.id), 'agent:seen it')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
+        }),
+      )
+    }),
+  )
+
+  // A queued picture on an idle thread starts the next turn as the runtime of the thread's last turn, carrying the saved
+  // agent the thread keeps as its `agent-loop.agent` (the web's agent select writes or unsets it).
+  live('a message with an attachment queued on an idle thread keeps the saved agent its last turn ran as', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            defaultAgent: 'ext',
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'scribe', model: 'ext/unservable' },
+            ],
+          },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'saved agent picture' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'scribe', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* nextCompleted('')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'scribe' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(first)
+          const second = yield* nextCompleted('')
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+          const done = Option.getOrThrow(yield* Fiber.join(second))
+          const input = (yield* kernel.invoke(runsGet, { runId: done.runId })).input
+          assert.strictEqual(decodeTurnInput(input).profile, 'scribe')
+        }),
+      )
+    }),
+  )
+
+  // The loop's default agent bound to a CLI by its harness carries its profile like any saved agent.
+  live('a queued picture keeps the default agent bound to a CLI as its profile', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'default', harness: 'ext', model: 'ext/default' },
+            ],
+          },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'default agent picture' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'default', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* nextCompleted('')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'default' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(first)
+          const second = yield* nextCompleted('')
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/default.png', mediaType: 'image/png', name: 'default.png', size: 70 }
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+          const done = Option.getOrThrow(yield* Fiber.join(second))
+          const input = (yield* kernel.invoke(runsGet, { runId: done.runId })).input
+          assert.strictEqual(decodeTurnInput(input).profile, 'default')
+        }),
+      )
+    }),
+  )
+
+  // A no-harness agent on a thread with its own model runs the thread's model, not its own.
+  live('a queued picture keeps the profile but drops the agent model when the thread has its own model', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'plain', model: 'ext/opus' },
+            ],
+          },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'thread model picture' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'plain', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'ext/sonnet', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* nextCompleted('')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'plain' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Fiber.join(first)
+          const second = yield* nextCompleted('')
+          const picture = {
+            _tag: 'AttachmentRef' as const,
+            uri: 'fixture://queue-test/thread-model.png',
+            mediaType: 'image/png',
+            name: 'thread-model.png',
+            size: 70,
+          }
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
+          const done = Option.getOrThrow(yield* Fiber.join(second))
+          const input = (yield* kernel.invoke(runsGet, { runId: done.runId })).input
+          const turn = decodeTurnInput(input)
+          assert.strictEqual(turn.profile, 'plain')
+          assert.isUndefined(turn.model, 'the thread own model stands before the no-harness agent model')
+        }),
+      )
+    }),
+  )
+
+  // A queued message whose saved agent was deleted since still runs, on the CLI alone, with no profile.
+  live('a queued message whose saved agent was deleted still runs, with no profile', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: { defaultAgent: 'ext', agents: [{ id: 'ext', model: 'ext/unservable' }] },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'deleted saved agent' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'gone', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'gone' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled(first.runId)
+          const second = yield* nextCompleted(first.runId)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/deleted.png', mediaType: 'image/png', name: 'deleted.png', size: 70 }
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', attachments: [picture] })
+          const done = Option.getOrThrow(yield* Fiber.join(second))
+          const input = (yield* kernel.invoke(runsGet, { runId: done.runId })).input
+          assert.isUndefined(decodeTurnInput(input).profile, 'the deleted agent profile was dropped')
+          assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message still ran a turn')
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
+        }),
+      )
+    }),
+  )
+
+  // A queued message runs the saved agent the thread switched to, not the one the last turn carried.
+  live('a queued message runs as the saved agent the thread switched to since the last turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            defaultAgent: 'ext',
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'scribe', harness: 'ext', model: 'ext/scribe' },
+              { id: 'reviewer', harness: 'ext', model: 'ext/reviewer' },
+            ],
+          },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'switched saved agent' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'scribe', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'scribe' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled(first.runId)
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'reviewer', scope: 'thread', thread: thread.id })
+          const second = yield* nextCompleted(first.runId)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/switched.png', mediaType: 'image/png', name: 'switched.png', size: 70 }
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', attachments: [picture] })
+          const done = Option.getOrThrow(yield* Fiber.join(second))
+          const input = (yield* kernel.invoke(runsGet, { runId: done.runId })).input
+          const turn = decodeTurnInput(input)
+          assert.strictEqual(turn.profile, 'reviewer', 'the queued turn ran as the thread current saved agent')
+          assert.strictEqual(turn.model, 'ext/reviewer', 'the queued turn ran the new saved agent model')
+          assert.strictEqual(yield* Ref.get(turns), 2)
+        }),
+      )
+    }),
+  )
+
+  // A thread whose agent a person cleared runs its queued message on the CLI alone, with no profile.
+  live('a queued message runs with no profile after the thread cleared its agent', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            defaultAgent: 'ext',
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'scribe', harness: 'ext', model: 'ext/unservable' },
+            ],
+          },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'cleared saved agent' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'scribe', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'scribe' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled(first.runId)
+          yield* kernel.invoke(configUnset, { key: 'agent-loop.agent', scope: 'thread', thread: thread.id })
+          const second = yield* nextCompleted(first.runId)
+          const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/cleared.png', mediaType: 'image/png', name: 'cleared.png', size: 70 }
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second', attachments: [picture] })
+          const done = Option.getOrThrow(yield* Fiber.join(second))
+          const input = (yield* kernel.invoke(runsGet, { runId: done.runId })).input
+          assert.isUndefined(decodeTurnInput(input).profile, 'the cleared thread carried no profile')
+          assert.strictEqual(yield* Ref.get(turns), 2)
+        }),
+      )
+    }),
+  )
+
+  // PR #127: a posted row naming another agent runs as that agent alone, never as the thread's saved agent.
+  live('a posted row that names an agent starts that agent with no saved agent profile or model', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            defaultAgent: 'ext',
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'scribe', model: 'ext/scribe' },
+            ],
+          },
+          plugins: [externalRuntime(gates, turns)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'posted row agent' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'scribe', scope: 'thread', thread: thread.id })
+          const message = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'mail' }] })
+          const completed = yield* nextCompleted('')
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'mail', posted: { seq: message.seq, agent: 'ext' } })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          const done = Option.getOrThrow(yield* Fiber.join(completed))
+          const run = yield* kernel.invoke(runsGet, { runId: done.runId })
+          assert.strictEqual(run.kind, 'agent.external.ext', 'the row named the agent that runs its turn')
+          const turn = decodeTurnInput(run.input)
+          assert.isUndefined(turn.profile, 'another agent does not carry the thread saved agent profile')
+          assert.isUndefined(turn.model, 'another agent does not carry the thread saved agent model')
         }),
       )
     }),

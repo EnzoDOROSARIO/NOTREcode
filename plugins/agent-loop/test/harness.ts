@@ -10,11 +10,13 @@ import { modelsInvoke } from '@notrecode/models/contracts'
 import { modelsConfig, modelsPlugin, type ModelsSettings, offlineModels, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local, type Runtime, type RuntimeServices, distributionBuiltins } from '@notrecode/runtime'
-import { type RunEventBody, runsWatch, type RunState } from '@notrecode/runs'
+import { runKind, type RunEventBody, runsGet, runsStart, runsWatch, type RunState } from '@notrecode/runs'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsEdit } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '../src/index.ts'
+import { messagesSend } from '@notrecode/threads/contracts'
+import { AgentLoopFailure, agentRun, AgentLoopSettings, agentLoopPlugin, agentSteer, ThreadSettings } from '../src/index.ts'
+import { agentTurnEnding } from '../src/queue-contracts.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -221,6 +223,99 @@ export const fixtureApproval = (calls: Ref.Ref<ReadonlyArray<RecordedCall>>) =>
       }),
     ]),
   })
+
+/**
+ * An external runtime as agent-runtimes contributes one: its own turn kind started by `agent.run { agent: 'ext' }`, and
+ * a steer on one of its turns posts the message and starts the next turn once that one ended. Its first turn waits on
+ * `gates`; every turn records the thread it ran on, and the profile and model its turn was asked to run with.
+ */
+export const externalRuntime = (
+  gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly followed: Deferred.Deferred<void> },
+  turns: Ref.Ref<number>,
+  /** The first turn, once released, fails with this reason instead of completing. */
+  failWith?: string,
+  /** Whether the process of its failed turn still works, as a runtime that can tell answers. */
+  worker?: Effect.Effect<'gone' | 'running' | 'unknown'>,
+) => {
+  const kind = 'agent.external.ext'
+  const start = (input: { readonly threadId: string; readonly profile?: string | undefined; readonly model?: string | undefined }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const journaled = {
+        threadId: input.threadId,
+        ...(input.profile === undefined ? {} : { profile: input.profile }),
+        ...(input.model === undefined ? {} : { model: input.model }),
+      }
+      /**
+       * The fixture answers only what `agent.run` and `agent.steer` declare, plus the kernel's own refusals (a drain gate
+       * turns `runs.start` down with `OperationDenied`): every other journal failure is the fixture's own refusal.
+       */
+      const startRun = (request: typeof runsStart.input.Type) =>
+        kernel.invoke(runsStart, request).pipe(
+          Effect.catchTags({
+            RunNotFound: error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint })),
+            UnknownRunKind: error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint })),
+            RunStateConflict: error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint })),
+            JournalError: error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint })),
+            StaleEpoch: error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint })),
+          }),
+        )
+      const summary = yield* startRun({ kind, input: journaled, threadId: input.threadId, deferDrive: true })
+      yield* startRun({ kind, input: journaled, threadId: input.threadId, runId: summary.runId }).pipe(Effect.forkDetach)
+
+      return { runId: summary.runId, started: true, state: summary.state }
+    })
+  return definePlugin({
+    id: 'fixture-external-runtime',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind,
+        description: 'A fixture external turn.',
+        input: Schema.Struct({
+          threadId: Schema.String,
+          profile: Schema.optionalKey(Schema.String),
+          model: Schema.optionalKey(Schema.String),
+        }),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: () =>
+          Effect.gen(function* () {
+            if ((yield* Ref.getAndUpdate(turns, count => count + 1)) > 0) return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
+            yield* Deferred.succeed(gates.reached, undefined)
+            yield* Deferred.await(gates.release)
+            if (failWith !== undefined) return yield* Effect.die(failWith)
+
+            return {}
+          }),
+      }),
+      contribute(agentRun).impl({ name: 'ext', strength: 'normal', match: { keys: ['ext'] }, run: input => start(input) }),
+      ...(worker === undefined
+        ? []
+        : [
+            contribute(agentTurnEnding).around({
+              name: 'ext',
+              band: 'policy',
+              wrap: next => input => Effect.flatMap(next(input), ending => Effect.map(worker, found => ({ ...ending, worker: found }))),
+            }),
+          ]),
+      contribute(agentSteer).around({
+        name: 'ext',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
+            if (run.kind !== kind || run.threadId === null) return yield* next(input)
+            const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+            const started = yield* start({ threadId: run.threadId })
+
+            return { runId: started.runId, messageSeq: message.seq, delivered: 'new-run' as const }
+          }),
+      }),
+    ]),
+  })
+}
 
 /**
  * Holds the `holdOnCall`-th model call (1-based) after its text: it signals `reached` and never finishes, as a stuck
