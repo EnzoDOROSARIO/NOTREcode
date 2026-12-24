@@ -212,6 +212,8 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 6. **Read every result when its notice arrives.** A child's or a workflow's completion notice carries its return value:
    read it in that turn and act on it (land, re-dispatch, record), never "later"; a finished workflow's results once sat
    unread for two hours. Every recap lists the unlanded tips (workspace, change id, what blocks each).
+   While a child works, keep a wake no more than 45 minutes out: check a child that went silent (`notre threads show`, its
+   last run), then re-dispatch or report it, so the owner never has to notice first (owner, 2026-12-17).
 7. **A landed commit is never rewritten.** Never pass `--ignore-immutable`; a fix to something on `main@origin` is a new
    revision on top, even a one-line typo.
 8. **Mark the plan row in the landing push.** The slice's own plan row and resume line say built (with the change id)
