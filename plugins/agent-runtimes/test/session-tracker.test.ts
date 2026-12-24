@@ -112,4 +112,51 @@ describe('the warm session tracker', () => {
       assert.deepStrictEqual(SessionLines.withdrawn(lines.slice(0, ack + 1)), [pressed?.uuid ?? ''], 'a server that ended here left it in no queue')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('a wake turn leaves when the CLI starts the message of another turn', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([], true)
+      assert.deepStrictEqual(yield* Effect.forEach([answer, lifecycle('other', 'queued'), lifecycle('other', 'started')], tracker.observe), [
+        false,
+        false,
+        true,
+      ])
+      assert.isTrue(tracker.foreign())
+    }),
+  )
+
+  it.effect('a wake turn that starts behind an answered message of another turn reads on to the report', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([], true)
+      tracker.catchUp(true)
+      for (const line of [lifecycle('other', 'started'), answer, result('other')]) assert.isFalse(yield* tracker.observe(line))
+      tracker.catchUp(false)
+      assert.isFalse(yield* tracker.observe(lifecycle('other', 'completed')))
+      assert.isFalse(tracker.foreign())
+      assert.isTrue(yield* tracker.observe(JSON.stringify({ type: 'result', subtype: 'success' })), 'the result of the CLI’s own turn')
+    }),
+  )
+
+  it.effect('a wake turn that starts behind a message still being answered leaves once it read what was printed', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([], true)
+      tracker.catchUp(true)
+      assert.isFalse(yield* tracker.observe(lifecycle('other', 'started')))
+      tracker.catchUp(false)
+      assert.isTrue(yield* tracker.observe(answer))
+      assert.isTrue(tracker.foreign())
+    }),
+  )
+
+  it.effect('a wake turn a message joined does not leave when the CLI starts that message, only once it is answered', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([], true)
+      const steer = Option.getOrThrow(yield* tracker.reserve)
+      yield* steer.expect('mine')
+      assert.isFalse(yield* tracker.observe(lifecycle('mine', 'started')))
+      assert.isFalse(tracker.foreign())
+      assert.isFalse(yield* tracker.observe(lifecycle('other', 'started')), 'its own message still waits')
+      assert.isTrue(yield* tracker.observe(result('mine')))
+    }),
+  )
 })

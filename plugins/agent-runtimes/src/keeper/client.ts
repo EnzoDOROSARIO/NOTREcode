@@ -240,6 +240,8 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly until?: ((text: string) => Effect.Effect<boolean>) | undefined
   /** False for a reader that never writes to the CLI's stdin (a wake turn, a background watcher), so it takes no control. */
   readonly control?: boolean | undefined
+  /** Whether a message of this reader's own waits for its answer (a steer that joined a wake turn), so it may stop the CLI. */
+  readonly answersOwed?: (() => boolean) | undefined
   /** The longest a closed connection's keeper goes unlooked at, so how soon its death ends this attach. Default 5 s. */
   readonly lostMs?: number | undefined
   /**
@@ -328,12 +330,13 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
               const killing = yield* socketLines(socket)
               const ended = yield* killing.lines.pipe(
                 Stream.map(line => decodeKeeperFrame(line)),
-                Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit')),
+                Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit' || each._tag === 'Kept')),
                 Stream.runDrain,
                 Effect.forkScoped,
               )
-              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0, pid: process.pid }))
-              yield* killing.write(encodeClientFrame({ _tag: 'Kill' }))
+              const reader = options.control === false && options.answersOwed?.() !== true
+              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0, control: false, pid: process.pid }))
+              yield* killing.write(encodeClientFrame({ _tag: 'Kill', ...(reader ? { reader } : {}) }))
               yield* Fiber.join(ended)
             }),
           ).pipe(Effect.timeout('10 seconds'), Effect.ignore),
@@ -415,9 +418,10 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
 /**
  * Asks a keeper to stop its CLI from a server that is not following its turn (a run cancelled while no drive is attached
  * here), and waits until the keeper says the CLI ended or closes the connection: the keeper's own kill escalates to
- * SIGKILL, so this is bounded by its grace.
+ * SIGKILL, so this is bounded by its grace. A warm session another server's turn uses stays open (`kept`).
  */
 const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
+  let kept = false
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   yield* Effect.scoped(
     Effect.gen(function* () {
@@ -426,15 +430,21 @@ const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
       // Reading opens the connection: it starts before the first write, as in `attach`.
       const ended = yield* conn.lines.pipe(
         Stream.map(line => decodeKeeperFrame(line)),
-        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit')),
-        Stream.runDrain,
+        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit' || each._tag === 'Kept')),
+        Stream.runForEach(frame =>
+          Effect.sync(() => {
+            if (Option.exists(frame, each => each._tag === 'Kept')) kept = true
+          }),
+        ),
         Effect.forkScoped,
       )
-      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0, pid: process.pid }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0, control: false, pid: process.pid }))
       yield* conn.write(encodeClientFrame({ _tag: 'Kill' }))
       yield* Fiber.join(ended)
     }),
   )
+
+  return kept ? ('kept' as const) : ('stopped' as const)
 })
 
 /**

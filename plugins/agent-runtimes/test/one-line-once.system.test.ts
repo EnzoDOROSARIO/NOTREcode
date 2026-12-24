@@ -4,7 +4,7 @@ import { agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsList, runsRecover, runsStart } from '@notrecode/runs'
+import { runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
@@ -12,7 +12,9 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { messagesSend, threadsCreate, type Message } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import { ClaudeSessions } from '../src/claude-session.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
+import { decodeKeeperEnd } from '../src/keeper/wire.ts'
 import { firstBootInSetup, messagesOf, scratch, session, textOf } from './harness.ts'
 import { type TurnServerCommand, TurnServerEvent, type TurnServerOptions } from './turn-server.ts'
 
@@ -156,7 +158,10 @@ const twoReaders = (check: (threadId: string) => Effect.Effect<void, unknown, Ke
 /** Leases short enough for a case that waits for a killed server's to lapse. */
 const shortLease = { lease: 1_500, heartbeat: 300, timerPollInterval: 300 }
 
-/** A home whose fake CLI writes down each message it reads; a message with LATE is answered once `late` exists. */
+/**
+ * A home whose fake CLI writes down each start and each message it reads. A message with LATE is answered once `late`
+ * exists, a background task reports once `tasks` and then `report` exist, and the command that report runs ends at `call`.
+ */
 const turnHome = Effect.gen(function* () {
   const dirs = yield* scratch
   const fs = yield* FileSystem.FileSystem
@@ -166,20 +171,36 @@ const turnHome = Effect.gen(function* () {
   const claude = beside('claude')
   yield* fs.writeFileString(
     claude,
-    `#!/bin/sh\nexec env FAKE_WARM_INPUTS='${beside('inputs')}' FAKE_WARM_LATE_GATE='${beside('late')}' '${process.execPath}' '${script}' "$@"\n`,
+    `#!/bin/sh\nexec env FAKE_WARM_INPUTS='${beside('inputs')}' FAKE_WARM_LATE_GATE='${beside('late')}' FAKE_CLI_SPAWNS='${beside('spawns')}' FAKE_WARM_TASK_GATE='${beside('tasks')}' FAKE_WARM_REPORT_GATE='${beside('report')}' FAKE_WARM_CALL_GATE='${beside('call')}' '${process.execPath}' '${script}' "$@"\n`,
   )
   yield* fs.chmod(claude, 0o755)
   yield* Effect.addFinalizer(() => reapSessions(dirs.home))
-  const read = fs.readFileString(beside('inputs')).pipe(
-    Effect.map(text => text.trim().split('\n')),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
-  )
+  const linesOf = (file: string) =>
+    fs.readFileString(file).pipe(
+      Effect.map(text => text.trim().split('\n')),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    )
+  const read = linesOf(beside('inputs'))
+  /** How the home's one session was asked to end, and what came of it. */
+  const ends = Effect.gen(function* () {
+    // Only the end log stays once a session ended.
+    const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+    const log = (yield* fs.readDirectory(keepers)).find(name => name.startsWith('session-') && name.endsWith('.end.jsonl'))
+    const lines = log === undefined ? [] : yield* linesOf(path.join(keepers, log))
+
+    return lines.flatMap(line => Option.toArray(Option.map(decodeKeeperEnd(line), end => ({ cause: end.cause, usedBy: end.usedBy }))))
+  })
 
   return {
     dirs: { ...dirs, claudeBinary: claude },
     options: { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
     read,
+    ends,
+    starts: linesOf(beside('spawns')),
     answerLate: fs.writeFileString(beside('late'), ''),
+    endTask: fs.writeFileString(beside('tasks'), ''),
+    report: fs.writeFileString(beside('report'), ''),
+    endCall: fs.writeFileString(beside('call'), ''),
   }
 })
 
@@ -465,6 +486,165 @@ describe('one session whose report wakes two servers', () => {
   )
 
   it.live('the server of the first wake dies: its wake is finished here, and the waiting one runs once', () => twoWatchers({ killReader: true }), 60_000)
+})
+
+/** Waits until the journal of a run says its CLI's own command reached `phase`. */
+const callOf = (runId: string, phase: 'started' | 'succeeded') =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    yield* kernel.stream(runsWatch, { runId }).pipe(
+      Stream.takeUntil(({ event }) => event._tag === 'Progress' && event.key === 'toolu-own' && event.phase === phase),
+      Stream.runDrain,
+      Effect.timeoutOrElse({ duration: '20 seconds', orElse: () => Effect.die(new Error(`${runId}: its command never ${phase}`)) }),
+    )
+  })
+
+/**
+ * Incident 2026-12-24 05:05: a restart left the wake turns of a warm session to another server, whose 30-minute check
+ * failed one for a command without a result and stopped the CLI, while a newer turn of the thread was running in it.
+ * The clock is real and the limit short: the servers and the CLI are processes of their own.
+ */
+describe('a wake turn left by a killed server, while the session goes on with a newer turn', () => {
+  it.live(
+    'its open command passes the limit: its record fails, and the newer turn is answered by the same CLI',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* turnHome
+        yield* session(
+          // Room for the takeover and the newer message, counted from the start of the command.
+          { ...home.options, runs: { ...shortLease, hungCallAfterMillis: 10_000 } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadSaying('start a BACKGROUND task whose report CALLS a command')
+            const newer = yield* serverProcess(home.dirs)
+            const other = yield* serverProcess({ ...home.dirs, runs: shortLease })
+            yield* other.tell({ _tag: 'ask', threadId, wait: true })
+            yield* other.next('answer')
+            yield* home.report
+            yield* home.endTask
+            const [wake] = yield* eventually('the wake turn runs', wakesOf(threadId), runs => runs.length > 0)
+            const wakeId = wake?.runId ?? ''
+            yield* callOf(wakeId, 'started')
+            yield* other.kill
+            yield* eventually('this server took the wake turn over', kernel.invoke(harnessProcesses, {}), running =>
+              running.some(each => each.runId === wakeId),
+            )
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a newer question' }] })
+            yield* newer.tell({ _tag: 'ask', threadId, wait: true })
+            yield* eventually('the CLI has the newer message', home.read, lines => lines.length === 2)
+            const settled = yield* eventually('the wake record is settled', kernel.invoke(runsGet, { runId: wakeId }), run => RunStates.isTerminal(run.state))
+            assert.strictEqual(settled.state, 'failed')
+            assert.include(settled.reason ?? '', 'toolu-own')
+            const ends = yield* eventually('the session was asked to end', home.ends, asked => asked.length > 0)
+            assert.deepStrictEqual(ends[0], { cause: 'kept', usedBy: 'turn' }, 'the newer turn keeps the session')
+            yield* home.endCall
+            yield* newer.next('answer')
+            const [live] = (yield* turnsOf(threadId)).filter(run => !run.runId.startsWith('wake-')).toSorted((a, b) => b.createdAt - a.createdAt)
+            assert.strictEqual(live?.state, 'completed', live?.reason ?? '')
+            assert.strictEqual(countOf(yield* messagesOf(threadId), 'echo: a newer question'), 1, 'it is answered once')
+            assert.lengthOf(yield* home.starts, 1, 'one CLI did it all')
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Three boots of the built-in plugins, two in processes of their own.
+    90_000,
+  )
+
+  it.live(
+    'its open command passes the limit and no newer turn runs: the CLI is stopped with its command',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* turnHome
+        yield* session(
+          { ...home.options, runs: { ...shortLease, hungCallAfterMillis: 1000 } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadSaying('start a BACKGROUND task whose report CALLS a command')
+            assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+            yield* home.report
+            yield* home.endTask
+            const [wake] = yield* eventually('the wake turn runs', wakesOf(threadId), runs => runs.length > 0)
+            const wakeId = wake?.runId ?? ''
+            const settled = yield* eventually('the wake record is settled', kernel.invoke(runsGet, { runId: wakeId }), run => RunStates.isTerminal(run.state))
+            assert.include(settled.reason ?? '', 'toolu-own')
+            const ends = yield* eventually('the session ended', home.ends, asked => asked.length > 0)
+            assert.strictEqual(ends[0]?.cause, 'kill')
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'its record is settled as soon as the CLI starts the newer message',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* turnHome
+        yield* session(
+          { ...home.options, runs: shortLease },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadSaying('start a BACKGROUND task')
+            const newer = yield* serverProcess(home.dirs)
+            const other = yield* serverProcess({ ...home.dirs, runs: shortLease })
+            yield* other.tell({ _tag: 'ask', threadId, wait: true })
+            yield* other.next('answer')
+            yield* home.endTask
+            const [wake] = yield* eventually('the wake turn runs', wakesOf(threadId), runs => runs.some(run => run.state === 'running'))
+            const wakeId = wake?.runId ?? ''
+            yield* other.kill
+            yield* eventually('this server took the wake turn over', kernel.invoke(harnessProcesses, {}), running =>
+              running.some(each => each.runId === wakeId),
+            )
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a LATE answer' }] })
+            yield* newer.tell({ _tag: 'ask', threadId, wait: true })
+            yield* eventually('the CLI has the newer message', home.read, lines => lines.length === 2)
+            const settled = yield* eventually('the wake record is settled', kernel.invoke(runsGet, { runId: wakeId }), run => RunStates.isTerminal(run.state))
+            assert.strictEqual(settled.state, 'completed', settled.reason ?? '')
+            const open = (yield* turnsOf(threadId)).filter(run => !RunStates.isTerminal(run.state))
+            assert.lengthOf(open, 1, 'only the newer turn is still open')
+            assert.isFalse(open[0]?.runId.startsWith('wake-'))
+            yield* home.answerLate
+            yield* newer.next('answer')
+            const live = yield* eventually('the newer turn ended', kernel.invoke(runsGet, { runId: open[0]?.runId ?? '' }), run =>
+              RunStates.isTerminal(run.state),
+            )
+            assert.strictEqual(live.state, 'completed', live.reason ?? '')
+            assert.strictEqual(countOf(yield* messagesOf(threadId), 'echo: a LATE answer'), 1, 'it is answered once')
+            assert.lengthOf(yield* home.starts, 1, 'one CLI did it all')
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Three boots of the built-in plugins, two in processes of their own.
+    90_000,
+  )
+
+  it.live(
+    'a command it recorded ends in its record too when another reader took the line with the result first',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* turnHome
+        yield* session(
+          home.options,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadSaying('start a BACKGROUND task whose report CALLS a command')
+            assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+            yield* home.report
+            yield* home.endTask
+            const [wake] = yield* eventually('the wake turn runs', wakesOf(threadId), runs => runs.length > 0)
+            yield* callOf(wake?.runId ?? '', 'started')
+            const [keeperId = ''] = yield* sessionsOf(home.dirs.home)
+            const record = Option.getOrThrow(yield* KeeperClient.find({ home: home.dirs.home, runId: keeperId }))
+            // What a turn of the thread in this process notes for each line it read; far past the lines still to come.
+            yield* Effect.sync(() => ClaudeSessions.read({ keeperId, token: record.token, seq: 10_000 }))
+            yield* home.endCall
+            yield* callOf(wake?.runId ?? '', 'succeeded')
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
 })
 
 describe('one line of a session read by two servers', () => {

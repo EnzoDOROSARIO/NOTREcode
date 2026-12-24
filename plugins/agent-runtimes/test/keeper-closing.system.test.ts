@@ -126,6 +126,23 @@ const olderReap = (record: KeeperRecord) =>
     }),
   ).pipe(Effect.timeoutOption('3 seconds'))
 
+/** The `Kill` of the server `pid`: a connection of its own, as one that takes over an old run record of the session opens it. */
+const killAs = (record: KeeperRecord, pid: number, reader: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const conn = yield* socketLines(yield* dialKeeper(record.port))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0, control: false, pid }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Kill', ...(reader ? { reader } : {}) }))
+      const frames = yield* conn.lines.pipe(
+        Stream.map(line => decodeKeeperFrame(line)),
+        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit' || each._tag === 'Kept')),
+        Stream.runCollect,
+      )
+
+      return [...frames].flatMap(frame => (Option.isSome(frame) ? [frame.value._tag] : [])).at(-1)
+    }),
+  ).pipe(Effect.timeout('15 seconds'))
+
 /** A session's end log. */
 const endLog = (home: string, runId: string) =>
   Effect.gen(function* () {
@@ -297,6 +314,49 @@ describe('a session that waits for a permission with nobody attached', () => {
       )
       const kept = (ended[0]?.at ?? 0) - session.askedAfter
       assert.isAbove(kept, 2_000, 'stopped before its request had the whole limit')
+    }),
+  )
+})
+
+describe('a turn whose session is stopped for the run of another reader', () => {
+  const otherServer = process.pid + 1
+  const killers = [
+    { by: 'another server', pid: otherServer, reader: false },
+    { by: 'another server that only read it', pid: otherServer, reader: true },
+    { by: 'a wake turn of its own server', pid: process.pid, reader: true },
+  ]
+  for (const killer of killers)
+    live(`goes on in the same CLI when ${killer.by} asks`, () =>
+      Effect.gen(function* () {
+        const services = yield* Effect.context<NodeServices.NodeServices>()
+        const dirs = yield* scratch
+        const thread = yield* threadOf(dirs, { idleMs: 600_000, holdsExit: false })
+        assert.strictEqual((yield* thread.turn('first')).exitCode, 0)
+        const record = yield* thread.keeper
+        const second = yield* thread.turn(
+          'second',
+          Effect.map(killAs(record, killer.pid, killer.reader), last => assert.strictEqual(last, 'Kept')).pipe(Effect.orDie, Effect.provideContext(services)),
+        )
+        assert.strictEqual(second.exitCode, 0, second.signal ?? '')
+        assert.deepStrictEqual((yield* endsOf(dirs.workspace, record.runId)).at(-1), { cause: 'kept', by: killer.pid, usedBy: 'turn' })
+        assert.deepStrictEqual(yield* linesOf(thread.files.inputs), ['first', 'second'])
+        assert.lengthOf(yield* linesOf(thread.files.spawns), 1, 'one CLI did it all')
+      }),
+    )
+
+  live('ends with the CLI when its own server stops it', () =>
+    Effect.gen(function* () {
+      const services = yield* Effect.context<NodeServices.NodeServices>()
+      const dirs = yield* scratch
+      const thread = yield* threadOf(dirs, { idleMs: 600_000, holdsExit: false })
+      assert.strictEqual((yield* thread.turn('first')).exitCode, 0)
+      const record = yield* thread.keeper
+      yield* thread.turn('second', killAs(record, process.pid, false).pipe(Effect.asVoid, Effect.orDie, Effect.provideContext(services))).pipe(Effect.ignore)
+      // The keeper tells the turn that the CLI ended before it writes its own last line.
+      const ends = yield* endsOf(dirs.workspace, record.runId).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.length > 0 }),
+      )
+      assert.deepStrictEqual(ends[0], { cause: 'kill', by: process.pid, usedBy: undefined })
     }),
   )
 })

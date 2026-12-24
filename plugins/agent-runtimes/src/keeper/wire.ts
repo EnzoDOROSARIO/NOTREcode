@@ -122,7 +122,11 @@ const ClientFrame = Schema.Union([
   Schema.TaggedStruct('Write', { text: Schema.String }),
   Schema.TaggedStruct('EndInput', {}),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
-  Schema.TaggedStruct('Kill', {}),
+  /**
+   * On a warm session that a turn of another server uses, the keeper answers `Kept` and stops nothing. `reader` says the
+   * sender only reads the session (a wake turn no message joined), so any turn attached, or a message unanswered, keeps it.
+   */
+  Schema.TaggedStruct('Kill', { reader: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct('Done', {}),
 ])
 
@@ -141,7 +145,7 @@ export const KeeperFrame = Schema.Union([
     /** The permission requests and questions the CLI still waits on; absent from a keeper that started before they were told. */
     asks: Schema.optionalKey(Schema.Array(Schema.Struct({ seq: Schema.Int, text: Schema.String }))),
   }),
-  /** The answer to a `reap` whose session a turn or a working background task uses: it stays open. */
+  /** The answer to a `reap` or a `Kill` whose session a turn or a working background task uses: it stays open. */
   Schema.TaggedStruct('Kept', {}),
   Schema.TaggedStruct('Launched', { childPid: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),

@@ -1069,6 +1069,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
     const throughGateway = gatewayCalls(deps.mcpGateway?.name)
     /**
+     * The calls this drive recorded as started. Another reader of the session may take the line with the result first, so
+     * it comes here as a replay: the call still ends in this run's record, or the 30-minute check would fail the run for it.
+     */
+    const openCalls = new Set<string>()
+    /**
      * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
      * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice. `key` names the line under a
      * keeper, and each message it posts is keyed from it (`<line>/<n>`), so the line is applied once even across a crash.
@@ -1247,12 +1252,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // The step the message posted below will carry, so the web drops its streamed preview once that message lands.
           const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
+            if (live) openCalls.add(event.callId)
             yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started', ...callBound(event.input) }))
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
             const interrupted = isInterruptedOutput(event.output)
-            yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError && !interrupted ? 'failed' : 'succeeded' }))
+            if (openCalls.delete(event.callId) || live)
+              yield* scope.progress({ key: event.callId, label: null, phase: event.isError && !interrupted ? 'failed' : 'succeeded' })
             yield* effect(
               deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError, ...(interrupted ? { interrupted: true } : {}) }),
             )

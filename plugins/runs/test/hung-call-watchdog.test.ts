@@ -16,7 +16,8 @@ const answeredKind = 'fixture.answered-call'
 const boundKind = 'fixture.bound-call'
 const Bound = Schema.Struct({ background: Schema.optionalKey(Schema.Boolean), timeoutMillis: Schema.optionalKey(Schema.Number) })
 
-const kinds = (reached: Deferred.Deferred<void>) =>
+/** `cut` hears what `takenOver` said once the hung body is cut: what a CLI turn asks before it stops its CLI. */
+const kinds = (reached: Deferred.Deferred<void>, cut?: Deferred.Deferred<boolean>) =>
   definePlugin({
     id: 'fixture-hung-call-watchdog',
     version: '1.0.0',
@@ -35,7 +36,9 @@ const kinds = (reached: Deferred.Deferred<void>) =>
             yield* scope.progress({ key: 'toolu-hung', label: 'Bash', phase: 'started' })
             yield* Deferred.succeed(reached, undefined)
 
-            return yield* Effect.never
+            return yield* Effect.never.pipe(
+              Effect.onInterrupt(() => (cut === undefined ? Effect.void : Effect.flatMap(scope.takenOver, taken => Deferred.succeed(cut, taken)))),
+            )
           }),
       }),
       ...runKind({
@@ -109,6 +112,23 @@ describe('runs hung-call watchdog', () => {
         const hung = yield* kernel.invoke(runsGet, { runId: 'turn-1' })
         assert.strictEqual(hung.state, 'failed')
         assert.match(hung.reason ?? '', /^stalled: its Bash call toolu-hung got no result for 30 min/)
+        yield* Fiber.interrupt(turn)
+      }),
+    ).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('the body of the failed run hears that nobody continues it, so it stops the hung command', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const reached = yield* Deferred.make<void>()
+        const cut = yield* Deferred.make<boolean>()
+        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 minute' }, plugins: [kinds(reached, cut)] })
+        const turn = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: hungKind, input: {}, runId: 'turn-1' }))
+        yield* Deferred.await(reached)
+        yield* TestClock.adjust('31 minutes')
+        assert.isFalse(yield* Deferred.await(cut))
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'turn-1' })).state, 'failed')
         yield* Fiber.interrupt(turn)
       }),
     ).pipe(Effect.provide(platform)),

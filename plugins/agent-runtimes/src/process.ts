@@ -238,6 +238,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   let woken = false
   /** Whether the CLI is in a turn: it started one, or printed an answer of its own, and its result did not come yet. */
   let working = false
+  /** Whether the CLI answers a message of another turn under this wake turn (`observe`). */
+  let foreign = false
+  /** The message of another turn the CLI started and did not answer yet, as far as this wake turn read. */
+  let othersMessage: string | undefined
+  /** Whether lines printed before this turn attached are still to come. */
+  let behind = false
   /** Set once a line settled the turn: nothing it reads afterwards answers a message, so no steer may join it. */
   let closed = false
   /** Steers that joined but whose message is not posted yet: the turn does not settle while one is pending. */
@@ -279,7 +285,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   })
 
   /** Moves the messages a line names; true once every tracked message has its result. */
-  const observe = (text: string) =>
+  const readLine = (text: string) =>
     Effect.gen(function* () {
       const line = SessionLines.decode(text)
       if (Option.isNone(line)) return false
@@ -303,7 +309,14 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         return false
       }
       if (line.value.type === 'command_lifecycle') {
+        // A steer still posting is about to name its message: this may be it.
+        if (wake && line.value.state === 'started' && !tracked.has(line.value.command_uuid) && reserving > 0) yield* Deferred.await(reserved)
         const entry = tracked.get(line.value.command_uuid)
+        // The CLI answers a message no steer of this wake turn sent: the turn that sent it, in this server or another,
+        // reads the session from here on and arms the wake for the tasks still running. A wake that stayed recorded that
+        // turn's calls as its own, and stayed open for as long as messages came (runs …-10144 and …-10151, 2026-12-24).
+        if (wake && entry === undefined && line.value.state === 'started') othersMessage = line.value.command_uuid
+        if (line.value.state === 'completed' && line.value.command_uuid === othersMessage) othersMessage = undefined
         if (line.value.state === 'started') lines.delete(line.value.command_uuid)
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
         // A resumed claude completes a message its session already holds without a turn (resume-same-uuid.ndjson, claude
@@ -329,12 +342,25 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
       if (wake && line.value.user_message_uuids === undefined) woken = true
       for (const uuid of line.value.user_message_uuids ?? []) {
+        if (uuid === othersMessage) othersMessage = undefined
         const entry = tracked.get(uuid)
         if (entry === undefined) continue
         yield* Deferred.succeed(entry.delivered, undefined)
         yield* Deferred.succeed(entry.applied, undefined)
       }
-      if (wake && !woken) return false
+      if (wake && !woken && !foreign) return false
+
+      return yield* settles
+    })
+  /**
+   * `readLine`, and the end of a wake turn beside another turn. A wake starts reading where its watch was armed: a message
+   * answered since then is over, so only one still open at the end of those lines, or started later, is another turn's.
+   */
+  const observe = (text: string) =>
+    Effect.gen(function* () {
+      if (yield* readLine(text)) return true
+      if (behind || othersMessage === undefined) return false
+      foreign = true
 
       return yield* settles
     })
@@ -372,11 +398,17 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
       }),
     taken,
     observe,
+    /** Says whether lines printed before this turn attached follow the next one it observes. */
+    catchUp: (more: boolean) => {
+      behind = more
+    },
     seed,
     running: () => [...running],
     ended: () => [...ended],
     held: () => [...held],
     working: () => working,
+    /** Whether another turn of the session has it from here on: this wake turn leaves it to that one. */
+    foreign: () => foreign,
     /** Whether messages joined this turn, each has its answer, and no steer is still posting one. */
     answeredSteers: () => tracked.size > 0 && reserving === 0 && [...tracked.values()].every(entry => Deferred.isDoneUnsafe(entry.applied)),
     /** The turn leaves its session: a steer from here on is refused, and goes out as the next turn. */
@@ -976,6 +1008,7 @@ export const runExternalProcess = <E>(
             for (const line of spooledLines) {
               yield* keptLine({ ...line, replay: false })
               lastSeq = line.seq
+              tracker.catchUp(line !== spooledLines.at(-1))
               answeredAll = yield* tracker.observe(line.text)
               if (answeredAll) break
             }
@@ -1152,7 +1185,14 @@ export const runExternalProcess = <E>(
             after,
             // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
             control: wake === undefined,
-            until: tracker?.observe,
+            answersOwed: () => (tracker?.unanswered().length ?? 0) > 0,
+            until:
+              tracker === undefined
+                ? undefined
+                : text => {
+                    tracker.catchUp(lastSeq < printedBefore)
+                    return tracker.observe(text)
+                  },
             mayLeave: session !== undefined && keeper.existing === undefined && Option.isSome(warm),
             onConnected: controls =>
               Effect.gen(function* () {
@@ -1304,6 +1344,11 @@ export const runExternalProcess = <E>(
                 signal: result.signal ?? `${request.binary} exited with code ${String(result.exitCode)} before it printed the result line of its turn`,
               }
             }
+          }
+          if (tracker?.foreign() === true && result.exitCode === 0) {
+            yield* Ref.set(sawResult, true)
+            yield* Ref.set(answered, true)
+            return { exitCode: 0, signal: null }
           }
           // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
           if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)

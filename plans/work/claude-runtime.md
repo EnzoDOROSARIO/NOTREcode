@@ -183,6 +183,26 @@ Two more cases are still open. A turn that finished its answer and only waits fo
 a message at once. A message posted to a session that no longer reads its input is still marked "delivered", though nothing
 read it.
 
+### D5c A stale wake run never ends a session in use (DECIDED, orchestrator, 2026-12-24)
+
+After a server restart another server on the same home takes over the wake run, while the session goes on with newer turns
+of the new server. The two servers cannot see each other's turns, so the stall check of the old record ended the process
+the newer turn was using.
+
+1. A run that asks the keeper to end its session names itself as the reader. The keeper refuses while another run waits for
+   an answer from that session, and notes `kept` in the session's end log. Only the old record is settled.
+2. A wake run whose session starts a message of another run hands over and ends, as it does for a turn of its own server.
+   A message answered before the wake run began to read does not count.
+3. A tool call whose result line another reader took first is still closed in the record, so a finished command does not
+   look stalled.
+4. A run the stall check failed is not one "another server took over": its drive stops the CLI with the hung command, unless
+   rule 1 keeps the session.
+
+Limits: a session started before this change has no such guard, and a server on older code can still end it. A report the
+CLI prints in a turn of its own after that newer answer, for a task that ended before it, has no wake run waiting for it.
+
+- [ ] The stall check and a wake run left by a restart never end a session a newer run uses, and the old record is settled (agent mail c227b842, incident of 2026-12-24 05:05). ^s5w7k3ne
+
 ### D6 Turn-end delivery guarantee (DECIDED)
 
 A turn settles only after every assistant message of its correlated uuids is committed to the thread, acknowledged

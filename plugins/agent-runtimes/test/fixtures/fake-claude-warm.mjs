@@ -34,6 +34,8 @@
 //                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
 // FAKE_WARM_WORK_GATE=<file> holds the CLI's own turn (the report's) after its `init` until this file exists: a tool that
 //                         stays silent in the middle of it
+// FAKE_WARM_CALL_GATE=<file> the CLI's own turn after a message containing BACKGROUND CALLS starts a command and stays in it
+//                         until this file exists; a message read meanwhile stays queued behind that turn
 // FAKE_WARM_HELD=<file>  a `--resume`d CLI holds the uuids this file lists (one per line, as FAKE_WARM_INPUTS writes them):
 //                         a user line naming one is echoed and completed, never started or answered, as a resumed claude
 //                         did in resume-same-uuid.ndjson (claude 2.1.332)
@@ -107,7 +109,7 @@ const read = new Set()
 const heldFile = process.env.FAKE_WARM_HELD
 const held = new Set(resumed >= 0 && heldFile !== undefined && existsSync(heldFile) ? readFileSync(heldFile, 'utf8').split('\n').filter(Boolean) : [])
 let running = null
-/** The CLI's own turn waits for a permission: a message read meanwhile stays queued behind it. */
+/** The CLI's own turn waits for a permission or stays in a command: a message read meanwhile stays queued behind it. */
 let ownAsk = false
 let stdinEnded = false
 
@@ -225,7 +227,7 @@ const next = async () => {
     })
   lifecycle(line.uuid, 'completed')
   running = null
-  for (const task of tasks) void reportLater(task, text.includes('WAKE-ASK'))
+  for (const task of tasks) void reportLater(task, { asks: text.includes('WAKE-ASK'), calls: text.includes('CALLS') })
   if (subagent) void subagentSaysLater()
   void next()
 }
@@ -240,7 +242,7 @@ const subagentSaysLater = async () => {
     message: { content: [{ type: 'text', text: 'subagent says hi between turns' }] },
   })
 }
-const reportLater = async (task, asks) => {
+const reportLater = async (task, { asks, calls }) => {
   const gate = process.env.FAKE_WARM_TASK_GATE
   await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)
   write({ type: 'assistant', session_id: session, parent_tool_use_id: `toolu-${task}`, message: { content: [{ type: 'text', text: 'background done' }] } })
@@ -250,10 +252,18 @@ const reportLater = async (task, asks) => {
   await gated(process.env.FAKE_WARM_REPORT_GATE)
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   await gated(process.env.FAKE_WARM_WORK_GATE)
+  const holds = asks || calls
+  if (holds) ownAsk = true
   if (asks) {
-    ownAsk = true
     const behavior = await permission(task)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `wake permission: ${behavior}` }] } })
+  }
+  if (calls) {
+    const input = { command: 'slow' }
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-own', name: 'Bash', input }] } })
+    await gated(process.env.FAKE_WARM_CALL_GATE)
+    const content = [{ type: 'tool_result', tool_use_id: 'toolu-own', content: 'done', is_error: false }]
+    write({ type: 'user', session_id: session, message: { content } })
   }
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })
@@ -268,7 +278,7 @@ const reportLater = async (task, asks) => {
       ? {}
       : { model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } } }),
   })
-  if (!asks) return leaveIfDone()
+  if (!holds) return leaveIfDone()
   ownAsk = false
   void next()
 }

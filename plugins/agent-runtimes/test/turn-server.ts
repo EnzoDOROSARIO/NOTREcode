@@ -25,7 +25,14 @@ export const TurnServerOptions = Schema.Struct({
   fakeVibe: Schema.String,
   protocolCli: Schema.String,
   claudeBinary: Schema.String,
-  runs: Schema.optionalKey(Schema.Struct({ lease: Schema.Number, heartbeat: Schema.Number, timerPollInterval: Schema.Number })),
+  runs: Schema.optionalKey(
+    Schema.Struct({
+      lease: Schema.Number,
+      heartbeat: Schema.Number,
+      timerPollInterval: Schema.Number,
+      hungCallAfterMillis: Schema.optionalKey(Schema.Number),
+    }),
+  ),
 })
 
 /**

@@ -284,13 +284,16 @@ const redriveCapReason = (input: { readonly runId: string; readonly redrives: nu
 const pluginsGoneReason = (input: { readonly runId: string; readonly removed: ReadonlyArray<string> }) =>
   `stopped at a restart: ${input.removed.join(', ')} ${input.removed.length === 1 ? 'is' : 'are'} no longer loaded, so this server cannot continue it on the plugins it started on; run it again on the current plugins with \`notre runs retry ${input.runId} --re-pin\``
 
+/** Starts the reason of a run a watchdog failed: its command hangs and no drive continues it. */
+const stalledPrefix = 'stalled: '
+
 /** What the stall watchdog records on a run nothing heard of for too long: its exclusive slot is freed either way. */
 const stalledReason = (runId: string, millis: number) =>
-  `stalled: no heartbeat or progress for ${Math.round(millis / 60_000)} min while it stayed running, so its exclusive slot was freed; read it with \`notre runs show ${runId}\` and run it again with \`notre runs retry ${runId}\``
+  `${stalledPrefix}no heartbeat or progress for ${Math.round(millis / 60_000)} min while it stayed running, so its exclusive slot was freed; read it with \`notre runs show ${runId}\` and run it again with \`notre runs retry ${runId}\``
 
 /** What the hung-call watchdog records on a run whose tool call never answered: the coordinator reads it as the child's reason. */
 const hungCallReason = (input: { readonly runId: string; readonly key: string; readonly label: string | null; readonly millis: number }) =>
-  `stalled: its ${input.label ?? 'tool'} call ${input.key} got no result for ${Math.round(input.millis / 60_000)} min and nothing else moved, so the run was stopped; read it with \`notre runs show ${input.runId}\` and run it again with \`notre runs retry ${input.runId}\``
+  `${stalledPrefix}its ${input.label ?? 'tool'} call ${input.key} got no result for ${Math.round(input.millis / 60_000)} min and nothing else moved, so the run was stopped; read it with \`notre runs show ${input.runId}\` and run it again with \`notre runs retry ${input.runId}\``
 
 type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
 
@@ -822,7 +825,10 @@ const makeEngine = (options: {
             )
       const takenOver = Effect.gen(function* () {
         const now = yield* load(runId)
-        if (now.epoch === epoch || RunLifecycle.read(now.snapshot).state === 'cancelled') return false
+        const { state, reason } = RunLifecycle.read(now.snapshot)
+        if (now.epoch === epoch || state === 'cancelled') return false
+        // Nobody continues a run a stall check failed: a drive that left it alone would leave its hung command running.
+        if (state === 'failed' && reason?.startsWith(stalledPrefix) === true) return false
         // A force stop claims the run before it applies the cancel it recorded: that claim ends the work, nobody continues it.
 
         return !(yield* journal.pendingSignals(runId)).some(signal => signal.kind === 'cancel')
@@ -2571,12 +2577,20 @@ const makeEngine = (options: {
       if (Option.isNone(claimed)) return
       const epoch = claimed.value
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
-      const drive = options.drivers.forceStops.get(runId)
-      if (drive !== undefined) yield* Deferred.succeed(drive, undefined)
       const row = yield* load(runId)
       const cursor = makeCursor(row, epoch, kernel)
-      yield* cursor.drain
-      if (cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason })
+      // The drive ends after the run failed: it then reads that nobody continues the run, and stops its process.
+      yield* Effect.gen(function* () {
+        yield* cursor.drain
+        if (cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason })
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            const drive = options.drivers.forceStops.get(runId)
+            return drive === undefined ? Effect.void : Deferred.succeed(drive, undefined)
+          }),
+        ),
+      )
       const settled = yield* load(runId)
       yield* afterSettled(settled, epoch, pinOf(row))
       yield* settlePin(settled)

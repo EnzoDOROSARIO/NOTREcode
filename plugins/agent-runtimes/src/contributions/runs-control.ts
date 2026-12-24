@@ -117,6 +117,8 @@ const releaseCli = Effect.fn('capped turn cli stop')(function* (sources: Runtime
   const stopped = yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.option)
   // A keeper that had started no CLI yet: nothing ran, and Retry starts the turn as new.
   if (kept.value.childPid === null) return Option.none<string>()
+  // Another server's turn goes on in this session: nothing of this run was left open.
+  if (Option.contains(stopped, 'kept')) return Option.none<string>()
   const cli = `its ${sources.definition.id} CLI was still open`
 
   return Option.some(

@@ -327,6 +327,8 @@ const program = Effect.gen(function* () {
    * does not write again). A reader-only takes no place here.
    */
   const controllers: Array<symbol> = []
+  /** The controlling connections attached now, oldest first, each with the pid its server named. */
+  const driving = new Map<symbol, number | undefined>()
   let attached = 0
   /**
    * A warm session that closes takes no further turn. Set in the same step that found nobody attached, and read in the
@@ -347,6 +349,18 @@ const program = Effect.gen(function* () {
     if (!leaving && work.tasks > 0 && !pinnedByPollsOnly(work)) return 'task' as const
     leaving = true
     return null
+  }
+  /**
+   * Whether a turn other than the sender's uses the warm session a `Kill` names. A server that only takes over an old run
+   * record knows nothing of the turn another server runs: on 2026-12-24 the 30-minute check of one ended a stale wake turn,
+   * and its `Kill` ended the live turn of the other. A server stops its own newest turn as before.
+   */
+  const usedByAnother = (sender: { readonly me: symbol; readonly pid: number | undefined; readonly reader: boolean }) => {
+    if (spec.session === null || leaving) return false
+    const others = [...driving].filter(([connection]) => connection !== sender.me)
+    if (sender.reader && (others.length > 0 || answering)) return true
+    const newest = others.at(-1)?.[1]
+    return newest !== undefined && sender.pid !== undefined && newest !== sender.pid
   }
   /** How many controlling connections are attached: while there is none, a reader may answer what the CLI asks. */
   const controlling = yield* Ref.make(0)
@@ -380,7 +394,10 @@ const program = Effect.gen(function* () {
         const reaps = helloFrame.reap === true && spec.session !== null
         const controls = helloFrame.control !== false && !reaps
         const me = Symbol('connection')
-        if (controls) controllers.push(me)
+        if (controls) {
+          controllers.push(me)
+          driving.set(me, caller)
+        }
         const late = yield* Effect.sync(() => {
           if (!reaps) attached += 1
           return leaving
@@ -391,6 +408,7 @@ const program = Effect.gen(function* () {
             // A server that only asked for room leaves no trace: the session's quiet time goes on.
             if (reaps) return
             attached -= 1
+            driving.delete(me)
             if (controls) yield* Ref.update(controlling, count => count - 1)
             const now = yield* Clock.currentTimeMillis
             yield* Ref.set(lastSeen, now)
@@ -444,6 +462,14 @@ const program = Effect.gen(function* () {
               if (spec.session !== null && first) yield* Effect.forkDetach(stopUnlessEnded(() => background.summary().tasks > 0))
             }
             if (frame._tag === 'Kill') {
+              if (usedByAnother({ me, pid: caller, reader: frame.reader === true })) {
+                yield* logEnd({ cause: 'kept', by: caller, usedBy: 'turn' })
+                yield* send({ _tag: 'Kept' })
+                if (!controls) continue
+                // One from before `Kept` waits for its connection's end, and the turn it took stdin from has it back.
+                controllers.splice(controllers.indexOf(me), 1)
+                return
+              }
               if (killBy === undefined) killBy = caller
               if (spec.session !== null) leaving = true
               yield* Deferred.succeed(killed, undefined)
