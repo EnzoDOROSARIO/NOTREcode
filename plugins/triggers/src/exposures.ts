@@ -99,6 +99,11 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
 /** The harness catalog’s triggers rows, moved next to the plugin that owns them (composition wave 6c). */
 export const catalogEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'triggers.watch',
+    reason: 'subscription: a live view follows it to read triggers.list again; triggers.list is the exposed read',
+  },
 
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
 
