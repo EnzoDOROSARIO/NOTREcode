@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 
 /**
  * How many checks a gate took from an earlier pass and how many it ran, in the words of the verdict line:
- * `reused 291 of 640 checks (typecheck 282 of 283, regen 0 of 1, test files 9 of 355, system files 0 of 1)`.
+ * `reused 291 of 640 checks (typecheck 282 of 283, regen 0 of 1, test files 9 of 355, system files 0 of 1); gate on Node v24.22.3`.
  *
  * A check is what the gate can reuse on its own: a package's typecheck, a static step, a test file. A step no changed path
  * reaches is no check of this gate. `map` keeps its own cache and does not say when it was served, so it is left out
@@ -51,6 +51,8 @@ export const LanderReuse = {
     readonly ranFiles: ReadonlyArray<string>
     /** The files the cache plan served. System files have no stored pass. */
     readonly servedFiles: number
+    /** The Node this gate ran on: hosts ran versions the repository does not pin and no log said so. */
+    readonly node: string
   }) => {
     const log = (name: string) => input.logs.get(name) ?? ''
     const system = input.ranFiles.filter(file => file.endsWith('.system.test.ts')).length
@@ -61,6 +63,6 @@ export const LanderReuse = {
     ]
     const parts = counts.map(count => `${count.name} ${count.reused} of ${count.all}`).join(', ')
 
-    return `reused ${sum(counts.map(count => count.reused))} of ${sum(counts.map(count => count.all))} checks${parts === '' ? '' : ` (${parts})`}`
+    return `reused ${sum(counts.map(count => count.reused))} of ${sum(counts.map(count => count.all))} checks${parts === '' ? '' : ` (${parts})`}; gate on Node ${input.node}`
   },
 }

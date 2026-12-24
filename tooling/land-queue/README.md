@@ -85,7 +85,7 @@ verdict or sat in its own wait.
    gates uncached (correct, slower); the cache file is never copied. A gate asks that cache, before it sizes anything, which
    files still need a run (`node tooling/cache/main.ts vitest --plan`): an unchanged test file is served by its own closure,
    and only what moved is sharded (2026-12-08: 270 of 286 gates had 0 cache hits before this). The verdict line counts
-   it: `reused 291 of 640 checks (typecheck 282 of 283, …, test files 9 of 355)`. `map` keeps its own cache and is not counted.
+   it: `reused 291 of 640 checks (typecheck 282 of 283, …, test files 9 of 355); gate on Node v24.22.3`. `map` keeps its own cache and is not counted. The Node is the lander's own; a helper host's is not named.
 7. **Probes are cached.** Each candidate's probe result (can land, or why not) is kept in `$LANDQ_DIR/probe/` for
    `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
    host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers. A batch whose ssh died

@@ -130,6 +130,7 @@ EOF
 gate LAND_REGATE=1
 check "regate: the lint keeps the planner's scope, not the whole tree" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles" && ! whole && [ "$(val RC)" = 0 ]'
 check "regate: the note says the scope came from a regate" 'val GATETIME | grep -qF "(regate, planner ok)"'
+check "the note names the Node this host runs the gate on" 'val GATETIME | grep -qF "; gate on Node $("$REAL_NODE" --version)"'
 check "regate: the planner's other steps do not narrow a regate" '! grep -q "steps: ts only" <<<"$(val GATETIME)"'
 
 check "regate that reuses the tests: no floor runs, so the lint keeps every rule test" '! called "--floor-runs-guards"'

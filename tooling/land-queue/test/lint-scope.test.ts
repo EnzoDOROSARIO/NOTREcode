@@ -7,7 +7,7 @@ describe.concurrent('the lint of a gate', () => {
   stubParts('./lint-scope-stub.sh', {
     'keeps to the changed files when the planner fails': { part: 'failed', checks: 6 },
     'reads whether a manifest line is about oxlint': { part: 'manifest', checks: 3 },
-    'keeps the scope of a re-gate': { part: 'regate', checks: 5 },
+    'keeps the scope of a re-gate': { part: 'regate', checks: 6 },
     'leaves the rule tests to the floor, and runs them when no green floor holds them': { part: 'floor', checks: 6 },
   })
 })

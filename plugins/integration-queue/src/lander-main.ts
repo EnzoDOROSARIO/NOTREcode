@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host } from '@notrecode/host/host'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { answerOnBase } from './base-reds.ts'
 import { LanderBudget } from './lander-budget.ts'
@@ -683,7 +684,7 @@ const existing = Effect.fn('lander existing files')(function* (files: ReadonlyAr
   return yield* Effect.filter(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
 })
 
-/** `reuse <gates>`: the verdict line's count of the checks this gate reused and ran, from its own logs. */
+/** `reuse <gates>`: the verdict line's count of the checks this gate reused and ran, from its own logs, and the Node it ran on. */
 const reuse = Effect.fn('lander reuse count')(function* (gates: string) {
   const fs = yield* FileSystem.FileSystem
   const log = (name: string) => gateFile({ gates, name }).pipe(Effect.flatMap(readLog))
@@ -691,11 +692,13 @@ const reuse = Effect.fn('lander reuse count')(function* (gates: string) {
   const shards = yield* fs.readDirectory(`${gates}/shards`).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
   const runs = ['tests.log', 'floor.log', 'floor.late.log', 'system.log', ...shards.filter(name => name.endsWith('.log')).map(name => `shards/${name}`)]
   const plan = yield* log('cache-plan.json')
+  const host = yield* Host
 
   return LanderReuse.line({
     logs: new Map(steps),
     ranFiles: LanderTestLog.ranFiles((yield* Effect.forEach(runs, log)).join('\n')),
     servedFiles: LanderSelection.cacheHits(plan === '' ? yield* log('floor.cache.json') : plan),
+    node: host.nodeVersion === undefined ? 'unknown' : `v${host.nodeVersion}`,
   })
 })
 
