@@ -90,7 +90,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   name only hosts of your own. Files `snapshot.ts`'s rules deny are left out. A lane (a checkout with its packages) stays
   on the host, and installs again only when a manifest or the lockfile changed. With under 15 GB of free disk
   (`NOTRECODE_TEST_DETACHED_SPARE_DISK_MB`) the next queue start removes each lane but the first that nobody used for 4 hours
-  (`NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES`). A host nobody sends a run to removes nothing. One
+  (`NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES`). A host nobody sends a run to removes nothing. After a restart
+  of the host every lane is made anew by its next run, because a crash can leave packages empty. One
   process serves the runs of every checkout; each run is run by the `host.sh` it came with, so an older checkout's process
   does not break a newer verb. A host that refuses the connection is asked with a 2 s limit for the next 10 minutes.
 - **Two commands of one workspace may wait on a host.** A third goes to a host with a place left, or is refused with the ids of

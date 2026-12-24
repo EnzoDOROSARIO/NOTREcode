@@ -239,6 +239,16 @@ out=$(remote wait "$id" 5); check "and a later wait finds it there" '[ $? = 0 ] 
 gate_ends
 fi
 
+if want restart; then
+# A file under node_modules outlives the clean before a run, like a package the crash left empty.
+hosts a=a; echo first >"$T/boot"; echo 'export NOTRECODE_TEST_DETACHED_BOOT=$STUB/boot' >"$T/env-a"
+remote unit t/one.test.ts >/dev/null; drained a; old=$T/a/d/lanes/1/node_modules/old; : >"$old"
+remote unit t/two.test.ts >/dev/null; rc=$?; drained a
+check "a lane and its packages stay from run to run" '[ $rc = 0 ] && [ -e "$old" ] && [ "$(wc -l <"$T/installs" | tr -d " ")" = 1 ]'
+echo second >"$T/boot"; : >"$T/a/d/repo.git/refs/runs/feedfeedfeedfeed"
+remote unit t/three.test.ts >/dev/null; rc=$?; drained a
+check "after a restart the first run gets a new checkout with new packages, and an empty ref is gone" '[ $rc = 0 ] && [ ! -e "$old" ] && [ "$(wc -l <"$T/installs" | tr -d " ")" = 2 ] && [ ! -e "$T/a/d/repo.git/refs/runs/feedfeedfeedfeed" ] && grep -q "lane 1 went: this host restarted" "$T/a/d/drain.log"'
+fi
 if want order; then
 # Each run is submitted with no process to serve it, so all three wait when the order is asked for.
 hosts a=a; mkdir -p "$T/a/d"

@@ -55,6 +55,8 @@ proc=${NOTRECODE_TEST_DETACHED_PROC:-/proc}
 beside_mb=${NOTRECODE_TEST_DETACHED_BESIDE_MB:-3000}
 gate_grows_mb=${NOTRECODE_TEST_DETACHED_GATE_GROWS_MB:-1500}
 gate_seconds=300
+# Another value after every start of the machine.
+boot_file=${NOTRECODE_TEST_DETACHED_BOOT:-/proc/sys/kernel/random/boot_id}
 # Every submit adds a pack to repo.git; past this many, git makes one of them when nothing runs.
 max_packs=${NOTRECODE_TEST_DETACHED_MAX_PACKS:-20}
 mkdir -p -- "$root/runs" "$root/lanes"
@@ -411,6 +413,23 @@ prune() {
   done
 }
 
+# A host that went down without closing its files leaves some of the last written ones empty: packages of a lane, which its
+# fingerprint still calls installed, and refs of repo.git (emi, 2026-12-24: 209 files of one package). After a restart, clean
+# or not, every lane is therefore made anew by its next run. No run of before the restart is alive then.
+lanes_after_restart() {
+  local now lane; now=$(cat "$boot_file" 2>/dev/null || sysctl -n kern.bootsessionuuid 2>/dev/null)
+  [[ -n $now ]] || return 0
+  if [[ -e $root/boot && $(tr -d '\0' <"$root/boot") != "$now" ]]; then
+    for lane in "$root"/lanes/*/; do
+      lane=$(basename "$lane"); [[ $lane =~ ^[0-9]+$ ]] || continue
+      rm -f -- "$root/lanes/$lane.modules"; mv -- "$root/lanes/$lane" "$root/gone-$lane-$$" || continue
+      echo "$(date +%s) lane $lane went: this host restarted"
+    done
+    [[ -d $root/repo.git/refs ]] && find "$root/repo.git/refs" -type f -size 0 -delete
+    rm -rf -- "${root:?}"/gone-* &
+  fi
+  printf '%s\n' "$now" >"$root/boot"
+}
 # Renamed first, so a run never takes a lane that is half gone.
 let_lanes_go() {
   local lane used=" " id
@@ -437,7 +456,7 @@ drain() {
   # Asked to end, it ends between two looks at the queue, never between a run's start and the note of its pid.
   local ending=; trap 'ending=yes' TERM
   local id lane l r used free want waited oldest disk gate last_gate='' holder
-  prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
+  prune; lanes_after_restart 8>&- 9>&- >>"$root/drain.log" 2>&1; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
   # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
   for l in "$runs"/*/taken; do [[ ! -e $l || -s ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
