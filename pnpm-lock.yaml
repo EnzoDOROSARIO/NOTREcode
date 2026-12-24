@@ -7730,6 +7730,9 @@ importers:
       '@notrecode/usage':
         specifier: workspace:*
         version: link:../../usage
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/pairing:
     dependencies:

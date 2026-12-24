@@ -17,12 +17,13 @@ servers add`), opened by name, and their threads listed beside this server's own
   paired both ways never loop. A paired server is the owner's fleet: no share step, and no thread is copied here. The
   list merges each link's `threads.watch`, so a thread started there appears without a reload, and `web.serverTurns`
   (each link's `agent.events` without deltas), so its row moves to Working or Waiting for you as there; a thread on a machine
-  that is off keeps its last screen and its composer says `<machine> is offline · last answered …`. Opening such a row
+  that is off keeps its last screen and its composer says `<machine> is offline · last answered …`. A list opened while a
+  machine is off dials it again every 2 s and reads its rows once it answers. Opening such a row
   routes `threads.get`, `threads.access`, `messages.list|watch|send`, `runs.list|get|watch|approve|reject` and
   `agent.run|steer|interrupt|events`, `usage.threadRoutes`, `presence.list` and `host.where` (no editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`; streams
   resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
   that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
-  `pnpm exec vitest run --project unit plugins/paired-servers/test/server-threads.test.ts apps/web/test/fleet-catalog.test.ts`.
+  `pnpm exec vitest run --project unit plugins/paired-servers/test/server-threads.test.ts plugins/paired-servers/test/sync-divergence-paired.property.test.ts apps/web/test/fleet-catalog.test.ts`.
 - A message from an agent shows the agent's name on a paired machine too: a person's message or run arrives there as the
   person's, an agent's as the agent's (`agent:helper@paired`). The server there has to know such names and be paired as its
   owner; otherwise nothing is sent, and the agent is told to update or pair that machine again, or to leave it to a person.

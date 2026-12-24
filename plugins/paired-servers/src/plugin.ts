@@ -364,7 +364,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
         // Each binds only when the plugin that defines the operation is loaded: a home without runs or the agent loop still opens threads.
         ...(settings.serverThreads === false
           ? routes
-          : [...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }), ...routes]
+          : [...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, redial: options.links?.redial, store, initial }), ...routes]
         ).map(whenLoaded),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).admit(ownerOnly),

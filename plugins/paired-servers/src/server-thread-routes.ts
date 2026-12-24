@@ -94,8 +94,18 @@ export interface ServerThreadRouteOptions {
   readonly redial?: Duration.Input | undefined
 }
 
+/** An operation's own error, as the link carries it. */
+const Failed = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Unknown })
+const decodeFailed = Schema.decodeUnknownOption(Failed)
+
 /** Messages a fleet thread's last screen keeps while its machine is off. */
 const lastScreenSize = 200
+
+/** A stretch of a thread without a hole, and the cursor it was read up to. */
+interface Screen {
+  readonly messages: ReadonlyArray<Message>
+  readonly cursor: number
+}
 
 /**
  * Opening a paired server's thread here (plugins/paired-servers/README.md): each read the thread view makes
@@ -126,6 +136,13 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           ),
     )
 
+  /** The operation's own error as that server answered it, such as a thread it no longer has. */
+  const failedThere = <I, O, E>(server: WebServer, contract: Contract<I, O, E>, failure: Option.Option<typeof Failed.Type>): Option.Option<E> => {
+    const { error: typed } = contract
+    if (typed === undefined) return Option.none()
+    return Option.flatMap(failure, ({ error }) => Schema.decodeUnknownOption(Schema.toCodecJson(typed))(isJson(error) ? qualify(server.name, error) : error))
+  }
+
   /** `write`: the call may have run when the link drops mid-way, so it is never sent twice; the person sees and retries. */
   const forward =
     <I, O, E>(contract: Contract<I, O, E>, fallback: Fallback<E>, kind: 'read' | 'write' = 'read') =>
@@ -143,12 +160,8 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           .pipe(
             Effect.catch(error =>
               Effect.gen(function* () {
-                if (error._tag === 'OperationFailed' && contract.error !== undefined) {
-                  const typed = yield* Effect.option(
-                    Schema.decodeUnknownEffect(Schema.toCodecJson(contract.error))(isJson(error.error) ? qualify(server.name, error.error) : error.error),
-                  )
-                  if (Option.isSome(typed)) return yield* Effect.fail(typed.value)
-                }
+                const typed = failedThere(server, contract, decodeFailed(error))
+                if (Option.isSome(typed)) return yield* Effect.fail(typed.value)
                 if (error._tag === 'OperationDenied') return yield* Effect.fail(deniedThere(server, error))
                 return yield* Effect.fail(fallback(error._tag === 'OperationFailed' ? unreadable(server, contract.id) : unreachable(server)))
               }),
@@ -180,7 +193,11 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           const forwarded = strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id))))
 
           return client.stream(encodedOperation(contract.id, 'subscription'), forwarded).pipe(
-            Stream.mapError(error => (isDenied(error) ? deniedThere(server, error) : fallback(unreachable(server)))),
+            Stream.mapError(error =>
+              isDenied(error)
+                ? deniedThere(server, error)
+                : Option.getOrElse(failedThere(server, contract, decodeFailed(error)), () => fallback(unreachable(server))),
+            ),
             Stream.mapEffect(answer =>
               Schema.decodeUnknownEffect(Schema.toCodecJson(contract.output))(qualify(server.name, answer)).pipe(
                 Effect.mapError(() => fallback(unreadable(server, contract.id))),
@@ -202,16 +219,36 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
 
   /**
    * What each fleet thread last showed: a page opened while its machine is off still draws it (the last screen), and
-   * the watch resumes from its cursor once the machine answers. Memory only: the thread is that machine's to keep.
+   * the watch resumes from its cursor once the machine answers. One per view, so a list row's `outline`, which carries no
+   * text, is never drawn as the thread. Memory only: the thread is that machine's to keep.
    */
-  const lastScreen = new Map<string, { readonly messages: ReadonlyArray<Message>; readonly cursor: number }>()
-  // A snapshot after a cursor (a resumed watch) holds only what followed it: merge by seq, never replace.
-  const remember = (thread: string, event: MessagesEvent) => {
+  const lastScreen = new Map<string, Screen>()
+  const screenKey = (input: typeof messagesWatch.input.Type) => `${input.view ?? 'full'} ${input.thread}`
+  // Readers of one thread hold different stretches of it (the newest page, everything): only stretches that meet are one.
+  const remember = (key: string, event: MessagesEvent) => {
     const fresh = event._tag === 'Snapshot' ? event.messages : [event.message]
-    const bySeq = new Map((lastScreen.get(thread)?.messages ?? []).map(message => [message.seq, message]))
+    const first = fresh[0]
+    // A reader that resumed and missed nothing says nothing of what came before its cursor.
+    if (first === undefined && event.cursor > 0 && !lastScreen.has(key)) return
+    const known = lastScreen.get(key) ?? { messages: [], cursor: 0 }
+    if (first === undefined) return void lastScreen.set(key, { ...known, cursor: Math.max(event.cursor, known.cursor) })
+    const start = known.messages[0]
+    // A reader far behind what is held adds nothing the screen's end needs.
+    if (start !== undefined && event.cursor < start.seq - 1) return
+    const bySeq = new Map((first.seq > known.cursor + 1 ? [] : known.messages).map(message => [message.seq, message]))
     for (const message of fresh) bySeq.set(message.seq, message)
     const messages = [...bySeq.values()].sort((left, right) => left.seq - right.seq).slice(-lastScreenSize)
-    lastScreen.set(thread, { messages, cursor: Math.max(event.cursor, lastScreen.get(thread)?.cursor ?? 0) })
+    lastScreen.set(key, { messages, cursor: Math.max(event.cursor, known.cursor) })
+  }
+  /** The part of a screen a reader asked for, with where it starts unless it goes on from what the reader holds. */
+  const screenFor = (input: typeof messagesWatch.input.Type, known: Screen): Extract<MessagesEvent, { readonly _tag: 'Snapshot' }> => {
+    const after = input.cursor ?? 0
+    const unread = known.messages.filter(message => message.seq > after)
+    const messages = input.tail === undefined ? unread : unread.slice(-input.tail)
+    const first = messages[0]
+    const snapshot = { _tag: 'Snapshot' as const, thread: input.thread, messages, cursor: Math.max(after, known.cursor) }
+    if (first !== undefined && first.seq > after + 1) return { ...snapshot, earlier: first.seq }
+    return after === 0 ? { ...snapshot, earlier: null } : snapshot
   }
   /** Answers once the link is welcomed: an offline link is dialed again, a redialing one waited on. */
   const online = (server: WebServer) =>
@@ -228,14 +265,28 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
         // The cached screen is the owner's like the thread: refused before anything is shown.
         yield* ownerOnly(messagesWatch.id)
         const live = (from: typeof messagesWatch.input.Type) =>
-          watchLive(server, from).pipe(Stream.tap(event => Effect.sync(() => remember(input.thread, event))))
-        const known = lastScreen.get(input.thread)
+          watchLive(server, from).pipe(
+            Stream.tap(event => Effect.sync(() => remember(key, event))),
+            // Purged there, or no longer this person's to read: nothing of it is drawn again.
+            Stream.tapError(error =>
+              Effect.sync(() => {
+                if (error._tag === 'ThreadNotFound' || error._tag === 'OperationDenied') lastScreen.delete(key)
+              }),
+            ),
+          )
+        const key = screenKey(input)
+        const known = lastScreen.get(key)
         if (known === undefined || Exit.isSuccess(yield* Effect.exit(online(server)))) return live(input)
 
-        const shown = input.tail === undefined ? known.messages : known.messages.slice(-input.tail)
-        const snapshot: MessagesEvent = { _tag: 'Snapshot', thread: input.thread, messages: [...shown], cursor: known.cursor }
+        const snapshot = screenFor(input, known)
+        // A reader of the whole thread whose screen starts later reads it all again, in place of the screen: the first
+        // snapshot says so, and one after a dropped link goes on from its cursor.
+        const partial = typeof snapshot.earlier === 'number' && input.tail === undefined && input.cursor === undefined
+        const rest = partial
+          ? live(input).pipe(Stream.map((event, index) => (event._tag === 'Snapshot' && index === 0 ? { ...event, earlier: null } : event)))
+          : live({ ...input, cursor: snapshot.cursor })
         // The last screen now; the rest once the machine answers, from where that screen ended.
-        return Stream.concat(Stream.make(snapshot), Stream.unwrap(Effect.as(reachable(server), live({ thread: input.thread, cursor: known.cursor }))))
+        return Stream.concat(Stream.make(snapshot), Stream.unwrap(Effect.as(reachable(server), rest)))
       }),
     )
   const runsListThere = forward(runsList, runFailure(runsList.id))
