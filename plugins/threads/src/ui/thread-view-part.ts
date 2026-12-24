@@ -49,7 +49,6 @@ import {
   CallGroups,
   type Item,
   type PostedRows,
-  postedRows,
   SteerStatus,
   type TimelineInput,
   timelineItems,
@@ -2442,7 +2441,7 @@ const postedOf = (model: ThreadViewModel, input: TimelineInput): PostedRows =>
       pageRegistry.of(),
       pageRegistry.of().version(),
     ],
-    () => postedRows(input),
+    () => TimelineRead.posted(input),
   )
 
 const liveItemsOf = (model: ThreadViewModel) => {

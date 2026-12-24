@@ -461,7 +461,7 @@ const withWaits = (items: ReadonlyArray<Item>, inFlight: SteerWait | undefined):
  * What the posted half reads: every input but the ones a streamed word moves, so a caller can keep the half while a step
  * streams. Of the live step it reads the run alone.
  */
-export type PostedInput = Omit<TimelineInput, 'live' | 'unposted' | 'subagentSince' | 'waiting' | 'pinned' | 'foldsOpen'> & {
+type PostedInput = Omit<TimelineInput, 'live' | 'unposted' | 'subagentSince' | 'waiting' | 'pinned' | 'foldsOpen'> & {
   readonly live: Pick<LiveStep, 'runId'>
 }
 
@@ -469,7 +469,7 @@ export type PostedInput = Omit<TimelineInput, 'live' | 'unposted' | 'subagentSin
 export type PostedRows = ReturnType<typeof postedRows>
 
 /** The posted half of a timeline: it reads every message, and nothing of the running step but its run. */
-export const postedRows = (input: PostedInput) => {
+const postedRows = (input: PostedInput) => {
   const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
   const stepResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
   // A CLI turn posts one message per line of its CLI, so a call's answer lands in a later step of the same run (QA rerun
@@ -1060,6 +1060,8 @@ export class TimelineRead {
   static readonly inFlight = callInFlight
   /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
   static readonly echoesSend = echoesSend
+  /** The half of a timeline its posted messages draw, for a caller that keeps it while a step streams (`timelineItems`). */
+  static readonly posted = postedRows
   /** The run and step a posted message is of, if it says so. */
   static readonly stampOf = stampOf
   /** A message posted at `at` after one posted at `before` (`0`: none) opens with a date line. */
