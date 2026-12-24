@@ -299,11 +299,26 @@
     {
       "id": "questions-gather-and-route",
       "title": "Questions waiting together, a subagent's question to its parent agent first, and a recommended default",
-      "summary": "Every question waiting on the person in one thread is one inbox row and one form in the order they were asked, the thread's own and those its subagents passed up (questions.pending, followed live through questions.watch). A subagent's question goes to the agent that delegated its thread first, woken with it in its own thread: it answers from its context (questions.answerSubagent) or passes it up (questions.escalate), and after its window the person is asked, the form naming the subagent thread it came from. An option marked recommended shows its mark and is applied as the answer when the question times out. Question text and option descriptions are Markdown, and a closed html preview fence draws in the sandboxed frame artifacts use.",
+      "summary": "Every question waiting on the person in one thread is one inbox row and one form in the order they were asked, the thread's own and those its subagents passed up (questions.pending, followed live through questions.watch). A subagent's question goes to the agent that delegated its thread first, woken with it in its own thread: it answers from its context (questions.answerSubagent) or passes it up (questions.escalate), and after its window the person is asked, the form naming the subagent thread it came from. An option marked recommended shows its mark and is applied as the answer when the question times out. Answers sent together, from one ask or several, reach each asking thread as one message and start one turn; a refused one waits again alone. Question text and option descriptions are Markdown, and a closed html preview fence draws in the sandboxed frame artifacts use.",
       "surfaces": ["agent", "mcp"],
-      "operations": ["questions.pending", "questions.answerSubagent", "questions.escalate"],
+      "operations": ["questions.pending", "questions.answerMany", "questions.answerSubagent", "questions.escalate"],
       "settings": ["agent-loop.questions"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-answer-many.test.ts",
+          "test": "to questions asked apart reach their thread as one message, with every id, choice and note, and start one turn"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-answer-many.test.ts",
+          "test": "sent again deliver nothing twice, and a refused one leaves the others answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-answer-many.test.ts",
+          "test": "stored by a server that stopped before it noted the delivery are told once by the next one, and start their turn"
+        },
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/questions-routing.test.ts",

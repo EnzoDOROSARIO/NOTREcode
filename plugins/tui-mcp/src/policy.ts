@@ -9,7 +9,7 @@
  */
 
 /** Decisions on a parked gate the kernel does not flag `approval: true` yet: they still decide one. */
-const consentDecisions: ReadonlySet<string> = new Set(['runs.reject', 'reviews.reject', 'reviews.requestChanges', 'questions.answer'])
+const consentDecisions: ReadonlySet<string> = new Set(['runs.reject', 'reviews.reject', 'reviews.requestChanges', 'questions.answer', 'questions.answerMany'])
 
 /** The names that decide or send wherever they come from, refused even when a terminal claims them as an action. */
 const decisionShapes = /(?:^|\.)(?:approve|reject|deny|accept|send|answer|submit)$/u

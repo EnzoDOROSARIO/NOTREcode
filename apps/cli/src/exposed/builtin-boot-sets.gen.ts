@@ -494,6 +494,7 @@ export const builtinContributors: Contributors = {
   "projects.remove": ["mcp","self-improve"],
   "projects.setImage": ["mcp","self-improve"],
   "questions.answer": ["mcp","self-improve"],
+  "questions.answerMany": ["mcp","self-improve"],
   "questions.answerSubagent": ["mcp","self-improve"],
   "questions.ask": ["mcp","self-improve","thread-notify"],
   "questions.board": ["workstream"],

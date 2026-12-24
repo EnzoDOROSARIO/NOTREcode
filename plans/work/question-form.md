@@ -27,6 +27,14 @@ per slice, failing test first. Reuse `plugins/agent-loop/src/ui/question-card.ts
 | Q2 | Thread card, Questions panel and inbox show the same state the moment any of them answers: the inbox's answer goes through the same optimistic overlay, the panel follows `questions.watch`, and the run card stops lagging | `plugins/agent-loop/test/answer-overlay.test.ts` (answering from the inbox settles the board/pending/batch at once; the panel redraws on a question write it did not make) | queued 2948 |
 | Q1 | One inline card in the thread for the whole batch: every question's choices and own-answer field on one card, no pager, the CLI run card says how many questions wait and offers Skip all (never a side panel from Answer), keyboard and phone usable; mock-up shown to the owner before final styling | `plugins/agent-loop/test/question-card.effect.test.ts` (a 3-question batch renders all three prompts, their choices and own-answer fields at once, and a run-card batch answers inline), `plugins/runs/test/run-control.effect.test.ts` (a batch shows the count and Skip all; a single question keeps Skip), `apps/web/test/question-card.system.test.ts` (real browser: batch of 3 at desktop and 390 px, and a single CLI question) | queued |
 
+## Answers sent together (asks `^m8ernfv1`, `^wgps49q2`, 2026-12-24)
+
+| Slice | What | State |
+| ----- | ---- | ----- |
+| Q4 | The count in the thread's line falls at the press, and comes back for a refused answer | built |
+| Q5 | `DECIDED` `questions.answerMany`: each answer is stored on its own, then each asking thread gets one message (an `agent-loop.answers` part plus the text agents read) and one turn. The stored `answerDue` mark names the send, so a resend or the next start tells it once | built |
+| Q6 | The answers drawn as their own component, the old single answers too, ids never shown | open |
+
 ## Resume here
 
 All three slices built on 2026-12-21 (thread `26e64025`); Q3 and Q2 queued, Q1 requeued after folding its browser test into

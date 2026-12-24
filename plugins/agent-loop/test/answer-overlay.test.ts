@@ -17,8 +17,10 @@ import { connect, type TransportClient } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Layer, Option, Queue, Result, type Scope, Schema, Stream } from 'effect'
 import {
+  QuestionRefused,
   questionOperations,
   questionsAnswer,
+  questionsAnswerMany,
   questionsAsk,
   questionsBatch,
   questionsBoard,
@@ -43,7 +45,7 @@ const database = temporaryDatabase('answer-overlay.db')
 
 const agentIn = (thread: string, runId: string): Invocation => agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
-/** Holds every `questions.answer` until `release`: the server answers only once the test saw what the views drew meanwhile. */
+/** Holds every answer until `release`: the server answers only once the test saw what the views drew meanwhile. */
 const holding = (release: Deferred.Deferred<void>) =>
   definePlugin({
     id: 'answer-gate',
@@ -52,6 +54,11 @@ const holding = (release: Deferred.Deferred<void>) =>
     setup: Effect.succeed([
       contribute(questionsAnswer).around({
         name: 'gate',
+        band: 'policy',
+        wrap: next => input => Deferred.await(release).pipe(Effect.andThen(next(input))),
+      }),
+      contribute(questionsAnswerMany).around({
+        name: 'gate-many',
         band: 'policy',
         wrap: next => input => Deferred.await(release).pipe(Effect.andThen(next(input))),
       }),
@@ -73,10 +80,10 @@ const withPage = <A, E>(
       definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions({}) }),
       holding(release),
     ])
-    const server = yield* serve({ expose: [questionsAnswer.id, questionsBoard.id, questionsBatch.id, questionsPending.id, uiThreadBands.id], port: 0 }).pipe(
-      Effect.provideService(Kernel, kernel),
-      Effect.provide(layerStaticTokens(new Map([['alice-token', token]]))),
-    )
+    const server = yield* serve({
+      expose: [questionsAnswer.id, questionsAnswerMany.id, questionsBoard.id, questionsBatch.id, questionsPending.id, uiThreadBands.id],
+      port: 0,
+    }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(new Map([['alice-token', token]]))))
     const client = yield* connect(server.wsUrl, { token: 'alice-token' })
     return yield* body({ kernel, client, release })
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)))
@@ -219,19 +226,25 @@ describe('a pressed answer, through the transport overlay', () => {
         const next = Queue.take(line).pipe(Effect.timeout('5 seconds'))
         assert.strictEqual(yield* next, '3 questions to answer')
 
-        const answering = yield* AnswerOverlay.answerEach({
+        // `maybe` is no option of the second question: the server refuses that answer.
+        const answers = waiting.map((question, index) => ({ id: question.id, selected: [index === 1 ? 'maybe' : 'yes'] }))
+        const answering = yield* AnswerOverlay.answerTogether({
           client: page.client,
-          entries: waiting.map((question, index) => {
-            // `maybe` is no option of the second question: the server refuses that answer.
-            const selected = [index === 1 ? 'maybe' : 'yes']
-            return {
-              answer: { id: question.id, threadId, callId: null, selected, custom: '' },
-              write: page.client.invoke(questionsAnswer, { id: question.id, selected }),
-            }
-          }),
+          answers: answers.map(answer => ({ ...answer, threadId, callId: null, custom: '' })),
+          write: page.client
+            .invoke(questionsAnswerMany, { answers })
+            .pipe(
+              Effect.map(({ results }) =>
+                results.map(({ question, refused }) =>
+                  question === null
+                    ? Result.fail(new QuestionRefused(refused ?? { message: 'not answered', hint: 'Send it again.' }))
+                    : Result.succeed(question),
+                ),
+              ),
+            ),
         }).pipe(Effect.forkScoped)
         while ((yield* next) !== 'nothing to answer') yield* Effect.void
-        assert.isUndefined(answering.pollUnsafe(), 'the line counts none while the server still holds the first answer')
+        assert.isUndefined(answering.pollUnsafe(), 'the line counts none while the server still holds the answers')
 
         yield* Deferred.succeed(page.release, undefined)
         const outcomes = yield* Fiber.join(answering)

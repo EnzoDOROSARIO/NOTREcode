@@ -185,6 +185,8 @@ export const Question = Schema.Struct({
    * before questions timed out on the server.
    */
   waitsForPerson: Schema.optionalKey(Schema.Boolean),
+  /** Answered, and its asking thread not told yet: the send it was answered in, so a retry or the next start tells that send once. */
+  answerDue: Schema.optionalKey(Schema.String),
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
@@ -288,28 +290,57 @@ export const AskedOnRunCard = Context.Reference<boolean>('notrecode/agent-loop/A
  */
 export const AskedForCall = Context.Reference<string | undefined>('notrecode/agent-loop/AskedForCall', { defaultValue: () => undefined })
 
+const AnswerInput = Schema.Struct({
+  id: Schema.NonEmptyString.annotate({
+    description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
+  }),
+  selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
+  custom: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(4_000))),
+  fromMessageId: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The id of the person's own reply the agent proposed for this question: the answer is confirmed from that message.",
+    }),
+  ),
+})
+
 export const questionsAnswer = defineOperation({
   id: 'questions.answer',
   kind: 'mutation',
   exposure: ['ui'],
   description:
     'Answer an open question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
-  input: Schema.Struct({
-    id: Schema.NonEmptyString.annotate({
-      description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
-    }),
-    selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
-    custom: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(4_000))),
-    fromMessageId: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "The id of the person's own reply the agent proposed for this question: the answer is confirmed from that message.",
-      }),
-    ),
-  }),
+  input: AnswerInput,
   output: Question,
   error: QuestionError,
   // The question's own reads and its inbox row (resolved). The run it wakes and the thread an expired answer is posted
   // to reach their views through their watches, so their shared reads stay shared.
+  invalidates: ['questions.*', 'inbox.*'],
+})
+
+/** The most answers one form sends at once. */
+export const maxAnswers = 100
+
+export const questionsAnswerMany = defineOperation({
+  id: 'questions.answerMany',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Answer several questions at once, from one ask or from several: each entry is what `questions.answer` takes. Each thread that asked gets one message with all of its answers and starts one turn. Every answer stands alone: a refused one comes back with its reason in `results`, in the order given, and the others stay answered. Sending the same answers again delivers nothing twice. Only a person answers. Runs only when the user answers.',
+  input: Schema.Struct({
+    answers: Schema.Array(AnswerInput).check(Schema.isMinLength(1), Schema.isMaxLength(maxAnswers)),
+  }),
+  output: Schema.Struct({
+    results: Schema.Array(
+      Schema.Struct({
+        /** The id as the entry gave it. */
+        id: Schema.String,
+        /** The question as it now stands; null when the answer was refused. */
+        question: Schema.NullOr(Question),
+        refused: Schema.NullOr(Schema.Struct({ message: Schema.String, hint: Schema.String })),
+      }),
+    ),
+  }),
+  error: QuestionError,
   invalidates: ['questions.*', 'inbox.*'],
 })
 
@@ -627,6 +658,7 @@ export const questionsBoard = defineOperation({
 export const questionOperations = [
   questionsAsk,
   questionsAnswer,
+  questionsAnswerMany,
   questionsProposeAnswer,
   questionsWithdraw,
   questionsLink,

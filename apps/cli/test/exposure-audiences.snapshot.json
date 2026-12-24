@@ -457,6 +457,7 @@
     "push.subscribe",
     "push.unsubscribe",
     "questions.answer",
+    "questions.answerMany",
     "questions.batch",
     "questions.get",
     "questions.list",

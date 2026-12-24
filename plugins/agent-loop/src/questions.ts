@@ -11,7 +11,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Stream, Struct } from 'effect'
+import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { QuestionNotices } from './notification.ts'
 import {
@@ -34,6 +34,7 @@ import {
   QuestionNotFound,
   QuestionRefused,
   questionsAnswer,
+  questionsAnswerMany,
   questionsAnswerSubagent,
   questionsAsk,
   questionsBatch,
@@ -56,6 +57,7 @@ import {
   recommendedLabels,
   type WorkLink,
 } from './question-contracts.ts'
+import { QuestionAnswers } from './question-answers.ts'
 import { questionBoardOf, questionRowOf } from './question-board.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -134,6 +136,16 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE inbox_questions_earlier_pass (ran_at INTEGER NOT NULL, summary TEXT NOT NULL)`),
     ),
   },
+  {
+    // Only the answers their asking thread was not told yet, almost always none: each start looks for them, and without
+    // this it reads every question ever asked.
+    // migration-guard-allow: reading the 82 questions of a busy installation takes 0.5 ms, 29 ms from a cold disk (2026-12-25), once
+    id: '006-questions-answers-due',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX inbox_questions_answer_due ON inbox_questions (status, created_at)
+        WHERE json_extract(question, '$.answerDue') IS NOT NULL`),
+    ),
+  },
 ]
 
 const QuestionJson = Schema.fromJsonString(Question)
@@ -210,6 +222,21 @@ const exposures = exposeTools({
       operation: questionsAnswer.id,
       cli: { positional: ['id'] },
       render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}[[ → {answer.selected|join:, }]][[ “{answer.custom}”]]'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsAnswerMany.id,
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: 'results',
+            lines: [
+              '[[{question.status}: {question.question|firstLine|head:80}]][[ → {question.answer.selected|join:, }]][[ “{question.answer.custom}”]][[{id}: {refused.message}]]',
+            ],
+          },
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -987,12 +1014,17 @@ export const questionContributions = Effect.fn('question contributions')(functio
    * A question nobody answered in time: its recommended choice is the answer when it has one, else it expires. The
    * settled question, or null when it settled meanwhile.
    */
-  const expire = (question: Question, at: number) => {
+  const expire = (question: Question, at: number, send?: string) => {
     const recommended = recommendedLabels(question)
     const next: Question =
       recommended.length === 0
         ? { ...question, status: 'expired' }
-        : { ...question, status: 'answered', answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' } }
+        : {
+            ...question,
+            status: 'answered',
+            answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' },
+            ...(send === undefined ? {} : { answerDue: send }),
+          }
     return Effect.map(settle(next), settled => (settled ? next : null))
   }
 
@@ -1115,37 +1147,72 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return yield* waitAndClose(questions)
     }).pipe(Effect.withSpan('question ask', { attributes: { questions: input.questions.length } }))
 
-  /**
-   * The asking call already returned `expired`, so a late answer reaches the agent as a message in the asking thread,
-   * then a turn to read it. A thread that is gone or archived keeps the answer on the question row only.
-   */
-  const deliverLate = (question: Question) =>
+  /** One delivery at a time, so two sends of the same answers tell the thread once. */
+  const delivering = yield* Semaphore.make(1)
+
+  const told = (questions: ReadonlyArray<Question>) =>
+    Effect.forEach(questions, question => sql`UPDATE inbox_questions SET question = json_remove(question, '$.answerDue') WHERE id = ${question.id}`, {
+      discard: true,
+    })
+
+  /** The answers of one send that one thread waits for: one message with all of them, then one turn to read it. */
+  const tellThread = (threadId: string, send: string, questions: ReadonlyArray<Question>) =>
     Effect.gen(function* () {
-      if (question.threadId === null) return
       const kernel = yield* Kernel
-      const selected = question.answer?.selected ?? []
-      const custom = question.answer?.custom ?? null
-      const said = [...selected, ...(custom === null ? [] : [`“${custom}”`])].join(', ') || 'skipped it'
+      const answers = questions.map(QuestionAnswers.of)
       yield* kernel.invoke(messagesSend, {
-        thread: question.threadId,
+        thread: threadId,
+        // A stop between the message and the mark below sends it again: the thread keeps the first.
+        once: `questions.answers:${send}`,
         parts: [
-          {
-            _tag: 'Text',
-            text:
-              question.answer?.via === 'recommended'
-                ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) timed out without an answer, so its recommended option applies: ${said}.`
-                : question.detached === true
-                  ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”): ${said}.`
-                  : `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
-          },
+          { _tag: 'Extension', kind: QuestionAnswers.partKind, data: { answers } },
+          { _tag: 'Text', text: QuestionAnswers.text(answers) },
         ],
       })
+      yield* told(questions)
       // The person's press is answered once the answer is posted; starting the turn resolves routes and accounts, seconds on a busy host.
-      yield* kernel.invoke(agentRun, { threadId: question.threadId }).pipe(
-        Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: the late answer is posted; no agent turn started`, cause)),
+      yield* kernel.invoke(agentRun, { threadId }).pipe(
+        Effect.catchCause(cause => Effect.logDebug(`thread ${threadId}: the answers are posted; no agent turn started`, cause)),
         Effect.forkIn(scope),
       )
-    }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
+    }).pipe(
+      // Nobody reads an answer there any more: it stays on the question.
+      Effect.catchTags({ ThreadArchived: () => told(questions), ThreadNotFound: () => told(questions) }),
+      Effect.catchCause(cause =>
+        Effect.logWarning(`thread ${threadId}: ${String(questions.length)} answers are stored, but the asking thread was not told`, cause),
+      ),
+    )
+
+  /**
+   * No call returns these answers (a `wait: false` ask, or one that already returned `expired`), so each asking thread
+   * gets its own as one message per send and one turn. Only answers still due are told: a second call finds none.
+   */
+  const deliverAnswers = (ids: ReadonlyArray<string>) =>
+    delivering
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const found = (yield* Effect.forEach(new Set(ids), byId)).flatMap(Option.toArray).filter(question => question.answerDue !== undefined)
+          const sends = [...Map.groupBy(found, question => JSON.stringify([question.threadId, question.answerDue])).values()]
+          yield* Effect.forEach(
+            sends,
+            questions => {
+              const first = questions[0]
+              return first === undefined || first.threadId === null || first.answerDue === undefined
+                ? told(questions)
+                : tellThread(first.threadId, first.answerDue, questions)
+            },
+            { discard: true },
+          )
+        }),
+      )
+      .pipe(Effect.catchCause(cause => Effect.logWarning('questions: the answers are stored, but the asking thread was not told', cause)))
+
+  /** The answers a stopped process stored and told nobody. */
+  const deliverDue = rows(
+    sql<{
+      readonly question: string
+    }>`SELECT question FROM inbox_questions WHERE status IN ('answered', 'skipped') AND json_extract(question, '$.answerDue') IS NOT NULL ORDER BY created_at ASC, rowid ASC`,
+  ).pipe(Effect.flatMap(due => deliverAnswers(due.map(question => question.id))))
 
   const staleQuestion = 'Has the thread already answered this question, or made it moot?'
   /** The last message of its thread each question was judged against: one judge call per question and thread state. */
@@ -1236,12 +1303,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
         relay === undefined ? question : { ...question, relayThreadId: relay, ...(chain?.title == null ? {} : { threadTitle: chain.title }) }
       if (now >= first.expiresAt) {
         const settles = (question: Question) => question.detached !== true && recommendedLabels(question).length > 0
-        const settled = yield* Effect.forEach(batch.filter(settles), question => expire(question, now))
-        yield* Effect.forEach(
-          settled.flatMap(question => (question === null ? [] : [question])),
-          question => Effect.andThen(closeRelay([question], outcomeOf([question])), deliverLate(question)),
-          { discard: true },
-        )
+        const send = WallClock.randomId()
+        const settled = yield* Effect.forEach(batch.filter(settles), question => expire(question, now, send))
+        const answeredNow = settled.flatMap(question => (question === null ? [] : [question]))
+        yield* Effect.forEach(answeredNow, question => closeRelay([question], outcomeOf([question])), { discard: true })
+        yield* deliverAnswers(answeredNow.map(question => question.id))
         const kept = batch.filter(question => !settles(question)).map(question => ({ ...placed(question), waitsForPerson: true }))
         const relocated = yield* Effect.forEach(kept, relocate)
         if (relay !== undefined) yield* reachPerson(kept.filter((_, index) => relocated[index] === true))
@@ -1322,17 +1388,16 @@ export const questionContributions = Effect.fn('question contributions')(functio
     const timedOut = live.filter(
       question => question.waitsForPerson !== true && now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0),
     )
-    yield* Effect.forEach(
-      timedOut,
-      question =>
-        Effect.gen(function* () {
-          const settled = yield* expire(question, now)
-          if (settled === null) return
-          yield* closeRelay([settled], outcomeOf([settled]))
-          if (settled.status === 'answered' && settled.detached === true) yield* deliverLate(settled)
-        }),
-      { discard: true },
+    const send = WallClock.randomId()
+    const expired = yield* Effect.forEach(timedOut, question =>
+      Effect.gen(function* () {
+        const settled = yield* expire(question, now, question.detached === true ? send : undefined)
+        if (settled !== null) yield* closeRelay([settled], outcomeOf([settled]))
+
+        return settled
+      }),
     )
+    yield* deliverAnswers(expired.flatMap(question => (question?.answerDue === undefined ? [] : [question.id])))
     const overdue = new Map<string, Array<Question>>()
     for (const question of live)
       if (!timedOut.includes(question) && question.heldBy !== undefined && now >= question.heldBy.until)
@@ -1351,9 +1416,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
           ),
           Effect.retry(Schedule.spaced(Duration.millis(sweepEvery))),
         ),
-        sweep.pipe(
-          Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
-          repeatWhileCurrent(handle, Duration.millis(sweepEvery)),
+        Effect.andThen(
+          deliverDue.pipe(Effect.catchCause(cause => Effect.logWarning('questions: the answers still due were not read', { cause: String(cause) }))),
+          sweep.pipe(
+            Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
+            repeatWhileCurrent(handle, Duration.millis(sweepEvery)),
+          ),
         ),
       ).pipe(
         Effect.provideService(Kernel, kernel),
@@ -1544,7 +1612,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
         return yield* new QuestionRefused({ message: 'this question takes one of its options only', hint: 'Pass selected instead of custom.' })
     })
 
-  const answer = (input: typeof questionsAnswer.input.Type) =>
+  /** Stores one answer; the asking thread of a late one still has to be told (`answerDue`). */
+  const recordAnswer = (input: typeof questionsAnswer.input.Type, send: string) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       if (invocation.participant.kind !== 'human' || invocation.participant.onBehalfOf !== undefined)
@@ -1607,22 +1676,45 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ...question,
         status: selected.length === 0 && custom === null ? 'skipped' : 'answered',
         answer: input.fromMessageId === undefined ? recorded : { ...recorded, fromMessageId: input.fromMessageId },
+        ...(late ? { answerDue: send } : {}),
       }
       if (!(yield* settle(answered, question.status === 'expired' ? 'expired' : 'open', input.fromMessageId)))
         return yield* new QuestionRefused({
           message: `question ${question.id} was answered or expired meanwhile`,
           hint: 'Read it with `notre questions get`.',
         })
-      if (late) {
-        yield* deliverLate(answered)
-        return answered
-      }
+      if (late) return answered
       const waiter = pending.get(question.id)
       if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
       yield* Effect.forEach(yield* askedBefore(answered), older => withdrawOpen(older, 'asked again'), { discard: true })
 
       return answered
     })
+
+  /** The question without the mark only the store reads. */
+  const plain = (question: Question): Question => Struct.omit(question, ['answerDue'])
+
+  const answer = (input: typeof questionsAnswer.input.Type) =>
+    recordAnswer(input, WallClock.randomId()).pipe(
+      Effect.tap(question => deliverAnswers([question.id])),
+      Effect.map(plain),
+    )
+
+  /** Every answer is stored before any thread is told, so what was sent together arrives together. */
+  const answerMany = (input: typeof questionsAnswerMany.input.Type) =>
+    Effect.gen(function* () {
+      const send = WallClock.randomId()
+      const recorded = yield* Effect.forEach(input.answers, each => Effect.map(Effect.result(recordAnswer(each, send)), result => ({ id: each.id, result })))
+      yield* deliverAnswers(recorded.flatMap(({ result }) => (Result.isSuccess(result) ? [result.success.id] : [])))
+
+      return {
+        results: recorded.map(({ id, result }) =>
+          Result.isSuccess(result)
+            ? { id, question: plain(result.success), refused: null }
+            : { id, question: null, refused: { message: result.failure.message, hint: result.failure.hint } },
+        ),
+      }
+    }).pipe(Effect.uninterruptible, Effect.withSpan('questions answer together', { attributes: { answers: input.answers.length } }))
 
   /**
    * The question a subagent asked, as the agent it waits on reads it: refused unless the caller is that agent. A CLI agent
@@ -1991,6 +2083,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   return [
     contribute(questionsAsk).impl({ name: 'sqlite', strength: 'default', run: ask }),
     contribute(questionsAnswer).impl({ name: 'sqlite', strength: 'default', run: answer }),
+    contribute(questionsAnswerMany).impl({ name: 'sqlite', strength: 'default', run: answerMany }),
     contribute(questionsProposeAnswer).impl({ name: 'sqlite', strength: 'default', run: proposeAnswer }),
     contribute(questionsWithdraw).impl({ name: 'sqlite', strength: 'default', run: withdraw }),
     contribute(questionsLink).impl({ name: 'sqlite', strength: 'default', run: link }),

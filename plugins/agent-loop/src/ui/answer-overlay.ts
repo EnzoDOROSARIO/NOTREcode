@@ -3,7 +3,7 @@ import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import { AnswerData } from '@notrecode/runtime-contracts/context-cards'
 import { ThreadBands, uiThreadBands } from '@notrecode/runtime-contracts/thread-bands'
 import type { KernelClient } from '@notrecode/web-plugin/client'
-import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Deferred, Effect, Option, Result, Schema, Stream } from 'effect'
 import type { Question, QuestionBoard, QuestionRow } from '../question-contracts.ts'
 import { questionsBatch, questionsBoard, questionsPending } from '../question-contracts.ts'
 import { questionBand } from '../ui-metadata.ts'
@@ -196,24 +196,35 @@ const answerOptimistically = <A, E, R>(options: {
 }
 
 /**
- * Several answers of one form: all of them show at once, then each is written after the one before it. A refused one
- * comes back in every view by itself; the others stay answered.
+ * Several answers of one form, sent by one `write`, which gives each answer's own result in the same order. All of them
+ * show at once; a refused one comes back in every view by itself and the others stay answered. A write that fails as a
+ * whole takes every one back.
  */
-const answerEach = <A, E, R>(options: {
+const answerTogether = Effect.fn('question answers together')(function* <A, E, R>(options: {
   readonly client: TransportClient
-  readonly entries: ReadonlyArray<{ readonly answer: PressedAnswer; readonly write: Effect.Effect<A, E, R> }>
-}): Effect.Effect<ReadonlyArray<Result.Result<A, E>>, never, R> =>
-  Effect.flatMap(Semaphore.make(1), turn =>
-    Effect.forEach(
-      options.entries,
-      entry => answerOptimistically({ client: options.client, answers: [entry.answer], write: turn.withPermits(1)(entry.write) }).pipe(Effect.result),
-      { concurrency: 'unbounded' },
-    ),
+  readonly answers: ReadonlyArray<PressedAnswer>
+  readonly write: Effect.Effect<ReadonlyArray<Result.Result<A, E>>, E, R>
+}) {
+  const written = yield* Deferred.make<ReadonlyArray<Result.Result<A, E>>, E>()
+  const each = options.answers.map((answer, index) =>
+    answerOptimistically({
+      client: options.client,
+      answers: [answer],
+      write: Effect.flatMap(Deferred.await(written), results => {
+        const result = results[index]
+        return result === undefined ? Effect.die('questions.answerMany left an answer out') : Effect.fromResult(result)
+      }),
+    }).pipe(Effect.result),
   )
+  // The guesses are placed before the write starts.
+  const [results] = yield* Effect.all([Effect.all(each, { concurrency: 'unbounded' }), Deferred.into(options.write, written)], { concurrency: 'unbounded' })
+
+  return results
+})
 
 export class AnswerOverlay {
   static readonly watched = watched
   static readonly drawnRead = drawnRead
   static readonly answerOptimistically = answerOptimistically
-  static readonly answerEach = answerEach
+  static readonly answerTogether = answerTogether
 }

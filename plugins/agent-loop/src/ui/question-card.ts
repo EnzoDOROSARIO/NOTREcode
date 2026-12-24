@@ -12,7 +12,7 @@ import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Context, Duration, Effect, Option, Result, Schema, Stream } from 'effect'
 import { QuestionLine } from '../question-board.ts'
-import { Question, questionsAnswer, questionsBatch, questionsPending, questionsWatch } from '../question-contracts.ts'
+import { Question, QuestionRefused, questionsAnswer, questionsAnswerMany, questionsBatch, questionsPending, questionsWatch } from '../question-contracts.ts'
 import { QuestionAnswer, stickyActions } from './question-answer.ts'
 import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
 
@@ -192,8 +192,8 @@ export class AnswerQuestion extends Command.Service<AnswerQuestion>()('question-
 }
 
 /**
- * `questions.answer` for one form carrying a whole batch: every open question is answered or skipped, oldest asked first,
- * and the reloaded batch comes back settled. Nothing is posted into the thread: the wait returns the answers to the call.
+ * `questions.answerMany` for one form holding every open question, from one ask or several: each is answered or skipped,
+ * oldest asked first, in one call, so the agent gets the answers together. A refused one alone waits again.
  */
 export class AnswerQuestions extends Command.Service<AnswerQuestions>()('question-card/AnswerBatch', {
   args: {
@@ -210,12 +210,23 @@ export class AnswerQuestions extends Command.Service<AnswerQuestions>()('questio
       return input =>
         Effect.gen(function* () {
           const skipping = (entry: (typeof input.entries)[number]) => entry.skip || !QuestionAnswer.ready(entry.draft)
-          const outcomes = yield* AnswerOverlay.answerEach({
+          const entries = input.entries.map(entry => ({ id: entry.id, draft: skipping(entry) ? EMPTY_DRAFT : entry.draft, skip: skipping(entry) }))
+          const outcomes = yield* AnswerOverlay.answerTogether({
             client,
-            entries: input.entries.map(entry => ({
-              answer: pressedOf({ params, id: entry.id, draft: skipping(entry) ? EMPTY_DRAFT : entry.draft }),
-              write: client.invoke(questionsAnswer, skipping(entry) ? { id: entry.id } : QuestionAnswer.inputOf({ id: entry.id, draft: entry.draft })),
-            })),
+            answers: entries.map(entry => pressedOf({ params, id: entry.id, draft: entry.draft })),
+            write: client
+              .invoke(questionsAnswerMany, {
+                answers: entries.map(entry => (entry.skip ? { id: entry.id } : QuestionAnswer.inputOf({ id: entry.id, draft: entry.draft }))),
+              })
+              .pipe(
+                Effect.map(({ results }) =>
+                  results.map(({ id, question, refused }) =>
+                    question === null
+                      ? Result.fail(new QuestionRefused(refused ?? { message: `question ${id} was not answered`, hint: 'Send it again.' }))
+                      : Result.succeed(question),
+                  ),
+                ),
+              ),
           })
           const answered = outcomes.flatMap(outcome => (Result.isSuccess(outcome) ? [outcome.success] : []))
           const failure = outcomes.find(outcome => Result.isFailure(outcome))

@@ -35,7 +35,7 @@ const unavailable = (message: string) =>
   })
 
 /** Decisions on a parked gate the kernel does not flag `approval: true` yet: they still decide one. */
-const consentDecisions: ReadonlySet<string> = new Set(['runs.reject', 'reviews.reject', 'reviews.requestChanges', 'questions.answer'])
+const consentDecisions: ReadonlySet<string> = new Set(['runs.reject', 'reviews.reject', 'reviews.requestChanges', 'questions.answer', 'questions.answerMany'])
 
 /** A decision a person takes: the kernel's `approval` family, plus the decisions yet to declare it. */
 const decision = (options: { readonly operation: string; readonly approvals: ReadonlySet<string> }) =>
