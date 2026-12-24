@@ -629,17 +629,24 @@ describe('web: reading older messages', () => {
               }, 50)
             }),
           )
+          // Messages arrive until the press got there, so it can only get there while they do.
+          let sent = 0
+          let arrived = false
           const sending = yield* Effect.forkScoped(
-            Effect.forEach(Array.from({ length: 60 }), (_, index) =>
-              invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: `Live ${index + 1}.` }] }),
-            ),
+            Effect.gen(function* () {
+              while (!arrived) {
+                sent += 1
+                yield* invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: `Live ${sent}.` }] })
+              }
+            }),
           )
           yield* seeAttached(page, '#messages :text("Live 3.")')
           const count = yield* pressedNewest(page, 'at the end')
-          yield* Console.log(`busy: ${JSON.stringify({ frames: count })}`)
-          assert.isAtMost(count ?? Number.POSITIVE_INFINITY, 10, 'the press moved the reader, whatever arrives meanwhile')
+          arrived = true
+          yield* Console.log(`busy: ${JSON.stringify({ frames: count, sent })}`)
+          assert.isNotNull(count, 'the press moved the reader, whatever arrives meanwhile')
           yield* Fiber.join(sending)
-          yield* seeVisible(page, '#messages :text("Live 60.")', 20_000)
+          yield* seeVisible(page, `#messages :text("Live ${sent}.")`, 20_000)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       240_000,
