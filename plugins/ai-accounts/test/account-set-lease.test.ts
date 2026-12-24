@@ -89,6 +89,32 @@ for (const [path, frozen] of [
       }),
     )
 
+    it.effect('stay on the one whose cache holds the thread while it lasts, and follow the priorities again after it', () =>
+      Effect.gen(function* () {
+        const { kernel, now } = yield* threeAccounts
+        const lease = (warmAccount: string | null, accounts?: AccountSet) =>
+          kernel
+            .invoke(agentExternalAccount, {
+              ...turn,
+              ...frozen,
+              ...(warmAccount === null ? {} : { warmAccount }),
+              ...(accounts === undefined ? {} : { accounts }),
+            })
+            .pipe(Effect.map(found => found.account))
+        assert.strictEqual(yield* lease(null), 'cc-other', 'the lowest priority number first')
+        assert.strictEqual(yield* lease('cc-two'), 'cc-two')
+        assert.strictEqual(yield* lease(null), 'cc-other', 'the cache expired: the last account keeps no claim on the thread')
+        assert.strictEqual(yield* lease('cc-two', { ids: ['cc-one', 'cc-two'] }), 'cc-two')
+        assert.strictEqual(yield* lease('cc-two', { ids: ['cc-one'] }), 'cc-one', 'never outside a list that stops')
+        yield* kernel.invoke(accountsUseForThread, { thread: 't1', account: 'cc-one' })
+        assert.strictEqual(yield* lease('cc-two'), 'cc-one', 'a person’s choice comes first')
+        yield* reported(kernel, 'cc-one', 100, now + 30 * minute)
+        assert.strictEqual(yield* lease('cc-two'), 'cc-two', 'spent, the choice leaves the thread where its cache is')
+        yield* reported(kernel, 'cc-two', 100, now + 30 * minute)
+        assert.strictEqual(yield* lease('cc-two'), 'cc-other', 'a spent account is left, whatever its cache holds')
+      }),
+    )
+
     it.effect('refuse the turn, never the CLI’s own login, when none of them exists', () =>
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel()

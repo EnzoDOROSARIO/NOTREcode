@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { PromptCall } from '@notrecode/agent-runtime-contracts/turn'
-import { CacheMissTally, missesOf } from '../src/cache-misses.ts'
+import { cacheHolder, CacheMissTally, missesOf } from '../src/cache-misses.ts'
 
 const hour = 60 * 60_000
 const call = (tokens: number, over: Partial<PromptCall> = {}): PromptCall => ({
@@ -12,6 +12,28 @@ const call = (tokens: number, over: Partial<PromptCall> = {}): PromptCall => ({
   ...over,
 })
 const none = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
+
+describe('the account whose cache holds a session', () => {
+  const turn = { model: 'opus', now: hour - 1, refreshedAt: null }
+
+  it('is the one its latest request ran as, until the cache it wrote expires', () => {
+    assert.strictEqual(cacheHolder(call(100_000), turn), 'work')
+    assert.isNull(cacheHolder(call(100_000), { ...turn, now: hour }))
+    assert.isNull(cacheHolder(call(100_000, { lifetimeMs: 5 * 60_000 }), turn))
+  })
+
+  it('holds it longer when a ping renewed the cache', () => {
+    assert.strictEqual(cacheHolder(call(100_000), { ...turn, now: 1.5 * hour, refreshedAt: 0.9 * hour }), 'work')
+    assert.isNull(cacheHolder(call(100_000), { ...turn, now: 1.9 * hour, refreshedAt: 0.9 * hour }))
+  })
+
+  it('is nobody for another model, for a request of unknown time and for a session that starts', () => {
+    assert.isNull(cacheHolder(call(100_000), { ...turn, model: 'claude-sonnet-5-6' }))
+    assert.strictEqual(cacheHolder(call(100_000), { ...turn, model: null }), 'work')
+    assert.isNull(cacheHolder(call(100_000, { at: null }), turn))
+    assert.isNull(cacheHolder(undefined, turn))
+  })
+})
 
 describe('what caused a request’s cache misses', () => {
   it('names the text the prompt gained, and the first prompt of a session', () => {

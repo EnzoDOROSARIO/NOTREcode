@@ -86,7 +86,7 @@ import { type LocalLaunch, plainLaunch } from './launch-files.ts'
 import { SessionLines } from './session-lines.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
-import { CacheMissTally } from './cache-misses.ts'
+import { cacheHolder, CacheMissTally } from './cache-misses.ts'
 import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
@@ -848,9 +848,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
         return { ...ended, planStop: stop }
       })
+    const warmAccount = cacheHolder(input.sessionSpent?.lastCall, {
+      model: runModel,
+      now: yield* Clock.currentTimeMillis,
+      refreshedAt: deps.cacheWarm?.warmer.refreshedAt(input.threadId) ?? null,
+    })
     /** The account request for this turn: the model it will ask for, when one is known, so only profiles listing it answer. */
     const accountRequest = (exclude: ReadonlyArray<string>) => {
-      const request = { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }
+      const named = { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }
+      const request = warmAccount === null ? named : { ...named, warmAccount }
       const modelled = runModel === null ? request : { ...request, model: runModel }
       // The agent's own set of accounts bounds every lease of this turn: the first, a retry's and a warm session's.
       return input.accounts === undefined ? modelled : { ...modelled, accounts: input.accounts }

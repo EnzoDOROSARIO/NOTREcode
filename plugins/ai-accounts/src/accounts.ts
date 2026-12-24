@@ -1796,6 +1796,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
       readonly only?: ReadonlyArray<string> | undefined
       /** The model a CLI turn runs on, null when nobody named one: its own full week is billed like the plan's. */
       readonly turnModel?: string | null
+      /** The account whose prompt cache still holds the thread's conversation. */
+      readonly warm?: string | undefined
     },
   ) {
     const kernel = yield* Kernel
@@ -1883,7 +1885,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // A person's choice for this thread leads under every strategy while it is a usable candidate; spent or signed out,
     // the ranking stands in and the choice holds for when it is usable again.
     const chosenForThread = input.thread === undefined ? null : yield* deps.store.pinnedFor(input.thread, input.kind)
-    if (reading.unproven.length > 0 && (reading.usable.length === 0 || (chosenForThread !== null && reading.unproven.includes(chosenForThread)))) {
+    // Then the account whose cache holds the conversation: elsewhere the whole prompt is paid for again.
+    const leads = [chosenForThread, input.warm ?? null].filter(id => id !== null)
+    if (reading.unproven.length > 0 && (reading.usable.length === 0 || reading.unproven.includes(leads[0] ?? ''))) {
       yield* readNow(reading.unproven)
       reading = classify(yield* deps.store.states(considered.map(stored => stored.account.id)), yield* Clock.currentTimeMillis)
     }
@@ -1922,8 +1926,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ),
     )
     const known = new Set(candidates.map(candidate => candidate.account.id))
-    const lead = chosenForThread !== null && known.has(chosenForThread) ? [chosenForThread] : []
-    const order = [...new Set([...lead, ...ranked.filter(id => known.has(id)), ...candidates.map(candidate => candidate.account.id)])]
+    const order = [
+      ...new Set([...leads.filter(id => known.has(id)), ...ranked.filter(id => known.has(id)), ...candidates.map(candidate => candidate.account.id)]),
+    ]
     const chosen = candidates.find(candidate => candidate.account.id === order[0])
     if (chosen === undefined)
       return yield* new NoAccountAvailable({ kind: input.kind, skipped, hint: 'The strategy returned no account; use another strategy.' })

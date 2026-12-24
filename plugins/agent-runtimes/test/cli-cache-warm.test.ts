@@ -19,6 +19,24 @@ const passMinutes = (minutes: number) => TestClock.adjust(Duration.minutes(minut
 const warm = { lifetimeMs: claudeCacheLifetimeMs, durationMs: claudeCacheWarmDefaultMs, promptTokens: 80_000 }
 
 describe('cli cache warmer', () => {
+  it.effect('says when a ping renewed the cache, until the next turn starts', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const warmer = yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: 50_000 })
+        const counter = yield* counting([hit])
+        const lost = yield* counting([miss])
+        yield* warmer.arm({ threadId: 't1', ping: counter.ping, ...warm })
+        yield* warmer.arm({ threadId: 't2', ping: lost.ping, ...warm })
+        assert.isNull(warmer.refreshedAt('t1'))
+        yield* passMinutes(54)
+        assert.strictEqual(warmer.refreshedAt('t1'), 54 * 60_000)
+        assert.isNull(warmer.refreshedAt('t2'), 'a ping that found the cache gone renewed nothing')
+        yield* warmer.disarm('t1')
+        assert.isNull(warmer.refreshedAt('t1'))
+      }),
+    ),
+  )
+
   it.effect('pings once at 90% of the lifetime by default, then stops', () =>
     Effect.scoped(
       Effect.gen(function* () {

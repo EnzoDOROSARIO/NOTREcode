@@ -434,6 +434,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         readonly requiredAccount?: string | undefined
         /** The model the turn runs on; null when nobody named one. */
         readonly model: string | null
+        /** The account whose prompt cache still holds the thread's conversation. */
+        readonly warm?: string | undefined
         /** The accounts the lease may use, and how they are ranked: one step of an agent's account set. */
         readonly tier?: AccountTier | undefined
         /** The Vibe login the turn runs (`agent-runtimes.auth`): `oidc` is proven only by that sign-in's own reading. */
@@ -515,7 +517,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             return { views, readings, verdict: strictQuota(readings) }
           })
           const first = yield* look
-          const chosen = required ?? (yield* store.pinnedFor(input.threadId, kind))
+          const chosen = required ?? (yield* store.pinnedFor(input.threadId, kind)) ?? input.warm ?? null
           const { unproven, eligible } = first.verdict
           const waitsForRead = chosen !== null && unproven.includes(chosen) ? [chosen] : required === undefined && eligible.length === 0 ? unproven : []
           // The one exception to "never a read on the turn's path": the provider would bill what the reading cannot rule out.
@@ -528,7 +530,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           /** Rank the one candidate set and keep the reasons a refusal lists: a strict turn never hides its answer. */
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
             accounts
-              .select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false, turnModel: input.model, ...tierSelect(input.tier) })
+              .select({
+                kind,
+                host,
+                thread: input.threadId,
+                exclude: excluding(allowed),
+                awaitReads: false,
+                turnModel: input.model,
+                warm: input.warm,
+                ...tierSelect(input.tier),
+              })
               .pipe(
                 Effect.tap(selection => prepareLease(selection.account, host)),
                 Effect.flatMap(selection => leaseFor(selection.account, host)),
@@ -641,6 +652,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               exclude: input.exclude,
               requiredAccount: input.requiredAccount,
               model: input.model ?? null,
+              warm: input.warmAccount,
               tier,
               vibeAuth: input.vibeAuth,
             })
@@ -682,6 +694,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   exclude: excluded,
                   awaitReads: false,
                   turnModel: input.model ?? null,
+                  warm: input.warmAccount,
                   ...tierSelect(tier),
                 }),
               ),
@@ -754,12 +767,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const stored = reachable.map(entry => entry.account.id)
           const known = named.filter(id => stored.includes(id))
           const others = set.rest === 'any' ? stored.filter(id => !named.includes(id)) : []
-          // The account a person chose for this thread leads, wherever the agent may use it.
-          const pinned = yield* store.pinnedFor(input.threadId, kind)
-          const lead = [...known, ...others].filter(id => id === pinned)
-          const rest = known.filter(id => id !== pinned)
+          // The account a person chose for this thread leads, then the one whose cache holds it, wherever the agent may use them.
+          const leads = [yield* store.pinnedFor(input.threadId, kind), input.warmAccount ?? null]
+          const lead = [...new Set(leads)].flatMap(id => (id !== null && [...known, ...others].includes(id) ? [id] : []))
+          const rest = known.filter(id => !lead.includes(id))
           const listed: ReadonlyArray<AccountTier> = set.order === 'best' ? [{ only: rest, best: true }] : rest.map(id => ({ only: [id], best: false }))
-          const tiers = [{ only: lead, best: false }, ...listed, { only: others.filter(id => id !== pinned), best: true }].filter(tier => tier.only.length > 0)
+          const first: ReadonlyArray<AccountTier> = lead.map(id => ({ only: [id], best: false }))
+          const tiers = [...first, ...listed, { only: others.filter(id => !lead.includes(id)), best: true }].filter(tier => tier.only.length > 0)
           const refusals: Array<ExternalAccountUnavailable> = []
           // Sequential and early-exit on purpose: the first step with a usable account answers the turn.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop

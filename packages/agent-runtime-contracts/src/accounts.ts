@@ -86,6 +86,11 @@ export const agentExternalAccount = defineOperation({
      */
     accounts: Schema.optionalKey(AccountSet),
     /**
+     * The account whose prompt cache still holds this thread's conversation. It leads the ranking while it may be used, so
+     * a thread does not pay for its whole prompt again on every change of rank. Absent once that cache has expired.
+     */
+    warmAccount: Schema.optionalKey(Schema.String),
+    /**
      * The Vibe login this turn runs, from the runtime's own `auth`: `oidc` admits only a profile whose own status names
      * its browser sign-in, `cli` keeps a profile key. A strict or bound Vibe turn carries it, so a lease is never
      * certified for a sign-in that turn would not run; absent leaves every kind's own rules and never reads as either.

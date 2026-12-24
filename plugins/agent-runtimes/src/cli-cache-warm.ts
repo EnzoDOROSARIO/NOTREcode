@@ -24,6 +24,8 @@ export interface CliCacheWarmer {
   }) => Effect.Effect<void>
   /** A turn is starting on the thread: it refreshes the cache itself. */
   readonly disarm: (threadId: string) => Effect.Effect<void>
+  /** When a ping last read the thread's cache, which renews it; null when none did since its last turn. */
+  readonly refreshedAt: (threadId: string) => number | null
 }
 
 /** Claude Code writes its prompt cache with a one-hour lifetime (2× input per written token). */
@@ -66,6 +68,7 @@ export const pingSpend = (input: { readonly reported: Spent; readonly session: S
 /** Pings run in the plugin's scope, at most `concurrency` in flight across all threads. */
 export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (options: { readonly concurrency: number; readonly minPromptTokens: number }) {
   const loops = yield* FiberMap.make<string>()
+  const refreshed = new Map<string, number>()
   const gates = Semaphore.makeUnsafe(Math.max(1, options.concurrency))
 
   const warm = (input: Parameters<CliCacheWarmer['arm']>[0]) =>
@@ -84,6 +87,7 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
             Effect.withSpan('cli cache warm ping', { attributes: { threadId: input.threadId } }),
           )
         if (usage === undefined || usage.cacheWriteTokens > usage.cachedTokens) return
+        refreshed.set(input.threadId, sent)
       }
     })
   const warmer: CliCacheWarmer = {
@@ -91,7 +95,8 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
       input.promptTokens < options.minPromptTokens
         ? FiberMap.remove(loops, input.threadId)
         : FiberMap.run(loops, input.threadId, warm(input)).pipe(Effect.asVoid),
-    disarm: threadId => FiberMap.remove(loops, threadId),
+    disarm: threadId => Effect.andThen(FiberMap.remove(loops, threadId), () => Effect.sync(() => refreshed.delete(threadId))),
+    refreshedAt: threadId => refreshed.get(threadId) ?? null,
   }
   return warmer
 })

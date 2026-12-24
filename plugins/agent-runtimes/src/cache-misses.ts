@@ -26,6 +26,19 @@ export const missesOf = (previous: PromptCall | null | undefined, call: PromptCa
   return call.at - previous.at > previous.lifetimeMs ? { ...none, newText, expired: again } : { ...none, newText, rewritten: again }
 }
 
+/**
+ * The account whose cache still holds the prompt of `last`, a session's latest request, for a turn on `model` (null when
+ * nobody named one): null once it expired, or when another model would read nothing of it.
+ */
+export const cacheHolder = (
+  last: PromptCall | undefined,
+  turn: { readonly model: string | null; readonly now: number; readonly refreshedAt: number | null },
+): string | null => {
+  if (last === undefined || last.at === null) return null
+  if (turn.model !== null && last.model !== null && !sameModel(turn.model, last.model)) return null
+  return turn.now - Math.max(last.at, turn.refreshedAt ?? last.at) < last.lifetimeMs ? last.account : null
+}
+
 const causes = ['newText', 'compaction', 'expired', 'rewritten', 'firstCall', 'switched', 'unclassified'] as const
 
 /** The cache misses of one session's requests, summed between two usage rows. */

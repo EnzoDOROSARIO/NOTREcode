@@ -214,6 +214,12 @@ A subscription is not a model route: its turns run through the official CLI as a
    known spent window (named with its reset) or a provider's refusal holds it, and the CLI refuses a plan really spent.
    Vibe is the exception for sign-in: a Vibe profile with no sign-in of its own falls back to the machine's keyring, so
    its strict lease reads its status first (bounded by `probeDeadlineMs`) and needs a sign-in owned by that profile.
+   **Who leads.** The account a person chose for the thread (`accounts.useForThread`), then the one whose prompt cache
+   still holds the conversation (`warmAccount`), then the strategy's order; each only while it may be used. A turn names
+   its warm account from the session's latest request: same model, and no older than that cache's lifetime (an hour for
+   Claude Code, counted from the keep-warm ping when one renewed it). Once it has expired nothing holds the thread, and it
+   goes where the strategy sends it. A plugin that wants every turn ranked afresh drops the field with a `prepare` on
+   `agent.external.account`.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when every lane its reading names is spent, and the user did not allow billed extra usage

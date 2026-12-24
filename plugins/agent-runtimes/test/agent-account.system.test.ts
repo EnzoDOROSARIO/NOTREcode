@@ -93,4 +93,35 @@ describe('a CLI turn that carries an agent', () => {
     // Five fake CLI starts, plus the first boot of a worker.
     30_000,
   )
+
+  it.live('asks to stay on the account whose cache its last turn wrote', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const asked = yield* Ref.make<ReadonlyArray<string | undefined>>([])
+      const leases = definePlugin({
+        id: 'fixture-warm-account',
+        version: '1.0.0',
+        operations: [agentExternalAccount],
+        setup: Effect.succeed([
+          contribute(agentExternalAccount).impl({
+            name: 'lease',
+            run: input => Ref.update(asked, all => [...all, input.warmAccount]).pipe(Effect.as({ account: 'spare', environment: {} })),
+          }),
+        ]),
+      })
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [leases] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'warm' })
+          for (const text of ['cache-call:2/0/40000', 'cache-call:2/40000/500']) {
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+            assert.strictEqual(turn.state, 'completed')
+          }
+          assert.deepStrictEqual(yield* Ref.get(asked), [undefined, 'spare'])
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
