@@ -408,6 +408,7 @@ export const builtinContributors: Contributors = {
   "models.payers": ["models"],
   "models.recommend": ["ai-accounts"],
   "models.route.set": ["mcp","self-improve"],
+  "models.unserved": ["ai-accounts"],
   "notifications.audience": ["members"],
   "notifications.deliver": ["mcp","self-improve"],
   "notifications.mute": ["mcp","self-improve"],
