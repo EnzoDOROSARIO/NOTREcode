@@ -39,7 +39,7 @@ import { type MailText, MailTexts } from './mail-text.ts'
 import { MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
-import { PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
+import { FarPlace, PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { ThreadLine } from './thread-line.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
@@ -76,9 +76,9 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ToggledLines: { messageId: Schema.String },
   /** The press beside a queued steering message: take it now, without waiting for the command the turn is in. */
   DeliverSteer: { messageId: Schema.String },
-  ShowedEarlier: {},
+  ShowedEarlier: { at: Schema.optionalKey(FarPlace) },
   /** The reader nears the last row loaded, with newer messages after it. */
-  ShowedLater: {},
+  ShowedLater: { at: Schema.optionalKey(FarPlace) },
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -183,9 +183,9 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   RevealedTool: { callId: Schema.String, root: Schema.String },
   /** A queued steering message's Send now: the thread view takes the message the turn already holds, now. */
   DeliverSteer: { messageId: Schema.String },
-  ShowedEarlier: {},
+  ShowedEarlier: { at: Schema.optionalKey(FarPlace) },
   /** The reader nears the last row loaded, with newer messages after it. */
-  ShowedLater: {},
+  ShowedLater: { at: Schema.optionalKey(FarPlace) },
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -210,10 +210,10 @@ export const TimelineEvents = UiSchema.TaggedEnum({
  * its end (column-reverse), so rows drawn above keep the one under the reader's eye where it was. The row is keyed by the
  * oldest row it sits above, so each page mounts a fresh observer.
  */
-const reachTop = ReachEdge({ edge: 'start' }).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
+const reachTop = ReachEdge({ edge: 'start' }).pipe(Mount.map(() => TimelineMessage.ShowedEarlier({})))
 
 /** The same read-ahead at the other end, for a window that stops before the newest message. */
-const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => TimelineMessage.ShowedLater()))
+const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => TimelineMessage.ShowedLater({})))
 
 /** The block that keeps the space of newer messages let go (`LaterReserve`). */
 const laterPart = 'timeline-later-reserve'
@@ -251,6 +251,37 @@ const unanchored = (box: HTMLElement | null, work: () => void) => {
   box.getBoundingClientRect()
   box.style.overflowAnchor = ''
 }
+
+/** Messages between the rows and the middle of the pane from which the page there is read, not the ones on the way: a page. */
+const farAway = 80
+
+/** How long the scroll rests before a far place is read, in milliseconds: a drag passes many it does not stop at. */
+const farRest = 120
+
+/**
+ * How far into a reserved space the middle of the pane is, in messages counted from its top, and in pixels above the
+ * timeline's end. Undefined near the rows: the next page brings those messages.
+ */
+const farInto = (input: { readonly box: HTMLElement; readonly node: HTMLElement; readonly messages: number; readonly edge: typeof PageEdge.Type }) => {
+  const pane = input.box.getBoundingClientRect()
+  const space = input.node.getBoundingClientRect()
+  const column = input.node.parentElement?.getBoundingClientRect()
+  if (column === undefined || space.height === 0) return undefined
+  const middle = pane.top + pane.height / 2
+  const passed = Math.round((Math.min(space.height, Math.max(0, middle - space.top)) / space.height) * input.messages)
+  const away = input.edge === 'earlier' ? input.messages - passed : passed
+  return away > farAway ? { passed, offset: column.bottom - middle } : undefined
+}
+
+/** What the reserves ask, a far place only once the scroll rests: any later question takes its turn. */
+const restedAsks = (asks: Stream.Stream<typeof TimelineMessage.Type>) =>
+  asks.pipe(
+    Stream.switchMap(ask =>
+      (ask._tag === 'ShowedEarlier' || ask._tag === 'ShowedLater') && ask.at !== undefined
+        ? Stream.fromEffect(Effect.as(Effect.sleep(farRest), ask))
+        : Stream.succeed(ask),
+    ),
+  )
 
 /** How far the estimated range may be off, as a share, before it is written again: a streaming answer must not move the thumb. */
 const estimateSlack = 0.05
@@ -309,10 +340,11 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
       Effect.andThen(
         Effect.acquireRelease(
           Effect.sync(() => {
-            let known = Number(node.dataset.above)
+            let known = Number.POSITIVE_INFINITY
             const landed = () => {
               const above = Number(node.dataset.above)
-              // Only a page landing above trades height. A message arriving below the reader is the browser's to follow.
+              // Only a page landing above trades height, and the first measure, which replaces the height of the style: the
+              // browser would move a reader who scrolled before it. A message arriving below is the browser's to follow.
               if (above < known) unanchored(box, resize)
               else resize()
               known = above
@@ -347,15 +379,21 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
   // and a jump back into it must read the next one.
   let asked = ''
   const wanted = () => {
-    const page = inside() ? `${node.dataset.opened ?? ''}:${node.dataset.above ?? ''}:${node.dataset.drawn ?? ''}` : ''
-    const fresh = page !== '' && page !== asked
+    if (box === null || !inside()) {
+      asked = ''
+      return []
+    }
+    const into = farInto({ box, node, messages: Number(node.dataset.above), edge: 'earlier' })
+    const at = into === undefined ? undefined : { seq: into.passed + 1, offset: into.offset }
+    const page = `${node.dataset.opened ?? ''}:${node.dataset.above ?? ''}:${node.dataset.drawn ?? ''}:${String(at?.seq ?? '')}`
+    if (page === asked) return []
     asked = page
-    return fresh
+    return [TimelineMessage.ShowedEarlier(at === undefined ? {} : { at })]
   }
   const scrolled = box === null ? Stream.empty : Stream.fromEventListener<Event>(box, 'scroll', { passive: true })
   return Stream.merge(resized, scrolled).pipe(
-    Stream.filter(wanted),
-    Stream.map(() => TimelineMessage.ShowedEarlier()),
+    Stream.flatMap(() => Stream.fromIterable(wanted())),
+    restedAsks,
   )
 })
 
@@ -379,104 +417,119 @@ interface Anchor {
  * least a pane high, also after a jump that measured nothing: reaching it is what asks for them.
  */
 export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { scroller: Schema.String } }, (node: HTMLElement, { scroller }) =>
-  Stream.callback<typeof TimelineMessage.Type>(queue =>
-    measuredFrame(node, () => undefined).pipe(
-      Effect.andThen(
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            const box = node.ownerDocument.getElementById(scroller)
-            const column = node.parentElement
-            if (box === null || column === null) return () => undefined
-            let through = node.dataset.later
-            let space = 0
-            let anchors: ReadonlyArray<Anchor> = []
-            let asked = ''
-            const gap = () => Number.parseFloat(getComputedStyle(column).rowGap) || 0
-            const settle = () => {
-              const pane = box.getBoundingClientRect()
-              // The column's end, not the last row's: the thread's one line stands under the rows, or comes with the change.
-              const end = column.getBoundingClientRect().bottom
-              anchors = [0, 0.5, 1].flatMap(share => {
-                const row = MessageWindow.rowAt(column, pane.top + share * pane.height)
-                return row === undefined ? [] : [{ row, above: end - row.getBoundingClientRect().top }]
-              })
-            }
-            const resize = (wanted: number) => {
-              space = node.dataset.later === undefined ? 0 : Math.max(wanted, box.clientHeight, gap() + 1)
-              const top = box.scrollTop
-              node.style.display = space > 0 ? '' : 'none'
-              node.style.height = `${String(space > 0 ? space - gap() : 0)}px`
-              // Subpixel remainders are the measure's own, not a move: writing the offset would cut a phone's momentum.
-              if (Math.abs(wanted - space) > 1) box.scrollTop = top + wanted - space
-            }
-            const ask = () => {
-              const pane = box.getBoundingClientRect()
-              const reserved = node.getBoundingClientRect()
-              if (space === 0 || reserved.top >= pane.bottom || reserved.bottom <= pane.top) {
-                asked = ''
-                return
+  restedAsks(
+    Stream.callback<typeof TimelineMessage.Type>(queue =>
+      measuredFrame(node, () => undefined).pipe(
+        Effect.andThen(
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const box = node.ownerDocument.getElementById(scroller)
+              const column = node.parentElement
+              if (box === null || column === null) return () => undefined
+              let through = node.dataset.later
+              let placed = node.dataset.placed
+              let space = 0
+              let anchors: ReadonlyArray<Anchor> = []
+              let asked = ''
+              const gap = () => Number.parseFloat(getComputedStyle(column).rowGap) || 0
+              const settle = () => {
+                const pane = box.getBoundingClientRect()
+                // The column's end, not the last row's: the thread's one line stands under the rows, or comes with the change.
+                const end = column.getBoundingClientRect().bottom
+                anchors = [0, 0.5, 1].flatMap(share => {
+                  const row = MessageWindow.rowAt(column, pane.top + share * pane.height)
+                  return row === undefined ? [] : [{ row, above: end - row.getBoundingClientRect().top }]
+                })
               }
-              // At the very end the reader wants the newest message, not every page on the way to it.
-              const newest = box.scrollTop > -1
-              const key = `${node.dataset.opened ?? ''}:${through ?? ''}:${String(newest)}`
-              if (key === asked) return
-              asked = key
-              Queue.offerUnsafe(queue, newest ? TimelineMessage.ReturnedToNewest() : TimelineMessage.ShowedLater())
-            }
-            const changed = () => {
-              if (node.dataset.later === through) return
-              through = node.dataset.later
-              const anchor = anchors.find(({ row }) => column.contains(row))
-              // The range must not be too short for the offset meanwhile: a block taller than any window, up to the layout
-              // with the real height.
-              unanchored(box, () => {
-                if (anchor === undefined) resize(0)
-                else {
-                  node.style.display = ''
-                  node.style.height = `${String(measuringRoom)}px`
-                  const now = column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top
-                  resize(anchor.above - (now - measuringRoom - gap()))
+              const resize = (wanted: number) => {
+                space = node.dataset.later === undefined ? 0 : Math.max(wanted, box.clientHeight, gap() + 1)
+                const top = box.scrollTop
+                node.style.display = space > 0 ? '' : 'none'
+                node.style.height = `${String(space > 0 ? space - gap() : 0)}px`
+                // Subpixel remainders are the measure's own, not a move: writing the offset would cut a phone's momentum.
+                if (Math.abs(wanted - space) > 1) box.scrollTop = top + wanted - space
+              }
+              const ask = () => {
+                const pane = box.getBoundingClientRect()
+                const reserved = node.getBoundingClientRect()
+                if (space === 0 || reserved.top >= pane.bottom || reserved.bottom <= pane.top) {
+                  asked = ''
+                  return
                 }
+                // At the very end the reader wants the newest message, not every page on the way to it.
+                const newest = box.scrollTop > -1
+                const into = newest ? undefined : farInto({ box, node, messages: Number(node.dataset.below), edge: 'later' })
+                const at = into === undefined ? undefined : { seq: Number(through) + into.passed, offset: into.offset }
+                const key = `${node.dataset.opened ?? ''}:${through ?? ''}:${String(newest)}:${String(at?.seq ?? '')}`
+                if (key === asked) return
+                asked = key
+                Queue.offerUnsafe(queue, newest ? TimelineMessage.ReturnedToNewest() : TimelineMessage.ShowedLater(at === undefined ? {} : { at }))
+              }
+              const changed = () => {
+                const place = node.dataset.placed === placed ? undefined : node.dataset.placed
+                if (node.dataset.later === through && place === undefined) return
+                through = node.dataset.later
+                placed = node.dataset.placed
+                const anchor = anchors.find(({ row }) => column.contains(row))
+                // The range must not be too short for the offset meanwhile: a block taller than any window, up to the layout
+                // with the real height.
+                unanchored(box, () => {
+                  if (place !== undefined || anchor !== undefined) {
+                    node.style.display = ''
+                    node.style.height = `${String(measuringRoom)}px`
+                  }
+                  if (place !== undefined) {
+                    // Rows read around the place the reader stopped at: none of the old ones is left to measure against.
+                    const top = MessageWindow.firstRow(column)?.getBoundingClientRect().top ?? 0
+                    const height = node.getBoundingClientRect().top - gap() - top
+                    const under = column.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom
+                    resize(Number(node.dataset.offset) - height * (1 - Number(node.dataset.share)) - under)
+                  } else if (anchor === undefined) resize(0)
+                  else {
+                    const now = column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top
+                    resize(anchor.above - (now - measuringRoom - gap()))
+                  }
+                  settle()
+                })
+                ask()
+              }
+              const scrolled = () => {
+                // Heights are fractions of a pixel, so a scroll to the end can rest one past it. Only at 0 does the browser
+                // keep the end in view as the answer grows.
+                if (box.scrollTop > 0) box.scrollTop = 0
                 settle()
+                ask()
+              }
+              let first = MessageWindow.firstRow(column)
+              const windowed = new MutationObserver(() => {
+                changed()
+                // A page landing above keeps the column's height, so no resize tells: without this the rows measured against
+                // stay the old ones, and are gone when the window moves up. Its space is not given up yet, so unanchored.
+                const now = MessageWindow.firstRow(column)
+                const landed = first !== now
+                first = now
+                if (landed) unanchored(box, settle)
               })
-              ask()
-            }
-            const scrolled = () => {
-              // Heights are fractions of a pixel, so a scroll to the end can rest one past it. Only at 0 does the browser
-              // keep the end in view as the answer grows.
-              if (box.scrollTop > 0) box.scrollTop = 0
+              windowed.observe(node, { attributes: true, attributeFilter: ['data-later', 'data-placed'] })
+              // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
+              windowed.observe(column, { childList: true, subtree: true })
+              const resized = new ResizeObserver(settle)
+              resized.observe(column)
+              box.addEventListener('scroll', scrolled, { passive: true })
+              // A thread opened again on an older window: the messages after it are still to read.
+              if (through !== undefined) unanchored(box, () => resize(0))
               settle()
-              ask()
-            }
-            let first = MessageWindow.firstRow(column)
-            const windowed = new MutationObserver(() => {
-              changed()
-              // A page landing above keeps the column's height, so no resize tells: without this the rows measured against
-              // stay the old ones, and are gone when the window moves up. Its space is not given up yet, so unanchored.
-              const now = MessageWindow.firstRow(column)
-              const landed = first !== now
-              first = now
-              if (landed) unanchored(box, settle)
-            })
-            windowed.observe(node, { attributes: true, attributeFilter: ['data-later'] })
-            // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
-            windowed.observe(column, { childList: true, subtree: true })
-            const resized = new ResizeObserver(settle)
-            resized.observe(column)
-            box.addEventListener('scroll', scrolled, { passive: true })
-            // A thread opened again on an older window: the messages after it are still to read.
-            if (through !== undefined) unanchored(box, () => resize(0))
-            settle()
-            return () => {
-              windowed.disconnect()
-              resized.disconnect()
-              box.removeEventListener('scroll', scrolled)
-            }
-          }),
-          stop => Effect.sync(stop),
+              return () => {
+                windowed.disconnect()
+                resized.disconnect()
+                box.removeEventListener('scroll', scrolled)
+              }
+            }),
+            stop => Effect.sync(stop),
+          ),
         ),
+        Effect.andThen(Effect.never),
       ),
-      Effect.andThen(Effect.never),
     ),
   ),
 )
@@ -1860,8 +1913,8 @@ export const Timeline = TimelineDef.make({
     RevealedTool: ($, { callId }) => $.emit(TimelineEvents.RevealedTool({ callId, root: scoped($.model.facts, 'thread-scroll') })),
     ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
     DeliverSteer: ($, { messageId }) => $.emit(TimelineEvents.DeliverSteer({ messageId })),
-    ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
-    ShowedLater: $ => $.emit(TimelineEvents.ShowedLater()),
+    ShowedEarlier: ($, { at }) => $.emit(TimelineEvents.ShowedEarlier(at === undefined ? {} : { at })),
+    ShowedLater: ($, { at }) => $.emit(TimelineEvents.ShowedLater(at === undefined ? {} : { at })),
     RetriedPage: ($, { edge }) => $.emit(TimelineEvents.RetriedPage({ edge })),
     ReturnedToNewest: $ => $.emit(TimelineEvents.ReturnedToNewest()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
@@ -3337,6 +3390,10 @@ export const Timeline = TimelineDef.make({
               .style({ display: 'none' })
               .attr('data-part', laterPart)
               .attr('data-later', facts.later === null ? undefined : String(facts.later))
+              .attr('data-below', String(facts.below))
+              .attr('data-placed', facts.placed === null ? undefined : `${String(facts.placed.seq)}:${String(facts.placed.offset)}`)
+              .attr('data-offset', facts.placed === null ? undefined : String(facts.placed.offset))
+              .attr('data-share', facts.placed === null ? undefined : String(facts.placed.share))
               .attr('data-opened', String(facts.opened))
               .onMount(LaterReserve({ scroller: id('thread-scroll') }))
               .children(...(facts.later === null ? [] : [...pageLate('later'), placeholder('timeline-later-placeholder')])),

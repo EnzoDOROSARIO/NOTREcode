@@ -1237,7 +1237,7 @@ describe('thread view "Since you left" line', () => {
   const tailOf = (model: ThreadViewModel, from: number, to: number) =>
     send(model, received({ _tag: 'Snapshot', thread: 't1', messages: range(from, to), cursor: to, earlier: from }))
   const reads = (step: { readonly commands: ReadonlyArray<Command.Command<unknown, unknown>> }) =>
-    step.commands.filter(command => ['LoadEarlier', 'LoadAround', 'LoadTail', 'LoadLater'].includes(command.name)).map(command => command.name)
+    step.commands.filter(command => ['LoadEarlier', 'LoadAround', 'LoadTail', 'LoadLater', 'LoadPlace'].includes(command.name)).map(command => command.name)
   const around = (
     model: ThreadViewModel,
     asked: { readonly messageId: string; readonly seq: number },
@@ -1285,9 +1285,9 @@ describe('thread view "Since you left" line', () => {
     assert.strictEqual(landed.model.seek, null)
     assert.deepInclude(landed.model, { later: 360, latest: 5_001 })
     // Until the message is scrolled to, the reader stands at the page's end without having gone there.
-    assert.deepStrictEqual(reads(send(landed.model, ThreadViewMessage.ShowedLater())), [])
+    assert.deepStrictEqual(reads(send(landed.model, ThreadViewMessage.ShowedLater({}))), [])
     const there = send(landed.model, ThreadViewMessage.RevealSettled({ found: true })).model
-    assert.deepStrictEqual(reads(send(there, ThreadViewMessage.ShowedLater())), ['LoadLater'], 'read on from the message as usual')
+    assert.deepStrictEqual(reads(send(there, ThreadViewMessage.ShowedLater({}))), ['LoadLater'], 'read on from the message as usual')
   })
 
   it('a jump to a message the thread no longer holds ends, and leaves the reader where they are', () => {
@@ -1331,7 +1331,7 @@ describe('thread view "Since you left" line', () => {
   it('a page that failed or takes long says so until it lands, and Retry asks the server anew', () => {
     const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
     const scrolled = { ...open, shown: ThreadViewPart.rows(open).length }
-    const asked = send(scrolled, ThreadViewMessage.ShowedEarlier())
+    const asked = send(scrolled, ThreadViewMessage.ShowedEarlier({}))
     assert.deepStrictEqual(reads(asked), ['LoadEarlier'])
     const late = (model: ThreadViewModel, reason: string) =>
       send(model, ThreadViewMessage.PageWasLate({ threadId: 't1', opened: model.opened, late: { edge: 'earlier', cursor: 4_921, reason } })).model
@@ -1348,6 +1348,44 @@ describe('thread view "Since you left" line', () => {
       ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened: open.opened, cursor: 4_921, messages: range(4_841, 4_920), next: 4_841 }),
     )
     assert.strictEqual(late(landed.model, ''), landed.model, 'the page is there: nothing is late')
+  })
+
+  it('a place far up the grey rows is read around at once, and given up when the reader came back meanwhile', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const at = { seq: 2_000, offset: 480_000 }
+    const asked = send(open, ThreadViewMessage.ShowedEarlier({ at }))
+    assert.deepStrictEqual(reads(asked), ['LoadPlace'])
+    const answer = (model: ThreadViewModel, seq: number, messages: ReadonlyArray<ThreadMessage> | null) =>
+      send(
+        model,
+        ThreadViewMessage.ReceivedRowsAt({ threadId: 't1', opened: model.opened, seq, messages: messages === null ? null : [...messages], next: 2_040 }),
+      ).model
+
+    const back = answer(asked.model, 2_000, null)
+    assert.strictEqual(back.messages, open.messages, 'the text on screen stays')
+    assert.isNull(back.placing)
+
+    const there = answer(asked.model, 2_000, range(1_961, 2_040))
+    assert.deepInclude(there, { earlier: 1_961, later: 2_040, latest: 5_000, placed: { ...at, share: 39 / 80 } })
+    assert.strictEqual(there.messages.length, 80)
+
+    // The reader dragged on before the answer: only the last place counts.
+    const further = send(asked.model, ThreadViewMessage.ShowedEarlier({ at: { seq: 900, offset: 700_000 } })).model
+    assert.strictEqual(answer(further, 2_000, range(1_961, 2_040)), further)
+
+    // Back down, past the end of the page there.
+    assert.deepStrictEqual(reads(send(there, ThreadViewMessage.ShowedLater({ at: { seq: 3_500, offset: 250_000 } }))), ['LoadPlace'])
+  })
+
+  it('Retry over a far place asks for that place again', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const asked = send(open, ThreadViewMessage.ShowedEarlier({ at: { seq: 2_000, offset: 480_000 } })).model
+    const late = { edge: 'earlier' as const, cursor: 2_000, reason: 'The disk is full' }
+    const refused = send(asked, ThreadViewMessage.PageWasLate({ threadId: 't1', opened: open.opened, late })).model
+    assert.strictEqual(refused.late?.reason, 'The disk is full')
+    const again = send(refused, ThreadViewMessage.RetriedPage({ edge: 'earlier' }))
+    assert.deepInclude(argsOf(again.commands.find(command => command.name === 'LoadPlace')), { seq: 2_000, fresh: true })
+    assert.isNull(again.model.late)
   })
 
   it('a night away that let the last read message go still says where it is, and the jump there is one read', () => {

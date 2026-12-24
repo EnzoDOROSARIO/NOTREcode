@@ -76,7 +76,7 @@ import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
 import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { MessageWindow, windowLimit } from './message-window.ts'
-import { PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
+import { FarPlace, PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
@@ -642,6 +642,10 @@ export const ThreadViewModel = Schema.Struct({
    * empty). It counts while that page is still the next one (`cursor`), so the page landing ends it.
    */
   late: Schema.NullOr(PageLate),
+  /** The far place the reader waits at in the grey rows (`LoadPlace`): the end it is past, its message, its height. */
+  placing: Schema.NullOr(Schema.Struct({ edge: PageEdge, ...FarPlace.fields })),
+  /** Where the page read around a far place belongs (`TimelineFacts.placed`). */
+  placed: Schema.NullOr(Schema.Struct({ ...FarPlace.fields, share: Schema.Number })),
   /**
    * The newest seq the thread is known to hold, for a window that stops before it (`later`): a message that arrives
    * meanwhile is not drawn, and the page that would close the gap has to reach it.
@@ -760,7 +764,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The thread started on a paired server: the page offers the link that opens it there. */
   StartedElsewhere: { host: Schema.String, threadId: Schema.String, link: Schema.String },
   /** Nearing the top of a long thread (or page.timeline.earlier): draw the rows the page already holds, or read the page before it. */
-  ShowedEarlier: {},
+  ShowedEarlier: { at: Schema.optionalKey(FarPlace) },
   /**
    * One page of older messages, read with `messages.list`; `next` is the cursor of the page before it. It carries the
    * thread, open and cursor it was asked for (`threadId`, `opened`, `cursor`), so an answer that lands after the tab was
@@ -802,7 +806,15 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** `Back to the newest message` while an older page is loaded: the newest page is read again. */
   ReturnedToNewest: {},
   /** The reader nears the end of a window that stops before the newest message: the page after it is read. */
-  ShowedLater: {},
+  ShowedLater: { at: Schema.optionalKey(FarPlace) },
+  /** The page around a far place; `messages` null when the reader had left it for the loaded rows meanwhile. */
+  ReceivedRowsAt: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    seq: Schema.Number,
+    messages: Schema.NullOr(Schema.Array(ThreadMessageSchema)),
+    next: Schema.NullOr(Schema.Number),
+  },
   /** A page of messages failed (`reason`), or is not there yet after a while (`reason` empty). */
   PageWasLate: { threadId: Schema.String, opened: Schema.Number, late: PageLate },
   /** Retry pressed over the grey rows that page left. */
@@ -1242,6 +1254,44 @@ class LoadAround extends Command.Service<LoadAround>()('LoadAround', {
             Effect.retry(askAgain),
             Effect.map(page => ThreadViewMessage.ReceivedAround({ threadId, opened, messageId, seq, messages: [...page.messages], next: page.next })),
             Effect.catch(failed),
+          )
+    }),
+  )
+}
+
+/** Messages read before the place a reader dragged to: half a page, so the pane shows rows whichever way the estimate was off. */
+const placeBefore = 40
+
+/**
+ * The page where a reader dropped the scrollbar, however far from the loaded messages. The loaded ones make room for it,
+ * so it is given up when the reader came back to them while it was read: text on screen is never taken away.
+ */
+class LoadPlace extends Command.Service<LoadPlace>()('LoadPlace', {
+  args: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    edge: PageEdge,
+    seq: Schema.Number,
+    scroller: Schema.String,
+    fresh: Schema.optionalKey(Schema.Boolean),
+  },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, opened, edge, seq, scroller, fresh }) =>
+        client
+          .invoke(messagesList, { thread: threadId, order: 'asc', cursor: Math.max(0, seq - placeBefore), limit: timelinePage, view: 'page' }, pageRead(fresh))
+          .pipe(
+            Effect.retry(askAgain),
+            Effect.map(page => {
+              const box = document.getElementById(scroller)
+              const messages = box !== null && MessageWindow.shows(box) ? null : [...page.messages]
+              return ThreadViewMessage.ReceivedRowsAt({ threadId, opened, seq, messages, next: page.next })
+            }),
+            Effect.catch(error => pageFailed({ threadId, opened, edge, cursor: seq, error })),
           )
     }),
   )
@@ -2258,6 +2308,7 @@ const layer = Layer.mergeAll(
   LoadAround.layer,
   LoadTail.layer,
   LoadLater.layer,
+  LoadPlace.layer,
   InvalidateMessages.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
@@ -2297,6 +2348,7 @@ type ThreadViewServices =
   | LoadAround
   | LoadTail
   | LoadLater
+  | LoadPlace
   | LoadThumb
   | SteerQueued
   | TakeSteer
@@ -2414,13 +2466,33 @@ const wholeBodies = (model: ThreadViewModel) => {
 const readEarlier = (model: ThreadViewModel, cursor: number, fresh?: true) =>
   LoadEarlier.make({ threadId: model.threadId, cursor, opened: model.opened, ...(fresh === undefined ? {} : { fresh }) })
 
+/** The message the page the reader waits for at one end is asked by: the far place they are at, else the rows' edge. */
+const waitedFor = (model: ThreadViewModel, edge: typeof PageEdge.Type): number | null => (model.placing?.edge === edge ? model.placing.seq : model[edge])
+
+/** Reads the page where the reader stopped, for a reader more than a page past the loaded messages. */
+const readPlace = (model: ThreadViewModel, edge: typeof PageEdge.Type, at: FarPlace, fresh?: true): ThreadViewStep => {
+  const { threadId, opened } = model
+  // A page at least, also at the thread's end.
+  const seq = Math.max(1, Math.min(at.seq, Math.max(model.latest, newestSeq(model)) - placeBefore))
+  return {
+    model: { ...model, placing: { edge, seq, offset: at.offset }, late: null },
+    commands: [
+      LoadPlace.make({ threadId, opened, edge, seq, scroller: scopedId('thread-scroll'), ...(fresh === undefined ? {} : { fresh }) }),
+      WatchPage.make({ threadId, opened, edge, cursor: seq }),
+    ],
+  }
+}
+
+/** Whether a reader may be taken to a far place: a search, a jump and a recording hold the window for themselves. */
+const placeable = (model: ThreadViewModel): boolean => model.threadId !== '' && !model.replay && !model.find.open && model.seek === null && !model.landing
+
 /** The page the reader waits for at one end, and the word that it takes long; `fresh` when they pressed Retry. */
 const readEdge = (model: ThreadViewModel, edge: typeof PageEdge.Type, fresh?: true): ThreadViewStep => {
   const { threadId, opened } = model
   const cursor = model[edge]
   if (cursor === null || threadId === '') return only(model)
   return {
-    model: fresh === undefined && model.late?.reason === '' ? model : { ...model, late: null },
+    model: { ...model, placing: null, late: fresh === undefined && model.late?.reason === '' ? model.late : null },
     commands: [
       edge === 'earlier' ? readEarlier(model, cursor, fresh) : LoadLater.make({ threadId, opened, cursor, ...(fresh === undefined ? {} : { fresh }) }),
       WatchPage.make({ threadId, opened, edge, cursor }),
@@ -2534,6 +2606,8 @@ const readAgain = (model: ThreadViewModel, cursor: number): ThreadViewModel => {
     ...idle,
     agentFrom: typeof model.agentFrom === 'number' ? cursor : model.agentFrom,
     opened: model.opened + 1,
+    placing: null,
+    placed: null,
     since: 0,
     stale: model.messages.length > 0,
     unposted: keepingLive(model),
@@ -3522,7 +3596,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       ),
     StartedElsewhere: (message): ThreadViewStep =>
       only({ ...sentFrom(model), ownSend: null, busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } }),
-    ShowedEarlier: (): ThreadViewStep => {
+    ShowedEarlier: ({ at }): ThreadViewStep => {
+      // Past the messages held but not drawn yet, too: those are drawn first.
+      if (at !== undefined && model.earlier !== null && at.seq < model.earlier && placeable(model)) return readPlace(model, 'earlier', at)
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
@@ -3900,15 +3976,44 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? findAfterLoad(seekMessage(step))
         : { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
     },
-    ShowedLater: (): ThreadViewStep => (model.landing ? only(model) : readEdge(model, 'later')),
+    ShowedLater: ({ at }): ThreadViewStep => {
+      if (model.landing) return only(model)
+      return at !== undefined && model.later !== null && placeable(model) ? readPlace(model, 'later', at) : readEdge(model, 'later')
+    },
+    ReceivedRowsAt: (message): ThreadViewStep => {
+      const place = model.placing
+      if (message.threadId !== model.threadId || message.opened !== model.opened || place?.seq !== message.seq) return only(model)
+      const rested = { ...model, placing: null, late: null }
+      const first = message.messages?.[0]
+      if (message.messages === null || first === undefined || !placeable(model)) return only(rested)
+      const newest = Math.max(model.latest, newestSeq(model))
+      const page = withThumbs(
+        {
+          ...rested,
+          messages: [...message.messages],
+          earlier: first.seq <= 1 ? null : first.seq,
+          later: message.next === null ? gapAfter(message.messages, newest) : newestIn(message.messages),
+          latest: newest,
+          trimmed: true,
+          placed: { seq: place.seq, offset: place.offset, share: (place.seq - first.seq) / message.messages.length },
+          error: '',
+        },
+        message.messages,
+      )
+      return {
+        commands: [...page.commands, ...wholeBodies(page.model)],
+        model: { ...page.model, shown: Math.max(timelinePage, rowsOf(page.model).length) },
+      }
+    },
     PageWasLate: (message): ThreadViewStep => {
       const { edge, cursor, reason } = message.late
-      if (message.threadId !== model.threadId || message.opened !== model.opened || model[edge] !== cursor) return only(model)
+      if (message.threadId !== model.threadId || message.opened !== model.opened || waitedFor(model, edge) !== cursor) return only(model)
       // A page that failed says why; the watch on it, which ends later, knows less.
       if (reason === '' && model.late?.edge === edge && model.late.cursor === cursor) return only(model)
       return only({ ...model, late: message.late, ...(reason === '' ? {} : { seek: null }) })
     },
-    RetriedPage: (message): ThreadViewStep => readEdge(model, message.edge, true),
+    RetriedPage: (message): ThreadViewStep =>
+      model.placing?.edge === message.edge ? readPlace(model, message.edge, model.placing, true) : readEdge(model, message.edge, true),
     ReceivedLater: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened || message.cursor !== model.later) return only(model)
       const later = message.messages.length === 0 ? null : message.next === null ? gapAfter(message.messages, model.latest) : newestIn(message.messages)
@@ -4667,6 +4772,8 @@ const emptyModel: ThreadViewModel = {
   opened: 0,
   shown: timelinePage,
   late: null,
+  placing: null,
+  placed: null,
   seek: null,
   waitingOut: false,
   mirrored: null,
@@ -4776,6 +4883,8 @@ export const openThread = (
     thumbs: shown?.thumbs ?? {},
     recent,
     opened: current.opened + 1,
+    placing: null,
+    placed: null,
     me: current.me,
     agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
@@ -4873,9 +4982,11 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     items: visible.items,
     earlier: hidden > 0 || model.earlier !== null,
     later: model.later,
+    below: model.later === null ? 0 : Math.max(0, model.latest - model.later),
+    placed: model.placed,
     landing: model.landing,
     opened: model.opened,
-    late: model.late !== null && model[model.late.edge] === model.late.cursor ? { edge: model.late.edge, reason: model.late.reason } : null,
+    late: model.late !== null && waitedFor(model, model.late.edge) === model.late.cursor ? { edge: model.late.edge, reason: model.late.reason } : null,
     above: (model.earlier === null ? 0 : model.earlier - 1) + hidden,
     drawn: Math.max(1, model.messages.length - hidden),
     expanded: model.expanded,
@@ -4947,8 +5058,8 @@ const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag
     DeliverSteer: (event): ThreadViewMessage => ThreadViewMessage.DeliverSteer({ messageId: event.messageId }),
     ToggledCalls: (event): ThreadViewMessage => ThreadViewMessage.ToggledCalls({ callId: event.callId }),
     RevealedTool: (event): ThreadViewMessage => ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root }),
-    ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),
-    ShowedLater: (): ThreadViewMessage => ThreadViewMessage.ShowedLater(),
+    ShowedEarlier: ({ at }): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(at === undefined ? {} : { at }),
+    ShowedLater: ({ at }): ThreadViewMessage => ThreadViewMessage.ShowedLater(at === undefined ? {} : { at }),
     RetriedPage: (event): ThreadViewMessage => ThreadViewMessage.RetriedPage({ edge: event.edge }),
     ReturnedToNewest: (): ThreadViewMessage => ThreadViewMessage.ReturnedToNewest(),
     OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImage({ uri: event.uri }),

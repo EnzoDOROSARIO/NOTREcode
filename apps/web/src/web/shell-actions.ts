@@ -2024,7 +2024,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => {
       const thread = currentThread(call.model)
-      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ShowedEarlier()])
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ShowedEarlier({})])
     },
   }),
   action({
