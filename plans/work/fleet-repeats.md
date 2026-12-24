@@ -18,7 +18,8 @@ Owner's ask k440whh8. Two 15-second samples of every program started on cachyos 
 
 Left, largest first (ask k440whh8). A host is one of cachyos and m1.
 
-- [ ] Runs wait far longer than they run: about 494 h queued for 52 h run in a day, summed over runs. Which part is a full host and which is a rule of the queue is not known ^f7qwt7hb
+- [ ] Runs wait far longer than they run. 23 Dec 15:00 to 24 Dec 15:00: 505 h waited by runs that started, 54 h run; another 419 h by runs stopped or replaced before they started. The split is below; no fix is chosen, and a replay needs f7rdg5nq first ^f7qwt7hb
+- [ ] The queue notes, while runs wait, the idle CPU, the spare memory and why the next run is held (ask k440whh8), so that a day can be replayed under another rule. Approved by the orchestrator on 24 Dec, live only after the landing plan is on main: in the loop that already runs, no new process or ssh; a line only when the reason or a number changes, at most every 10 s; a size cap; its CPU cost on m1 before and after; gates too, with rule version and load ^f7rdg5nq
 - [ ] From the files being there to the first test file: 2.5 h a day for unit runs, 2 h for system runs; p50 2 to 8 s, the worst system run 186 s ^f7fst8jc
 - [ ] A slow test start in three files: `claude-live` 1.4 h, `web-traffic-budget` 0.7 h, `serve-takeover` 0.6 h of host time a day ^f7srw9nd
 - [ ] Two typechecks in one lane wait for each other: 85 of 489 waited, about 0.9 h a day (calculated) ^f7typ2qe
@@ -26,4 +27,33 @@ Left, largest first (ask k440whh8). A host is one of cachyos and m1.
 - [ ] A gate's own loops (`land-git.sh`, `give-way.sh`, `gate-clock.sh`) start 1 to 5 programs a second while it runs (read, not measured) ^f7gat4xg
 - [ ] A fleet job that waits (`fj wait`) starts two programs a second; one job ran when it was looked at ^f7fjw5yh
 
-Resume here: the first row, by splitting the queued hours into "no room" and "held by a rule".
+## Where the 505 hours go (f7qwt7hb)
+
+Rebuilt from run times, gate times and the idle CPU noted at each start; no record says why a run was held. Summed over runs.
+
+| Cause | cachyos | m1 | both |
+| --- | --- | --- | --- |
+| A landing gate has the host | 135 h | 116 h | 251 h |
+| CPU full: under one idle core | 38 h | 83 h | 121 h |
+| All three checkouts taken, a core idle | 37 h | 11 h | 48 h |
+| A place and a core free, a heavy run was next | 15 h | 18 h | 33 h |
+| A place and a core free, a unit run was next | 15 h | 16 h | 32 h |
+| Nothing ran and no gate is known | 2 h | 18 h | 21 h |
+
+- "A core idle" is one reading of one second before the next start, so the three rows with it are an estimate.
+- On cachyos most of the gate hours come from what runs noted, not from a gate's own record.
+- By the clock, at least one run waited for 19.1 h of the day. Landing runs waited 4.2 h.
+- The hours from 00:00 to 02:00 hold about 340 of all 923 h, with up to 128 runs waiting on one host.
+
+## Would another gate rule save hours? Not known yet (f7qwt7hb)
+
+- A replay of the day under today's rules did not reproduce it, so no other rule was replayed. Its best total is 507 h against 505 h, but by luck: cachyos 299 h against 242 h, m1 208 h against 263 h. The mark, set before the first result, was 15 % for each host.
+- Why: the hosts note their idle CPU only when a run starts, never while runs wait, and running workers explain about 5 % of how busy a host is.
+- Gates on one host only would make landings wait (calculated, each gate sent at its recorded time): 5.9 h a day with all on m1, 97 h with all on cachyos, where gates take 1.39 times as long. Today two gates overlap for 1.9 h a day. 49 gates left no record and are not counted.
+- Does a run beside a gate slow it? Unknown. cachyos has no green gate without one. m1: median 212 s without (7 gates), 226 s with one for half the gate or more (32 gates); the files and the load differ too, and the 7 are too few.
+- 00:00 to 02:00: 740 runs of 559 commands from 76 senders; the largest sent 52. One run repeated the same check on the same files. 489 never started, of 1,672 in the day.
+
+- One host for all gates is dropped (orchestrator, 24 Dec). A unit run beside a gate when two cores are idle stays open until a recorded day replays.
+- A run sent again after a stop gets a new submit time (`submit` in host.sh). That rarely costs a turn: the queue serves the sender served longest ago, and a new run does not reset that. Of 606 such pairs in the day, 486 lost only their order among the sender's own runs. Keeping the old time would touch at most 120 pairs that had waited about 10 h together, and would move others back; proposed as not worth building alone.
+
+Resume here: build f7rdg5nq, then replay a recorded day before any gate rule changes.
