@@ -8,6 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Context, Deferred, Effect, Fiber, Layer, Logger, LogLevel, Option, Queue, Ref, Schema, Stream } from 'effect'
 import * as References from 'effect/References'
+import { ChildProcessSpawner } from 'effect/process'
 import {
   type KeepAwakeStatus,
   invocationOf,
@@ -302,6 +303,28 @@ describe('a missing inhibitor tool', () => {
         }).pipe(Effect.provideService(Host, { ...host, platform: 'aix' })),
       )
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('keep-awake child', () => {
+  // 2026-12-24: it started in the checkout, so every unit test that ran a turn counted as a reader of every file.
+  it.effect('starts outside the folder the work runs in', () =>
+    Effect.gen(function* () {
+      const real = yield* ChildProcessSpawner.ChildProcessSpawner
+      const folders: Array<string | undefined> = []
+      const watching = ChildProcessSpawner.make(command => {
+        if (command._tag === 'StandardCommand') folders.push(command.options.cwd)
+        return real.spawn(command)
+      })
+      const host = yield* Host
+      const services = yield* Layer.build(systemInhibitorLayer({ commands: missingTools })).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, watching),
+        Effect.provideService(Host, { ...host, platform: 'linux' }),
+      )
+      yield* Context.get(services, SleepInhibitor).hold({ reason: 'a run is in flight', keepDisplayAwake: false, systemSleepOnAc: false })
+
+      assert.deepStrictEqual(folders, ['/'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
 

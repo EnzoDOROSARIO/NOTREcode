@@ -166,7 +166,10 @@ const heldChild = Effect.fn('held child')(function* (options: {
   const childScope = yield* Scope.make()
   // The generation's scope owns the child too, so an unload kills it even if a release never ran.
   yield* Scope.addFinalizer(options.lifetime, Scope.close(childScope, Exit.void))
-  const spawned = yield* options.spawner.spawn(ChildProcess.make(options.invocation.command, [...options.invocation.args], { stdin: 'ignore' })).pipe(
+  // It lives as long as the work, so it holds no project folder; a traced test that runs a turn also has no child that
+  // could have read the checkout, and its stored pass outlives an unrelated edit.
+  const command = ChildProcess.make(options.invocation.command, [...options.invocation.args], { stdin: 'ignore', cwd: '/' })
+  const spawned = yield* options.spawner.spawn(command).pipe(
     Scope.provide(childScope),
     Effect.map(Option.some),
     Effect.catchTag('PlatformError', error =>
