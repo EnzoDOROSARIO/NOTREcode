@@ -75,7 +75,8 @@ Agents holds finished and failed runs plus agent and system notices. `needsYou` 
 
 A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
 and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
-read row; a different approval reason does re-open it.
+read row; a different approval reason does re-open it. The state is read when the row is written, because observers finish
+in any order: a late notice of an earlier approval neither re-opens its row nor removes the one that says the run failed.
 
 ### Categories
 

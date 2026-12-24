@@ -181,6 +181,7 @@ describe('a run that continues on its own', () => {
             withInvocation(alice),
           )
           assert.deepStrictEqual(yield* approvals(kernel), first)
+
           return recovering
         })
 
@@ -197,6 +198,69 @@ describe('a run that continues on its own', () => {
         yield* Fiber.join(recovering)
         yield* takeUntil(inbox.next, event => event._tag === 'Removed' || (event._tag === 'Upserted' && event.item.kind !== 'needsApproval'))
         assert.deepStrictEqual(yield* approvals(kernel), [])
+      }).pipe(Effect.scoped)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('tells the inbox how a turn asked again ended, while the recovery still waits for another answer', () =>
+    Effect.gen(function* () {
+      const answered = yield* Deferred.make<void>()
+      const asking = definePlugin({
+        id: 'fixture-asks-then-fails',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          ...runKind({
+            kind: 'fixture.asks-then-fails',
+            description: 'Asks as an agent CLI does, then fails once the call that answered it returned.',
+            input: Schema.Struct({}),
+            output: Schema.Struct({}),
+            run: () =>
+              awaitApproval('ship it', { key: 'call-1', live: true, request: { tool: 'Bash', input: { command: 'ship' }, cwd: null, agent: null } }).pipe(
+                Effect.andThen(Deferred.await(answered)),
+                Effect.andThen(Effect.fail(new Error('the build broke'))),
+              ),
+          }),
+        ]),
+      })
+      // No timer pass within the test: only the recovery itself can tell the inbox.
+      const process = makeKernelWithBus([threadsPlugin, runsPlugin({ timerPollInterval: '1 hour' }), inboxPlugin, asking])
+      const runIds = ['run-answered', 'run-open']
+      const askedTimes = (kernel: Effect.Success<typeof process>, asks: number) =>
+        Effect.forEach(
+          runIds,
+          runId =>
+            kernel.stream(runsWatch, { runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(asks),
+              Stream.runDrain,
+              withInvocation(alice),
+            ),
+          { concurrency: 'unbounded', discard: true },
+        )
+
+      yield* Effect.gen(function* () {
+        const kernel = yield* process
+        const thread = yield* createThread(kernel)
+        const inbox = yield* watchInbox(kernel)
+        const drives = yield* Effect.forEach(runIds, runId =>
+          Effect.forkChild(startRun(kernel, { kind: 'fixture.asks-then-fails', input: {}, threadId: thread.id, runId })),
+        )
+        yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+        yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+        yield* Fiber.interruptAll(drives)
+      }).pipe(Effect.scoped)
+
+      yield* Effect.gen(function* () {
+        const kernel = yield* process
+        const inbox = yield* watchInbox(kernel)
+        const recovering = yield* Effect.forkScoped(kernel.invoke(runsRecover, {}).pipe(withInvocation(alice)))
+        yield* askedTimes(kernel, 2)
+        yield* approve(kernel, 'run-answered')
+        yield* Deferred.succeed(answered, undefined)
+
+        const event = yield* takeUntil(inbox.next, upsertedByKind('failed'))
+        assert.strictEqual(event._tag === 'Upserted' ? event.item.runId : undefined, 'run-answered')
+        assert.isUndefined(recovering.pollUnsafe())
       }).pipe(Effect.scoped)
     }).pipe(Effect.provide(database)),
   )

@@ -2124,10 +2124,13 @@ const makeEngine = (options: {
   /**
    * A live approval wait whose drive died with its process: a new drive asks again, so what asked (a CLI under its
    * keeper) gets the answer, or the body settles the turn when nothing that asked is left. It never answers.
+   * The call that answers returns before the turn ends, so followers hear of its end from here.
    */
   const askAgain = (runId: string) =>
     exclusiveIfFree(runId, advanceOrLeased(runId, { event: 'reask', rePin: false, steal: false, respectLease: true, redrive: true })).pipe(
-      Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
+      Effect.tap(result =>
+        Option.isSome(result) && result.value._tag !== 'Leased' ? Effect.andThen(notifyParent(result.value.run), announceRested(runId)) : Effect.void,
+      ),
     )
 
   /** A turn already waiting for a slot in this process is live: recovery leaves it to its own wait. */

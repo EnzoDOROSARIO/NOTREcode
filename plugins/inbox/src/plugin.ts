@@ -699,11 +699,23 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         })
 
       /**
+       * The run as it is now. Observers finish in any order: the ask of a run that failed since would open its row again,
+       * and the answer to that ask would then remove the row that says it failed. Read under the write lock, by nobody's grant.
+       */
+      const runNow = (observed: RunSummary) =>
+        invoke(runsList, { runIds: [observed.runId], limit: 1 }).pipe(
+          Effect.provideService(CallerGrant, undefined),
+          Effect.map(found => found[0] ?? observed),
+          Effect.catch(error => Effect.as(Effect.logDebug('inbox: run unreadable', { error: String(error) }), observed)),
+        )
+
+      /**
        * One run, one row per recipient: the row follows the run's state (`needsApproval` → `failed` → `finished`), and
        * leaving those states removes it. Re-observing the same state keeps a read row read instead of resurrecting it.
        */
-      const syncRun = (run: RunSummary) =>
+      const syncRun = (observed: RunSummary) =>
         Effect.gen(function* () {
+          const run = yield* runNow(observed)
           const invocation = yield* CurrentInvocation
           const kind = attentionKindFor(run.state)
           const existing = yield* store.itemsForRun(run.runId)
