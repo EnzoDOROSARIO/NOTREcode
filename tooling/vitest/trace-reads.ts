@@ -7,7 +7,7 @@ import childProcess from 'node:child_process'
 // oxlint-disable-next-line no-restricted-imports -- same: a worker thread has its own fs module this trace never wrapped
 import workerThreads from 'node:worker_threads'
 import { Predicate } from 'effect'
-import { afterAll, beforeAll } from 'vitest'
+import { afterAll, vi } from 'vitest'
 import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cache/fs-calls.ts'
 
 /**
@@ -21,6 +21,9 @@ import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cach
  * A file the test copied, linked or moved counts as read, and so does everything below such a folder: what is read at the
  * new path is this checkout's content. What cannot be followed (a huge folder, a link inside a copied one, a call
  * `fs-calls.ts` has no row for) marks the file `spawned`, as a child over this checkout does.
+ *
+ * What a module kept from an earlier file of the worker is an input too: this checkout's modules are dropped after each
+ * file, so the next one reads again, and an installed package's reads count for every later file.
  *
  * Loaded only when `NOTRECODE_TRACE_READS=1` (vitest.config.ts): main-check sets it for its recording run, and no other
  * run pays for it. Each worker wraps `node:fs` once; a call is charged to the test file the worker is running
@@ -36,7 +39,9 @@ declare global {
   var __vitest_worker__: { readonly filepath?: string | undefined } | undefined
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
-  var __notrecode_trace_loads__: Loads | undefined
+  var __notrecode_trace_packages__: Trace | undefined
+  // `processState` (packages/kernel/src/process-state.ts): what our modules keep across a fresh copy of themselves.
+  var __notrecodeProcessState: Map<string, unknown> | undefined
   // Node's own functions, kept from before the wrap: this file is loaded once per test file, the wrap happens once.
   var __notrecode_trace_fs__: typeof fs | undefined
   // Set while another recorder (tooling/vitest/trace-coverage.ts) reads the modules a file loaded: those reads are the
@@ -53,15 +58,6 @@ interface Trace {
   /** It started a child that does not name this checkout, and it handed this checkout's path on where a child could find it. */
   started: boolean
   told: boolean
-}
-
-/**
- * What shared modules read while they loaded, in this worker. Files share their worker's modules (`isolate: false`), so
- * such a read happens once, under whichever file loads the module first; every later file of the worker depends on it too.
- */
-interface Loads extends Trace {
-  /** From a file's setup until its first hook: its imports are being evaluated. */
-  active: boolean
 }
 
 // Vitest runs every worker in the checkout root, so the worker's cwd is the root and a relative path is read against it.
@@ -92,26 +88,31 @@ const relative = (target: Target) => {
   return absolute === root ? '.' : absolute.slice(root.length + 1)
 }
 
-const loads = (globalThis.__notrecode_trace_loads__ ??= {
-  read: new Set(),
-  listed: new Set(),
-  probed: new Set(),
-  spawned: false,
-  started: false,
-  told: false,
-  active: true,
-})
-loads.active = true
-beforeAll(() => {
-  loads.active = false
-})
+const empty = (): Trace => ({ read: new Set(), listed: new Set(), probed: new Set(), spawned: false, started: false, told: false })
 
-/** Whether a module other than the test file itself makes the call: only that can be shared. An unreadable stack counts as shared. */
-const fromSharedModule = () => {
-  const frames = (new Error('trace').stack ?? '')
+/** What `from` saw, `into` depends on too. */
+const inherit = (into: Trace, from: Trace) => {
+  for (const kind of ['read', 'listed', 'probed'] as const) for (const path of from[kind]) into[kind].add(path)
+  for (const flag of ['spawned', 'started', 'told'] as const) into[flag] ||= from[flag]
+}
+
+/**
+ * What installed packages read in this worker. Files share their worker's modules (`isolate: false`), and one that keeps
+ * a result hands it to a later file, which then reads nothing. This checkout's modules are dropped after each traced file
+ * (`forget`), so the next one makes its own reads; a package stays loaded, so every later file depends on its reads too.
+ */
+const packages = (globalThis.__notrecode_trace_packages__ ??= empty())
+
+/** Packages that read what their caller names and keep none of it: without them every Effect read would count for all. */
+const passesOn = /\/node_modules\/(?:effect|@effect|vitest|@vitest)\//u
+
+/** Whether an installed package makes the call itself. */
+const fromPackage = () => {
+  const caller = (new Error('trace').stack ?? '')
     .split('\n')
-    .filter(line => line.includes(root) && !line.includes('/node_modules/') && !line.includes('/trace-reads.ts'))
-  return !/\.test\.tsx?\b/u.test(frames[0] ?? '')
+    .slice(1)
+    .find(line => line.includes('/') && !line.includes('node:') && !line.includes('/tooling/vitest/trace-reads.ts'))
+  return caller !== undefined && caller.includes('/node_modules/') && !passesOn.test(caller)
 }
 
 const traces = (globalThis.__notrecode_trace_reads__ ??= new Map<string, Trace>())
@@ -119,20 +120,29 @@ const traces = (globalThis.__notrecode_trace_reads__ ??= new Map<string, Trace>(
 const traceFor = (key: string) => {
   const known = traces.get(key)
   if (known !== undefined) return known
-  const { spawned, started, told } = loads
-  const trace: Trace = { read: new Set(loads.read), listed: new Set(loads.listed), probed: new Set(loads.probed), spawned, started, told }
+  const trace = empty()
+  inherit(trace, packages)
+  // Left by a file that ended without its last hook (every test skipped, a failed import): its modules are still loaded.
+  for (const left of traces.values()) inherit(trace, left)
   traces.set(key, trace)
   return trace
 }
 
+/** Drops this checkout's modules and what they keep, so the worker's next file reads for itself what it depends on. */
+const forget = () => {
+  traces.clear()
+  globalThis.__notrecodeProcessState = undefined
+  vi.resetModules()
+}
+
 const keyOf = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file)
 
-/** Marks the running test file, and every later one of the worker when a shared module did it while loading. */
+/** Marks the running test file, and every later one of the worker when an installed package did it. */
 const mark = (flag: 'spawned' | 'started' | 'told') => {
   const file = globalThis.__vitest_worker__?.filepath
   if (file === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
   traceFor(keyOf(file))[flag] = true
-  if (loads.active && fromSharedModule()) loads[flag] = true
+  if (!packages[flag] && fromPackage()) packages[flag] = true
 }
 
 const charge = (kind: ReadKind, target: Target) => {
@@ -141,7 +151,7 @@ const charge = (kind: ReadKind, target: Target) => {
   const path = relative(target)
   if (file === undefined || path === undefined) return
   traceFor(keyOf(file))[kind].add(path)
-  if (loads.active && !loads[kind].has(path) && fromSharedModule()) loads[kind].add(path)
+  if (!packages[kind].has(path) && fromPackage()) packages[kind].add(path)
 }
 
 /** A relative path that climbs out of a folder and down into this checkout holds its name, not its path. */
@@ -358,7 +368,6 @@ afterAll(() => {
   if (file === undefined) return
   const key = keyOf(file)
   const trace = traceFor(key)
-  traces.delete(key)
   const held = addons()
   // Nobody checked what an unknown addon reads, so it counts for every file from here on, whichever loaded it.
   if (held.unknown > 0 || held.bundlers > before.bundlers) trace.spawned = true
@@ -370,4 +379,5 @@ afterAll(() => {
     `${directory}/${key.replaceAll('/', '__')}.json`,
     `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0 })}\n`,
   )
+  forget()
 })

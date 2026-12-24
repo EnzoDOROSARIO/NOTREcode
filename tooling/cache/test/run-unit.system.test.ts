@@ -256,11 +256,13 @@ return await answer`,
 await Effect.runPromise(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['copy.sh'], { cwd: out }))).pipe(Effect.provide(NodeServices.layer)))
 return text(to)`,
 } as const
+/** Written once: the tree rule counts every import a file spells, in a child script too. */
+const nodeImports = `import childProcess from 'node:child_process'
+import fs from 'node:fs'`
 const wayTest = (name: string, body: string) => `import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Option, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import childProcess from 'node:child_process'
-import fs from 'node:fs'
+${nodeImports}
 import promises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, relative } from 'node:path'
@@ -283,7 +285,96 @@ ${body}
 })
 `
 
+/**
+ * Every way a module keeps what it read for the worker's next test file. `take` is the module two test files call: the first
+ * call reads the row's own `kept/<row>/one.txt`, the second gets the kept text.
+ */
+const kept = {
+  map: `const texts = new Map()
+export const take = () => texts.get(from) ?? (texts.set(from, fs.readFileSync(from, 'utf8')), texts.get(from))`,
+  promise: `let text
+export const take = () => (text ??= fs.promises.readFile(from, 'utf8'))`,
+  effect: `let text
+export const take = () => (text ??= Effect.runPromise(Effect.flatMap(FileSystem.FileSystem, files => files.readFileString(from)).pipe(Effect.provide(NodeServices.layer))))`,
+  process: `const texts = ((globalThis.__notrecodeProcessState ??= new Map()).get(from) ?? globalThis.__notrecodeProcessState.set(from, new Map()).get(from))
+export const take = () => texts.get('one') ?? (texts.set('one', fs.readFileSync(from, 'utf8')), texts.get('one'))`,
+  package: `import { keep } from 'keeper'
+export const take = () => keep(from)`,
+  child: `let text
+export const take = () => (text ??= childProcess.execFileSync('cat', [from], { encoding: 'utf8' }))`,
+  // Its first file skips every test, so no hook of it runs.
+  skipped: `const text = fs.readFileSync(from, 'utf8')
+export const take = () => text`,
+} as const
+const keeping = (name: string, body: string) => `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem } from 'effect'
+${nodeImports}
+const from = 'kept/${name}/one.txt'
+${body}
+`
+const keptTest = (name: string, call: string) => `import { expect, test } from 'vitest'
+import { take } from './kept/${name}/take.ts'
+${call}('${name}', async () => expect(await take()).toBe('one\\n'))
+`
+
 describe('unit verdicts', () => {
+  it.effect(
+    'depend on what a module read for an earlier file of the worker and kept',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const names = Struct.keys(kept)
+          const repo = yield* fixture({
+            'kept/unrelated.txt': 'one\n',
+            ...Object.fromEntries(
+              names.flatMap(name => [
+                [`kept/${name}/one.txt`, 'one\n'],
+                [`kept/${name}/take.ts`, keeping(name, kept[name])],
+                // Vitest starts with the larger file.
+                [`${name}-a.test.ts`, `${keptTest(name, name === 'skipped' ? 'test.skip' : 'test')}// ${'first '.repeat(100)}\n`],
+                [`${name}-b.test.ts`, keptTest(name, 'test')],
+              ]),
+            ),
+          })
+          const keeper = path.join(repo.root, 'node_modules/keeper')
+          yield* fs.makeDirectory(keeper)
+          yield* fs.writeFileString(path.join(keeper, 'package.json'), '{"name":"keeper","version":"1.0.0","type":"module","exports":"./index.js"}\n')
+          yield* fs.writeFileString(
+            path.join(keeper, 'index.js'),
+            `${nodeImports}\nconst texts = new Map()\nexport const keep = from => texts.get(from) ?? (texts.set(from, fs.readFileSync(from, 'utf8')), texts.get(from))\n`,
+          )
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual(first.failed, [], first.notes.join(' | '))
+          const gate = yield* repo.another
+          const context = { ...repo.context, cwd: gate.root }
+          const second = names.map(name => `${name}-b.test.ts`).sort()
+          const without = (files: ReadonlyArray<string>) => second.filter(file => !files.includes(file))
+          assert.deepStrictEqual(without(yield* missing(context)), second, 'the clean passes are served')
+
+          // One at a time: a neighbour's input, which a package's read or a child spreads, must not be what refuses a pass.
+          const stale: Array<string> = []
+          for (const name of names) {
+            yield* gate.write(`kept/${name}/one.txt`, 'two\n')
+            if (!(yield* missing(context)).includes(`${name}-b.test.ts`)) stale.push(name)
+            yield* gate.write(`kept/${name}/one.txt`, 'one\n')
+          }
+          assert.deepStrictEqual(stale, [], 'served although what they were handed has changed')
+
+          yield* gate.write('kept/unrelated.txt', 'two\n')
+          const unrelated = yield* missing(context)
+          assert.deepStrictEqual(
+            without(unrelated),
+            second.filter(file => !file.startsWith('child-')),
+            'only a child may have read any file of the tree',
+          )
+        }),
+      ).pipe(Effect.provide(layer)),
+    // One real Vitest run over every row.
+    120_000,
+  )
+
   it.effect(
     'depend on a tracked file however the test took it: copied, linked, moved, opened, streamed, listed or through a child',
     () =>
