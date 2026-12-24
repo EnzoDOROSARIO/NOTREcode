@@ -1,4 +1,4 @@
-import { type InstructionDocument, instructionsResolve } from '@notrecode/instructions/contracts'
+import { followable, type InstructionDocument, instructionsResolve } from '@notrecode/instructions/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Cause, Effect, Option, Schema } from 'effect'
@@ -75,15 +75,27 @@ const plan = (input: {
 
 /**
  * The documents plugins contribute for a thread, without the instruction files (`AGENTS.md`, `CLAUDE.md`, rules) every
- * CLI reads itself: `files: false`, so nobody looks for them here. Null when they could not be read: the turn then runs on what its session already knows. A kernel
- * without the instructions plugin contributes nothing.
+ * CLI reads itself: `files: false`, so nobody looks for them here. Null when they could not be read: the turn then runs
+ * on what its session already knows. A kernel without the instructions plugin contributes nothing. A session that reaches
+ * none of notrecode's operations is not told to call them.
  */
-const read = Effect.fn('contributed instructions')(function* (input: { readonly threadId: string; readonly cwd: string; readonly as: Invocation }) {
+const read = Effect.fn('contributed instructions')(function* (input: {
+  readonly threadId: string
+  readonly cwd: string
+  readonly as: Invocation
+  /** The session can call notrecode's operations, through its MCP server or the `notre` command. */
+  readonly reachesTools: boolean
+}) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation(instructionsResolve.id)))) return []
   return yield* kernel.invoke(instructionsResolve, { cwd: input.cwd, files: false }).pipe(
     withInvocation({ ...input.as, scope: { ...input.as.scope, thread: input.threadId } }),
-    Effect.map(resolved => resolved.documents.filter(document => document.reason._tag === 'Contributed')),
+    Effect.map(resolved =>
+      followable(
+        resolved.documents.filter(document => document.reason._tag === 'Contributed'),
+        () => input.reachesTools,
+      ),
+    ),
     Effect.catchCause(cause =>
       Cause.hasInterrupts(cause)
         ? Effect.failCause(cause)

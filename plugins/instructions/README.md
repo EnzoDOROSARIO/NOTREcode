@@ -5,7 +5,7 @@ Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rul
 ## Provides
 
 1. Operations (contracts in `@notrecode/instructions/contracts`, re-exported from `.`):
-   1. `instructions.resolve` (query): `{ cwd, paths?, workspaceRoot?, model?, files? }` → `{ workspaceRoot, documents }`. Each document is `{ path, scope: global | project | directory, content, reason, hash, applyTo?, matched? }`. `files: false` answers only the documents plugins add and touches no file: a CLI turn asks that way, since the CLI reads its instruction files itself.
+   1. `instructions.resolve` (query): `{ cwd, paths?, workspaceRoot?, model?, files? }` → `{ workspaceRoot, documents }`. Each document is `{ path, scope: global | project | directory, content, reason, hash, applyTo?, matched?, tools? }`. `files: false` answers only the documents plugins add and touches no file: a CLI turn asks that way, since the CLI reads its instruction files itself. `tools` names the operations a contributed text asks its reader to call; an agent that cannot call them is not given the document.
    2. `instructions.list` (query): same input → `{ workspaceRoot, entries, diagnostics }`. Every file considered, without content, with status `Loaded`, `NotApplicable` (an `applyTo` rule nothing matched) or `Skipped { problem, recovery }`, plus frontmatter, hash, size and `fromCache`.
    3. Error `InstructionsError { message, hint }` for a relative or missing `cwd`, or a `cwd` outside `workspaceRoot`.
 2. Plugin: `instructionsPlugin(options?)`, implementing both operations. Its setup needs `FileSystem` and `Path` (provide `NodeServices.layer` at the entry point).

@@ -50,6 +50,31 @@ and not built after 12 h, built and not landed after 24 h, landed and not closed
 most 3 a day), caps an agent context at the 5 lines that moved since its last turn, and proposes `declined` after 14
 days without movement.
 
+## Work put off: what every agent is told
+
+While the plugin is on, every agent's instructions say that work it will not finish in this turn is recorded before the
+turn ends: what is left, why it waits and what starts it again (`src/instructions.ts`, about 270 tokens per thread). The
+setting `workstream.instructions: false` turns the text off; an agent that cannot call the workstream operations never
+gets it.
+
+It is on by default because of one trial (2026-12-24): five tasks, each once with and once without the text, the same
+prompts, Claude Opus 5.6.
+
+| Saved as a work item                  | Without | With   |
+| ------------------------------------- | ------- | ------ |
+| Work the person asked to put off      | 2 of 2  | 2 of 2 |
+| Bugs the agent found and left alone   | 0 of 8  | 8 of 8 |
+| Second line for work already recorded | 0       | 0      |
+| Output tokens, all five turns         | 10.3k   | 15.0k  |
+
+Without the text the bugs were only told in the answer. Four of the eight saved bugs waited only for the person to say
+yes; that is wanted: an answer gets lost, a line does not.
+
+Limits: five tasks only show a large difference. It was a small scratch project with stand-in Work tools, the bugs were
+put in by the author of the trial, who also judged it knowing which side was which, and the project's own notes named the
+plan file, which helps both sides. What the text costs in long, real turns is not measured
+(`^wq5t8n3c` in [plans/work/lead-tools-in-repo.md](../../plans/work/lead-tools-in-repo.md)).
+
 ## Evidence
 
 A landed revision names items in trailers: `Work-Item: <id>` advances, `Work-Done: <id>` finishes, `Work-Revert: <id>`

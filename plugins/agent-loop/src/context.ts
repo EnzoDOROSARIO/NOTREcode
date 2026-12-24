@@ -1,7 +1,7 @@
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
-import { instructionsResolve } from '@notrecode/instructions/contracts'
+import { followable, instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
 import { type Message, messagesList, PromptRead } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
@@ -140,7 +140,7 @@ const instructionsFor = Effect.fn('instructions for')(function* (threadId: strin
   if (Option.isNone(root)) return []
   const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root, model }).pipe(inThread)
 
-  return resolved.documents.map(document => ({ path: document.path, content: document.content }))
+  return resolved.documents
 })
 
 /** The system prompt's pieces, in order: what `agent.context` breaks down and what the frozen prefix is made of. */
@@ -276,18 +276,22 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   const own = raw.findLast(message => message.author.kind === 'agent' && message.author.id === input.agent.participantId)?.seq ?? 0
   const liveUnread = new Set((yield* liveGoalRounds(raw.filter(message => message.seq > own))).map(message => message.id))
   const messages = raw.filter(message => message.seq <= own || liveUnread.has(message.id))
-  const liveInstructions = yield* instructionsFor(input.threadId, input.model)
   const readMemory =
     input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })
   const liveMemory = !input.memory.enabled ? undefined : yield* readMemory
   const mode = input.mode ?? 'build'
   const dropped = new Set(input.dropTools ?? [])
-  const { toolset } = yield* DeferredTools.resolve(
+  const { toolset, alwaysLoaded, catalogIds } = yield* DeferredTools.resolve(
     input.agent,
     messages,
     operation => !dropped.has(operation.id) && (mode === 'build' || operation.kind === 'query'),
     yield* activeGoalTools(input.threadId),
   )
+  const callable = new Set([...alwaysLoaded, ...catalogIds])
+  const liveInstructions = followable(yield* instructionsFor(input.threadId, input.model), operation => callable.has(operation)).map(({ path, content }) => ({
+    path,
+    content,
+  }))
   const history = Conversation.of(messages, input.agent.participantId)
   const origins = yield* ForkOrigins.of(input.threadId)
   const lineage = yield* lineageOf({ threadId: input.threadId, origins })

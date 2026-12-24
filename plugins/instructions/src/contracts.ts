@@ -38,8 +38,16 @@ export const InstructionDocument = Schema.Struct({
   matched: Schema.optionalKey(InstructionMatch),
   /** Content hash, for change detection by callers. Not a security digest. */
   hash: Schema.String,
+  /** The operations the text tells its reader to call. Whoever runs the agent leaves the document out when it cannot call one of them. */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type InstructionDocument = typeof InstructionDocument.Type
+
+/** The documents an agent can follow: those that ask for no tool, or only for tools it can call. */
+export const followable = <Document extends Pick<InstructionDocument, 'tools'>>(
+  documents: ReadonlyArray<Document>,
+  callable: (operation: string) => boolean,
+): ReadonlyArray<Document> => documents.filter(document => document.tools === undefined || document.tools.every(callable))
 
 export const ResolveInput = Schema.Struct({
   cwd: Schema.String.annotate({ description: 'Absolute directory the work happens in.' }),

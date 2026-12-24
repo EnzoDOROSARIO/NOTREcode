@@ -2212,7 +2212,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             ? null
             : yield* ExternalThreadHistory.latestSession({ threadId: input.threadId, read: [], agent: input.agent })
         const stored = resumable === null || known?.sessionId === resumable ? (known?.instructions ?? null) : null
-        const contributed = input.wake === undefined ? yield* ContributedInstructions.read({ threadId: input.threadId, cwd: root.root, as }) : null
+        // A worker's CLI and an isolated one get no gateway (see `mcpGateway` below): text that asks for a tool stays out.
+        const reachesTools = local && isolation === undefined
+        const contributed =
+          input.wake === undefined ? yield* ContributedInstructions.read({ threadId: input.threadId, cwd: root.root, as, reachesTools }) : null
         const handedOver =
           contributed === null
             ? { system: stored?.system ?? null, message: null, state: stored, changed: false }

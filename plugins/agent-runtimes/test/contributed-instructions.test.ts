@@ -113,7 +113,7 @@ describe('reading them for a turn', () => {
       )
       calls.length = 0
       const as = { participant: { id: 'agent:claude-code', kind: 'agent' as const }, scope: {}, correlationId: 'turn' }
-      const documents = yield* ContributedInstructions.read({ threadId: 'thread-1', cwd, as }).pipe(Effect.provideService(Kernel, kernel))
+      const documents = yield* ContributedInstructions.read({ threadId: 'thread-1', cwd, as, reachesTools: true }).pipe(Effect.provideService(Kernel, kernel))
       assert.deepStrictEqual(
         documents?.map(document => document.path),
         ['notrecode:cards'],
@@ -127,6 +127,43 @@ describe('reading them for a turn', () => {
       )
       assert.isAbove(calls.length, 0, 'the counter sees the file calls of a whole read')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('which documents a CLI session is handed', () => {
+  const contributed = { scope: 'global' as const, reason: { _tag: 'Contributed' as const, plugin: 'fixture' } }
+  const fixture = definePlugin({
+    id: 'fixture',
+    version: '1.0.0',
+    operations: [instructionsResolve],
+    setup: Effect.succeed([
+      contribute(instructionsResolve).impl({
+        name: 'fixture',
+        run: input =>
+          Effect.succeed({
+            workspaceRoot: input.cwd,
+            documents: [
+              { ...cards, ...contributed },
+              { ...pins, ...contributed, tools: ['pins.read'] },
+            ],
+          }),
+      }),
+    ]),
+  })
+  const pathsRead = (reachesTools: boolean) =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([fixture])
+      const as = { participant: { id: 'agent:claude-code', kind: 'agent' as const }, scope: {}, correlationId: 'read' }
+      const documents = yield* ContributedInstructions.read({ threadId: 't1', cwd: '/w', as, reachesTools }).pipe(Effect.provideService(Kernel, kernel))
+
+      return documents?.map(document => document.path)
+    }).pipe(Effect.scoped)
+
+  it.effect('a text that asks for a tool reaches only a session that can call notrecode’s operations', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* pathsRead(true), ['notrecode:cards', 'notrecode:pins'])
+      assert.deepStrictEqual(yield* pathsRead(false), ['notrecode:cards'], 'a worker’s CLI has no gateway')
+    }),
   )
 })
 

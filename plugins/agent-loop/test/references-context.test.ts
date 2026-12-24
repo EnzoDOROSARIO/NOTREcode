@@ -48,6 +48,54 @@ describe('instructions in the thread’s scope', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('leaves out a contributed text that asks for a tool the agent cannot call', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const asking = definePlugin({
+        id: 'ask-for-tools',
+        version: '1.0.0',
+        operations: [],
+        setup: Effect.succeed([
+          contribute(instructionsResolve).finalize({
+            name: 'ask-for-tools',
+            map: output =>
+              Effect.succeed({
+                ...output,
+                documents: [
+                  ...output.documents,
+                  ...['threads.list', 'threads.get'].map(tool => ({
+                    path: `fixture:${tool}`,
+                    scope: 'global' as const,
+                    content: `Call ${tool}.`,
+                    reason: { _tag: 'Contributed' as const, plugin: 'ask-for-tools' },
+                    hash: tool,
+                    tools: [tool],
+                  })),
+                ],
+              }),
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [asking],
+          agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['threads.list'], approvalMode: 'inherit' as const }] },
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'one tool' })
+          const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          assert.include(context.instructions, 'fixture:threads.list')
+          assert.notInclude(context.instructions, 'fixture:threads.get')
+          assert.notInclude(context.system, 'Call threads.get.')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('tells instructions.resolve the model the thread’s turn would run on', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

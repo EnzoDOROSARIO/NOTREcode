@@ -130,6 +130,8 @@ the product's behavior.
 - [ ] On 2026-12-31 (three working days after 2026-12-24; later if the line lands later), count again per day, before and after: raw SQL reads and repeated status calls, and who still does them. Before, for the lead thread over 17–23 December: 1,267 shell calls that read the database (817 naming `runs`, 462 `messages`; one call can count in both). A tool nobody uses gets its cause found (its name, its description, not listed), never a second tool ^923pvr2h
 - [ ] Record the CLI output of `landing.main`, the only new read without a recording ^p00pydyc
 - [ ] `plugins/delegation/test/isolated-workspaces.test.ts` "a failed workspace names the workspace error" passes its 10 s limit on the fleet host emi, with this line (10.1 s) and without it (10.0 s): find what the first case of the file waits for ^dkwynz9r
+- [x] Try the put-off rule on five tasks, with and without the text (orchestrator, 24 Dec: "Try it on five real tasks with and without the text"). Done 2026-12-24 on modelled tasks with stand-in Work tools. Work the agent found and left was saved 8 of 8 with the text, 0 of 8 without; what the person put off, 2 of 2 on both sides; no duplicates. Output grew about 45% (15.0k against 10.3k tokens). Five tasks show only a large difference ^qv7tm3xe
+- [ ] On 2027-01-01 (one week after 2026-12-24; later if the put-off text lands later), count read-only from real threads: work items saved by agents, how many were duplicates or closed as unneeded, and the output tokens of those calls (orchestrator, 24 Dec: "One week after it is live, count read-only from real threads"); waits for a week of real use; the wake of that day starts it ^wq5t8n3c
 
 ## Open questions
 

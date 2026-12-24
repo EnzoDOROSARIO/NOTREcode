@@ -51,10 +51,20 @@ describe('the workstream instructions', () => {
     Effect.gen(function* () {
       const documents = yield* resolved({})
       assert.deepStrictEqual(
-        documents.map(document => [document.path, document.scope, document.content, document.reason]),
-        [['notrecode:workstream', 'global', putOffInstructions, { _tag: 'Contributed', plugin: 'workstream' }]],
+        documents.map(document => [document.path, document.scope, document.content, document.reason, document.tools]),
+        [['notrecode:workstream', 'global', putOffInstructions, { _tag: 'Contributed', plugin: 'workstream' }, ['workstream.asks.capture', 'workstream.link']]],
       )
-      for (const said of ['in the same turn', 'workstream.asks.capture', 'workstream.link', 'workstream.board', 'workstream.asks.built'])
+      for (const said of [
+        'before the turn ends',
+        'why it waits',
+        'what starts it again',
+        'the words of the person who asked',
+        'name its proof',
+        'workstream.asks.capture',
+        'workstream.link',
+        'workstream.board',
+        'workstream.asks.built',
+      ])
         assert.include(putOffInstructions, said)
     }),
   )
