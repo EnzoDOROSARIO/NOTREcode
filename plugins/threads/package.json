@@ -82,6 +82,7 @@
     "./web/timeline-component": "./src/ui/timeline-component.ts",
     "./web/timeline-facts": "./src/ui/timeline-facts.ts",
     "./web/scrub": "./src/ui/scrub.ts",
+    "./web/scrub-rail": "./src/ui/scrub-rail.ts",
     "./web/thread-replay": "./src/ui/thread-replay.ts",
     "./web/scrubber": "./src/ui/scrubber.ts",
     "./web/composer-more-component": "./src/ui/composer-more-component.ts",

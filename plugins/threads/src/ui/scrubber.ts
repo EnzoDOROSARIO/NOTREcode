@@ -9,6 +9,7 @@ import { Schema } from 'effect'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { Scrub, ScrubberEvents } from './scrub.ts'
+import { ScrubRail } from './scrub-rail.ts'
 
 /**
  * The one replay player (golden rule 15): a rail of markers with the playhead, idle bands and a zoom window, then the
@@ -323,21 +324,21 @@ export const Scrubber = ScrubberDef.make({
     const props = h.props
     const id = (name: string) => (props.scope === '' ? name : `${props.scope}--${name}`)
     const emit = (event: typeof ScrubberEvents.Type) => ScrubberMessage.Event({ event })
-    const rail = Scrub.rail({ markers: props.markers, skipIdle: props.skipIdle && props.timeline })
+    const rail = ScrubRail.rail({ markers: props.markers, skipIdle: props.skipIdle && props.timeline })
     const shows = Scrub.shows(props.filter)
     const index = props.markers.findIndex(marker => marker.id === props.at)
     const current = props.markers[index]
-    const place = (fraction: number) => `${String(Scrub.within(props.zoom, fraction) * 100)}%`
+    const place = (fraction: number) => `${String(ScrubRail.within(props.zoom, fraction) * 100)}%`
     const onScreen = (fraction: number) => {
-      const share = Scrub.within(props.zoom, fraction)
+      const share = ScrubRail.within(props.zoom, fraction)
       return share >= -0.001 && share <= 1.001
     }
     const head = current === undefined ? 0 : rail.position(current.at)
     const previous = current === undefined ? undefined : Scrub.step({ markers: props.markers, at: current.id, by: -1, filter: props.filter })
     const next = current === undefined ? undefined : Scrub.step({ markers: props.markers, at: current.id, by: 1, filter: props.filter })
     const zoomed = props.zoom.from > 0 || props.zoom.to < 1
-    const actors = Scrub.actors(props.markers)
-    const files = Scrub.files(props.markers)
+    const actors = ScrubRail.actors(props.markers)
+    const files = ScrubRail.files(props.markers)
     /** Skip idle, zoom, speed and the filters, under ids from `at`: drawn in the row, and on a phone in the sheet. */
     const extras = (at: (name: string) => string) => [
       props.timeline
@@ -351,7 +352,7 @@ export const Scrubber = ScrubberDef.make({
         : h.span.class(styles.group).children(
             Button(h, {
               props: { type: 'button', disabled: !zoomed },
-              onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 2, around: head }) })),
+              onPress: emit(ScrubberEvents.Zoomed({ ...ScrubRail.zoom({ window: props.zoom, factor: 2, around: head }) })),
             })
               .attrs({ id: at('zoom-out'), 'aria-label': 'Zoom out' })
               .class(styles.button)
@@ -362,7 +363,7 @@ export const Scrubber = ScrubberDef.make({
               .children('Fit'),
             Button(h, {
               props: { type: 'button' },
-              onPress: emit(ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 0.5, around: head }) })),
+              onPress: emit(ScrubberEvents.Zoomed({ ...ScrubRail.zoom({ window: props.zoom, factor: 0.5, around: head }) })),
             })
               .attrs({ id: at('zoom-in'), 'aria-label': 'Zoom in' })
               .class(styles.button)
@@ -498,7 +499,7 @@ export const Scrubber = ScrubberDef.make({
               label: '−',
               pressed: false,
               disabled: !zoomed,
-              event: ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 2, around: head }) }),
+              event: ScrubberEvents.Zoomed({ ...ScrubRail.zoom({ window: props.zoom, factor: 2, around: head }) }),
               attrs: { id: sheetId('zoom-out'), 'aria-label': 'Zoom out' },
             }),
             segment({
@@ -512,7 +513,7 @@ export const Scrubber = ScrubberDef.make({
               key: 'in',
               label: '+',
               pressed: false,
-              event: ScrubberEvents.Zoomed({ ...Scrub.zoom({ window: props.zoom, factor: 0.5, around: head }) }),
+              event: ScrubberEvents.Zoomed({ ...ScrubRail.zoom({ window: props.zoom, factor: 0.5, around: head }) }),
               attrs: { id: sheetId('zoom-in'), 'aria-label': 'Zoom in' },
             }),
           ),
@@ -606,11 +607,11 @@ export const Scrubber = ScrubberDef.make({
                     : `${String(index + 1)} of ${String(props.markers.length)}, ${current.label}`,
             })
             .class(styles.range)
-            .value(props.timeline ? String(Math.round(clampShare(Scrub.within(props.zoom, head)) * railSteps)) : String(Math.max(index, 0)))
+            .value(props.timeline ? String(Math.round(clampShare(ScrubRail.within(props.zoom, head)) * railSteps)) : String(Math.max(index, 0)))
             .on('input', ({ value }) => {
               const picked = Number.parseInt(value, 10)
               const target = props.timeline
-                ? Scrub.seek({ markers: props.markers, rail, fraction: Scrub.outside(props.zoom, picked / railSteps), filter: props.filter })
+                ? ScrubRail.seek({ markers: props.markers, rail, fraction: ScrubRail.outside(props.zoom, picked / railSteps), filter: props.filter })
                 : props.markers[picked]
               return target === undefined ? undefined : emit(ScrubberEvents.Sought({ at: target.id }))
             }),
