@@ -12,7 +12,8 @@ const quoted = /'((?:[^'\\\n]|\\.)+)'|"((?:[^"\\\n]|\\.)+)"|`((?:[^`\\$]|\\.)+)`
 const importedJson = /\bfrom\s*['"](\.[^'"\n]+\.json)['"]/gu
 
 /** A module path moves with every import, and a short bare word (`read`, `default`) or a name `typeof` answers is in every other test. */
-const telling = (literal: string) => !/^(?:undefined$|function$|\.{1,2}\/|@|node:)/u.test(literal) && (literal.length >= 8 || (literal.length >= 4 && /\W/u.test(literal)))
+const telling = (literal: string) =>
+  !/^(?:undefined$|function$|\.{1,2}\/|@|node:)/u.test(literal) && (literal.length >= 8 || (literal.length >= 4 && /\W/u.test(literal)))
 
 const literalsOf = (text: string) => new Set([...text.matchAll(quoted)].map(match => match[1] ?? match[2] ?? match[3] ?? '').filter(telling))
 
