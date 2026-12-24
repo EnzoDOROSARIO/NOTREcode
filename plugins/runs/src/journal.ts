@@ -735,7 +735,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
 
     /** The drive holding `epoch` ended (parked, finished or interrupted): any process may take the run at once. */
     releaseLease: (options: { readonly runId: string; readonly epoch: number }) =>
-      query('releaseLease')(sql`UPDATE runs SET owner = NULL, lease_until = NULL WHERE run_id = ${options.runId} AND epoch = ${options.epoch}`),
+      query('releaseLease')(
+        Effect.map(
+          sql`UPDATE runs SET owner = NULL, lease_until = NULL WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
+          freed => freed.length > 0,
+        ),
+      ),
 
     /**
      * Counts one restart recovery of this run and answers the new total, fenced on the claim epoch. The count is the

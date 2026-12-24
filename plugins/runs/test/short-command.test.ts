@@ -9,7 +9,7 @@ import { Host } from '@notrecode/host'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schedule, Schema, Stream } from 'effect'
+import { Clock, Context, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { awaitTimer, runKind } from '../src/authoring.ts'
 import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsResume, runsStart, runsWatch, type RunsOptions } from '../src/index.ts'
@@ -78,9 +78,13 @@ const process = (options: {
   readonly project?: string
   readonly driving?: typeof DrivingSettings.Service
   readonly runs?: RunsOptions
+  /** Orders the statements of the process, which still run on the real database. */
+  readonly statements?: (client: SqlClient.SqlClient) => SqlClient.SqlClient
 }) =>
   Effect.gen(function* () {
-    const storage = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
+    const opened = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
+    const storage =
+      options.statements === undefined ? opened : Context.add(opened, SqlClient.SqlClient, options.statements(Context.get(opened, SqlClient.SqlClient)))
     const bus = yield* Layer.build(Layer.provide(layerSqlite({ probeIntervalMs: 5 }), Layer.succeedContext(storage)))
     const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval: '10 millis', ...options.runs }), linesPlugin(), ...(options.plugins ?? [])]
     const kernel = yield* makeKernel(plugins).pipe(
@@ -92,6 +96,27 @@ const process = (options: {
 
     return { kernel, sql: SqlClient.SqlClient.pipe(Effect.provideContext(storage)) }
   })
+
+/** Gives a held run's lease back only once the timer loop has read the run with that lease on it. */
+const leaseReadBeforeItIsFreed = Effect.gen(function* () {
+  const read = yield* Deferred.make<void>()
+  let held = false
+
+  return (client: SqlClient.SqlClient) =>
+    new Proxy(client, {
+      apply: (target, _, [parts, ...values]: [TemplateStringsArray, ...Array<unknown>]) => {
+        const statement = target(parts, ...values)
+        // `sql('name')` quotes an identifier: a string, no statement.
+        const text = Array.isArray(parts) ? parts.join('?') : ''
+        if (text.includes('SET held_again_at =')) return Effect.tap(statement, () => Effect.sync(() => (held = true)))
+        if (text.includes('SELECT MIN(due)')) return Effect.suspend(() => (held ? Effect.tap(statement, () => Deferred.succeed(read, undefined)) : statement))
+        if (text.includes('SET owner = NULL, lease_until = NULL'))
+          return Effect.suspend(() => (held ? Effect.andThen(Deferred.await(read), statement) : statement))
+
+        return statement
+      },
+    })
+})
 
 const reaches = (kernel: KernelShape, state: string) =>
   kernel.stream(runsWatch, { runId: 'run-1' }).pipe(
@@ -413,6 +438,7 @@ describe('a short command beside a live server', () => {
         lifetime: server,
         plugins: [turns],
         runs: { maxRunningTurns: 1 },
+        statements: yield* leaseReadBeforeItIsFreed,
         driving: {
           ...applied,
           differs: request =>

@@ -1670,7 +1670,12 @@ const makeEngine = (options: {
           return answer._tag
         }),
         // A drive claims the run under a new epoch and gives its lease up itself, so this only frees one that never drove.
-        release: Effect.suspend(() => (epoch === undefined ? Effect.void : Effect.ignore(journal.releaseLease({ runId, epoch })))),
+        // The timer fiber may have read this lease and be asleep until it ends, while the run's settings are due to be read again.
+        release: Effect.suspend(() =>
+          epoch === undefined
+            ? Effect.void
+            : Effect.ignore(Effect.flatMap(journal.releaseLease({ runId, epoch }), freed => (freed ? PubSub.publish(options.timers, undefined) : Effect.void))),
+        ),
         use: input.use,
         onGone: input.onGone,
       })
