@@ -1252,14 +1252,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const shellFailure = event._tag === 'ToolResult' ? shellFailures.failureOf(event.callId, event.output, event.isError) : undefined
           if (shellFailure !== undefined)
             yield* effect(
-              kernel
-                .invokeEncoded('improve.record', { kind: 'failure', key: shellFailure.key, excerpt: shellFailure.label, operationId: 'shell' })
-                .pipe(
-                  withInvocation(as),
-                  Effect.asVoid,
-                  // Self-improve can be switched off, and a count that was not kept must never touch the turn.
-                  Effect.catch(error => Effect.logDebug('a shell failure was not counted', { key: shellFailure.key, error: String(error) })),
-                ),
+              kernel.invokeEncoded('improve.record', { kind: 'failure', key: shellFailure.key, excerpt: shellFailure.label, operationId: 'shell' }).pipe(
+                withInvocation(as),
+                Effect.asVoid,
+                // Self-improve can be switched off, and a count that was not kept must never touch the turn.
+                Effect.catch(error => Effect.logDebug('a shell failure was not counted', { key: shellFailure.key, error: String(error) })),
+              ),
             )
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }

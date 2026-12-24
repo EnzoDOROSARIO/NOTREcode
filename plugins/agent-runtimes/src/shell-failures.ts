@@ -18,7 +18,11 @@ const classes: ReadonlyArray<ShellFailureClass> = [
     pattern: /^(?:\(eval\)|zsh)(?::\d+)?: no matches found: /mu,
     evenWhenNotFlagged: true,
   },
-  { id: 'command-not-found', label: 'a command is not installed or not on PATH', pattern: /^\S*(?:sh|\(eval\))(?::(?: line)? ?\d+)?: (?:\S+: )?command not found/mu },
+  {
+    id: 'command-not-found',
+    label: 'a command is not installed or not on PATH',
+    pattern: /^\S*(?:sh|\(eval\))(?::(?: line)? ?\d+)?: (?:\S+: )?command not found/mu,
+  },
   { id: 'no-such-column', label: 'a SQL query names a column its table does not have', pattern: /^.{0,80}\bno such column: /mu },
   { id: 'unknown-option', label: 'a command was given an option it does not have', pattern: /^\S+: (?:illegal|invalid|unrecognized|unknown) option\b/mu },
   { id: 'parse-error', label: 'the shell could not parse the command', pattern: /^(?:\(eval\)|zsh)(?::\d+)?: (?:parse error|unmatched )/mu },

@@ -9,14 +9,14 @@ quiet single-action overlay.
 
 ## Operations (`@notrecode/terminal/contracts`)
 
-| Operation         | Kind         | What it does                                                                                                                                                                                                |
-| ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `terminal.open`   | mutation     | Opens (or finds again, by `key`) `terminal:<thread or here>:<key>`: `processes.start` with `terminal: { cols, rows }`.                                                                                      |
-| `terminal.list`   | query        | The terminal processes, newest first; `thread` keeps one thread's.                                                                                                                                          |
-| `terminal.input`  | mutation     | Types into it (`processes.input`).                                                                                                                                                                          |
-| `terminal.resize` | mutation     | Sizes it (`processes.resize`).                                                                                                                                                                              |
+| Operation         | Kind         | What it does                                                                                                                                                                                                                                               |
+| ----------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `terminal.open`   | mutation     | Opens (or finds again, by `key`) `terminal:<thread or here>:<key>`: `processes.start` with `terminal: { cols, rows }`.                                                                                                                                     |
+| `terminal.list`   | query        | The terminal processes, newest first; `thread` keeps one thread's.                                                                                                                                                                                         |
+| `terminal.input`  | mutation     | Types into it (`processes.input`).                                                                                                                                                                                                                         |
+| `terminal.resize` | mutation     | Sizes it (`processes.resize`).                                                                                                                                                                                                                             |
 | `terminal.follow` | subscription | Its output byte for byte: the recent screen (2 000 lines), then each chunk (16 ms reads of the log, 250 ms once it is quiet), `Running` when what the shell runs in the foreground changes (read about once a second, every 5 s once quiet), then `Ended`. |
-| `terminal.close`  | mutation     | Hangs it up and ends its group (`processes.stop`); its log stays readable.                                                                                                                                  |
+| `terminal.close`  | mutation     | Hangs it up and ends its group (`processes.stop`); its log stays readable.                                                                                                                                                                                 |
 
 Every call first checks the caller is the installation owner (its session says so, or an in-process caller rooted at
 the owner, as `webmcp` checks) and otherwise fails `TerminalRefused` before anything starts. A non-loopback bind always

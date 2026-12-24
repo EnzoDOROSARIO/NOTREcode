@@ -50,7 +50,7 @@ describe('delete-landed hook', () => {
 
   it.effect('hands the hook the open lines, and tells too many branches apart from a failure', () =>
     Effect.gen(function* () {
-      const ran = yield* runHook("console.log(`OVER_BUDGET origin holds 21 branches, over 20: ${process.env.DELETE_LANDED_KEEP}`)\n")
+      const ran = yield* runHook('console.log(`OVER_BUDGET origin holds 21 branches, over 20: ${process.env.DELETE_LANDED_KEEP}`)\n')
       assert.strictEqual(ran.code, LaneGate.overBudgetExit)
       assert.match(ran.log, /OVER_BUDGET origin holds 21 branches, over 20: l-open l-held\n$/u)
     }),

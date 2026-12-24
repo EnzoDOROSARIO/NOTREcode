@@ -322,9 +322,9 @@ the rule the queue page uses) is deleted too, leased on the commit that was judg
 and the lines still open in the queue stay. Each swept tip is kept in the queue host's clone as `refs/landed/<branch>`; to put
 one back: `git push origin refs/landed/<branch>:refs/heads/<branch>`. The log says `SWEPT <branch>@<sha> …`.
 
-| Variable                      | Default | What it does                                                                              |
-| ----------------------------- | ------- | ----------------------------------------------------------------------------------------- |
-| `DELETE_LANDED_SWEEP_SECONDS` | `30`    | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off   |
+| Variable                      | Default | What it does                                                                                   |
+| ----------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| `DELETE_LANDED_SWEEP_SECONDS` | `30`    | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off       |
 | `DELETE_LANDED_BRANCH_BUDGET` | `20`    | Past this many branches the log names them (`OVER_BUDGET …`) and `land-queue.log` points there |
 
 A fleet test run never adds a branch: `test:remote` sends its commit to the host's own store as `refs/runs/<id>`.

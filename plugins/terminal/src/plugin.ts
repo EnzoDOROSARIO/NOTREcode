@@ -218,7 +218,8 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
         contribute(terminalClose).impl({
           name: 'processes',
           strength: 'default',
-          run: input => Effect.andThen(requireOwner(terminalClose.id), Effect.map(invoke(processesStop, { name: input.name, timeoutMs: 2_000 }), terminalOf)).pipe(
+          run: input =>
+            Effect.andThen(requireOwner(terminalClose.id), Effect.map(invoke(processesStop, { name: input.name, timeoutMs: 2_000 }), terminalOf)).pipe(
               // The panels following it learn that it ended at once, however quiet it was.
               Effect.tap(() => wakes.wake(input.name)),
             ),

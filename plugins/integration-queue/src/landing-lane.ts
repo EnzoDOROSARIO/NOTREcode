@@ -701,7 +701,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
               branches,
             }),
           )
-          if (code === LaneGate.overBudgetExit) yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
+          if (code === LaneGate.overBudgetExit)
+            yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
           else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
         }
         result = yield* record(verified.output, lines, '', ran.over, trailer)

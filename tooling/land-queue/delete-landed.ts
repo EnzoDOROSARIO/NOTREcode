@@ -129,7 +129,11 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
 
 const usage = 'delete-landed: usage: delete-landed.ts <remote> <line>...'
 
-const deleteNamed = Effect.fn('delete-landed named')(function* (input: { readonly remote: string; readonly lines: ReadonlyArray<string>; readonly cwd: string }) {
+const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
+  readonly remote: string
+  readonly lines: ReadonlyArray<string>
+  readonly cwd: string
+}) {
   const { remote, lines, cwd } = input
   const listed = yield* run({ command: 'git', args: ['ls-remote', '--heads', remote], cwd })
   if (!listed.ok) {
