@@ -38,6 +38,35 @@ open; `--live` also sends that thread a message every 250 ms, as while an agent 
 it between runs of this script, not with other numbers. The profiler roughly doubles it: take timings without `--profile`
 and attributions with it. Event Timing rounds to 8 ms, so `16` is "the next frame".
 
+## Measured 2026-12-24: a pasted file shows before it is read
+
+`--paste-only --live --messages 1000`, headless Chromium, a thread that keeps receiving output; median (slowest) in ms.
+Visible is the file's tile, or the picture's pixels; ready is when it can be sent (a Send pressed before that waits by
+itself). Before, both were the same moment. In a frozen server's rows the server's process is stopped.
+
+m1 with its CPU busy (load 50-79), three rounds of the old code, then three of the new:
+
+| paste              | server | visible, first paste | visible, next paste | ready, first paste    |
+| ------------------ | ------ | -------------------- | ------------------- | --------------------- |
+| `paste-text` 64 KB | idle   | 72 (278) → 14 (22)   | 22 (24) → 19 (90)   | 72 (278) → 166 (383)  |
+| `paste-text` 64 KB | frozen | 124 (236) → 17 (19)  | 122 (125) → 20 (32) | 124 (236) → 116 (117) |
+| `paste-image` 3 MB | idle   | 77 (158) → 17 (17)   | 68 (166) → 18 (25)  | 77 (158) → 192 (444)  |
+| `paste-image` 3 MB | frozen | 167 (169) → 18 (22)  | 174 (175) → 17 (21) | 167 (169) → 171 (196) |
+
+emi (Linux, load 2-5), new, old, old, new, so neither code has the quieter half; three or four rounds each:
+
+| paste              | server | visible, first paste | ready, first paste    |
+| ------------------ | ------ | -------------------- | --------------------- |
+| `paste-text` 64 KB | idle   | 74 (102) → 23 (25)   | 74 (102) → 56 (58)    |
+| `paste-text` 64 KB | frozen | 142 (149) → 35 (39)  | 142 (149) → 161 (165) |
+| `paste-image` 3 MB | idle   | 192 (223) → 30 (61)  | 192 (223) → 232 (252) |
+| `paste-image` 3 MB | frozen | 265 (289) → 36 (37)  | 265 (289) → 279 (289) |
+
+1. Every paste shows in under 100 ms, whatever the server does.
+2. Ready did not get faster. The alternating run has a picture 15-40 ms later and a text between 18 ms earlier and 19 ms
+   later. The larger gap on m1 with an idle server is not in the alternating run; there the old code always ran first.
+3. What is left of ready is the wait for the server's size limit, at most 100 ms (`attachment-limit.ts`), and the read.
+
 ## Measured 2026-12-24: a paste while the server is busy
 
 emi (12 threads, Linux, load 14-16), headless Chromium, `--paste-only --messages 200 --rounds 5`, old and new code one
