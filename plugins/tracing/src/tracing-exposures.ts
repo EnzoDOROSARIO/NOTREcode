@@ -119,6 +119,31 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'analytics.statements',
+    // Counted in the process that answers: this command's own statements are not what it asks about.
+    cli: { server: {} },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'statements',
+          lines: [
+            '{totalMs|fixed:1} ms · {calls} calls · {rows} rows · slowest {maxMs|fixed:1} ms[[ · by {topCallers|first|pick:caller}]][[ · reads all of {scans|join}]]',
+            '  {statement|brief:200}',
+          ],
+          empty: 'no such statement counted.',
+        },
+        '[[{countedSince|no:nothing is counted: turn the tracing plugin on (`notre plugins enable tracing`) and ask again.}]]',
+        {
+          when: '{different|unless:0}',
+          lines: ['', { status: '{different} different statement(s) counted; --sort calls|rows|slowest, --contains, --operation and --limit change the rows' }],
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'runs.inspect',
     cli: { capabilities: [], positional: [runArgument] },
     render: {

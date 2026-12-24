@@ -1,6 +1,7 @@
 import { Clock, type Duration, Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { StorageDriver, StorageOpenOptions } from './index.ts'
+import { StatementCounts, type StatementObserver } from './statement-counts.ts'
 
 /**
  * Copies the log into the database every `every`, which forces it to the disk: a power cut then loses about that much at
@@ -64,21 +65,25 @@ const bun = (options: StorageOpenOptions) =>
  * synchronously, blocking the event loop, so each wait is cut at 5 ms and the write retried with sleeps in between for
  * `busyWait` (15 s by default): a successor serve's migrations once held the lock 20 s, and the old serve froze 5 s per
  * write before failing. The connection is free during those sleeps: reads answer while a write waits.
+ *
+ * Each statement can be counted (`StatementCounts`), which this driver alone offers: the client reports it from inside.
  */
 const node = (options: StorageOpenOptions) =>
   Layer.unwrap(
     Effect.promise(() => import('@effect/sql-sqlite-node')).pipe(
-      Effect.map(module =>
-        withPragmas(
-          module.SqliteClient.layer({
-            filename: options.filename,
-            busyTimeout: '5 millis',
-            busyRetry: options.busyWait ?? '15 seconds',
-            readonly: options.readonly,
-          }),
-          options,
-        ),
-      ),
+      Effect.map(module => {
+        const statements: StatementObserver = { record: undefined }
+        const client = module.SqliteClient.layer({
+          filename: options.filename,
+          busyTimeout: '5 millis',
+          busyRetry: options.busyWait ?? '15 seconds',
+          readonly: options.readonly,
+          statements,
+        })
+        const observed = Layer.effectDiscard(Effect.map(SqlClient.SqlClient, sql => StatementCounts.observe(sql, statements)))
+
+        return withPragmas(Layer.provideMerge(observed, client), options)
+      }),
     ),
   )
 

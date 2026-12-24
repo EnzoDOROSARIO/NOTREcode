@@ -2,10 +2,12 @@ import { contribute, type Contribution, type EachContribution } from '@notrecode
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { StatementCounts } from '@notrecode/storage/statement-counts'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { tracesActivity } from './activity.ts'
 import { analyticsOperations, analyticsSkills, operationAnalytics, skillAnalytics } from './analytics.ts'
+import { analyticsStatements, statementAnalytics } from './statement-analytics.ts'
 import { healthReport, reportHealth } from '@notrecode/runtime-contracts/health'
 import { inspectRun } from './inspector.ts'
 import { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
@@ -67,7 +69,15 @@ const isDatabaseSpan = (span: FinishedSpan) =>
   span.attributes.has('db.query.text') || span.attributes.has('db.operation.name') || span.attributes.has('db.system.name') || span.name === 'sql.transaction'
 
 /** The reads this plugin serves, and the failure reports its own exporters raise: never traced into the store. */
-const storeReads: ReadonlyArray<string> = [tracesList.id, tracesGet.id, analyticsOperations.id, analyticsSkills.id, analyticsRepeats.id, healthReport.id]
+const storeReads: ReadonlyArray<string> = [
+  tracesList.id,
+  tracesGet.id,
+  analyticsOperations.id,
+  analyticsSkills.id,
+  analyticsRepeats.id,
+  analyticsStatements.id,
+  healthReport.id,
+]
 
 const fanOut = (exporters: ReadonlyArray<SpanExporter>, includeDatabase: boolean): SpanExporter => ({
   export: span => {
@@ -90,7 +100,10 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
   return definePlugin({
     id: 'tracing',
     version: '1.1.0',
-    operations: [analyticsRepeats, ...(store === undefined ? [] : [tracesList, tracesGet, runsInspect, analyticsOperations, analyticsSkills])],
+    operations: [
+      analyticsRepeats,
+      ...(store === undefined ? [] : [tracesList, tracesGet, runsInspect, analyticsOperations, analyticsSkills, analyticsStatements]),
+    ],
     setup: Effect.gen(function* () {
       const report = healthFrom(yield* KernelHandle)
       const exporters: Array<SpanExporter> = []
@@ -99,6 +112,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
         const traces = yield* makeTraceStore({ ...store, onOutcome: storeHealth(report) })
         exporters.push(traces.exporter)
         const sql = yield* SqlClient.SqlClient
+        yield* StatementCounts.start(sql)
         const operations = operationAnalytics(sql)
         const skills = skillAnalytics(sql)
         contributions.push(
@@ -107,6 +121,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
           contribute(runsInspect).impl({ name: 'store', run: input => inspectRun({ runId: input.runId, list: traces.list, get: traces.get }) }),
           contribute(analyticsOperations).impl({ name: 'store', run: input => Effect.andThen(traces.flush, operations(input)) }),
           contribute(analyticsSkills).impl({ name: 'store', run: input => Effect.andThen(traces.flush, skills(input)) }),
+          contribute(analyticsStatements).impl({ name: 'store', run: input => statementAnalytics(sql)(input) }),
           // The activity kind exists only while the store does: with tracing off, `trace` is reported unavailable.
           ...tracesActivity,
         )

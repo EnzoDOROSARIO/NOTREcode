@@ -204,6 +204,37 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "statements",
+      "title": "Which SQL statement keeps the server busy",
+      "summary": "analytics.statements ranks the SQL statements the running server sent since it started, by time, calls, rows or slowest call: one row per statement whatever the length of its lists, with the operations that sent it, the plan SQLite picks for it now and the tables that plan reads from end to end. The counts live in memory of the process that answers, nothing is written for them, and bound values are never kept. A driver that does not report (Bun, a worker) answers that nothing is counted.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["analytics.statements"],
+      "settings": ["tracing.enabled", "tracing.store"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/statement-analytics.test.ts",
+          "test": "counts a statement once whatever its list length, with its rows, its caller, its plan and no bound value"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/statement-analytics.test.ts",
+          "test": "counts nothing before someone asks, keeps the counts across an overlap, and stops with the last user"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/analytics-statements.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tracing/artifacts/analytics-statements.txt"]
+        }
+      }
     }
   ]
 }

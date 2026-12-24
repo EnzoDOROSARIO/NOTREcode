@@ -9,6 +9,7 @@
     "analytics.operations",
     "analytics.repeats",
     "analytics.skills",
+    "analytics.statements",
     "annotations.add",
     "annotations.discuss",
     "annotations.list",

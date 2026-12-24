@@ -13,6 +13,7 @@
     "./observer-start": "./src/observer-start.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
     "./settings": "./src/settings.ts",
+    "./statement-counts": "./src/statement-counts.ts",
     "./sync-sqlite": "./src/sync-sqlite.ts",
     "./testing": "./src/testing.ts"
   },

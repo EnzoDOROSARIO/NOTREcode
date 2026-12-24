@@ -1,0 +1,21 @@
+$ notre analytics statements --limit 5   # a scratch `notre serve` with tracing on, after one new thread and three thread lists
+2.1 ms · 10 calls · 0 rows · slowest 1.2 ms · by trace store make
+  COMMIT
+1.3 ms · 33 calls · 0 rows · slowest 0.1 ms · by runs.watch
+  SELECT seq, run_id, at, body FROM run_events WHERE seq > ? ORDER BY seq LIMIT ?
+0.9 ms · 1 calls · 0 rows · slowest 0.9 ms · by storage migration apply
+  ALTER TABLE server_client_sessions ADD COLUMN client_platform TEXT
+0.6 ms · 3 calls · 0 rows · slowest 0.3 ms · by runs.list
+  SELECT run_id, kind, thread_id, snapshot, created_at, updated_at, last_activity_at, parent_run_id, compensation, compensation_error, timeout_millis, held_back, CASE WHEN json_type(input, '$.agent') =…
+0.6 ms · 15 calls · 15 rows · slowest 0.1 ms · by events-bus follow
+  SELECT MAX(offset) AS head FROM bus_events
+
+96 different statement(s) counted; --sort calls|rows|slowest, --contains, --operation and --limit change the rows
+
+$ notre analytics statements --contains "FROM threads" --sort calls --limit 2
+0.3 ms · 3 calls · 3 rows · slowest 0.1 ms · by threads.list · reads all of threads USING INDEX threads_by_update_id
+  SELECT id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder FROM threads WHERE threads.archived_at IS NULL ORDER BY threads.updated_at DESC,…
+0.0 ms · 1 calls · 0 rows · slowest 0.0 ms · by threads.watch · reads all of threads USING INDEX threads_by_update_id
+  SELECT id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder FROM threads WHERE threads.archived_at IS NULL ORDER BY threads.updated_at DESC,…
+
+96 different statement(s) counted; --sort calls|rows|slowest, --contains, --operation and --limit change the rows
