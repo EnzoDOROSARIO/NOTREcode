@@ -44,6 +44,7 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/kernel/plan', load: () => import('@notrecode/kernel/plan') },
   { specifier: '@notrecode/kernel/plan-cache', load: () => import('@notrecode/kernel/plan-cache') },
   { specifier: '@notrecode/kernel/plugin', load: () => import('@notrecode/kernel/plugin') },
+  { specifier: '@notrecode/kernel/shared-reads', load: () => import('@notrecode/kernel/shared-reads') },
   { specifier: '@notrecode/kernel/vocabulary', load: () => import('@notrecode/kernel/vocabulary') },
   { specifier: '@notrecode/kernel/when-loaded', load: () => import('@notrecode/kernel/when-loaded') },
   { specifier: '@notrecode/mcp', load: () => loadPlugin('@notrecode/mcp') },

@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, Exit, FileSystem, Path } from 'effect'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
 import { workstreamAsksGet, workstreamLink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
@@ -71,6 +71,57 @@ describe('workstream.asks.get', () => {
         assert.isTrue(Exit.isFailure(unknown))
         assert.match(JSON.stringify(unknown), /zzzz9999/u)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * A message that names many ids asks for each one at once, and most are plan items, not asks. Each lookup read and
+   * parsed every work file by itself: 504 lookups in one hour, 487 of them refused, half of them after 2 s (2026-12-24).
+   */
+  it.effect('thirty ids looked up at once read the work files twice, and one written meanwhile is found', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      const path = yield* Path.Path
+      const real = yield* FileSystem.FileSystem
+      const asks = path.join(scratch.root, 'plans', 'work', 'asks.md')
+      const reading = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      let reads = 0
+      // The first read of the work file answers what the file held when it was asked, once the test lets it go on.
+      const counted = Layer.succeed(FileSystem.FileSystem, {
+        ...real,
+        readFileString: (file, encoding) =>
+          file === asks
+            ? Effect.gen(function* () {
+                reads += 1
+                const text = yield* real.readFileString(file, encoding)
+                yield* Deferred.succeed(reading, undefined)
+                yield* Deferred.await(gate)
+
+                return text
+              })
+            : real.readFileString(file, encoding),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
+        const look = (id: string) => Effect.exit(kernel.invoke(workstreamAsksGet, { id, root: scratch.root }))
+        const first = yield* Effect.forkChild(look('k7f2m9qa'))
+        yield* Deferred.await(reading)
+        yield* real.writeFileString(asks, `${yield* real.readFileString(asks)}\n- [ ] Written meanwhile ^n3w4sk55 state:open owner:agent`)
+        const unknown = Array.from({ length: 28 }, (_, index) => `zzzz${1000 + index}`)
+        const later = yield* Effect.forEach(['n3w4sk55', ...unknown], id => Effect.forkChild(look(id), { startImmediately: true }))
+        yield* Deferred.succeed(gate, undefined)
+
+        assert.isTrue(Exit.isSuccess(yield* Fiber.join(first)))
+        const [written, ...refused] = yield* Effect.forEach(later, Fiber.join)
+        assert.isTrue(written !== undefined && Exit.isSuccess(written), 'an ask written before it was asked for is found')
+        assert.isTrue(refused.every(Exit.isFailure))
+        assert.match(JSON.stringify(refused.at(-1)), /zzzz1027/u, 'each refusal names its own id')
+        assert.strictEqual(reads, 2, 'the read under way, and one more for everybody who arrived during it')
+
+        yield* look('k7f2m9qa')
+        assert.strictEqual(reads, 3, 'nothing is kept: the next lookup reads the files again')
+      }).pipe(Effect.provide(Layer.merge(SqlitePlatform.node({ filename: scratch.database }), counted)))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

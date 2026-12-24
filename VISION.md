@@ -313,6 +313,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 21. ◐ A backlog item's title is renamed in place with a double-click (or F2) on its page, as DSH and Linear do, and a captured item with a description or a long first line gets a short generated title from the routes the owner picks (`titleRoutes`: a model, optionally on an account, in fallback order; off until one is picked, no implicit default), its first line kept at the top of the description; the item page's ⋯ menu has Rename and Generate title (disabled, naming the setting, while no route is picked). missing: a browser screenshot, and the settings picker seen in the running app.
 22. ◐ Capturing an ask never dirties the installed checkout: captured asks live in the installation's data directory, every ask read sees them beside the plans, and moving them into the repository's plans is an explicit export that never commits. missing: a Work panel action for the export.
 23. ✓ A queued Workstreams row drags by its grip in front of or behind another item of its plan: the row reorders at the drop, the plan file moves the item's line with its description, and the order comes back with the reason if the write fails. It draws the shared drag preview.
+24. ◐ A thread that names many asks opens without reading every plan file once per ask: lookups that arrive together share their reads, and an ask written a moment before is still found. missing: landing, and an id of a plan item answered as that item instead of a failed lookup.
 
 ## 9. Accounts, models and budgets
 

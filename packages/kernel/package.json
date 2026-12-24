@@ -34,6 +34,7 @@
     "./plan-cache": "./src/plan-cache.ts",
     "./plugin": "./src/plugin.ts",
     "./process-state": "./src/process-state.ts",
+    "./shared-reads": "./src/shared-reads.ts",
     "./vocabulary": "./src/vocabulary.ts",
     "./repeat-while-current": "./src/repeat-while-current.ts",
     "./when-loaded": "./src/when-loaded.ts",

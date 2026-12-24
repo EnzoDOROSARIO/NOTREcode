@@ -3,6 +3,7 @@ import { ContentHash } from '@notrecode/kernel/hash'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { makeSharedReads } from '@notrecode/kernel/shared-reads'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { activity, runKind, RunScope } from '@notrecode/runs/authoring'
@@ -558,6 +559,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return [...files, ...(yield* capturedSources(root))]
         })
 
+      const askFiles = yield* makeSharedReads<ReadonlyArray<WorkFile>, WorkstreamFailure>()
+
       /** One annotate per work file and trunk head, reused while the file's text stays the same. */
       const annotated = new Map<string, { readonly key: string; readonly lines: ReadonlyMap<number, number> }>()
 
@@ -1014,7 +1017,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       /** The ask `id` names in the work files, with the file that holds it; an id no file holds fails naming itself. */
       const locateAsk = (root: string, id: string) =>
         Effect.gen(function* () {
-          const files = workFiles(yield* askSources(root))
+          // A message that names thirty ids looks them all up at once: they share the read, and none sees an older one.
+          const files = yield* askFiles.same(root, Effect.map(askSources(root), workFiles))
           const found = files.flatMap(file => file.asks.map(ask => ({ ask, path: file.path }))).find(each => each.ask.id === id)
           const issue = found === undefined ? yield* capturedIssue(root) : null
           if (issue !== null) return yield* unreadableAsks(issue)
