@@ -418,7 +418,7 @@ Next, small and paying: the next writes onto the overlay (archive, rename, mark 
 
 [The note](../../research/sync-engine-compare-2026-12-23.md) says keep ours, provisionally. Both lines come from ask `n31anv3z`.
 
-- [ ] Finish the comparison: outside rounds, server time per read, a repeat of the scroll-up case, and Instant, Jazz and RxDB (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
+- [ ] Finish the comparison: outside rounds, server time per read, and a repeat of the scroll-up case (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
 - [ ] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp
 
 ### What settles the three parts (council of 2026-12-24, provisional until measured)
@@ -430,7 +430,9 @@ is removed before the lead has seen the result. The numbers are judgements of th
 
 1. Speed: on a loaded page with a 150 ms round trip, open a panel that waits for a catalog, 100 times with and 100 without
    them, from click to drawn.
-2. Correctness: change a participant's permissions 100 times without touching a plugin.
+2. Correctness: change a participant's permissions 100 times without touching a plugin. Checked once on 2026-12-24: the two
+   page catalogs are kept after a removal, and equal what the server still answers that person. The plugin and tool lists
+   were only read in the code.
 3. **Keep** when the median is at least 50 ms faster and no catalog is outdated after 1 s.
 4. **Remove** when it is less than 50 ms faster, or when a permission change leaves an old catalog and cannot be made to
    drop it.
@@ -443,8 +445,9 @@ is removed before the lead has seen the result. The numbers are judgements of th
    guard that hides part of a message.
 4. **Keep** when at least 20 % of those reads come from the device (GPT's floor was 10 %), the 95th percentile is at least
    200 ms faster, and no page is drawn that the server would not give now.
-5. **Remove** when any of the three fails. By the code, the private and guard cases fail today: a check before drawing has
-   to come first, and its cost counts in the speed.
+5. **Remove** when any of the three fails. A test on 2026-12-24 showed that a stored page was drawn for a person who had lost
+   access. The fix (bookmark `l-kept-access`) asks the server before drawing; that wait counts in the speed. The guard
+   case is still open.
 
 **Followed reads**
 

@@ -8,7 +8,8 @@ own our tables and is ten months old.
 
 The trial supports it: Syncular moves about the same bytes as ours, and costs 535 kB gzipped in the page (see
 [The trial](#the-trial)). A council of two agrees on keeping the engine (see [The council](#the-council-2026-12-24)). The
-answer stays provisional because several engines were not studied, and **the answer on the three parts stays provisional
+answer stays provisional because the trial was small and some engines were not studied; Instant, Jazz and RxDB were read
+on 2026-12-24 and do not change it (see [Instant, Jazz and RxDB](#instant-jazz-and-rxdb)). **The answer on the three parts stays provisional
 until each is measured** (see [What is not checked](#what-is-not-checked)). Nothing in the product changes on the strength of this note.
 
 ## What we need
@@ -58,15 +59,48 @@ unless marked. "Not studied" means exactly that, not "unsuitable".
 | Convex                       | 1.52.0, 12-17          | Apache-2.0 on npm    | No: it is its own database                                                               |
 | LiveStore                    | 0.5.1, 11-23           | Apache-2.0           | Poor: an event log is the truth, and permissions are left to the app                     |
 | Triplit                      | unknown                | AGPL-3.0             | No: licence; last push 2026-01-19                                                        |
-| Jazz                         | 2.0.0-beta.11          | MIT                  | Not studied                                                                              |
-| Instant                      | 1.0.67, 08-31          | Apache-2.0           | Not studied                                                                              |
-| RxDB                         | 17.8.0, 12-23          | Apache-2.0           | Not studied                                                                              |
+| Jazz                         | 2.0.0-beta.11          | MIT                  | No for now, the closest: it would own our tables and their permissions                   |
+| Instant                      | 1.0.67, 08-31          | Apache-2.0           | No: its own Postgres backend, and the hosted service ends in 2027                        |
+| RxDB                         | 17.8.0, 12-23          | Apache-2.0           | No: a page-side store only, and its faster storages are paid                             |
 | TinyBase                     | 10.1.0, 11-12          | MIT                  | Not studied beyond its table store                                                       |
 | Evolu, SignalDB, Dexie Cloud | 8.30.0, 2.1.1, 4.4.16  | MIT, MIT, Apache-2.0 | Not studied                                                                              |
 | Yjs, Automerge, Loro         | 13.6.33, 3.6.0, 1.21.2 | MIT                  | Another job: merging edits without an authority. We already chose Yjs for shared drafts  |
 
 The localfirst.fm data was read from its GitHub snapshot (`be53ff66`); some of its maturity labels are older than the
 releases above.
+
+## Instant, Jazz and RxDB
+
+Read from their documentation only on 2026-12-24: nothing installed, nothing tried. **None changes "keep ours".**
+
+**Instant: no.**
+
+1. Would replace: our storage, server and permissions. Data sits in its own Postgres table behind its own sync server.
+2. Would cost: running Postgres and a JVM server next to every installation, and rewriting each guard as an Instant rule.
+3. Why: it cannot sit on our SQLite server, and its hosted service ends on 2027-08-31 (the code is open and can be
+   self-hosted). Sources: [architecture](https://www.instantdb.com/essays/architecture),
+   [announcement](https://www.instantdb.com/essays/instant_team_joins_openai),
+   [self-hosting](https://www.instantdb.com/docs/self-hosting).
+
+**Jazz: no for now, the closest of the three.**
+
+1. Would replace: our thread tables, the reads over them and their permissions. It runs inside a backend on SQLite.
+2. Would cost: moving the tables to its schema, restating our guards as its fixed policies, and about 190 kB gzipped in
+   the page, or about 4 MB more for the client that keeps data offline.
+3. Why: plugins could no longer guard or change a read, and 2.x is still a beta. Look again at a stable 2.x that
+   documents existing tables. Sources: [how it works](https://jazz.tools/docs/how-jazz-works),
+   [policies](https://jazz.tools/docs/schemas/policies),
+   [thin client](https://jazz.tools/docs/setup/web-client/thin-client).
+
+**RxDB: no.**
+
+1. Would replace: only the store in the page. The server stays ours.
+2. Would cost: new pull, push and stream endpoints with checkpoints, and rows marked deleted instead of removed. The
+   faster browser storages are paid, from $99 a month.
+3. Why: we would still write the server half, which is where our measured saving is. Sources:
+   [replication](https://rxdb.info/replication.html), [premium](https://rxdb.info/premium/).
+
+The pages read for Jazz and RxDB do not say what happens to rows already in the browser when a reader loses access.
 
 ## The two finalists
 
@@ -128,11 +162,14 @@ What the code says about their arguments:
 
 1. **"Not modified" does not cover a thread's older pages.** It covers the four catalogs and the agent list, so a stored
    page saves the whole trip. A fast result there is close to arithmetic; how often it happens is the real question.
-2. **A stored page is drawn before the access check.** Where an organization exists, only threads the reader started are
-   kept, so the known case is a reader seeing their own thread once more after making it private. A guard added later that
-   hides part of a message would not reach a stored page either (read in the code, not tested).
+2. **A stored page was drawn before the access check, and that is a real fault.** A test on main (2026-12-24) removed a
+   person from the organization: their reloaded tab still drew the stored page of their thread. The fix, on its own
+   line, asks the server first, so a stored page now waits for one small answer and is no longer drawn offline.
+   A guard added later that hides part of a message would still not reach a stored page (read in the code, not tested).
 3. **Messages are only added or deleted, never edited**, which removes most of the staleness Opus feared.
-4. **Not known:** whether a permission change drops the kept catalogs. A new plugin generation does.
+4. **A change of access does not drop the kept catalogs, and need not.** They list what is installed and do not depend
+   on who asks: the same test finds the two page catalogs equal to what the server still answers the removed person.
+   For the plugin and tool lists this was read in the code, not tested. A new plugin generation does drop them.
 
 What settles each part is in the plan: [web-sync-engine](../plans/work/web-sync-engine.md), items `^w5tcatgs`, `^w5tpages`
 and `^w5tfresh`. The numbers there are judgements of the seats and this note, not product requirements.
@@ -151,6 +188,7 @@ and `^w5tfresh`. The numbers there are judgements of the seats and this note, no
    were not exercised, and our side used a small in-memory thread instead of the threads plugin.
 2. The council had two seats, without Flash, and `megacook`'s outside rounds (`ask-rephrased`) have not run.
 3. The table of our own parts rests on one run each, recorded by another thread, on short synthetic sessions.
-4. The candidates marked "not studied" could still hold a fit. Instant, Jazz and RxDB come first.
+4. TinyBase, Evolu, SignalDB and Dexie Cloud were not studied and could still hold a fit. Instant, Jazz and RxDB were
+   read, not tried.
 5. Server time per read. "Not modified" saves bytes only: the server computes the answer in full each time (read in the
    code). Opus would doubt the engine if the 95th percentile of a read passed 200 ms at real load.
