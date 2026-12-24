@@ -244,6 +244,14 @@ These come from the owner's question of 2026-12-23, "why are our tests slow? how
   - Measured 2026-12-24, slowest case: 21.5 s on cachyos at load 20 to 25, 12.7 s on emi-wsl, 4.4 s on m1 at load 50 to 65. Before: up to 118 s for the one case.
 - [x] The other panels that asked for their list before they read their address, as the UI kit did: a row pressed as the list appeared could be undone by the address read that followed. Commands start in the order they are listed, so 20 panels now list the address read first, and the tree rule `url-state` refuses the other order ^pane7rdr
 
+## Red on a busy host: what is left (2026-12-24)
+
+From the owner's ask at the top of this plan. Each file was red once on emi (load about 14) and green once on cachyos
+(load about 20), on the same tree. How often they fail was not measured.
+
+- [ ] Two `plugins/agent-loop` screen tests wait for the state they check: `timeline-notices.test.ts` takes its 80x24 frame before the status bar shows the pair lease, and `questions-instances.effect.test.ts` accepts any row in the pinned panel while it still lists every thread; both causes are read from the code, so reproduce each red first ^cakwa863
+- [ ] `packages/runtime/test/notification-kinds-registered.test.ts` stays under its 10 s limit on a busy host: two of its cases ran out of time while the first load of the plugin entries was still going ^pzv6mxrr
+
 ## Resume here
 
 Nothing is built. Start T1, T3, T5 and T4's shadow; run T2's replay on the next week of batches before switching it on.
