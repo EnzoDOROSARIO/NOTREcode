@@ -14,6 +14,7 @@
     "./client": "./src/client.ts",
     "./web-client": "./src/web-client.ts",
     "./page-batch": "./src/page-batch.ts",
+    "./waiting-line": "./src/waiting-line.ts",
     "./runtime-info": "./src/runtime-info.ts",
     "./design": "./src/design.ts",
     "./identity": "./src/identity.ts",

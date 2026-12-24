@@ -10,6 +10,7 @@ import { hoverCard } from './hover-card.ts'
 import { HoverIntent, hoverIntent } from './hover-intent.ts'
 import { IslandEvents, type IslandModule } from './island.ts'
 import { queryAnswers } from './query-answers.ts'
+import { WaitingLine } from './waiting-line.ts'
 import { statusChip } from './status-chip.ts'
 
 /**
@@ -59,6 +60,7 @@ const answersOf = (item: StatusItem) =>
             const input = StatusItems.input({ query: item.query, threadId: threadId === '' ? undefined : threadId })
             if (input === undefined) return Stream.make(StatusItemMessage.Answered({ text: null, rows: [] }))
             return queryAnswers({ ...item.query, input }).pipe(
+              WaitingLine.provided,
               Stream.map(answer =>
                 answer === null
                   ? StatusItemMessage.Answered({ text: null, rows: [] })

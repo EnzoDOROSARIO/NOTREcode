@@ -4,8 +4,10 @@ import { slotItemKey } from '@notrecode/docklayout'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Connection, isNotExposed } from '@notrecode/web-plugin/client'
 import type { IslandModule } from '@notrecode/web-plugin'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import { lendComposer } from '../views/composer-loan.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { SlotReads } from './slot-reads.ts'
 import type { ShellBodyRequirements } from './shell-layout.ts'
 
 /**
@@ -35,6 +37,8 @@ export const reportingNotExposed = (options: { readonly client: TransportClient;
  */
 const hiddenWhenNotExposed = <Events>(options: {
   readonly island: IslandModule<Events, ShellBodyRequirements>
+  readonly id: string
+  readonly waits: boolean
   readonly hide: () => void
 }): IslandModule<Events, ShellBodyRequirements> => ({
   ...options.island,
@@ -42,7 +46,13 @@ const hiddenWhenNotExposed = <Events>(options: {
     Component.provide([
       Layer.effect(
         KernelClient,
-        KernelClient.use(client => Effect.succeed(KernelClient.of(reportingNotExposed({ client, onRefused: options.hide })))),
+        KernelClient.use(client => {
+          const reporting = reportingNotExposed({ client, onRefused: options.hide })
+
+          return Effect.succeed(
+            KernelClient.of(options.waits ? WaitingLine.behind({ client: reporting, asked: () => SlotReads.pressed(options.id) }) : reporting),
+          )
+        }),
       ),
     ]),
   ),
@@ -60,6 +70,8 @@ export const pluginIsland = (options: {
     readonly id: string
     readonly module: string
     readonly slot?: string | undefined
+    readonly folds?: boolean | undefined
+    readonly asks?: boolean | undefined
     /** A prebuilt island docklayout imported from the plugin's folder: the page's table is not asked. */
     readonly prebuilt?: IslandModule<unknown, ShellBodyRequirements> | undefined
   }
@@ -82,6 +94,11 @@ export const pluginIsland = (options: {
   return load().then(module =>
     slot === undefined
       ? module.default
-      : hiddenWhenNotExposed({ island: module.default, hide: () => options.registry.hideSlotItem(slotItemKey({ slot, id: options.entry.id })) }),
+      : hiddenWhenNotExposed({
+          island: module.default,
+          id: options.entry.id,
+          waits: SlotReads.wait({ ...options.entry, slot }),
+          hide: () => options.registry.hideSlotItem(slotItemKey({ slot, id: options.entry.id })),
+        }),
   )
 }

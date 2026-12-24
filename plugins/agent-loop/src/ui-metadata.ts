@@ -157,6 +157,7 @@ export const questionStatusItem = {
   id: 'questions.status',
   rank: 450,
   folds: true,
+  asks: true,
   when: [{ param: 'scope', not: 'draft' }],
   title: 'Questions to answer later',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-status' },

@@ -769,6 +769,12 @@ export const UiContribution = Schema.Union([
      */
     folds: Schema.optionalKey(Schema.Boolean),
     /**
+     * What the item draws waits for the person's answer (a question, an approval), so its reads never stand behind the
+     * page's chips and badges while a thread opens. Default false: a folded band, a header or a status item reads once
+     * the thread's messages are shown.
+     */
+    asks: Schema.optionalKey(Schema.Boolean),
+    /**
      * Operation ids the item's body reads: the page leaves the item out while one is not served by an enabled plugin, so
      * a slot never draws a control whose list is gone (golden rule 1: the field then falls back to its generic control).
      * Nothing served is known yet: the item does not draw either, so a first frame shows a working control, never an

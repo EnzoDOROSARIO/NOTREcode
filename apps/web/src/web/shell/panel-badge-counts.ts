@@ -1,6 +1,7 @@
 import type { PanelBadge, PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { PanelBadges } from '@notrecode/runtime-contracts/ui'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import { Stream } from 'effect'
 import type { KernelClient } from '../kernel-client.ts'
 
@@ -18,6 +19,7 @@ interface BadgeSource {
 /** One kind's count, as it changes. */
 const countsOf = (source: BadgeSource): Stream.Stream<{ readonly kind: string; readonly count: number; readonly tone: PanelBadgeTone }, never, KernelClient> =>
   queryAnswers(source.badge).pipe(
+    WaitingLine.provided,
     Stream.map(answer => (answer === null ? { count: 0, tone: source.badge.tone ?? 'accent' } : PanelBadges.pillOf(answer, source.badge))),
     Stream.changesWith((a, b) => a.count === b.count && a.tone === b.tone),
     Stream.map(pill => ({ kind: source.kind, count: pill.count, tone: pill.tone })),

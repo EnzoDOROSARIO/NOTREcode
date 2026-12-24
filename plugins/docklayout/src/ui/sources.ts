@@ -533,6 +533,9 @@ const registerContributions = <R>(options: {
     readonly panel: boolean
     /** The slot a slot item is drawn in; a panel kind has none. */
     readonly slot?: string | undefined
+    /** The slot item's own `folds` and `asks`: whether its reads may wait for the thread's messages. */
+    readonly folds?: boolean | undefined
+    readonly asks?: boolean | undefined
     /** A prebuilt island already imported from the plugin's folder (`Island.path`); absent, the page's bundle answers. */
     readonly prebuilt?: IslandModule<unknown, R | IslandParams> | undefined
   }) => Promise<IslandModule<unknown, R | IslandParams>>
@@ -568,7 +571,12 @@ const registerContributions = <R>(options: {
       Island: source => {
         const host = options.island
         if (host === undefined) return Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
-        const request = { id: entry.id, module: source.module, panel: entry._tag === 'PanelKind', slot: entry._tag === 'SlotItem' ? entry.slot : undefined }
+        const request = {
+          id: entry.id,
+          module: source.module,
+          panel: entry._tag === 'PanelKind',
+          ...(entry._tag === 'SlotItem' ? { slot: entry.slot, folds: entry.folds, asks: entry.asks } : {}),
+        }
         const { path, style } = source
         if (path === undefined) return host(request).then(module => islandBody({ plugin: entry.plugin, island: module, search }))
         const lend = options.lend

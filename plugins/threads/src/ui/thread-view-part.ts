@@ -1,6 +1,7 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { pagePart } from '@notrecode/web-plugin/page-part'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
@@ -4666,17 +4667,27 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
     KernelClient.use(client =>
       // A live open reads the newest page, or only what follows the page this tab kept; a replay asks for exactly what
       // its recording asked for, so an archive recorded before paging stays replayable byte for byte.
-      Effect.succeed(
-        client.stream(
-          messagesWatch,
-          replay
-            ? { thread: threadId }
-            : since > 0
-              ? { thread: threadId, cursor: since, view: 'page' }
-              : { thread: threadId, tail: timelinePage, view: 'page' },
-          lingerFor(replay, `${prefix}messages:${opened}:${restarts}`),
-        ),
-      ),
+      Effect.gen(function* () {
+        const line = WaitingLine.of(client)
+        const key = `${prefix}${threadId}`
+        // What the page draws around the messages waits for them; a kept page or a replay has them already.
+        yield* replay || since > 0 ? line.shown(key) : line.opens(key)
+
+        return client
+          .stream(
+            messagesWatch,
+            replay
+              ? { thread: threadId }
+              : since > 0
+                ? { thread: threadId, cursor: since, view: 'page' }
+                : { thread: threadId, tail: timelinePage, view: 'page' },
+            lingerFor(replay, `${prefix}messages:${opened}:${restarts}`),
+          )
+          .pipe(
+            Stream.onFirst(() => line.shown(key)),
+            Stream.ensuring(line.shown(key)),
+          )
+      }),
     ),
   ).pipe(
     Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),

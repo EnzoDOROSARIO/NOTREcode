@@ -29,6 +29,7 @@ import { installEvents } from '../install.ts'
 import { composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { isToastUndoKey, toasts } from '@notrecode/web-plugin/toast'
 import { runAsks } from '@notrecode/web-plugin/shell-channel'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
@@ -709,6 +710,10 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
       Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),
+      // A page that shows no thread has no messages for its chips and badges to wait for.
+      Subscription.make('no-thread', model.panels.restored && place.thread === '', none =>
+        none ? Stream.fromEffect(KernelClient.use(client => WaitingLine.of(client).noThread)).pipe(Stream.drain) : Stream.empty,
+      ),
       // The place the page shows is what a link carries; the layout has to have restored first.
       Subscription.make(
         'place-url',
