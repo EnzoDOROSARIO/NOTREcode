@@ -27,6 +27,23 @@ describe('UI kit panel', () => {
     }),
   )
 
+  it.effect('scene: asks for the catalog only once the address is read, so a component opened as the kit appears stays open', () =>
+    Effect.gen(function* () {
+      const catalog = yield* loadedCatalog
+      const s = yield* HtmlScene.make(KitNoDeps, {})
+      s.expectExact(kitUrl.reading, LoadExamples)
+        .expect(Locator.attr('data-kit-item'))
+        .toBeAbsent()
+        .resolve(kitUrl.reading, kitUrl.defaults)
+        .resolve(LoadCatalog, KitMessage.Loaded({ catalog }))
+        .resolve(LoadExamples, KitMessage.ExamplesLoaded({ failures: [] }))
+        .click(Locator.attr('data-kit-item', 'c:panel'))
+        .resolve(kitUrl.writing, undefined)
+        .expect(Locator.attr('data-kit-example', 'panel/header'))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: lists tokens and components by group, searches, opens a component and draws its live examples', () =>
     Effect.gen(function* () {
       const catalog = yield* loadedCatalog

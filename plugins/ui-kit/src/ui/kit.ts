@@ -772,12 +772,16 @@ export const KitNoDeps = KitDef.make({
       copied: '',
       actions: [],
     }).run(
-      LoadCatalog.make(),
-      LoadExamples.make(),
       kitUrl.load(values => KitMessage.ReadUrl(values)),
+      LoadExamples.make(),
     ),
   update: {
-    ReadUrl: ($, values) => $.evolve({ query: values.q, item: values.item, scheme: values.scheme, theme: values.theme, width: values.width }),
+    // The catalog is asked for once the address is read: drawn first, a component pressed in between was closed again by
+    // the address the panel had read before the press.
+    ReadUrl: ($, values) => {
+      const read = $.evolve({ query: values.q, item: values.item, scheme: values.scheme, theme: values.theme, width: values.width })
+      return $.model.catalog === null ? read.run(LoadCatalog.make()) : read
+    },
     Loaded: ($, { catalog }) => $.evolve({ catalog, error: '' }),
     ExamplesLoaded: ($, { failures }) => $.evolve({ examplesReady: true, exampleFailures: [...failures] }),
     Failed: ($, { message }) => $.evolve({ error: message }),
