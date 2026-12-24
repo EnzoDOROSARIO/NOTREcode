@@ -129,6 +129,8 @@ export interface QueueConfig {
   readonly deleteLanded: Option.Option<string>
   /** `delete_landed_jj`: a jj checkout whose local bookmarks of a landed line `delete_landed` forgets too. Unset = remote only. */
   readonly deleteLandedJj: Option.Option<string>
+  /** `delete_landed_replaced`: `delete` lets `delete_landed` delete proven replaced versions of a line, `off` does not look for them. Unset = `preview`, it only names them. */
+  readonly deleteLandedReplaced: Option.Option<string>
   readonly mainCheck: Option.Option<string>
   /**
    * `main_system_workers` (a test-workers.json): opt-in, the consumer's tick keeps the nightly SYSTEM baseline fresh by
@@ -253,6 +255,7 @@ export const configEnvironmentNames = [
   'LANDQ_CHECKOUT',
   'LANDQ_DELETE_LANDED',
   'LANDQ_DELETE_LANDED_JJ',
+  'LANDQ_DELETE_LANDED_REPLACED',
   'LANDQ_DEPLOY_LANDER',
   'LANDQ_DEPLOY_REPO',
   'LANDQ_DIR',
@@ -319,6 +322,7 @@ const confKeys = new Set([
   'repo',
   'delete_landed',
   'delete_landed_jj',
+  'delete_landed_replaced',
   'main_check',
   'main_check_leads',
   'main_check_notify',
@@ -542,6 +546,7 @@ export class QueueConfigRules {
       origin: value('LANDQ_ORIGIN_URL', 'origin'),
       deleteLanded: value('LANDQ_DELETE_LANDED', 'delete_landed'),
       deleteLandedJj: value('LANDQ_DELETE_LANDED_JJ', 'delete_landed_jj'),
+      deleteLandedReplaced: value('LANDQ_DELETE_LANDED_REPLACED', 'delete_landed_replaced'),
       mainCheck: value('LANDQ_MAIN_CHECK', 'main_check'),
       mainSystem: Option.map(systemWorkers, workers => ({
         workers,

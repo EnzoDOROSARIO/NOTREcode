@@ -815,6 +815,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             repo: config.repo,
             log: path.join(config.fleet, 'delete-landed.log'),
             jjRepo: Option.getOrElse(config.deleteLandedJj, () => ''),
+            replaced: Option.getOrElse(config.deleteLandedReplaced, () => 'preview'),
           })),
         })
 

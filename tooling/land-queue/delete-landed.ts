@@ -2,8 +2,9 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { landedAmong } from '@notrecode/integration-queue/landed-elsewhere'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Clock, Config, Console, Duration, Effect, Option, Path, Stdio } from 'effect'
+import { Clock, Config, Console, Duration, Effect, FileSystem, Option, Path, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { ReplacedRules, type JudgedBranch } from './replaced.ts'
 
 /**
  * `node tooling/land-queue/delete-landed.ts <remote> <line>...` — after the lander pushed these lines straight to main,
@@ -19,7 +20,21 @@ import { ChildProcessSpawner } from 'effect/process'
  * (`landedAmong`, the rule the queue page uses) is deleted too, leased on the commit that was judged, after its tip is
  * kept as `refs/landed/<branch>` in this clone: a title can match a piece amended after it landed. It leaves `main`,
  * `keep/…`, pull request heads and the lines `DELETE_LANDED_KEEP` names, and stops after `DELETE_LANDED_SWEEP_SECONDS`
- * (30; 0 turns it off), starting elsewhere next time. Past `DELETE_LANDED_BRANCH_BUDGET` branches (20) it prints
+ * (30; 0 turns it off), starting elsewhere next time.
+ *
+ * Last come the replaced versions of a line that has not landed (`replaced.ts`): every change main lacks is also on a
+ * newer branch. `DELETE_LANDED_REPLACED` says what happens to them: `preview` (the default) names each one with the branch
+ * that replaced it (`WOULD_SWEEP …`), `delete` keeps its tip as `refs/heads/keep/<branch>` in this clone and deletes it,
+ * at most `DELETE_LANDED_REPLACED_LIMIT` (25) a run, `off` does not look. Only a proven one goes: each commit is on the
+ * newer branch as it is, or jj's evolution log in `DELETE_LANDED_JJ_REPO` shows it as an earlier version of one there. It
+ * leaves the same branches as the sweep, those `DELETE_LANDED_UNTOUCHED` names (which both leave), a refused line
+ * waiting for its fix (`DELETE_LANDED_REFUSED`; `-` for none; unset, empty or `?` is not known, and then none goes), another author's work, a branch a workspace stands on, and one whose tip
+ * this hook has not seen in place for `DELETE_LANDED_SETTLED_SECONDS` (3600). What only looks replaced is printed as
+ * `LISTED <branch>@<sha>: looks replaced by <newer>; stays: <why>`. Whatever could not be read counts against deleting.
+ *
+ * `delete-landed.ts --preview <remote>` only says what both would delete now, and deletes and keeps nothing.
+ *
+ * Past `DELETE_LANDED_BRANCH_BUDGET` branches (20) it prints
  * `OVER_BUDGET <remote> holds <n> branches, over <budget>: <names>`.
  */
 
@@ -47,7 +62,8 @@ const run = Effect.fn('delete-landed command')(function* (input: {
   }).pipe(Effect.option)
   if (Option.isNone(captured)) return { ok: false, stdout: '', stderr: '' } satisfies Captured
 
-  return { ok: captured.value.exitCode === 0, stdout: captured.value.stdout, stderr: captured.value.stderr } satisfies Captured
+  // Cut output lost its beginning: a list read from it would miss branches or changes.
+  return { ok: captured.value.exitCode === 0 && !captured.value.truncated, stdout: captured.value.stdout, stderr: captured.value.stderr } satisfies Captured
 })
 
 const remoteBranches = (text: string): ReadonlySet<string> =>
@@ -93,13 +109,221 @@ const dropRefs = Effect.fn('delete-landed drop refs')(function* (input: {
 /** Branches judged in one git run: small enough that the sweep's deadline is checked often. */
 const sweepChunk = 5
 
-const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remote: string; readonly cwd: string }) {
-  const { remote, cwd } = input
+interface Tip {
+  readonly name: string
+  readonly sha: string
+}
+
+/** Deletes these branches on the remote in one push, each leased on its judged commit; answers the names that went. */
+const deleteTips = Effect.fn('delete-landed delete tips')(function* (input: {
+  readonly remote: string
+  readonly cwd: string
+  readonly gitDir: string
+  readonly tips: ReadonlyArray<Tip>
+}) {
+  const { remote, cwd, gitDir, tips } = input
+  if (tips.length === 0) return new Set<string>()
+  // Like the named branches: before the push, which deletes the tracking refs it finds one by one.
+  const dropped = yield* dropRefs({ gitDir, cwd, refs: tips.map(({ name }) => `refs/remotes/${remote}/${name}`) })
+  const pushed = yield* run({
+    command: 'git',
+    args: [
+      'push',
+      '--porcelain',
+      ...tips.map(({ name, sha }) => `--force-with-lease=refs/heads/${name}:${sha}`),
+      remote,
+      ...tips.map(({ name }) => `:refs/heads/${name}`),
+    ],
+    cwd,
+    writes: true,
+  })
+  // One moved branch fails the push's exit code while the others are deleted, so each ref's own line decides.
+  const gone = new Set(tips.flatMap(({ name }) => (pushed.stdout.split('\n').some(line => line.startsWith(`-\t:refs/heads/${name}\t`)) ? [name] : [])))
+  const refused = tips.filter(({ name }) => !gone.has(name))
+  const back = new Set(refused.map(({ name }) => `refs/remotes/${remote}/${name}`))
+  yield* updateRefs(
+    { gitDir, cwd },
+    dropped.filter(line => back.has(line.split(' ')[1] ?? '')).map(line => line.replace(/^delete /u, 'create ')),
+  )
+  if (refused.length > 0) yield* Console.log(`SWEEP_KEPT ${refused.map(({ name }) => name).join(' ')}: ${lastLine(pushed.stderr)}`)
+
+  return gone
+})
+
+const words = (text: string): ReadonlyArray<string> => text.split(/\s+/u).filter(word => word !== '')
+
+const short = ({ name, sha }: Tip) => `${name}@${sha.slice(0, 12)}`
+
+/** The branch tips a workspace of the jj repository stands on; none when they could not be read. */
+const basesIn = Effect.fn('delete-landed workspace bases')(function* (input: {
+  readonly jjRepo: string
+  readonly remote: string
+  readonly cwd: string
+  readonly tips: ReadonlySet<string>
+}) {
+  if (input.jjRepo === '') return Option.none<ReadonlySet<string>>()
+  const graph = yield* run({
+    command: 'jj',
+    args: [
+      '--no-pager',
+      '--color=never',
+      '-R',
+      input.jjRepo,
+      '--ignore-working-copy',
+      'log',
+      '--no-graph',
+      '-r',
+      `main@${input.remote}..working_copies()`,
+      '-T',
+      ReplacedRules.graphTemplate,
+    ],
+    cwd: input.cwd,
+  })
+
+  return graph.ok ? Option.some(ReplacedRules.workspaceBases(ReplacedRules.parseGraph(graph.stdout), input.tips)) : Option.none<ReadonlySet<string>>()
+})
+
+/** The earlier versions jj's evolution log has of each of these commits; one it could not tell has none. */
+const historyIn = Effect.fn('delete-landed evolution')(function* (input: {
+  readonly jjRepo: string
+  readonly cwd: string
+  readonly shas: ReadonlyArray<string>
+}) {
+  const logs = yield* Effect.forEach(
+    input.shas,
+    sha =>
+      run({
+        command: 'jj',
+        args: [
+          '--no-pager',
+          '--color=never',
+          '-R',
+          input.jjRepo,
+          '--ignore-working-copy',
+          'evolog',
+          '--no-graph',
+          '-r',
+          sha,
+          '-T',
+          'commit.commit_id() ++ "\\n"',
+        ],
+        cwd: input.cwd,
+      }).pipe(Effect.map(log => [sha, new Set(log.ok ? words(log.stdout) : [])] as const)),
+    { concurrency: 4 },
+  )
+
+  return new Map<string, ReadonlySet<string>>(logs)
+})
+
+/** Names the replaced versions among `candidates`, and with `remove` deletes the proven ones; answers the names that went. */
+const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
+  readonly remote: string
+  readonly cwd: string
+  readonly gitDir: string
+  readonly remove: boolean
+  readonly record: boolean
+  readonly branches: ReadonlyArray<Tip>
+  readonly candidates: ReadonlyArray<Tip>
+}) {
+  const { remote, cwd, gitDir, branches, candidates } = input
+  const none: ReadonlySet<string> = new Set<string>()
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const git = (args: ReadonlyArray<string>, writes = false) => run({ command: 'git', args, cwd, writes })
+  const limit = yield* Config.Int('DELETE_LANDED_REPLACED_LIMIT').pipe(Config.withDefault(25))
+  const settled = yield* Config.Int('DELETE_LANDED_SETTLED_SECONDS').pipe(Config.withDefault(3600))
+  const jjRepo = yield* Config.String('DELETE_LANDED_JJ_REPO').pipe(Config.withDefault(''))
+  const refused = yield* Config.String('DELETE_LANDED_REFUSED').pipe(Config.withDefault('?'))
+
+  // A push leaves no time on the branch, only on the commit: when a tip moved is what this hook saw itself.
+  const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+  const seenFile = path.join(gitDir, 'delete-landed-seen')
+  const seen = ReplacedRules.tipsSeen({ before: yield* fs.readFileString(seenFile).pipe(Effect.orElseSucceed(() => '')), tips: branches, now })
+  if (input.record) yield* fs.writeFileString(seenFile, seen.text).pipe(Effect.ignore)
+
+  // Judged on the listed commits, not on refs a push may move meanwhile.
+  const read = yield* run({
+    command: 'bash',
+    args: ['-c', ReplacedRules.changesScript, 'bash', `refs/remotes/${remote}/main`, ...branches.map(({ name, sha }) => `${name}=${sha}`)],
+    cwd,
+  })
+  const judged = read.ok ? ReplacedRules.parseChanges(read.stdout) : []
+  const main = judged.find(({ name }) => name === 'main')
+  if (main === undefined) {
+    yield* Console.log('DELETE_FAILED sweep: the changes of the branches could not be read')
+    return none
+  }
+  const rest: ReadonlyArray<JudgedBranch> = judged.filter(({ name }) => name !== 'main')
+  const looks = ReplacedRules.replacedAmong({ main: main.changes, branches: rest })
+  const bases = yield* basesIn({ jjRepo, remote, cwd, tips: new Set(branches.map(({ sha }) => sha)) })
+  const waiting = new Set(words(refused))
+  const foreign = new Set(rest.filter(({ changes }) => !changes.every(({ mine }) => mine)).map(({ name }) => name))
+  const stays = ({ name, sha }: Tip): string | undefined => {
+    if (waiting.has('?')) return 'the refused lines are not known'
+    if (waiting.has(name)) return 'a refused line waits for its fix'
+    if (foreign.has(name)) return 'it holds work of another author'
+    if (Option.isNone(bases)) return 'the workspaces could not be read'
+    if (bases.value.has(sha)) return 'a workspace stands on it'
+    if (now - (seen.since.get(name) ?? now) < settled) return 'its tip moved, or was first seen, too recently'
+
+    return undefined
+  }
+  const may = new Set(candidates.filter(tip => stays(tip) === undefined).map(({ name }) => name))
+  const history = yield* historyIn({ jjRepo, cwd, shas: ReplacedRules.historyWanted({ branches: rest, may }) })
+  const proven = ReplacedRules.provenReplaced({ branches: rest, may, history })
+  const going = candidates.filter(({ name }) => proven.has(name))
+  for (const tip of candidates) {
+    const newer = looks.get(tip.name)
+    if (newer === undefined || proven.has(tip.name)) continue
+    yield* Console.log(`LISTED ${short(tip)}: looks replaced by ${newer}; stays: ${stays(tip) ?? 'not every commit is proven to be on a branch that stays'}`)
+  }
+  if (!input.remove) {
+    for (const tip of going) yield* Console.log(`WOULD_SWEEP ${short(tip)}: replaced by ${proven.get(tip.name) ?? ''}`)
+    return none
+  }
+  if (going.length === 0) return none
+  if (going.length > limit) yield* Console.log(`REPLACED_LEFT ${String(going.length - limit)}: at most ${String(limit)} go in one run`)
+
+  // Both the branch and the one that replaces it are read again: a push since the listing leaves the branch alone.
+  const again = yield* git(['ls-remote', remote, 'refs/heads/*', 'refs/pull/*/head'])
+  const tips = new Map(again.ok ? again.stdout.split('\n').map(line => [line.split('\t')[1] ?? '', line.split('\t')[0] ?? ''] as const) : [])
+  const pullHeads = new Set([...tips].flatMap(([ref, sha]) => (ref.startsWith('refs/pull/') ? [sha] : [])))
+  const listed = new Map(branches.map(({ name, sha }) => [name, sha]))
+  const still = (name: string) => tips.has(`refs/heads/${name}`) && tips.get(`refs/heads/${name}`) === listed.get(name)
+  const kept = yield* Effect.filter(
+    going.slice(0, limit).map(tip => ({ ...tip, keep: `refs/heads/keep/${tip.name}` })),
+    tip =>
+      Effect.gen(function* () {
+        if (!still(tip.name) || !still(proven.get(tip.name) ?? '') || pullHeads.has(tip.sha)) return false
+        const at = yield* git(['rev-parse', '-q', '--verify', tip.keep])
+        // Another version may be kept under this name already: both stay.
+        if (at.ok && at.stdout.trim() !== tip.sha) tip.keep = `${tip.keep}-${tip.sha.slice(0, 12)}`
+
+        return (yield* git(['update-ref', tip.keep, tip.sha], true)).ok
+      }),
+  )
+  const gone = yield* deleteTips({ remote, cwd, gitDir, tips: kept })
+  for (const tip of kept) {
+    if (!gone.has(tip.name)) continue
+    yield* Console.log(
+      `SWEPT ${short(tip)}: replaced by ${proven.get(tip.name) ?? ''}; back: git --git-dir=${gitDir} push ${remote} ${tip.keep}:refs/heads/${tip.name}`,
+    )
+  }
+
+  return gone
+})
+
+const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remote: string; readonly cwd: string; readonly preview: boolean }) {
+  const { remote, cwd, preview } = input
   const git = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd })
   const gitWrites = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd, writes: true })
   const seconds = yield* Config.Int('DELETE_LANDED_SWEEP_SECONDS').pipe(Config.withDefault(30))
   const budget = yield* Config.Int('DELETE_LANDED_BRANCH_BUDGET').pipe(Config.withDefault(20))
-  const open = new Set((yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))).split(' '))
+  const replacedMode = yield* Config.Literals(['preview', 'delete', 'off'], 'DELETE_LANDED_REPLACED').pipe(Config.withDefault('preview' as const))
+  const open = new Set([
+    ...words(yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))),
+    ...words(yield* Config.String('DELETE_LANDED_UNTOUCHED').pipe(Config.withDefault(''))),
+  ])
   const listed = yield* git(['ls-remote', remote, 'refs/heads/*', 'refs/pull/*/head'])
   if (!listed.ok) {
     yield* Console.log(`DELETE_FAILED ls-remote ${remote}`)
@@ -117,21 +341,22 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
   if (seconds > 0 && candidates.length > 0) {
     const started = yield* Clock.currentTimeMillis
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const gitDir = yield* git(['rev-parse', '--absolute-git-dir'])
+    const absolute = yield* git(['rev-parse', '--absolute-git-dir'])
+    const gitDir = absolute.stdout.trim()
     const fetched = yield* gitWrites(['fetch', '-q', '--no-tags', remote, `+refs/heads/*:refs/remotes/${remote}/*`])
-    if (!gitDir.ok || !fetched.ok) {
+    if (!absolute.ok || !fetched.ok) {
       yield* Console.log(`DELETE_FAILED sweep: ${lastLine(fetched.stderr)}`)
       return
     }
     // A sweep cut by its deadline would judge the same first branches every time, so each run starts at another one.
     const first = Math.floor(started / 1000) % candidates.length
     const turned = [...candidates.slice(first), ...candidates.slice(0, first)]
-    const landed: Array<{ readonly name: string; readonly sha: string }> = []
+    const landed: Array<Tip> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each chunk starts only while the deadline allows
     for (let index = 0; index < turned.length; index += sweepChunk) {
       if ((yield* Clock.currentTimeMillis) - started > seconds * 1000) break
       const chunk = turned.slice(index, index + sweepChunk)
-      const held = yield* landedAmong({ spawner, gitDir: gitDir.stdout.trim(), bookmarks: chunk.map(({ name }) => name) }).pipe(
+      const held = yield* landedAmong({ spawner, gitDir, bookmarks: chunk.map(({ name }) => name) }).pipe(
         Effect.orElseSucceed((): ReadonlySet<string> => new Set<string>()),
       )
       const kept = yield* Effect.filter(
@@ -141,40 +366,42 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
             // The fetch may have read a newer push than the listing: only the commit that was judged may go.
             const judged = yield* git(['rev-parse', `refs/remotes/${remote}/${name}`])
 
-            return judged.stdout.trim() === sha && (yield* gitWrites(['update-ref', `refs/landed/${name}`, sha])).ok
+            return judged.stdout.trim() === sha && (preview || (yield* gitWrites(['update-ref', `refs/landed/${name}`, sha])).ok)
           }),
       )
       landed.push(...kept)
     }
-    if (landed.length > 0) {
-      // Like the named branches: before the push, which deletes the tracking refs it finds one by one.
-      const here = { gitDir: gitDir.stdout.trim(), cwd }
-      const dropped = yield* dropRefs({ ...here, refs: landed.map(({ name }) => `refs/remotes/${remote}/${name}`) })
-      const pushed = yield* gitWrites([
-        'push',
-        '--porcelain',
-        ...landed.map(({ name, sha }) => `--force-with-lease=refs/heads/${name}:${sha}`),
-        remote,
-        ...landed.map(({ name }) => `:refs/heads/${name}`),
-      ])
-      // One moved branch fails the push's exit code while the others are deleted, so each ref's own line decides.
-      const gone = landed.filter(({ name }) => pushed.stdout.split('\n').some(line => line.startsWith(`-\t:refs/heads/${name}\t`)))
-      for (const { name } of gone) left.delete(name)
-      if (gone.length > 0) yield* Console.log(`SWEPT ${gone.map(({ name, sha }) => `${name}@${sha.slice(0, 12)}`).join(' ')}`)
-      const refused = landed.filter(({ name }) => left.has(name))
-      const back = new Set(refused.map(({ name }) => `refs/remotes/${remote}/${name}`))
-      yield* updateRefs(
-        here,
-        dropped.filter(line => back.has(line.split(' ')[1] ?? '')).map(line => line.replace(/^delete /u, 'create ')),
+    if (preview) for (const tip of landed) yield* Console.log(`WOULD_SWEEP ${short(tip)}: its work is on main`)
+    const swept = preview ? new Set(landed.map(({ name }) => name)) : yield* deleteTips({ remote, cwd, gitDir, tips: landed })
+    for (const name of swept) left.delete(name)
+    if (!preview && swept.size > 0) {
+      yield* Console.log(
+        `SWEPT ${landed
+          .filter(({ name }) => swept.has(name))
+          .map(short)
+          .join(' ')}`,
       )
-      if (refused.length > 0) yield* Console.log(`SWEEP_KEPT ${refused.map(({ name }) => name).join(' ')}: ${lastLine(pushed.stderr)}`)
+    }
+
+    if (replacedMode !== 'off') {
+      // Every branch may replace, only a candidate may go.
+      const gone = yield* sweepReplaced({
+        remote,
+        cwd,
+        gitDir,
+        remove: !preview && replacedMode === 'delete',
+        record: !preview,
+        branches: branches.filter(({ name }) => name !== 'main' && left.has(name)),
+        candidates: candidates.filter(({ name }) => left.has(name)),
+      })
+      for (const name of gone) left.delete(name)
     }
   }
   if (left.size > budget)
     yield* Console.log(`OVER_BUDGET ${remote} holds ${String(left.size)} branches, over ${String(budget)}: ${[...left.keys()].slice(0, 40).join(' ')}`)
 })
 
-const usage = 'delete-landed: usage: delete-landed.ts <remote> <line>...'
+const usage = 'delete-landed: usage: delete-landed.ts <remote> <line>... | --preview <remote>'
 
 const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
   readonly remote: string
@@ -260,6 +487,7 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const cwd = path.resolve('.')
   const args = yield* (yield* Stdio.Stdio).args
+  if (args[0] === '--preview' && args[1] !== undefined) return yield* sweep({ remote: args[1], cwd, preview: true })
   const [remote, ...lines] = args
   if (remote === undefined || remote === '') {
     process.exitCode = 2
@@ -268,7 +496,7 @@ const program = Effect.gen(function* () {
   }
   if (lines.length === 0) return
   yield* deleteNamed({ remote, lines, cwd })
-  yield* sweep({ remote, cwd })
+  yield* sweep({ remote, cwd, preview: false })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

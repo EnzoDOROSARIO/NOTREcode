@@ -18,7 +18,7 @@ import { Runner } from '../land-shard/runner.ts'
  *     [--max-workers <n>] [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
  *
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
- *     [--delete-landed <file> [--delete-landed-jj <jj checkout>]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
+ *     [--delete-landed <file> [--delete-landed-jj <jj checkout>] [--delete-landed-replaced preview|delete|off]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
  *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]
  *     [--main-check-hold-until <ISO time>] [--main-check-total-minutes <n>] [--main-check-coverage-seconds <n>]
  *     [--main-check-first-seconds <n>]]
@@ -121,6 +121,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'checkout', flag: 'checkout' },
   { key: 'delete_landed', flag: 'delete-landed' },
   { key: 'delete_landed_jj', flag: 'delete-landed-jj' },
+  { key: 'delete_landed_replaced', flag: 'delete-landed-replaced' },
   { key: 'main_check', flag: 'main-check' },
   { key: 'main_check_wt', flag: 'main-check-wt' },
   { key: 'main_check_out', flag: 'main-check-out' },

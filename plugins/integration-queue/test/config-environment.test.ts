@@ -49,15 +49,24 @@ describe('landq.conf environment', () => {
         'a landq.conf key the decoder reads is not in confKeys, so its line is dropped',
       )
       assert.include([...read], 'delete_landed_jj')
+      assert.include([...read], 'delete_landed_replaced')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.effect('a landq.conf naming delete_landed_jj decodes it', () =>
     Effect.sync(() => {
-      const text = ['fleet=/f', 'repo=/f/git', 'delete_landed=/f/delete-landed.ts', 'delete_landed_jj=/f/jj', 'host m1,config=/f/lander.conf'].join('\n')
+      const text = [
+        'fleet=/f',
+        'repo=/f/git',
+        'delete_landed=/f/delete-landed.ts',
+        'delete_landed_jj=/f/jj',
+        'delete_landed_replaced=delete',
+        'host m1,config=/f/lander.conf',
+      ].join('\n')
       const decoded = QueueConfigRules.decode('/f/landq.conf', text, () => Option.none())
       if ('message' in decoded) return assert.fail(decoded.message)
       assert.deepStrictEqual(decoded.deleteLandedJj, Option.some('/f/jj'))
+      assert.deepStrictEqual(decoded.deleteLandedReplaced, Option.some('delete'))
     }),
   )
 

@@ -106,9 +106,15 @@ interface LaneInput {
   readonly spareFailed: Option.Option<(why: string) => Effect.Effect<void>>
   /**
    * `DELETE_LANDED`, `REPO` and `<fleet>/delete-landed.log`, when branches are deleted on merge, and the jj checkout whose
-   * local bookmarks of the line go too (`delete_landed_jj`, empty for none).
+   * local bookmarks of the line go too (`delete_landed_jj`, empty for none). `replaced` is `delete_landed_replaced`.
    */
-  readonly deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }>
+  readonly deleteLanded: Option.Option<{
+    readonly script: string
+    readonly repo: string
+    readonly log: string
+    readonly jjRepo: string
+    readonly replaced: string
+  }>
   /** The ssh client a remote lander is reached through; `ssh` unless a test passes a stand-in that drops the session. */
   readonly ssh?: string | undefined
   /** The gates on this lander; `scriptedGates` unless a test runs them in-process. */
@@ -127,7 +133,8 @@ export class LaneGate {
    * `bash` argv of the delete-landed hook: its output goes to `log`, and it exits non-zero when the hook failed or reported a
    * branch it could not delete (`; true` hid every failure, so a broken hook looked like a quiet one). Exit
    * `overBudgetExit` is no failure: origin still holds more branches than the budget. `keep` names the open lines, whose
-   * branches the hook's sweep leaves alone.
+   * branches the hook's sweep leaves alone, and `refused` the lines that wait for a fix: a landed piece of one may go, a
+   * replaced version may not. `replaced` says what happens to replaced versions: `preview`, `delete` or `off`.
    */
   static deleteLandedArgv(input: {
     readonly script: string
@@ -135,16 +142,21 @@ export class LaneGate {
     readonly log: string
     readonly jjRepo: string
     readonly keep: ReadonlyArray<string>
+    readonly refused: ReadonlyArray<string>
+    readonly replaced: string
     readonly branches: ReadonlyArray<string>
   }) {
     return [
       '-c',
-      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" $tm ${HookRules.command(input.script)} origin "\${@:5}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
+      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" $tm ${HookRules.command(input.script)} origin "\${@:7}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
       'landq-delete-landed',
       input.repo,
       input.log,
       input.jjRepo,
       input.keep.join(' '),
+      // The hook reads an empty variable as one nobody set, which is "not known": none refused is said as `-`.
+      input.refused.join(' ') || '-',
+      input.replaced,
       ...input.branches,
     ]
   }
@@ -449,6 +461,19 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   const appendLog = (text: string) => fs.writeFileString(input.logFile, `${text}\n`, { flag: 'a' }).pipe(Effect.ignore)
   const remove = (file: string) => fs.remove(file, { force: true }).pipe(Effect.ignore)
   const forget = remove(path.join(probeDir, host.name))
+  const refusedNotes = path.join(input.directory, 'refused')
+  /** The lines that wait for a fix, by the queue and by their notes; `?`, not known, when either cannot be read. */
+  const refusedLines = Effect.gen(function* () {
+    const last = new Map((yield* ledger.latest).map(row => [row.branch, row.state]))
+    const notes = (yield* fs.exists(refusedNotes)) ? yield* fs.readDirectory(refusedNotes) : []
+
+    return [
+      ...new Set([
+        ...[...last].flatMap(([branch, state]) => (state === 'refused' ? [branch] : [])),
+        ...notes.flatMap(name => (name.endsWith('.txt') ? [name.slice(0, -'.txt'.length)] : [])),
+      ]),
+    ]
+  }).pipe(Effect.orElseSucceed(() => ['?']))
   const each = (lines: ReadonlyArray<BatchLine>, f: (line: BatchLine) => Effect.Effect<unknown, unknown>) =>
     Effect.forEach(lines, line => Effect.ignore(f(line)), { discard: true })
 
@@ -769,6 +794,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
                 log: hook.log,
                 jjRepo: hook.jjRepo,
                 keep: open.map(row => row.branch),
+                refused: yield* refusedLines,
+                replaced: hook.replaced,
                 branches,
               }),
             )

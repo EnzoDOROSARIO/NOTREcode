@@ -337,10 +337,29 @@ the rule the queue page uses) is deleted too, leased on the commit that was judg
 and the lines still open in the queue stay. Each swept tip is kept in the queue host's clone as `refs/landed/<branch>`; to put
 one back: `git push origin refs/landed/<branch>:refs/heads/<branch>`. The log says `SWEPT <branch>@<sha> …`.
 
-| Variable                      | Default | What it does                                                                                   |
-| ----------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
-| `DELETE_LANDED_SWEEP_SECONDS` | `30`    | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off       |
-| `DELETE_LANDED_BRANCH_BUDGET` | `20`    | Past this many branches the log names them (`OVER_BUDGET …`) and `land-queue.log` points there |
+Last, it looks for replaced versions (`replaced.ts`): `l-x` once `l-x-2` was pushed. A branch goes only when each of its commits
+is on one other branch that stays, as the same commit, or as one jj's evolution log shows it to be an earlier version of (the
+log of the checkout `delete_landed_jj` names). Commit time never decides: a copy rebased later can hold an older text. Of a chain
+only the last one stays, and it holds all the others. These never go: `main`, `keep/…`, a pull request's head, a line that is
+queued, held, running or refused and waiting for its fix, another author's work, a branch a workspace stands on, and one whose tip
+the hook has not seen in place for an hour. The tips are read again right before the push, which is leased. If the workspaces or
+the refused lines cannot be read, none goes. What only looks replaced is logged as `LISTED <branch>@<sha>: … stays: <why>`.
+
+By default the proven ones are only named (`WOULD_SWEEP <branch>@<sha>: replaced by <newer>`). With
+`delete_landed_replaced=delete` in landq.conf (`setup-lander.ts --queue --delete-landed-replaced delete`, or
+`LANDQ_DELETE_LANDED_REPLACED`) at most 25 go in one run, each with a line `SWEPT <branch>@<sha>: replaced by <newer>; back: git …`,
+the command that brings it back from the local branch `keep/<branch>` in the queue host's clone. `node delete-landed.ts --preview origin`
+prints what both sweeps would delete and deletes nothing.
+
+| Variable                        | Default   | What it does                                                                                                          |
+| ------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `DELETE_LANDED_SWEEP_SECONDS`   | `30`      | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off                              |
+| `DELETE_LANDED_BRANCH_BUDGET`   | `20`      | Past this many branches the log names them (`OVER_BUDGET …`) and `land-queue.log` points there                        |
+| `DELETE_LANDED_REPLACED`        | `preview` | Replaced versions: `preview` names them, `delete` deletes them, `off` does not look; the lane sets it from landq.conf |
+| `DELETE_LANDED_REPLACED_LIMIT`  | `25`      | How many replaced versions go in one run                                                                              |
+| `DELETE_LANDED_SETTLED_SECONDS` | `3600`    | How long a tip must have been in place before a replaced version goes                                                 |
+| `DELETE_LANDED_REFUSED`         | `?`       | The refused lines, handed over by the lane, `-` for none; `?` is not known, and then no replaced version goes         |
+| `DELETE_LANDED_UNTOUCHED`       | none      | Branch names, separated by spaces, that neither sweep deletes                                                         |
 
 A fleet test run never adds a branch: `test:remote` sends its commit to the host's own store as `refs/runs/<id>`.
 

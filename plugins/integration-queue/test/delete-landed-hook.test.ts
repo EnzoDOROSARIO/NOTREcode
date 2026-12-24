@@ -8,7 +8,7 @@ import { LaneGate } from '../src/landing-lane.ts'
  * The delete-landed hook ended in `; true` (2026-12-20): a hook that crashed or could not delete a branch exited 0, so
  * landed branches piled up on origin with nothing in land-queue.log.
  */
-const runHook = (body: string) =>
+const runHook = (body: string, refused: ReadonlyArray<string> = ['l-red', 'l-stuck']) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -17,7 +17,16 @@ const runHook = (body: string) =>
     const script = path.join(dir, 'delete-landed.ts')
     const log = path.join(dir, 'delete-landed.log')
     yield* fs.writeFileString(script, body)
-    const argv = LaneGate.deleteLandedArgv({ script, repo: dir, log, jjRepo: '', keep: ['l-open', 'l-held'], branches: ['l-one', 'l-two'] })
+    const argv = LaneGate.deleteLandedArgv({
+      script,
+      repo: dir,
+      log,
+      jjRepo: '',
+      keep: ['l-open', 'l-held'],
+      refused,
+      replaced: 'delete',
+      branches: ['l-one', 'l-two'],
+    })
     const handle = yield* spawner.spawn(ChildProcess.make('bash', argv, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
     const code = yield* handle.exitCode
 
@@ -53,6 +62,22 @@ describe('delete-landed hook', () => {
       const ran = yield* runHook('console.log(`OVER_BUDGET origin holds 21 branches, over 20: ${process.env.DELETE_LANDED_KEEP}`)\n')
       assert.strictEqual(ran.code, LaneGate.overBudgetExit)
       assert.match(ran.log, /OVER_BUDGET origin holds 21 branches, over 20: l-open l-held\n$/u)
+    }),
+  )
+
+  it.effect('hands the hook the refused lines apart from the open ones, and the landed names after both', () =>
+    Effect.gen(function* () {
+      const ran = yield* runHook(
+        'console.log(`${process.env.DELETE_LANDED_REFUSED} | ${process.env.DELETE_LANDED_REPLACED} | ${process.argv.slice(2).join(" ")}`)\n',
+      )
+      assert.match(ran.log, /l-red l-stuck \| delete \| origin l-one l-two\n$/u)
+    }),
+  )
+
+  it.effect('says that no line is refused, since an empty variable reads as not known', () =>
+    Effect.gen(function* () {
+      const ran = yield* runHook('console.log(`refused=${process.env.DELETE_LANDED_REFUSED}`)\n', [])
+      assert.match(ran.log, /refused=-\n$/u)
     }),
   )
 })

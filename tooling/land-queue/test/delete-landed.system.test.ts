@@ -122,6 +122,60 @@ const fixture = Effect.gen(function* () {
   return { fs, path, root, seed, origin, git, jj, run, heads, push, pushWork, rewrites }
 })
 
+type Git = (cwd: string, args: ReadonlyArray<string>) => Effect.Effect<Captured, never, ChildProcessSpawner.ChildProcessSpawner>
+
+/** Writes a commit object by hand and pushes it as `branch`. */
+const hashed = Effect.fn('hand-written commit')(function* (input: { readonly git: Git; readonly cwd: string; readonly branch: string; readonly text: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const file = `${input.cwd}/.git/hand-written`
+  yield* fs.writeFileString(file, input.text)
+  const written = yield* input.git(input.cwd, ['hash-object', '-t', 'commit', '-w', file])
+  const sha = written.stdout.trim()
+  // An empty name would turn the push below into a deletion, which git answers with success.
+  assert.match(sha, /^[0-9a-f]{40}$/u, `${written.stderr}\n${input.text}`)
+  const pushed = yield* input.git(input.cwd, ['push', '-q', 'origin', `${sha}:refs/heads/${input.branch}`])
+  assert.strictEqual(pushed.exitCode, 0, pushed.stderr)
+
+  return sha
+})
+
+/** `fixture`, with a jj repository of the same origin where lines are written and amended, as a thread does it. */
+const replacedFixture = Effect.gen(function* () {
+  const base = yield* fixture
+  const { fs, path, root, seed, origin, git, jj } = base
+  yield* git(seed, ['config', 'user.email', 't@t'])
+  const local = path.join(root, 'local')
+  yield* fs.makeDirectory(local)
+  yield* jj(local, ['git', 'init', '--colocate'])
+  yield* jj(local, ['git', 'remote', 'add', 'origin', origin])
+  const fetched = yield* jj(local, ['git', 'fetch', '--remote', 'origin'])
+  assert.strictEqual(fetched.exitCode, 0, fetched.stderr)
+  yield* jj(local, ['bookmark', 'track', 'main@origin'])
+  /** Writes one commit on `from`, or amends the one `amend` names, and pushes it as `branch`; answers its commit. */
+  const line = (input: { readonly from?: string; readonly amend?: string; readonly branch: string; readonly text: string }) =>
+    Effect.gen(function* () {
+      const file = (input.amend ?? input.branch).replaceAll('/', '-')
+      const at = input.amend === undefined ? yield* jj(local, ['new', input.from ?? 'main']) : yield* jj(local, ['edit', '--ignore-immutable', input.amend])
+      assert.strictEqual(at.exitCode, 0, at.stderr)
+      // jj moves the bookmark of an amended commit along: the pushed name must keep the old version.
+      yield* fs.writeFileString(path.join(local, file), `${input.text}\n`)
+      const described = yield* jj(local, ['describe', '--ignore-immutable', '-m', `feat: ${file}`])
+      assert.strictEqual(described.exitCode, 0, described.stderr)
+      const sha = (yield* jj(local, ['log', '--no-graph', '-r', '@', '-T', 'commit_id'])).stdout.trim()
+      const pushed = yield* git(local, ['push', '-q', 'origin', `${sha}:refs/heads/${input.branch}`])
+      assert.strictEqual(pushed.exitCode, 0, pushed.stderr)
+      if (input.amend === undefined) {
+        // Not `@`: a pushed commit is immutable to jj, which has moved on to an empty one above it.
+        const named = yield* jj(local, ['bookmark', 'create', input.branch, '-r', sha])
+        assert.strictEqual(named.exitCode, 0, named.stderr)
+      }
+
+      return sha
+    })
+
+  return { ...base, local, line }
+})
+
 describe('delete-landed', () => {
   it.effect('deletes the landed line and its companions and skips missing, main and unreachable remotes', () =>
     live(
@@ -276,5 +330,166 @@ describe('delete-landed', () => {
         assert.strictEqual((yield* tracked).stdout, before)
       }),
     ),
+  )
+
+  it.live(
+    'a replaced version is named first, goes when that is switched on and proven, and has its way back',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { path, root, seed, origin, git, run, heads, line, local, jj } = yield* replacedFixture
+          const old = yield* line({ from: 'main', branch: 'l-x', text: 'one' })
+          for (const name of ['l-queued', 'l-named', 'l-red', 'l-pull', 'keep/x']) yield* line({ from: 'main', branch: name, text: name })
+          const pushed = yield* heads()
+          // Every one of them is amended and pushed under a new name, so each looks replaced and each has its proof.
+          for (const name of ['l-x', 'l-queued', 'l-named', 'l-red', 'l-pull', 'keep/x'])
+            yield* line({ amend: name, branch: `${name.replace('/', '-')}-2`, text: `${name}, reworked` })
+          const above = yield* git(local, ['rev-list', '--count', 'main..origin/l-x-2'])
+          assert.strictEqual(above.stdout.trim(), '1', 'l-x-2 holds the reworked commit in place of the old one, not above it')
+          yield* git(origin, ['update-ref', 'refs/pull/7/head', 'refs/heads/l-pull'])
+          yield* jj(local, ['new', 'main@origin'])
+          const all = yield* heads()
+          assert.lengthOf(all, pushed.length * 2 - 1)
+          const env = {
+            DELETE_LANDED_KEEP: 'l-queued',
+            DELETE_LANDED_UNTOUCHED: 'l-named',
+            DELETE_LANDED_REFUSED: 'l-red',
+            DELETE_LANDED_JJ_REPO: local,
+            DELETE_LANDED_SETTLED_SECONDS: '0',
+          }
+          const why = `l-x@${old.slice(0, 12)}: replaced by l-x-2`
+          const said = (output: string) => output.split('\n').filter(row => /SWEEP|SWEPT|LISTED/u.test(row) && !row.includes('l-red'))
+
+          assert.deepStrictEqual(said((yield* run(['--preview', 'origin'], { env: { ...env, DELETE_LANDED_REPLACED: 'delete' } })).stdout), [
+            `WOULD_SWEEP ${why}`,
+          ])
+          const named = yield* run(['origin', 'l-gone'], { env })
+          assert.deepStrictEqual(said(named.stdout), [`WOULD_SWEEP ${why}`], 'a preview until it is switched on')
+          assert.match(named.stdout, /LISTED l-red@.*; stays: a refused line waits for its fix/u)
+          assert.deepStrictEqual(yield* heads(), all)
+
+          yield* git(seed, ['update-ref', 'refs/heads/keep/l-x', 'main'])
+          const swept = yield* run(['origin', 'l-gone'], { env: { ...env, DELETE_LANDED_REPLACED: 'delete' } })
+          const row = said(swept.stdout)
+          assert.lengthOf(row, 1, swept.stdout)
+          assert.isTrue(row[0]?.startsWith(`SWEPT ${why}; back: git --git-dir=`), row[0])
+          assert.deepStrictEqual(
+            yield* heads(),
+            all.filter(name => name !== 'l-x'),
+          )
+          const kept = yield* git(seed, ['rev-parse', `refs/heads/keep/l-x-${old.slice(0, 12)}`])
+          assert.strictEqual(kept.stdout.trim(), old, 'kept beside the other version of that name')
+          yield* git(path.join(root), (row[0]?.split('; back: git ')[1] ?? '').split(' '))
+          assert.deepStrictEqual(yield* heads(), all, 'the line in the log brings it back')
+        }),
+      ),
+    // About 90 starts of jj, git and node: up to 10 s on a busy host.
+    40_000,
+  )
+
+  it.live(
+    'an unproven version is listed and stays, and so does the work of another author',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { git, run, heads, line, local, jj } = yield* replacedFixture
+          // The same change id written by hand, as after a rebase in another clone: the evolution log knows nothing of it.
+          yield* line({ from: 'main', branch: 'l-x', text: 'one' })
+          const plain = (yield* git(local, ['cat-file', 'commit', 'l-x'])).stdout
+          const later = plain.replace(/^(committer .*> )(\d+)/mu, (_, who: string, at: string) => `${who}${String(Number(at) + 500)}`)
+          assert.match(plain, /^change-id /mu, 'jj writes the change id into the commit')
+          assert.include(plain, `parent ${(yield* git(local, ['rev-parse', 'main'])).stdout.trim()}`, 'the copy stands beside l-x, not on it')
+          yield* hashed({ git, cwd: local, branch: 'l-x-copy', text: later })
+          // The very same commit under more work: only its author keeps it.
+          yield* line({ from: 'main', branch: 'l-own', text: 'own' })
+          const theirs = (yield* git(local, ['cat-file', 'commit', 'l-own'])).stdout.replace('t@t', 'someone@else')
+          const sha = yield* hashed({ git, cwd: local, branch: 'l-theirs', text: theirs })
+          yield* hashed({
+            git,
+            cwd: local,
+            branch: 'l-theirs-2',
+            text: later.replace(/^parent .*$/mu, `parent ${sha}`).replace(/^change-id (.)(.)/mu, 'change-id $2$1'),
+          })
+          yield* jj(local, ['new', 'main@origin'])
+          const all = yield* heads()
+          assert.lengthOf(all, 6)
+          const env = {
+            DELETE_LANDED_REPLACED: 'delete',
+            DELETE_LANDED_REFUSED: '-',
+            DELETE_LANDED_JJ_REPO: local,
+            DELETE_LANDED_SETTLED_SECONDS: '0',
+          }
+          const { stdout } = yield* run(['origin', 'l-gone'], { env })
+          assert.match(stdout, /LISTED l-x@.*: looks replaced by l-x-copy; stays: not every commit is proven/u, stdout)
+          assert.match(stdout, /LISTED l-theirs@.*; stays: it holds work of another author/u, stdout)
+          assert.notInclude(stdout, 'SWEPT')
+          assert.deepStrictEqual(yield* heads(), all)
+        }),
+      ),
+    // About 60 starts of jj, git and node: 4 to 10 s on a busy host.
+    40_000,
+  )
+
+  it.live(
+    'a branch goes only after its rest, with the refused lines and the workspaces known, and never from under a workspace',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { run, heads, line, local, jj } = yield* replacedFixture
+          yield* line({ from: 'main', branch: 'l-one', text: 'first' })
+          yield* line({ from: 'l-one', branch: 'l-two', text: 'second' })
+          yield* line({ from: 'l-two', branch: 'l-three', text: 'third' })
+          yield* jj(local, ['new', 'l-two'])
+          const all = yield* heads()
+          const known = { DELETE_LANDED_REPLACED: 'delete', DELETE_LANDED_JJ_REPO: local, DELETE_LANDED_REFUSED: '-', DELETE_LANDED_SETTLED_SECONDS: '0' }
+          const told = (env: Readonly<Record<string, string>>) => Effect.map(run(['origin', 'l-gone'], { env: { ...known, ...env } }), ({ stdout }) => stdout)
+
+          assert.match(yield* told({ DELETE_LANDED_SETTLED_SECONDS: '3600' }), /LISTED l-one@.*; stays: its tip moved, or was first seen, too recently/u)
+          assert.match(yield* told({ DELETE_LANDED_JJ_REPO: '' }), /LISTED l-one@.*; stays: the workspaces could not be read/u)
+          for (const refused of ['', '?'])
+            assert.match(yield* told({ DELETE_LANDED_REFUSED: refused }), /LISTED l-one@.*; stays: the refused lines are not known/u)
+          assert.deepStrictEqual(yield* heads(), all)
+
+          const last = yield* told({})
+          assert.match(last, /LISTED l-two@.*; stays: a workspace stands on it/u, last)
+          assert.match(last, /SWEPT l-one@.*: replaced by l-t/u, last)
+          assert.deepStrictEqual(
+            yield* heads(),
+            all.filter(name => name !== 'l-one'),
+          )
+        }),
+      ),
+    40_000,
+  )
+
+  it.live(
+    'no more go in one run than the limit',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { run, heads, line, local, jj } = yield* replacedFixture
+          for (const [from, branch] of [
+            ['main', 'l-1'],
+            ['l-1', 'l-2'],
+            ['l-2', 'l-3'],
+            ['l-3', 'l-4'],
+          ] as const)
+            yield* line({ from, branch, text: branch })
+          yield* jj(local, ['new', 'main@origin'])
+          const env = {
+            DELETE_LANDED_REPLACED: 'delete',
+            DELETE_LANDED_REFUSED: '-',
+            DELETE_LANDED_JJ_REPO: local,
+            DELETE_LANDED_SETTLED_SECONDS: '0',
+            DELETE_LANDED_REPLACED_LIMIT: '2',
+          }
+          assert.match((yield* run(['origin', 'l-gone'], { env })).stdout, /REPLACED_LEFT 1: at most 2 go in one run/u)
+          assert.lengthOf(yield* heads(), 3)
+          yield* run(['origin', 'l-gone'], { env })
+          assert.deepStrictEqual(yield* heads(), ['l-4', 'main'])
+        }),
+      ),
+    // About 50 starts of jj, git and node: 4 to 10 s on a busy host.
+    40_000,
   )
 })

@@ -75,7 +75,7 @@ const fixture = Effect.gen(function* () {
   const answers: Array<string> = []
   const lane = (
     options: {
-      readonly deleteLanded?: { readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }
+      readonly deleteLanded?: { readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string; readonly replaced: string }
       readonly spareFailed?: (why: string) => Effect.Effect<void>
       /** Its number and what it shares with the other lane; alone on lane 1 without it. */
       readonly beside?: { readonly lane: number; readonly nextPush: NextPush }
@@ -313,7 +313,7 @@ describe('fleet lane decisions', () => {
           const script = path.join(root, 'delete-landed.sh')
           yield* fs.writeFileString(script, 'echo "asked: $* in $(basename "$PWD") jj=$DELETE_LANDED_JJ_REPO"\n')
           const log = path.join(root, 'delete-landed.log')
-          yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: '/l/jj' } })).land(
+          yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: '/l/jj', replaced: 'preview' } })).land(
             'selected',
             batch.branches.map((branch, index) => ({ seq: 9 + index, branch })),
           )
