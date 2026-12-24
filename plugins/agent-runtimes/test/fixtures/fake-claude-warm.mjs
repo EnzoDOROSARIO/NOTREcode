@@ -1,6 +1,7 @@
 // A fake warm `claude -p --input-format stream-json`, shaped after the claude-live captures (two-turns.ndjson): it answers
 // every user line it reads with an init, an assistant echo and a result naming that line's uuid
-// (`user_message_uuids`), and exits when its stdin closes. Unlike fake-claude.mjs it is not bound to one recording, so a
+// (`user_message_uuids`), and exits when its stdin closes, once no background task runs (claude 2.1.332 runs on under one,
+// measured 2026-12-24 on 16 sessions). Unlike fake-claude.mjs it is not bound to one recording, so a
 // test can drive any number of turns, reaps and resumes.
 //
 // FAKE_CLI_SPAWNS=<file>  one line per start: the pid and the arguments (a resume shows as `--resume <id>`)
@@ -22,7 +23,8 @@
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
 //                         result answering no message (background-agent-late.ndjson, claude 2.1.332); a message
 //                         containing BACKGROUND2 starts two, and the second reports once `<file>-2` exists, in a second
-//                         turn of the CLI's own (incident 2026-12-12-warm-unposted)
+//                         turn of the CLI's own (incident 2026-12-12-warm-unposted); one containing POLLS too starts the
+//                         task from a shell loop that only waits
 // FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
 //                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
 // FAKE_WARM_WORK_GATE=<file> holds the CLI's own turn (the report's) after its `init` until this file exists: a tool that
@@ -119,13 +121,16 @@ const ledger = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cache
 const totals = process.env.FAKE_WARM_TOTALS
 if (totals !== undefined && resumed >= 0 && existsSync(totals)) Object.assign(ledger, JSON.parse(readFileSync(totals, 'utf8')))
 
+/** Ends the CLI once its stdin closed and nothing is left to do; the exit gate holds it open. */
+const leaveIfDone = () => {
+  if (stdinEnded && running === null && queue.length === 0 && backgroundTasks.size === 0)
+    void gated(process.env.FAKE_WARM_EXIT_GATE).then(() => process.exit(0))
+}
+
 const next = async () => {
   if (running !== null) return
   const line = queue.shift()
-  if (line === undefined) {
-    if (stdinEnded) process.exit(0)
-    return
-  }
+  if (line === undefined) return leaveIfDone()
   const turn = { uuid: line.uuid, aborted: false }
   running = turn
   await gated(process.env.FAKE_WARM_START_GATE)
@@ -142,6 +147,10 @@ const next = async () => {
   }
   const tasks = text.includes('BACKGROUND2') ? ['task-1', 'task-2'] : text.includes('BACKGROUND') ? ['task-1'] : []
   for (const task of tasks) {
+    if (text.includes('POLLS')) {
+      const input = { command: 'until test -e done; do sleep 30; done', run_in_background: true }
+      write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: `toolu-${task}`, name: 'Bash', input }] } })
+    }
     write({ type: 'system', subtype: 'task_started', task_id: task, tool_use_id: `toolu-${task}`, description: 'background task' })
     backgroundTasks.add(task)
   }
@@ -248,6 +257,7 @@ const reportLater = async (task, asks) => {
       ? {}
       : { model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } } }),
   })
+  leaveIfDone()
 }
 
 const interrupt = request => {
@@ -335,5 +345,5 @@ process.stdin.on('end', () => {
   stdinEnded = true
   const exitGate = process.env.FAKE_WARM_EXIT_GATE
   if (exitGate !== undefined) writeFileSync(`${exitGate}.closing`, '')
-  if (running === null && queue.length === 0) void gated(exitGate).then(() => process.exit(0))
+  leaveIfDone()
 })

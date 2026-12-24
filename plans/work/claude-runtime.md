@@ -71,6 +71,12 @@ process lifetime is not turn lifetime.
    making room asks (`Hello.reap`) and is told `Kept` when a turn is attached; a turn that reaches a session already
    closing is told so (`Welcome.leaving`) before its message is written, waits for the CLI to leave and starts a fresh
    one. Before, the server closed from a list it had read earlier, and runs 88179076 and e6560a00 failed that way.
+   DECIDED 2026-12-24: a session whose background task works is never closed for room, by either side: it counts towards
+   the cap, which can then be exceeded. A CLI whose stdin closed under a working task runs on and reads nothing more; 16
+   of 36 sessions were found that way, their messages lost and 11 turns without an end. A task that only polls does not
+   hold the session: its CLI is stopped 10 s after its stdin closed. A refused request is in the end log (`kept`, with
+   the server that asked). Known gap: a server from before `Hello.reap` holds stdin for the milliseconds between its two
+   frames, and a message written in them is dropped.
 6. **Warm-idle cap (owner, 2026-12-11)**: `maxWarmIdleSessions` is a setting per installation and per account. Its
    default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,

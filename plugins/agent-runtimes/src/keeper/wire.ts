@@ -85,13 +85,15 @@ export type KeeperRecord = typeof KeeperRecord.Type
  * One line of a keeper's end log, beside its record: the keeper appends it when it ends its CLI, naming what ended it
  * (`Kill`, `Done` or `EndInput` from a server, the session's idle, background-pin or unanswered timer, an abandoned turn, or the CLI
  * exiting itself) and, for a frame, the caller's pid from `Hello`. Unlike the spool it outlives the record, so a lost
- * CLI can be attributed after the fact.
+ * CLI can be attributed after the fact. `kept` is no end: a server asked to close the session and the keeper refused.
  */
 export const KeeperEnd = Schema.Struct({
   runId: Schema.String,
   keeper: Schema.Int,
-  cause: Schema.Literals(['kill', 'done', 'end-input', 'idle', 'background-pin', 'unanswered', 'abandoned', 'cli-exit', 'never-launched']),
+  cause: Schema.Literals(['kill', 'done', 'end-input', 'idle', 'background-pin', 'unanswered', 'abandoned', 'cli-exit', 'never-launched', 'kept']),
   by: Schema.optionalKey(Schema.Int),
+  /** What a `kept` session was in use by: a turn attached or unanswered, or a working background task. */
+  usedBy: Schema.optionalKey(Schema.Literals(['turn', 'task'])),
   at: Schema.Number,
 })
 export type KeeperEnd = typeof KeeperEnd.Type
@@ -113,7 +115,7 @@ const ClientFrame = Schema.Union([
     control: Schema.optionalKey(Schema.Boolean),
     /** The calling server's pid: the keeper's end log names who sent `Kill`, `EndInput` or `Done`. Optional: an old server sends none and an old keeper ignores it. */
     pid: Schema.optionalKey(Schema.Int),
-    /** A server making room, not a turn: it takes no control, and its `EndInput` closes a session only while no turn uses it. */
+    /** A server making room, not a turn: it takes no control, and its `EndInput` closes a session only while no turn and no working task uses it. */
     reap: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('Launch', { input: Schema.NullOr(Schema.String), end: Schema.Boolean }),
@@ -137,7 +139,7 @@ export const KeeperFrame = Schema.Union([
     /** The session is closing: a turn that arrives now would write to a CLI that reads no more, so it starts another. */
     leaving: Schema.optionalKey(Schema.Boolean),
   }),
-  /** The answer to a `reap` whose session a turn uses: it stays open. */
+  /** The answer to a `reap` whose session a turn or a working background task uses: it stays open. */
   Schema.TaggedStruct('Kept', {}),
   Schema.TaggedStruct('Launched', { childPid: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),

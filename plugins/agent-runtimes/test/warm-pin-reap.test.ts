@@ -95,7 +95,8 @@ describe('a warm session pinned by a background task', () => {
       yield* keeper({ id: 'session-idle', usedAt: 2 })
       yield* keeper({ id: 'session-polling', usedAt: 3, background: { tasks: 1, polls: 1 } })
 
-      const stopped = yield* ClaudeSessions.makeRoom({ home, cap: 2 })
+      // A cap that wants all three gone still leaves the working one (2026-12-24, 16 sessions closed under their task).
+      const stopped = yield* ClaudeSessions.makeRoom({ home, cap: 1 })
 
       assert.strictEqual(stopped, 2)
       assert.deepStrictEqual(yield* Ref.get(reaped), ['session-polling', 'session-idle'])

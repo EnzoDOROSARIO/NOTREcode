@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol } from '../src/index.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
-import type { KeeperRecord } from '../src/keeper/wire.ts'
+import { dialKeeper } from '../src/keeper/node.ts'
+import { decodeKeeperEnd, decodeKeeperFrame, encodeClientFrame, type KeeperRecord, socketLines } from '../src/keeper/wire.ts'
 import { runExternalProcess } from '../src/process.ts'
 import { scratch, type Scratch } from './harness.ts'
 
@@ -39,16 +40,16 @@ const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly ho
     const host = yield* Host
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const beside = (name: string) => path.join(path.dirname(dirs.home), name)
-    const files = { spawns: beside('spawns.log'), inputs: beside('inputs.log'), exit: beside('exit') }
+    const files = { spawns: beside('spawns.log'), inputs: beside('inputs.log'), exit: beside('exit'), task: beside('task') }
     const script = yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
     const claude = beside('claude')
     const held = options.holdsExit ? `FAKE_WARM_EXIT_GATE='${files.exit}' ` : ''
     yield* fs.writeFileString(
       claude,
-      `#!/bin/sh\nexec env FAKE_CLI_SPAWNS='${files.spawns}' FAKE_WARM_INPUTS='${files.inputs}' ${held}'${process.execPath}' '${script}' "$@"\n`,
+      `#!/bin/sh\nexec env FAKE_CLI_SPAWNS='${files.spawns}' FAKE_WARM_INPUTS='${files.inputs}' FAKE_WARM_TASK_GATE='${files.task}' ${held}'${process.execPath}' '${script}' "$@"\n`,
     )
     yield* fs.chmod(claude, 0o755)
-    const turn = (uuid: string, onStart: Effect.Effect<void> = Effect.void) =>
+    const turn = (uuid: string, onStart: Effect.Effect<void> = Effect.void, other: { readonly threadId?: string; readonly maxWarmIdle?: number } = {}) =>
       runExternalProcess(spawner, {
         binary: claude,
         extraArgs: [],
@@ -71,12 +72,12 @@ const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly ho
           attachTimeoutMs: 10_000,
           authorize: Effect.void,
           session: {
-            threadId,
+            threadId: other.threadId ?? threadId,
             messages: [{ uuid, text: `message ${uuid}`, images: [] }],
             idleMs: options.idleMs,
             backgroundPinMs: 1_800_000,
             unansweredMs: 900_000,
-            maxWarmIdle: 8,
+            maxWarmIdle: other.maxWarmIdle ?? 8,
             onStart: () => onStart,
           },
         },
@@ -107,7 +108,122 @@ const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly ho
     return { files, turn, keeper }
   })
 
+/** How a server from before `Hello.reap` asks for room: it connects as a turn does, closes the input and waits for the end. */
+const olderReap = (record: KeeperRecord) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const conn = yield* socketLines(yield* dialKeeper(record.port))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null, pid: process.pid }))
+      yield* conn.write(encodeClientFrame({ _tag: 'EndInput' }))
+      yield* conn.lines.pipe(
+        Stream.takeUntil(line => Option.exists(decodeKeeperFrame(line), frame => frame._tag === 'Exit')),
+        Stream.runDrain,
+        Effect.ignore,
+      )
+    }),
+  ).pipe(Effect.timeoutOption('3 seconds'))
+
+/** The causes in a session's end log, each with the server that asked. */
+const endsOf = (home: string, runId: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const lines = yield* linesOf(KeeperClient.endLogOf({ path, home, runId }))
+
+    return lines.flatMap(line => Option.toArray(Option.map(decodeKeeperEnd(line), end => ({ cause: end.cause, by: end.by, usedBy: end.usedBy }))))
+  })
+
+/** Asks for room until the turn before has left: its connection closes a moment after its result, and until then the session is in use by it. */
+const askOnceLeft = <A, E, R>(home: string, record: KeeperRecord, ask: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const answer = yield* ask
+    const last = (yield* endsOf(home, record.runId)).at(-1)
+
+    return { answer, usedBy: last?.usedBy }
+  }).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: asked => asked.usedBy !== 'turn' }))
+
+/**
+ * Incident 2026-12-24: 16 of 36 sessions had their input closed for room while a background task held their CLI. The CLI
+ * ran on without reading, so every later message was lost and 11 turns never ended.
+ */
+describe('a session whose background task works', () => {
+  const askers: ReadonlyArray<{
+    readonly by: string
+    readonly ask: (record: KeeperRecord) => Effect.Effect<unknown, unknown, NodeServices.NodeServices>
+  }> = [
+    { by: 'a server making room', ask: KeeperClient.reap },
+    { by: 'an older server making room', ask: olderReap },
+  ]
+  for (const asker of askers)
+    live(`stays open when asked by ${asker.by}: its task reports once and the next message is answered`, () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dirs = yield* scratch
+        const thread = yield* threadOf(dirs, { idleMs: 600_000, holdsExit: false })
+        assert.strictEqual((yield* thread.turn('BACKGROUND')).exitCode, 0)
+        const record = yield* thread.keeper
+        const asked = yield* askOnceLeft(dirs.workspace, record, asker.ask(record))
+        assert.strictEqual(asked.usedBy, 'task', 'the log says the task keeps it open')
+        yield* fs.writeFileString(thread.files.task, '')
+        const reports = yield* KeeperClient.readSpool({ home: dirs.workspace, runId: record.runId }).pipe(
+          Effect.map(spool => (Option.isNone(spool) ? [] : spool.value.lines.filter(line => line.text.includes('noted the background result')))),
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.length > 0 }),
+          Effect.timeout('10 seconds'),
+        )
+        assert.lengthOf(reports, 1, 'the task reported once')
+        assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
+        assert.deepStrictEqual(yield* linesOf(thread.files.inputs), ['BACKGROUND', 'second'])
+        assert.lengthOf(yield* linesOf(thread.files.spawns), 1, 'one CLI did it all')
+        assert.deepStrictEqual(
+          (yield* endsOf(dirs.workspace, record.runId)).at(-1),
+          { cause: 'kept', by: process.pid, usedBy: 'task' },
+          'the log names who asked',
+        )
+      }),
+    )
+
+  live('is passed over when another thread needs room, and answers its next message', () =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(yield* scratch, { idleMs: 600_000, holdsExit: false })
+      assert.strictEqual((yield* thread.turn('BACKGROUND')).exitCode, 0)
+      assert.strictEqual((yield* thread.turn('other', Effect.void, { threadId: 'other-thread', maxWarmIdle: 1 })).exitCode, 0)
+      assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
+      assert.deepStrictEqual(yield* linesOf(thread.files.inputs), ['BACKGROUND', 'other', 'second'])
+      assert.lengthOf(yield* linesOf(thread.files.spawns), 2, 'one CLI per thread')
+    }),
+  )
+
+  // The keeper gives a CLI 10 s to end after its input closed, so this test takes as long.
+  live('is closed for room when the task only polls, and its CLI really ends', () =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      const dirs = yield* scratch
+      const thread = yield* threadOf(dirs, { idleMs: 600_000, holdsExit: false })
+      assert.strictEqual((yield* thread.turn('BACKGROUND POLLS')).exitCode, 0)
+      const record = yield* thread.keeper
+      assert.strictEqual((yield* askOnceLeft(dirs.workspace, record, KeeperClient.reap(record))).answer, 'closed')
+      assert.isFalse(yield* host.isAlive(record.childPid ?? 0), 'a CLI held by its poll outlived its closed input')
+      assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
+      assert.lengthOf(yield* linesOf(thread.files.spawns), 2)
+    }),
+  )
+})
+
 describe('a turn that meets its closing session', () => {
+  live('keeps stdin when an older server asks for room while the turn is attached', () =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(yield* scratch, { idleMs: 600_000, holdsExit: false })
+      assert.strictEqual((yield* thread.turn('first')).exitCode, 0)
+      const listed = yield* thread.keeper
+      const second = yield* thread.turn(
+        'second',
+        Effect.map(olderReap(listed), ended => assert.isTrue(Option.isSome(ended), 'the older server is let go at once')).pipe(Effect.orDie),
+      )
+      assert.strictEqual(second.exitCode, 0, second.signal ?? '')
+      assert.deepStrictEqual(yield* linesOf(thread.files.inputs), ['first', 'second'])
+      assert.lengthOf(yield* linesOf(thread.files.spawns), 1, 'the turn went on in the session it was attached to')
+    }),
+  )
+
   live('keeps the session a server wants to close for room, when the turn attached first', () =>
     Effect.gen(function* () {
       const services = yield* Effect.context<NodeServices.NodeServices>()
@@ -126,9 +242,9 @@ describe('a turn that meets its closing session', () => {
   const closers: ReadonlyArray<{
     readonly by: string
     readonly idleMs: number
-    readonly close: (record: KeeperRecord) => Effect.Effect<unknown, unknown, NodeServices.NodeServices>
+    readonly close: (record: KeeperRecord, home: string) => Effect.Effect<unknown, unknown, NodeServices.NodeServices>
   }> = [
-    { by: 'a server making room', idleMs: 600_000, close: record => KeeperClient.reap(record) },
+    { by: 'a server making room', idleMs: 600_000, close: (record, home) => askOnceLeft(home, record, KeeperClient.reap(record)) },
     { by: 'its own idle timer', idleMs: 200, close: () => Effect.void },
     { by: 'a server that stopped it', idleMs: 600_000, close: record => KeeperClient.stop(record) },
   ]
@@ -136,10 +252,11 @@ describe('a turn that meets its closing session', () => {
     live(`starts a fresh session when its own is being closed by ${closer.by}`, () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const thread = yield* threadOf(yield* scratch, { idleMs: closer.idleMs, holdsExit: true })
+        const dirs = yield* scratch
+        const thread = yield* threadOf(dirs, { idleMs: closer.idleMs, holdsExit: true })
         assert.strictEqual((yield* thread.turn('first')).exitCode, 0)
         const record = yield* thread.keeper
-        const closing = yield* Effect.forkChild(closer.close(record).pipe(Effect.ignore))
+        const closing = yield* Effect.forkChild(closer.close(record, dirs.workspace).pipe(Effect.ignore))
         // The CLI read the end of its stdin and has not ended yet; a killed one ends at once.
         yield* fs
           .exists(`${thread.files.exit}.closing`)

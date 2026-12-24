@@ -46,10 +46,10 @@ const inFlight = processState({ key: '@notrecode/agent-runtimes/claude-session#i
 
 const prefix = 'session-'
 
-/** Which warm session goes first: one held only by polls, then an idle one, then one whose background task works. */
+/** Which warm session goes first: one held only by polls, then an idle one. None for one whose background task works. */
 const reapRank = (record: KeeperRecord) => {
   if (pinnedByPollsOnly(record.background)) return 0
-  return (record.background?.tasks ?? 0) === 0 ? 1 : 2
+  return (record.background?.tasks ?? 0) === 0 ? 1 : null
 }
 
 /** The keeper ids of the warm sessions whose records are under this home. */
@@ -94,8 +94,9 @@ const keeperIdFor = Effect.fn('claude session keeper id')(function* (input: { re
 /**
  * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop one, by `reapRank` and
  * then least recently used. A session answering a turn is never stopped, whichever server drives it; an idle one this
- * process never used (a previous server's) counts as the oldest. A session a turn joined since it was listed stays open:
- * its keeper refuses (`KeeperClient.reap`).
+ * process never used (a previous server's) counts as the oldest. One whose background task works counts towards the cap
+ * and is never stopped, so the cap can be exceeded: its CLI would run on without reading. A session a turn joined since
+ * it was listed stays open: its keeper refuses (`KeeperClient.reap`).
  */
 const makeRoom = Effect.fn('claude session make room')(function* (input: { readonly home: string; readonly cap: number }) {
   const ids = yield* sessionIds(input.home)
@@ -107,8 +108,14 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
   )
   // `inFlight` knows only this process's turns: a turn re-attached after a restart, or another server's, is answering too.
   const idle = found.flatMap(each => (Option.isSome(each) && each.value.record.answering !== true ? [each.value] : []))
-  const oldestFirst = idle.toSorted((left, right) => reapRank(left.record) - reapRank(right.record) || left.used - right.used)
-  const over = Math.max(0, oldestFirst.length - Math.max(0, input.cap - 1))
+  const oldestFirst = idle
+    .flatMap(each => {
+      const rank = reapRank(each.record)
+
+      return rank === null ? [] : [{ ...each, rank }]
+    })
+    .toSorted((left, right) => left.rank - right.rank || left.used - right.used)
+  const over = Math.min(oldestFirst.length, Math.max(0, idle.length - Math.max(0, input.cap - 1)))
   yield* Effect.forEach(
     oldestFirst.slice(0, over),
     session =>

@@ -40,7 +40,7 @@ import {
   type SpoolEntry,
   socketLines,
 } from './wire.ts'
-import { makeBackgroundTasks } from './background-tasks.ts'
+import { makeBackgroundTasks, pinnedByPollsOnly } from './background-tasks.ts'
 import { makeOpenAsks } from './open-asks.ts'
 import { makeToolGroups } from './tool-groups.ts'
 
@@ -291,21 +291,24 @@ const program = Effect.gen(function* () {
         return undefined
     }
   }
-  const logEnd = (end: { readonly cause: KeeperEnd['cause'] }) =>
+  const logEnd = (end: { readonly cause: KeeperEnd['cause']; readonly by?: number | undefined; readonly usedBy?: 'turn' | 'task' }) =>
     Effect.gen(function* () {
       const at = yield* Clock.currentTimeMillis
-      const by = senderOf(end.cause)
+      const by = end.by ?? senderOf(end.cause)
       yield* fs.writeFileString(
         spec.record.replace(/\.json$/u, '.end.jsonl'),
-        `${encodeKeeperEnd({ runId: spec.runId, keeper: process.pid, cause: end.cause, ...(by === undefined ? {} : { by }), at })}\n`,
+        `${encodeKeeperEnd({ runId: spec.runId, keeper: process.pid, cause: end.cause, ...(by === undefined ? {} : { by }), ...(end.usedBy === undefined ? {} : { usedBy: end.usedBy }), at })}\n`,
         { flag: 'a', mode: 0o600 },
       )
     }).pipe(
       Effect.catchCause(cause => Effect.logWarning('the keeper could not write its end log', { cause: String(cause) })),
       Effect.ignore,
     )
-  /** Which connection controls stdin now: each controlling Hello takes the next number, and a reader-only does not. */
-  const current = yield* SubscriptionRef.make(0)
+  /**
+   * The controlling connections, oldest first: the last one controls stdin, also after it left (a turn it took over from
+   * does not write again). A reader-only takes no place here.
+   */
+  const controllers: Array<symbol> = []
   let attached = 0
   /**
    * A warm session that closes takes no further turn. Set in the same step that found nobody attached, and read in the
@@ -313,17 +316,30 @@ const program = Effect.gen(function* () {
    * lost their message to a session closed under them (2026-12-24, plans/work/claude-runtime.md D1).
    */
   let leaving = false
-  /** Whether a server making room may close the session: no turn is attached or unanswered. */
-  const closeForRoom = () => {
-    if (!leaving && (attached > 0 || answering)) return false
+  /**
+   * Closes the session for a server making room, or says what still uses it: a turn attached (`others`, the asker not
+   * counted) or unanswered, or a working background task. A CLI whose stdin closed under a working task runs on and reads nothing
+   * more: on 2026-12-24 the messages to 16 such sessions were lost, and 11 of their turns never ended.
+   */
+  const closeForRoom = (others: number) => {
+    const work = background.summary()
+    if (!leaving && (others > 0 || answering)) return 'turn' as const
+    if (!leaving && work.tasks > 0 && !pinnedByPollsOnly(work)) return 'task' as const
     leaving = true
-    return true
+    return null
   }
   /** How many controlling connections are attached: while there is none, a reader may answer what the CLI asks. */
   const controlling = yield* Ref.make(0)
   const lastSeen = yield* Ref.make(yield* Clock.currentTimeMillis)
   /** When the last connection left; unlike `lastSeen`, a line the CLI prints does not move it. */
   const leftAt = yield* Ref.make(yield* Clock.currentTimeMillis)
+  /** After the CLI's stdin closed: an idle one ends by itself, one that has not within 10 s is stopped if it is still `stuck`. */
+  const stopUnlessEnded = Effect.fnUntraced(function* (stuck: () => boolean) {
+    if (Option.isSome(yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds')))) return
+    if (!stuck()) return
+    const child = yield* Deferred.await(spawned)
+    if (child !== null) yield* stopCli(child)
+  })
   const token = globalThis.crypto.randomUUID()
 
   const session = (socket: Socket.Socket) =>
@@ -343,7 +359,8 @@ const program = Effect.gen(function* () {
         const caller = helloFrame.pid
         const reaps = helloFrame.reap === true && spec.session !== null
         const controls = helloFrame.control !== false && !reaps
-        const me = controls ? yield* SubscriptionRef.updateAndGet(current, at => at + 1) : -1
+        const me = Symbol('connection')
+        if (controls) controllers.push(me)
         const late = yield* Effect.sync(() => {
           if (!reaps) attached += 1
           return leaving
@@ -378,7 +395,7 @@ const program = Effect.gen(function* () {
               yield* Ref.set(acked, frame.seq)
               yield* appendSpool({ _tag: 'Ack', seq: frame.seq })
             }
-            const newest = controls && (yield* SubscriptionRef.get(current)) === me
+            const newest = controls && controllers.at(-1) === me
             if (frame._tag === 'Launch' && newest && !(yield* Deferred.isDone(launch))) {
               if (frame.input !== null) yield* toCli(frame.input)
               if (frame.end) yield* Queue.end(input)
@@ -386,10 +403,24 @@ const program = Effect.gen(function* () {
             }
             // A wake turn only reads, yet the turn the CLI started may ask: with no live turn attached, its answer is taken.
             if (frame._tag === 'Write' && (newest || (!controls && (yield* Ref.get(controlling)) === 0))) yield* toCli(frame.text)
-            if (frame._tag === 'EndInput' && reaps && !closeForRoom()) yield* send({ _tag: 'Kept' })
-            else if (frame._tag === 'EndInput' && (newest || reaps)) {
+            if (frame._tag === 'EndInput' && (newest || reaps)) {
+              // On a warm session only a server making room sends it. One from before `reap` connects as a turn does.
+              const first = !leaving
+              const usedBy = spec.session === null ? null : closeForRoom(reaps ? attached : attached - 1)
+              if (usedBy !== null) {
+                yield* logEnd({ cause: 'kept', by: caller, usedBy })
+                if (reaps) {
+                  yield* send({ _tag: 'Kept' })
+                  continue
+                }
+                // It knows no `Kept`: its connection ends, and the turn it took stdin from has it back.
+                controllers.splice(controllers.indexOf(me), 1)
+                return
+              }
               if (endInputBy === undefined) endInputBy = caller
               yield* Queue.end(input)
+              // A CLI held by a poll runs on after its stdin closed: it is stopped. One whose poll ended meanwhile writes its report and ends.
+              if (spec.session !== null && first) yield* Effect.forkDetach(stopUnlessEnded(() => background.summary().tasks > 0))
             }
             if (frame._tag === 'Kill') {
               if (killBy === undefined) killBy = caller
@@ -574,8 +605,7 @@ const program = Effect.gen(function* () {
         yield* Deferred.await(ended)
       } else {
         yield* Queue.end(input)
-        const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
-        if (Option.isNone(closed)) yield* stopCli(child)
+        yield* stopUnlessEnded(() => true)
       }
     }
     if (how === 'killed') yield* logEnd({ cause: 'kill' })

@@ -279,7 +279,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 29. ◐ A backup a server restart interrupts is not lost: the gate backup runs in a `nice -n 19` child that outlives the server, the next server joins that attempt instead of starting a second one, the working copies a cut attempt left behind are removed only once `ps` proves its owner dead, and a boot after a cut waits (ten minutes, doubling to six hours) and says so in one log line. The archive's gzip level is measured rather than guessed: level 3 costs 2.9× fewer milliseconds than zlib's default for a 12 % larger archive on a 219 MB database, and the container does not change, so every older archive still restores and verifies. missing: proof that a 2.6 GB gate backup now finishes across the restarts that used to kill it — measured on a 219 MB database and proven in the gate's tests, not yet on the live installation.
 
-30. ◐ A message sent just as an idle Claude Code session closes is never lost: the session refuses to close for room once a turn is attached, and a turn that comes later starts a fresh session where the old one was. missing: a session killed by a one-shot process that leaves while its turn runs; helpers started before this version keep the old behaviour until they close.
+30. ◐ A message sent just as an idle Claude Code session closes is never lost: the session refuses to close for room once a turn is attached or while its background task works, and a turn that comes later starts a fresh session where the old one was. missing: a session killed by a one-shot process that leaves while its turn runs; helpers started before this version keep the old behaviour until they close.
 
 ## 8. Work management
 
