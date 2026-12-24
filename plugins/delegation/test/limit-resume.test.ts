@@ -9,7 +9,7 @@ import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } fr
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'

@@ -1975,6 +1975,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -8827,7 +8830,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -9751,34 +9754,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-
-  plugins/storage-sqlite:
-    dependencies:
-      '@cloudflare/workers-types':
-        specifier: 'catalog:'
-        version: 5.20261217.1
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      '@effect/sql-sqlite-do':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.1
-    devDependencies:
-      '@effect/sql-sqlite-node':
-        specifier: 'catalog:'
-        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
   plugins/swarm:
     dependencies:
@@ -11679,7 +11654,7 @@ importers:
         version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -11694,7 +11669,7 @@ importers:
         version: link:../../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
