@@ -40,8 +40,11 @@ export const QueuedMessage = Schema.Struct({
 })
 export type QueuedMessage = typeof QueuedMessage.Type
 
-/** The failed turn a thread's queue waits behind, and its failure in one line. */
-export const QueueHold = Schema.Struct({ runId: Schema.String, reason: Schema.String })
+/**
+ * The turn a thread's queue waits behind, and why in one line: a failed one, or one that waits for a spent limit to
+ * refill. `continuesAt` is that refill, when the queue goes on by itself; null when it is unknown or a person decides.
+ */
+export const QueueHold = Schema.Struct({ runId: Schema.String, reason: Schema.String, continuesAt: Schema.NullOr(Schema.Finite) })
 export type QueueHold = typeof QueueHold.Type
 
 /** The queue could not be read or changed. Recovery is in `hint`. */

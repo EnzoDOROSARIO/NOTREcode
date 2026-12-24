@@ -675,7 +675,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       ? lastTurn(threadId).pipe(
           Effect.map(last =>
             Option.isSome(last) && last.value.state === 'failed'
-              ? { runId: last.value.runId, reason: firstLine(last.value.reason ?? 'no reason was recorded') }
+              ? { runId: last.value.runId, reason: firstLine(last.value.reason ?? 'no reason was recorded'), continuesAt: null }
               : null,
           ),
           // A reader who may not list runs (an invited guest), or a home without them, still reads the queue.
