@@ -3,9 +3,10 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import * as HtmlKeyboard from '@effect/ui/html/HtmlKeyboard'
 import { css } from '@notrecode/design/css'
+import { settled as settledChanges } from '@notrecode/runtime-contracts/settled'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
@@ -16,7 +17,7 @@ import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Duration, Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
 import { type Branch, BranchMapSnapshot, branchMapRead, type BranchState, liveStates, stateRank } from '../contracts.ts'
 import { type FinderHit, type FinderLane, finderLanes, type FinderRange, finderRanges, parseQuery, search } from '../finder.ts'
 import { liveStacks } from '../model.ts'
@@ -946,6 +947,19 @@ const read = ($: Step) => ($.model.reading ? $.evolve({ stale: true }) : $.evolv
 
 const settled = ($: Step) => ($.model.stale ? read($.evolve({ reading: false })) : $.evolve({ reading: false }))
 
+/**
+ * When the map reads again: once threads, runs, the inbox and this page's turns are quiet for 400 ms, and at the latest
+ * 10 s after the first change not shown. A read runs jj several times and records the working copy under the lock every
+ * agent of the repository shares, so under constant work it gets a longer limit than the light reads' 2 s.
+ */
+export const branchMapChanges = Stream.merge(
+  changeEvents({ watch: ['threads.watch', 'runs.watch', 'inbox.changes'] }),
+  pageTurns.steps.pipe(
+    Stream.as(undefined),
+    Stream.catchCause(() => Stream.empty),
+  ),
+).pipe(settledChanges({ quiet: '400 millis', atMost: '10 seconds' }))
+
 export const BranchMapNoDeps = BranchMapDef.make({
   init: $ =>
     $.set({
@@ -1029,19 +1043,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
   subscriptions: () => [
     Subscription.make('branchMapUrl', branchMapUrl.changes.pipe(Stream.map(values => BranchMapMessage.ReadUrl(values)))),
     // Live: a thread, run, landing or notice changing anywhere reads the map again, settled into one read per burst.
-    Subscription.make(
-      'branchMapChanges',
-      Stream.merge(
-        changeSignals({ watch: ['threads.watch', 'runs.watch', 'inbox.changes'] }),
-        pageTurns.steps.pipe(
-          Stream.as(undefined),
-          Stream.catchCause(() => Stream.empty),
-        ),
-      ).pipe(
-        Stream.debounce(Duration.millis(400)),
-        Stream.map(() => BranchMapMessage.Changed()),
-      ),
-    ),
+    Subscription.make('branchMapChanges', branchMapChanges.pipe(Stream.map(() => BranchMapMessage.Changed()))),
   ],
   view: (h, model) => {
     const branches = branchesOf(model)
