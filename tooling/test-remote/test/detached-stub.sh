@@ -463,6 +463,10 @@ for _ in $(seq 1 200); do grep -q '^@@live and more$' "$T/live" && break; sleep 
 check "the output arrives while the run still runs" 'grep -q "^@@live first words$" "$T/live" && [ "$(cat "$T/a/d/runs/$id/state")" = running ] && ! grep -q "^state " "$T/live"'
 rest=$(on_a wait "$id" 1 live "$(grep -n "first words" "$T/live" | cut -d: -f1)")
 check "a second wait goes on after the lines the first one printed" 'echo "$rest" | grep -q "^@@live and more$" && ! echo "$rest" | grep -q "first words"'
+# The host script finds this `sleep` before the real one. A shell loop starts one for each look, ten times a second.
+mkdir -p "$T/a/.nix-profile/bin"; printf '#!/bin/sh\necho >>"$STUB/looks"\nexec /bin/sleep "$@"\n' >"$T/a/.nix-profile/bin/sleep"; chmod +x "$T/a/.nix-profile/bin/sleep"
+: >"$T/looks"; out=$(on_a wait "$id" 2); echo "a wait of 2 s started sleep $(wc -l <"$T/looks") times"; rm -r "$T/a/.nix-profile"
+check "a wait looks at its run without a process for each look" 'echo "$out" | grep -q "^state running" && [ ! -s "$T/looks" ]'
 touch "$T/go"; wait $reading; rm "$T/go"
 check "and the result follows the last line, without the reporter's own marks before it" 'grep -q "^state done" "$T/live" && ! grep -q "^@@live @@notre-file" "$T/live"'
 echo '// TALKS RED' >t/one.test.ts; out=$(remote run unit t/one.test.ts); rc=$?

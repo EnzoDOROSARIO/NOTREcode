@@ -75,6 +75,25 @@ mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
 # run with its own script, which took a `preflight` for a vitest project. It does not see these; this one serves both.
 # Between `take` and the next word a run has no state file: `taken` says that this host is starting it.
 state_of() { local s; s=$(cat -- "$runs/$1/state" 2>/dev/null || { [[ -e $runs/$1/taken ]] && echo running || echo unknown; }); [[ $s = queued ]] && s=waiting; echo "$s"; }
+# Looks at a run's state ten times a second until it no longer matches STAYS (a Perl pattern) or END has come. One process for
+# the whole wait: a shell loop starts six for each look, and fifteen waiting calls kept a Mac at 960 starts a second.
+# It ends with its caller, so a call that is killed leaves nothing behind.
+watch_state() { # ID END STAYS
+  perl -MTime::HiRes=sleep -e 'my ($dir, $end, $stays) = @ARGV; my $caller = getppid;
+    while (time < $end && getppid == $caller) { my $state = -e "$dir/taken" ? "running" : "unknown";
+      if (open(my $file, "<", "$dir/state")) { $state = <$file> // ""; chomp $state }
+      $state = "waiting" if $state eq "queued"; last if $state !~ /$stays/; sleep 0.1 }' "$runs/$1" "$2" "$3"
+}
+# The same, and every 5 s while the run waits a look whether the queue that serves it still lives.
+await_state() { # ID END STAYS
+  local now part
+  while now=$(date +%s); [[ $now -lt $2 ]]; do
+    part=$((now + 5)); [[ $part -lt $2 ]] || part=$2
+    watch_state "$1" "$part" "$3"
+    [[ $(date +%s) -ge $part ]] || return 0
+    [[ $(state_of "$1") != waiting ]] || start_drain
+  done
+}
 set_state() { printf '%s\n' "$2" >"$runs/$1/state.next" && mv -- "$runs/$1/state.next" "$runs/$1/state"; }
 # A run that waits is started here or given back, never both: a rename of its state succeeds once.
 take() { mv -- "$runs/$1/state" "$runs/$1/$2" 2>/dev/null; }
@@ -693,7 +712,7 @@ case $verb in
   started)
     valid_id "$1"; end=$(( $(date +%s) + ${2:-0} ))
     [[ $(state_of "$1") = waiting ]] && start_drain
-    while [[ $(state_of "$1") = waiting && $(date +%s) -lt $end ]]; do sleep 0.1; done
+    [[ $(state_of "$1") != waiting ]] || watch_state "$1" "$end" '^waiting$'
     state_of "$1";;
   release)
     valid_id "$1"; dir=$runs/$1
@@ -708,20 +727,16 @@ case $verb in
     [[ -d $runs/$1 ]] || { echo 'state unknown'; exit 0; }
     [[ $(state_of "$1") = done ]] || start_drain
     # A run still waiting may have been submitted to a process that has ended since, or that is of an older version.
-    turn=0 before=$(state_of "$1")
+    before=$(state_of "$1")
     if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != preflight ]]; then
-      while [[ $(state_of "$1") = waiting && $(date +%s) -lt $end ]]; do
-        sleep 0.1; turn=$((turn + 1)); [[ $((turn % 50)) = 0 ]] && start_drain
-      done
+      [[ $(state_of "$1") != waiting ]] || await_state "$1" "$end" '^waiting$'
       # Whole lines only. `rc` is looked at before the read, so the lines written up to it are never missed.
       perl -MTime::HiRes=sleep -e '$| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";
         while (1) { my $ended = -e "$dir/rc"; while (sysread($log, my $part, 65536)) { $rest .= $part }
           while ($rest =~ s/^([^\n]*)\n//) { my $line = $1; next if $line =~ /^\@\@notre-file / || $shown-- > 0; print "\@\@live $line\n" }
           last if $ended || time >= $end; sleep 0.1 }' "$runs/$1" "$end" "${4:-0}"
     fi
-    while [[ $(state_of "$1") != done && $(date +%s) -lt $end ]]; do
-      sleep 0.2; turn=$((turn + 1)); [[ $((turn % 25)) = 0 && $(state_of "$1") = waiting ]] && start_drain
-    done
+    [[ $(state_of "$1") = done ]] || await_state "$1" "$end" '^(?!done$)'
     report "$1";;
   stop)
     # Written first: a run still fetching its tree has nothing to signal, and looks here before it starts a test.

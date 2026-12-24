@@ -290,7 +290,7 @@ const parts = {
   silent: 4,
   memory: 4,
   heavy: 3,
-  live: 4,
+  live: 5,
   workers: 5,
   takeover: 2,
   limits: 6,
