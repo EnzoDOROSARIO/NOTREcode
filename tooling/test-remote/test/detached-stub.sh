@@ -352,13 +352,12 @@ check "unless --fresh asks for it" '[ "$again" = "$id" ] && [ "$(cat "$T/b/d/run
 fi
 
 if want memory; then
-# The host's own CPU stays out of these, as in `workers`.
-hosts a=a; mkdir -p "$T/a/d"; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; idle() { printf '100\n100\n100\n100\n100\n' >"$T/a/d/idle"; }
+# The host's own CPU stays out of these, as in `workers`, and so does its memory: other programs take and free it meanwhile.
+hosts a=a; mkdir -p "$T/a/d"; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600 NOTRECODE_TEST_DETACHED_FREE_MB=100000; idle() { printf '100\n100\n100\n100\n100\n' >"$T/a/d/idle"; }
 idle; id=$(NOTRECODE_TEST_DETACHED_HEAVY_MB=99999999 remote submit typecheck); other=$(remote submit unit t/one.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
 check "a typecheck waits until the memory it needs is free, and a small run does not wait for it" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
 remote stop "$id" >/dev/null; drained a
-idle; free=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" status none | awk '$1 == "free-mb" {print $2}')
-export NOTRECODE_TEST_DETACHED_WORKER_MB=$((free * 6 / 10)); id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+idle; export NOTRECODE_TEST_DETACHED_WORKER_MB=60000; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 echo $(( $(date +%s) - 20 )) >"$T/a/d/runs/$id/start"; other=$(remote submit unit t/two.test.ts)
 now=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" started "$other" 3); touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
 check "the memory a run has not taken yet is not given to the next one" '[ "$now" = waiting ] && [ $rc = 0 ]'

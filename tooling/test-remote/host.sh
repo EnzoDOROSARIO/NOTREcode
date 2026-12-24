@@ -88,9 +88,10 @@ joinable() {
   esac
 }
 cores() { nproc 2>/dev/null || sysctl -n hw.ncpu; }
-# Megabytes the kernel can hand out without swapping.
+# Megabytes the kernel can hand out without swapping. A test names them: those of a busy host change while it looks.
 free_mb() {
-  if [[ -r /proc/meminfo ]]; then awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo
+  if [[ -n ${NOTRECODE_TEST_DETACHED_FREE_MB:-} ]]; then echo "$NOTRECODE_TEST_DETACHED_FREE_MB"
+  elif [[ -r /proc/meminfo ]]; then awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo
   else vm_stat | awk '/page size/{p=$8} /Pages (free|inactive|speculative|purgeable)/{gsub("\\.","",$NF); s+=$NF} END{print int(s*p/1048576)}'; fi
 }
 disk_mb() { df -Pm "$root" | awk 'NR==2{print $4}'; }
