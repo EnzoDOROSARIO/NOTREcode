@@ -42,7 +42,8 @@ describe('a thread’s recorded folder is its root', () => {
 
           // As `agent.context` is read: no scope at all.
           const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
-          assert.deepStrictEqual(context.instructions, [path.join(project, 'AGENTS.md')])
+          // The thread's own file, never the server's; the second entry is the workstream plugin's, which every thread gets.
+          assert.deepStrictEqual(context.instructions, [path.join(project, 'AGENTS.md'), 'notrecode:workstream'])
           assert.include(context.system, 'project rules')
           assert.notInclude(context.system, 'server rules')
 
