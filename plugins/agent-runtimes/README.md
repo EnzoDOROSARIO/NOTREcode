@@ -685,7 +685,10 @@ turn that had opened a new session would have posted a second marker with anothe
    follow-up turn resuming the same CLI session (`delivered: 'next-step'`; an ended run answers `new-run` at once).
    `mode: 'now'` fails `SteerUnsupported` with the way out (`next-step`, or `agent.interrupt` then send). No
    `SteerDelivery` events are published for external runs. Keeping Claude's stdin open for streamed follow-ups is the
-   path to `now`.
+   path to `now`. A message sent any other way while a turn is open joins it, up to the moment the run settles. The
+   process that ran the turn, whoever started it, then reads what arrived before that moment and was not answered, and
+   starts one turn for it (2026-12-24, `test/late-message.system.test.ts`). A turn that failed or was stopped is followed
+   only on what arrived before its last answer.
 3. **No live `agent.events`.** Deltas are not forwarded; the thread has the committed messages. The CLI's partial output
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;

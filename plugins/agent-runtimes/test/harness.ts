@@ -7,6 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsPlugin, type RunsOptions } from '@notrecode/runs'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -194,6 +195,8 @@ export interface SessionOptions {
   readonly spawner?: (real: ChildProcessSpawner.ChildProcessSpawner['Service']) => ChildProcessSpawner.ChildProcessSpawner['Service']
   /** The run engine's options (its redrive cap, its lease); the plugin's defaults when unset. */
   readonly runs?: RunsOptions
+  /** What this boot says of itself: a server that takes runs, or a short command that leaves them to one. */
+  readonly lifetime?: typeof HostLifetime.Service
 }
 
 /**
@@ -288,6 +291,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
+    ...(options.lifetime?.recoverRuns === undefined ? {} : { recoverRuns: options.lifetime.recoverRuns }),
     // A turn here runs on a fixture workspace root and an approval policy the case may mount, so the tooling the default
     // ships (the queue, and the `workspace` and `tools` it requires) stays out of this boot.
     builtins: distribution => [
@@ -296,7 +300,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ],
     plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
   })
-  const environment = Layer.mergeAll(nodeServices, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
+  const environment = Layer.mergeAll(
+    nodeServices,
+    ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })),
+    Layer.succeed(HostLifetime, options.lifetime ?? {}),
+  )
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 

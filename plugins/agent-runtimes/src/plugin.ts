@@ -25,7 +25,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Queue, Result, Schema, Semaphore, Stream } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, agentExternalModels, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
@@ -506,10 +506,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   threadId: wake.turn.threadId,
                 })
                 .pipe(Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
-              if (!woken) return true
-              yield* followUp(wake.turn)
 
-              return false
+              return !woken
             }).pipe(Effect.ensuring(settled))
             if (!leftOnDisk) yield* fileSystem.remove(file).pipe(Effect.ignore)
           }).pipe(Effect.catchCause(followFailed), Effect.ensuring(release), Effect.forkIn(forkScope))
@@ -844,6 +842,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           cliProcesses.delete(runId)
         },
       }
+      /** Turns whose body ended in this process, whoever started them: `followSettled` reads what each left unread. */
+      const turnsEnding = yield* Queue.unbounded<{ readonly runId: string; readonly turn: ExternalTurnInput }>()
       // With `handoverRetry: "auto"`, a failed turn is offered to the lost-turn resume, which reads the reason it settles with.
       const body = (input: ExternalTurnInput) =>
         Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input)).pipe(
@@ -851,6 +851,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             definition.handoverRetry === 'auto'
               ? Effect.flatMap(RunScope, scope => Effect.asVoid(Effect.forkIn(resumeAfterLoss(sources, { runId: scope.runId }), forkScope)))
               : Effect.void,
+          ),
+          Effect.ensuring(
+            Effect.flatMap(RunScope, scope => (scope.mode === 'forward' ? Queue.offer(turnsEnding, { runId: scope.runId, turn: input }) : Effect.void)),
           ),
         )
 
@@ -861,24 +864,29 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * (`through`) counts, so a turn that failed on its own prompt is not started again. A refused start goes on to
        * `resumeLatest`, which tells the thread why and keeps the input for the next try.
        */
-      const followUp = (input: Pick<ExternalTurnInput, 'threadId' | 'through' | 'profile'>) =>
+      const followUp = (settled: { readonly turn: ExternalTurnInput; readonly state: string; readonly at: number }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          const { turn } = settled
           const messages = yield* liveGoalRounds(
             yield* ExternalThreadHistory.newest({
-              threadId: input.threadId,
-              enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id, below: input.through }),
+              threadId: turn.threadId,
+              enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id, below: turn.through }),
             }),
           )
           const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
           const pending = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
-          // Only input that arrived while the turn ran, before its last answer: a message posted after it settled belongs
-          // to whoever posts it next, who runs it.
-          const lastAnswer = messages.findLast(message => message.author.id === `agent:${definition.id}`)?.seq ?? 0
-          const unread = ExternalThreadHistory.pending(messages, { after: input.through, through: lastAnswer, agent: definition.id })
+          // Whoever sends while the run is open joins it, up to the moment it settles, also after its last answer; a message
+          // posted later belongs to its sender, who starts the next turn. A turn that failed or was stopped is followed only
+          // on what arrived before its last answer: a stop must not start the next turn.
+          const last =
+            settled.state === 'completed'
+              ? messages.findLast(message => message.at <= settled.at)
+              : messages.findLast(message => message.author.id === `agent:${definition.id}`)
+          const unread = ExternalThreadHistory.pending(messages, { after: turn.through, through: last?.seq ?? 0, agent: definition.id })
           if (pending === null || unread.length === 0) return
-          yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id, ...profileOf(Option.some(input)) })
-        }).pipe(Effect.catchCause(() => resumeLatest(input.threadId)))
+          yield* kernel.invoke(agentRun, { threadId: turn.threadId, agent: definition.id, ...profileOf(Option.some(turn)) })
+        }).pipe(Effect.catchCause(() => resumeLatest(settled.turn.threadId)))
       const threadModel = (threadId: string) =>
         Effect.map(
           resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true }),
@@ -942,6 +950,38 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           return false
         }).pipe(Effect.catchCause(cause => unreadRefused(threadId, cause)))
       const kernelHandle = yield* KernelHandle
+      /**
+       * The process that ran a turn follows it up, not the one that started it: a server also runs turns a command left to it
+       * or that a restart recovered, and their starter is gone when they settle. On a fiber of its own, so the next turn
+       * does not start on the settled run's pinned plugins.
+       */
+      const followSettled = ({ runId, turn }: { readonly runId: string; readonly turn: ExternalTurnInput }) =>
+        Effect.gen(function* () {
+          const kernel = yield* kernelHandle.ready
+          const settled = yield* kernel.stream(runsWatch, { runId }).pipe(
+            Stream.filterMap(entry =>
+              entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)
+                ? Result.succeed({ turn, state: entry.event.state, at: entry.at })
+                : Result.failVoid,
+            ),
+            Stream.runHead,
+          )
+          if (Option.isSome(settled)) yield* followUp(settled.value).pipe(Effect.provideService(Kernel, kernel))
+        }).pipe(
+          withInvocation({ participant: turn.user, scope: { thread: turn.threadId }, correlationId: runId }),
+          Effect.catchCause(cause => Effect.logWarning('a settled turn was not checked for unread messages; send the message again', { runId, cause })),
+        )
+      // A turn that parked or was retried ends its body more than once; one follower waits for its run to settle.
+      const followed = new Set<string>()
+      yield* Queue.take(turnsEnding).pipe(
+        Effect.flatMap(ended => {
+          if (followed.has(ended.runId)) return Effect.void
+          followed.add(ended.runId)
+          return followSettled(ended).pipe(Effect.ensuring(Effect.sync(() => followed.delete(ended.runId))), Effect.forkIn(forkScope))
+        }),
+        Effect.forever,
+        Effect.forkIn(forkScope),
+      )
       const retryUnread = Effect.flatMap(kernelHandle.ready, kernel =>
         UnreadRetry.retryAll({ agent: definition.id, modelOf: threadModel, resume: resumeLatest }).pipe(Effect.provideService(Kernel, kernel)),
       )
@@ -1220,7 +1260,6 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
             Effect.ensuring(Effect.sync(() => releaseClaim(thread.id, claimed.runId))),
             Effect.ensuring(Effect.sync(() => stopOnRegister.delete(claimed.runId))),
-            Effect.tap(run => (RunStates.isTerminal(run.state) ? Effect.forkIn(followUp(turn), forkScope) : Effect.void)),
           )
           if (input.wait !== true) {
             yield* Effect.forkIn(

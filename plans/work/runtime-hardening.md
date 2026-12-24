@@ -234,3 +234,12 @@ decided in [09-decisions.md](../09-decisions.md); how others do it is in
 - [ ] A command job survives a server restart, or its loss is reported once on its thread ^nesm15m2
 - [ ] One real Claude Code turn proves the move: the setting is honoured, the moved command shows in the thread's background commands, it outlives 30 minutes and its end wakes the thread; a CLI too old for the setting is refused or named ^wepda1cs
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
+
+## A message that arrives as a turn ends (2026-12-24)
+
+`DECIDED` (orchestrator, 2026-12-24): the end of the turn looks for unread messages, not a timer. The process that ran
+the turn does it, because the command that started it may be gone; whoever sends after the run settled starts the next
+turn. Before, a message after the turn's last answer, or any message to a turn a server ran for a command, waited for the
+next message or a server start.
+
+- [x] A message that joins a turn after its last answer, or a turn a server took from a command, gets one turn of its own ^m7ta3rqe

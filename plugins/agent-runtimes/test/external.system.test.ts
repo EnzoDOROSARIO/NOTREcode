@@ -8,7 +8,7 @@ import { inboxList } from '@notrecode/inbox/contracts'
 import { usageRequests, usageThread } from '@notrecode/usage/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
-import { RunStates } from '@notrecode/runs/contracts'
+import { runsBody } from '@notrecode/runs/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsArchive, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
@@ -98,7 +98,7 @@ const drainGate = (draining: { on: boolean }) =>
  * still meet it later.
  */
 const messageReads = (reads: Array<typeof messagesList.input.Type>, followedUp: ReadonlyArray<Deferred.Deferred<void>> = []) => {
-  let settled = 0
+  let ended = 0
   return definePlugin({
     id: 'test-message-reads',
     version: '1.0.0',
@@ -108,17 +108,19 @@ const messageReads = (reads: Array<typeof messagesList.input.Type>, followedUp: 
         wrap: next => input =>
           Effect.suspend(() => {
             reads.push(input)
-            const followed = input.order === 'desc' ? followedUp[settled - 1] : undefined
+            const followed = input.order === 'desc' ? followedUp[ended - 1] : undefined
 
             return followed === undefined ? next(input) : Effect.andThen(Deferred.succeed(followed, undefined), next(input))
           }),
       }),
-      contribute(runsStart).around({
-        name: 'count-settled',
+      // The turn's body ends before its run settles, and the follow-up reads only after that.
+      contribute(runsBody).around({
+        name: 'count-ended',
         wrap: next => input =>
-          Effect.tap(next(input), run =>
+          Effect.ensuring(
+            next(input),
             Effect.sync(() => {
-              if (input.kind === claudeTurnKind && RunStates.isTerminal(run.state)) settled += 1
+              if (input.kind === claudeTurnKind) ended += 1
             }),
           ),
       }),
