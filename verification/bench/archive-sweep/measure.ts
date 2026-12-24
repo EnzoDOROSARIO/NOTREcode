@@ -3,6 +3,7 @@
  * one archive reads its runs, packs them and writes the segment.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate, transaction } from '@notrecode/storage'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -11,14 +12,14 @@ import { makeRunArchive } from '../../../plugins/runs/src/run-archive.ts'
 import { RunLifecycle } from '../../../plugins/runs/src/run-machine.ts'
 import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts'
 
-export interface Measured {
+interface Measured {
   readonly totalMs: number
   /** The longest times nothing else ran, longest first. */
   readonly longestPausesMs: ReadonlyArray<number>
 }
 
 /** A body of about 700 bytes that packs no better than text does. */
-const label = () => Array.from({ length: 60 }, () => Math.random().toString(36)).join(' ')
+const label = () => Array.from({ length: 60 }, () => WallClock.randomFloat().toString(36)).join(' ')
 
 const seed = Effect.fn('bench archive seed')(function* (options: { readonly runs: number; readonly events: number }) {
   const sql = yield* SqlClient.SqlClient

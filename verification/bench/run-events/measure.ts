@@ -11,7 +11,7 @@ import { SqlClient } from 'effect/sql'
 import { activity, RunScope, runKind } from '../../../plugins/runs/src/authoring.ts'
 import { runsPlugin, runsStart } from '../../../plugins/runs/src/index.ts'
 
-export interface Measured {
+interface Measured {
   readonly events: number
   /** Mean milliseconds of one call, for each tenth of the run in order. */
   readonly msPerCall: ReadonlyArray<number>
