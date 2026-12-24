@@ -58,6 +58,7 @@
           "approvals.setMode"
         ],
         "json": "RunSummary of the settled turn",
+        "verbless": true,
         "complete": "thread",
         "repl": false,
         "featured": true

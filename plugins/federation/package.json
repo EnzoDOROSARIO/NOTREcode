@@ -106,6 +106,7 @@
           "config"
         ],
         "json": "Invitation",
+        "verbless": true,
         "complete": "thread",
         "whenOff": {
           "message": "federation is not enabled in this installation",
@@ -126,6 +127,7 @@
           "config"
         ],
         "json": "Invitation",
+        "verbless": true,
         "whenOff": {
           "message": "federation is not enabled in this installation",
           "hint": "Turn it on with `notre plugins enable federation` (this installation's home: {home}), then `notre serve` so the other installation can reach you. That teammate gets their id from `notre federation id` on their machine; pass it as `--with`."

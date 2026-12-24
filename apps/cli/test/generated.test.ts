@@ -329,8 +329,25 @@ describe('planning commands from exposure', () => {
     // starting server inside notre-update, booting a runtime to refresh a table it never reads.
     assert.isFalse(needsCurrent(['completions', 'zsh']))
     assert.isFalse(needsCurrent(['-p', 'hello']))
+    // `notre -p "<prompt>"` arrives here as `headless "<prompt>"`: the prompt is an argument, not a verb below `headless`.
+    assert.isFalse(needsCurrent(['headless', 'read notes.txt']))
+    assert.isFalse(needsCurrent(['--json', 'headless', 'hello']))
+    // `tui` opens a screen and still has generated verbs below it, so the word after it is looked up.
+    assert.isTrue(needsCurrent(['tui', 'tools']))
     assert.isFalse(needsCurrent(['fix the failing test']))
     assert.isFalse(needsCurrent([]))
+  })
+
+  it('a verbless command has no command below it', () => {
+    const verbless = commandTable.filter(entry => entry.verbless === true).map(entry => entry.path)
+    const below = [...commandTable.map(entry => entry.path), ...exposedPlan.commands({ operations: builtinOperations }).map(command => command.path.join(' '))]
+    assert.include(verbless, 'headless')
+    for (const root of verbless)
+      assert.deepStrictEqual(
+        below.filter(path => path.startsWith(`${root} `)),
+        [],
+        `notre ${root} takes an argument, so a command below it is never found`,
+      )
   })
 
   it.effect('a hand-written command reads no manifest', () =>

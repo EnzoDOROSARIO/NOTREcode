@@ -176,6 +176,11 @@ export const PluginCliCommand = Schema.Struct({
    */
   interactive: Schema.optionalKey(Schema.Boolean),
   /**
+   * `true`: the word after this command is its argument (`notre headless "<prompt>"`), never a verb below it. The CLI then
+   * runs it without loading the table of generated commands to look that word up.
+   */
+  verbless: Schema.optionalKey(Schema.Boolean),
+  /**
    * How this command reaches another installation, or why it cannot. `localOnly`: it stays in this process, and its help
    * lists none of `--remote`, `--remote-url`, `--server` (a command that opens the user's editor on this machine's file,
    * say). `url`: its work always runs on a server (`notre fleet enroll` issues a token on the coordinator `notre serve` hosts),

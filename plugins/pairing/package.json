@@ -50,6 +50,7 @@
         ],
         "capabilities": [],
         "json": "PairingAccepted {installation, deviceId, sas, path, credentials}, or {team, name, started, enabled} for a team invite link",
+        "verbless": true,
         "remote": {
           "localOnly": "joining makes this installation a device of another one, from this machine’s own key: it cannot be pointed at another server"
         }

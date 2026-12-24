@@ -15,6 +15,9 @@ const replOf = (entry: { readonly repl?: boolean | undefined }): Pick<CommandEnt
 const interactiveOf = (entry: { readonly interactive?: boolean | undefined }): Pick<CommandEntry, 'interactive'> =>
   entry.interactive === true ? { interactive: true } : {}
 
+/** The word after it is an argument (`notre headless "<prompt>"`), so no generated table is loaded to look it up. */
+const verblessOf = (entry: { readonly verbless?: boolean | undefined }): Pick<CommandEntry, 'verbless'> => (entry.verbless === true ? { verbless: true } : {})
+
 /** The shorthand a plugin declared on its own row, read beside the words it abbreviates (`notre t n` = `notre threads new`). */
 const aliasOf = (entry: { readonly alias?: string | undefined }): Pick<CommandEntry, 'alias'> => (entry.alias === undefined ? {} : { alias: entry.alias })
 
@@ -43,6 +46,7 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
     ...completeOf(entry),
     ...replOf(entry),
     ...interactiveOf(entry),
+    ...verblessOf(entry),
     ...aliasOf(entry),
   }
   return replaces === undefined ? declared : { ...declared, replaces }

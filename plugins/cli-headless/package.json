@@ -65,6 +65,7 @@
           "delegation.settled"
         ],
         "json": "{type: 'result', subtype, is_error, result, structured_output?, session_id, threadId, runId, state, reason, num_turns, duration_ms, usage, total_cost_usd}",
+        "verbless": true,
         "repl": false,
         "remote": {
           "localOnly": "a headless turn runs on this machine: this home's own `notre serve` takes it when the owner runs one (`--local` keeps it here), otherwise this process runs it and waits for the subagents it delegated to; `notre -p --detach` hands it to the shared server instead"
