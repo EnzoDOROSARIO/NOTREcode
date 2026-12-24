@@ -2,9 +2,9 @@ import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { runsList } from '@notrecode/runs/contracts'
+import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { threadsMute, threadsSubscriptions } from '../src/contracts.ts'
 import { agentOn, agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratch, session, textOf } from './harness.ts'
 
@@ -63,6 +63,8 @@ describe('thread-notify: muting one subscription', () => {
             yield* prompt(kernel, child.id, 'do it again')
             const woken = yield* nextNotice(feed)
             assert.include(textOf(woken), 'status: completed')
+            // The notice is posted first and the turn that reads it starts after: wait for that run, not for the notice.
+            yield* kernel.stream(runsWatch, { threadId: lead.id }).pipe(Stream.runHead, Effect.timeout('6 seconds'))
             const wokenByUnmuted = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' })
             assert.strictEqual(wokenByUnmuted.length, 1, 'the unmuted turn end started exactly one turn')
             const notices = yield* noticesOf(kernel, lead.id)

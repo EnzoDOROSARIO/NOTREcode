@@ -1479,6 +1479,12 @@ describe.concurrent('the Subagents card of a thread', () => {
               Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
               Stream.runHead,
             )
+            // The held child is on its call before the first read: every later read is compared with that one.
+            yield* kernel.stream(messagesWatch, { thread: held.threadId }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall')),
+              Stream.runHead,
+            )
             const read = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
             assert.deepStrictEqual(
               read.rows.map(row => [row.name, row.mark]),
