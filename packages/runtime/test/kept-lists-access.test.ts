@@ -64,9 +64,7 @@ describe('the lists a page keeps in the browser', () => {
             )
           }).pipe(
             Effect.provide(
-              server({ project: null, pluginLoad: 'off' }).pipe(
-                Layer.provide(environment({ NOTRECODE_HOME: dirs.home, NOTRECODE_SECRET_ALICE: aliceToken })),
-              ),
+              server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home, NOTRECODE_SECRET_ALICE: aliceToken }))),
             ),
           )
         }).pipe(Effect.scoped),
