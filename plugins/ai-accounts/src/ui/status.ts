@@ -461,6 +461,8 @@ const clampSize = (size: CardsSize): CardsSize => ({
 })
 /** A card's reading older than the newest by more than this says its own "Updated …" (the plugin's quota TTL). */
 const lagAllowance = 5 * 60_000
+/** A reading older than this says so on its own card, however old the others are. */
+const oldReading = 60 * 60_000
 /** The arrow keys on the grip: 16 px wider or narrower, taller or shorter (the cards grow up and to the right). */
 const nudges = new Map([
   ['ArrowRight', { dw: 16, dh: 0 }],
@@ -1516,9 +1518,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     )
     const hiddenCards = inProvider.filter(chip => model.prefs.hidden.includes(chip.id))
     // One "Updated …" for the cards, from the newest reading; a card whose reading lags it by more than a refresh says
-    // its own (Opus, council r1: every card repeated the same line).
+    // its own (Opus, council r1: every card repeated the same line), and so does one older than an hour (owner 2026-12-24).
     const newest = Math.max(0, ...shownCards.map(each => each.checkedAt ?? 0))
-    const lags = (each: Chip) => each.checkedAt !== null && newest - each.checkedAt > lagAllowance
+    const lags = (each: Chip) => each.checkedAt !== null && (newest - each.checkedAt > lagAllowance || model.now - each.checkedAt > oldReading)
     // The account cards: a popover in the top layer, against the row as DSH's opens against its strip.
     const cards = Popover(h, {
       key: 'account-cards',

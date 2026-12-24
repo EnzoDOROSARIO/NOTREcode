@@ -345,6 +345,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 25. ✓ A quota window names the routes it gates, so an account is limited only where its spend is: Mistral's API credit gates the `mistral/*` models and its Vibe & Studio allowance the Vibe lane, so a spent API credit reads `API credit limited` on the account's card and status chip, never an account-wide `Limit reached` while the allowance has headroom, and routing to the Vibe lane keeps working. missing: none.
 26. ◐ A cap on how many agent turns run at once holds for the whole installation, whichever server starts them, and a message a person sends never waits behind agents. missing: a server on an older build still starts its own turns over the cap until it is updated.
 27. ✓ An account's chip shows the newest stored quota, whichever server of the installation read it, within seconds and without a reload.
+28. ✓ When a provider resets an account's quota before its period ends, the account's number follows within minutes while its turns report, and a card whose reading is older than an hour says how old it is.
 
 ## 10. Interfaces
 

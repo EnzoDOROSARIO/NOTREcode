@@ -9,6 +9,11 @@ import { ShellCommands } from './drivers.ts'
 const maxLines = 200
 const maxLineBytes = 64 * 1024
 const maxCapturedBytes = 1024 * 1024
+/**
+ * An exchange answers in one line, and a cut answer is no answer: Claude Code's usage reply names the account's sessions
+ * too and grew to 95,799 characters on one login (2026-12-24), so its line may be as long as the stream's own bound.
+ */
+const lineCapOf = (call: Pick<CliCall, 'done'>) => (call.done === undefined ? maxLineBytes : maxCapturedBytes)
 
 /** What one stream kept so far: the line it is in, whether that line went past its cap, and the bytes it emitted. */
 interface LineBuffer {
@@ -27,41 +32,45 @@ const concatBytes = (left: Uint8Array, right: Uint8Array) => {
 }
 
 /**
- * Splits child output on newlines without buffering a line past `maxLineBytes` or a stream past `maxCapturedBytes`: a
+ * Splits child output on newlines without buffering a line past `lineCap` or a stream past `maxCapturedBytes`: a
  * child that writes 144 MB in 2 s with no newline must not grow this process's heap (2026-11-26).
  */
-const splitBounded = (state: LineBuffer, chunk: Uint8Array): readonly [LineBuffer, ReadonlyArray<string>] => {
-  const decoder = new TextDecoder()
-  const lines: string[] = []
-  let line = state.line
-  let truncated = state.truncated
-  let captured = state.captured
-  const emit = () => {
-    if (line.length === 0) return
-    const room = maxCapturedBytes - captured
-    const kept = line.length <= room ? line : line.subarray(0, room)
-    if (kept.length === 0) return
-    lines.push(decoder.decode(kept))
-    captured += kept.length
-  }
-  let offset = 0
-  while (offset < chunk.length) {
-    const newline = chunk.indexOf(10, offset)
-    const end = newline === -1 ? chunk.length : newline
-    if (!truncated) {
-      const segment = chunk.subarray(offset, end)
-      const room = maxLineBytes - line.length
-      line = concatBytes(line, segment.length <= room ? segment : segment.subarray(0, room))
-      truncated = segment.length > room
+const splitLines =
+  (lineCap: number) =>
+  (state: LineBuffer, chunk: Uint8Array): readonly [LineBuffer, ReadonlyArray<string>] => {
+    const decoder = new TextDecoder()
+    const lines: string[] = []
+    let line = state.line
+    let truncated = state.truncated
+    let captured = state.captured
+    const emit = () => {
+      if (line.length === 0) return
+      const room = maxCapturedBytes - captured
+      const kept = line.length <= room ? line : line.subarray(0, room)
+      if (kept.length === 0) return
+      lines.push(decoder.decode(kept))
+      captured += kept.length
     }
-    if (newline === -1) break
-    emit()
-    line = new Uint8Array(0)
-    truncated = false
-    offset = newline + 1
+    let offset = 0
+    while (offset < chunk.length) {
+      const newline = chunk.indexOf(10, offset)
+      const end = newline === -1 ? chunk.length : newline
+      if (!truncated) {
+        const segment = chunk.subarray(offset, end)
+        const room = lineCap - line.length
+        line = concatBytes(line, segment.length <= room ? segment : segment.subarray(0, room))
+        truncated = segment.length > room
+      }
+      if (newline === -1) break
+      emit()
+      line = new Uint8Array(0)
+      truncated = false
+      offset = newline + 1
+    }
+    return [{ line, truncated, captured }, lines]
   }
-  return [{ line, truncated, captured }, lines]
-}
+
+const splitBounded = splitLines(maxLineBytes)
 
 /** The last line of a stream without a trailing newline, cut and capped like every other line. */
 const flushBounded = (state: LineBuffer): ReadonlyArray<string> => {
@@ -103,7 +112,7 @@ const splitFramed = (state: LineBuffer, chunk: Uint8Array): readonly [LineBuffer
 
 /** Framed output ends with its last whole message: what is left is a cut one. */
 const flushOf = (call: Pick<CliCall, 'framed'>) => (state: LineBuffer) => (call.framed === true ? [] : flushBounded(state))
-const splitOf = (call: Pick<CliCall, 'framed'>) => (call.framed === true ? splitFramed : splitBounded)
+const splitOf = (call: Pick<CliCall, 'framed' | 'done'>) => (call.framed === true ? splitFramed : splitLines(lineCapOf(call)))
 
 /** One request as the CLI reads it on stdin: a line, or a framed message. */
 const wire = (call: Pick<CliCall, 'framed'>, line: string) =>

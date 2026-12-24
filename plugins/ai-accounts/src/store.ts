@@ -292,6 +292,7 @@ const untimed = <A extends { readonly checkedAt: number }>(reading: A): A => ({
   ...reading,
   checkedAt: 0,
   ...('fullReadAt' in reading ? { fullReadAt: 0 } : {}),
+  ...('lowerSaidAt' in reading ? { lowerSaidAt: 0 } : {}),
 })
 
 /**

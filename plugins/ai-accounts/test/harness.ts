@@ -58,6 +58,8 @@ export type FakeProfiles = Record<
     readonly usageDelayMs?: number
     /** Claude's get_usage says the plan has windows but names none (its own usage read failed). */
     readonly usageMissing?: boolean
+    /** Claude's get_usage names this many characters of sessions beside the windows, all in its one line. */
+    readonly usageSessionChars?: number
     /** Claude's `auth status` says signed in once this file exists: a sign-in finished by hand outside the test. */
     readonly signedInFile?: string
     /** OpenCode's `auth list --format json` integration id; `opencode` is the OpenCode Console (Go) one. */

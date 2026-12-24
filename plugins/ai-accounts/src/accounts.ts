@@ -143,10 +143,12 @@ const quotaLeft = (quota: Quota | null, now: number): QuotaLeft | undefined =>
  * spent: its account-wide verdict is every lane spent, and a hold recorded without a lane scope does not turn it into
  * one, because the lanes say a route is still there. `limitedRoutes` is the same list, shrunk by the windows that reset
  * since the reading.
+ *
+ * A reading a turn has since contradicted (`lowerSaidAt`) is as old as that contradiction, so no surface calls it fresh.
  */
 const effectiveQuota = (state: AccountState, now: number): Quota | null => {
-  const quota = state.quota
-  if (quota === null) return null
+  if (state.quota === null) return null
+  const quota = { ...state.quota, checkedAt: Math.min(state.quota.checkedAt, state.quota.lowerSaidAt ?? state.quota.checkedAt) }
   const plan = currentWindows(planWindows(quota), now)
   // A plan the provider bills beyond (`allowExtraUsage`) is already not exhausted by a full window: keep that verdict.
   const everywhere = quota.exhausted && QuotaLanes.spentEverywhere(quota, now)
@@ -736,6 +738,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       readonly extraUsage: Quota['extraUsage']
       readonly plan?: string | undefined
       readonly billedUntil?: number | undefined
+      readonly lowerSaidAt?: number | undefined
     },
     now: number,
     cooldown: number,
@@ -774,6 +777,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       reason: exhausted ? `${planSpent}${why}` : null,
       checkedAt: now,
       ...(fullReadAt < now ? { fullReadAt } : {}),
+      ...(reading.lowerSaidAt === undefined ? {} : { lowerSaidAt: reading.lowerSaidAt }),
       ...billed,
     }
   }
@@ -1409,7 +1413,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
    * `fullReadAt` keeps the age of the windows it left out.
    *
    * Events come late and out of order (measured: more than half of the recorded session readings were below one already
-   * seen for the same reset), so one can only raise a window within its period. A quota read is what lowers it.
+   * seen for the same reset), so one can only raise a window within its period. A quota read is what lowers it, and a
+   * lower number makes that read due (`lowerSaidAt`): a provider can also reset a window inside its period.
    */
   const observeRateLimits = Effect.fn('accounts observe rate limits')(function* (input: {
     readonly account: string
@@ -1425,6 +1430,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const byId = new Map(known.map(window => [window.id, window]))
     const told = new Set<string>()
     let current = 0
+    let lower = false
     for (const observed of input.windows) {
       const id = TurnWindows.id(observed.id, known)
       const previous = byId.get(id)
@@ -1436,6 +1442,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       current += 1
       if (said === null) continue
       const nextPeriod = observed.resetsAt !== null && before !== null && observed.resetsAt > before + periodSlack
+      if (previous !== undefined && !nextPeriod && said < previous.usedPercent) lower = true
       const usedPercent = previous === undefined || nextPeriod ? said : Math.max(said, previous.usedPercent)
       if (observed.usedPercent !== null || observed.status === 'rejected') told.add(id)
       const shape = previous ?? TurnWindows.shape(driver, observed.id)
@@ -1467,6 +1474,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         windows: [...byId.values()],
         extraUsage: billing,
         plan: state.quota?.plan,
+        lowerSaidAt: state.quota?.lowerSaidAt ?? (lower ? now : undefined),
         billedUntil: PlanGuard.billedUntil({
           account,
           before: state.quota,
@@ -1503,12 +1511,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
   /**
    * When a reading goes stale: past the interval, or when a plan window resets since it was read (the period it describes
    * is over). An account held as exhausted is read on the slower interval, so a hold a reading proves cannot outlive it.
+   * One a turn contradicted is read again an interval after that, however many turns have reported since.
    */
   const quotaStaleAt = (quota: Quota | null, interval: number = deps.settings.quotaTtlMs) =>
     quota === null
       ? 0
       : Math.min(
           quota.checkedAt + interval,
+          ...(quota.lowerSaidAt === undefined ? [] : [quota.lowerSaidAt + deps.settings.quotaTtlMs]),
           ...quota.windows.flatMap(window =>
             planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt ? [window.resetsAt] : [],
           ),

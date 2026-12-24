@@ -6,7 +6,7 @@ import { Duration, Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { CliRunners } from '../src/cli-runner.ts'
 
-/** The probe's bounds: one line never exceeds 64 KiB and one stream never keeps more than 1 MiB. */
+/** The probe's bounds: one line never exceeds 64 KiB (an exchange's answer may fill the stream) and one stream never keeps more than 1 MiB. */
 const maxLineBytes = 64 * 1024
 const maxCapturedBytes = 1024 * 1024
 
@@ -43,6 +43,27 @@ describe('a CLI probe bounds what it keeps', () => {
       const captured = output.stdout.reduce((total, line) => total + byteLength(line), 0)
       assert.isAtMost(captured, maxCapturedBytes)
     }),
+  )
+
+  // One login's usage reply is one line of 95,799 characters (2026-12-24): cut, it no longer parsed and read as no reply.
+  it.live('keeps the one long line an exchange answers in', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const kernel = yield* makeKernel([]).pipe(Effect.orDie)
+        const output = yield* CliRunners.local(spawner)
+          .run({
+            binary: process.execPath,
+            args: [fixture, 'answer'],
+            environment: {},
+            stdin: ['{"id":1}'],
+            done: line => line.endsWith('"}'),
+            timeout: '8 seconds',
+          })
+          .pipe(Effect.provideService(Kernel, kernel))
+        assert.isAbove(output.stdout[0]?.length ?? 0, 100_000)
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.live('reads Content-Length messages when they arrive, with no newline between them', () =>

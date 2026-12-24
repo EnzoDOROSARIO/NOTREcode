@@ -147,6 +147,11 @@ export const Quota = Schema.Struct({
    * reading but names only the window that binds, so the others are as old as this.
    */
   fullReadAt: Schema.optionalKey(Millis),
+  /**
+   * When a turn first reported less used than this reading holds, for the same reset: an event that came late, or a
+   * reset inside the period. Turns cannot tell which, so the reading counts as no newer than this until the next quota read.
+   */
+  lowerSaidAt: Schema.optionalKey(Millis),
   /** The provider billed extra usage nobody allowed on this login: the account stays out until then, whatever its windows show. */
   billedUntil: Schema.optionalKey(Millis),
 })

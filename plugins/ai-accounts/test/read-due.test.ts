@@ -14,7 +14,7 @@ import {
   accountsRefresh,
   accountsStatus,
 } from '../src/contracts.ts'
-import { accountsKernel, sentinel, withEnv, withStore } from './harness.ts'
+import { accountsKernel, fakeCli, scratch, sentinel, withEnv, withStore } from './harness.ts'
 
 /**
  * `readDueAt` lets the status bar skip `accounts.refresh` until a reading is due: an account never read is due now, a
@@ -88,6 +88,55 @@ describe('accounts.list says when each account is next read', () => {
       const later = (yield* dueOf) ?? Number.POSITIVE_INFINITY
       assert.isAtMost(later, yield* Clock.currentTimeMillis, 'the slow interval ends, so the reading is due again')
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-24: the provider reset the week and kept its reset time. Every turn said 32 %, the card kept 98 % "checked
+  // just now" all night, because each report renewed the reading it could not lower.
+  it.effect('a turn that reports less used makes a real read due, and later reports do not renew the old number', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+      yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
+      const resetsAt = (yield* Clock.currentTimeMillis) + 4 * day
+      const say = (usedPercent: number) =>
+        kernel.invoke(accountsObserveRateLimits, { account: 'claude-a', windows: [{ id: 'seven_day', usedPercent, resetsAt, status: 'allowed' }] })
+      const view = Effect.map(kernel.invoke(accountsList, {}), views => views.find(each => each.account.id === 'claude-a'))
+
+      yield* say(97)
+      yield* TestClock.adjust('1 minute')
+      yield* say(32)
+      const saidLowerAt = yield* Clock.currentTimeMillis
+      assert.strictEqual((yield* view)?.quota?.windows[0]?.usedPercent, 97, 'one lower report may have come late: it does not lower the number')
+
+      // Sessions go on reporting, an idle one still the number from before the reset.
+      yield* TestClock.adjust('2 hours')
+      yield* say(97)
+      yield* say(33)
+      const now = yield* Clock.currentTimeMillis
+      const later = yield* view
+      assert.isAtMost(later?.readDueAt ?? Number.POSITIVE_INFINITY, now, 'the read that settles it is due')
+      assert.strictEqual(later?.quota?.checkedAt, saidLowerAt, 'and every surface says how old the number is')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('the read that follows takes the lower number, however long its answer is', () =>
+    Effect.gen(function* () {
+      const { fakeCli: path } = yield* scratch
+      const resetsAt = 1_900_000_000_000
+      // The real answer that failed was one line of 95,799 characters.
+      const cli = fakeCli(path, { 'claude-a': { loggedIn: true, sevenDay: 32, resetsAt: new Date(resetsAt).toISOString(), usageSessionChars: 100_000 } })
+      const { kernel } = yield* accountsKernel({ accounts: { cli, probeOnSelect: false } })
+      yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
+      const say = (usedPercent: number) =>
+        kernel.invoke(accountsObserveRateLimits, { account: 'claude-a', windows: [{ id: 'seven_day', usedPercent, resetsAt, status: 'allowed' }] })
+      yield* say(97)
+      yield* say(32)
+
+      const read = yield* kernel.invoke(accountsQuota, { account: 'claude-a' })
+      assert.strictEqual(read.windows.find(window => window.id === 'seven_day')?.usedPercent, 32)
+      const view = (yield* kernel.invoke(accountsList, {})).find(each => each.account.id === 'claude-a')
+      assert.strictEqual(view?.quota?.checkedAt, read.checkedAt, 'a real read is fresh again')
+      assert.isUndefined(view?.quota?.lowerSaidAt)
+    }),
   )
 
   // A hold a provider refused is not a quota reading's: no reading can say it ended, so it keeps waiting for its own

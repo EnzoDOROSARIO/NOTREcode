@@ -94,6 +94,7 @@ const answerUsage = message =>
       subtype: 'success',
       request_id: message.request_id,
       response: {
+        session: 'x'.repeat(profile.usageSessionChars ?? 0),
         subscription_type: 'max',
         rate_limits_available: true,
         // Claude Code's own usage read failed or was rate-limited: the plan has windows, the reply names none.

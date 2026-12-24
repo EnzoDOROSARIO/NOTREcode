@@ -286,7 +286,8 @@ Cheapest source first ([plans/09-decisions.md](../../plans/09-decisions.md), "Ac
    `agent.external.rateLimits`; `accounts.observeRateLimits` merges it into the reading by window id, marks the account
    signed in, exhausts it on a rejected plan window until that reset, and lifts a runtime cool-down once a turn is
    admitted again. An event with less used and an earlier reset came late and is dropped; within one period a percentage
-   only grows. `isUsingOverage` means the provider bills this turn: the window counts as full whatever its number. An account in active use never needs a probe. `codex exec --json` reports no rate limits, so Codex
+   only grows. A lower one for the same reset came late or the provider reset the period: a turn cannot tell which, so it
+   sets the reading's `lowerSaidAt`, which makes the quota read that decides due and dates the number. `isUsingOverage` means the provider bills this turn: the window counts as full whatever its number. An account in active use never needs a probe. `codex exec --json` reports no rate limits, so Codex
    readings come only from the probe and refusals.
 2. **Staleness.** A quota reading is stale after `quotaTtlMs` (5 minutes) or as soon as one of its plan windows resets;
    a status after `statusTtlMs` (5 minutes), an API key that resolved after `keyStatusTtlMs` (6 hours). A reading that

@@ -112,6 +112,28 @@ const mounted = () =>
   )
 
 describe('the status bar account chips', () => {
+  // Owner 2026-12-24: a card showed a number from the day before with nothing on it that said so.
+  it.effect('scene: a card whose reading is older than an hour says how old it is, also when every other is as old', () =>
+    Effect.gen(function* () {
+      const cards = (checkedAt: number) => {
+        const chips = [chip({ ...claude, checkedAt }), chip({ ...mine, checkedAt })]
+        return Effect.map(mounted(), s =>
+          s
+            .resolve(RefreshAccounts, loaded(chips))
+            .click(Locator.attr('data-account-chip', 'claude-work'))
+            .resolve(RefreshAccounts, loaded(chips))
+            .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+            .expectMount(ResizeCards({})),
+        )
+      }
+      const old = yield* cards(now - 2 * hour)
+      old.expect(Locator.attr('data-account-card', 'claude-work')).toHaveText(/Updated 2h/)
+      old.expect(Locator.attr('data-account-card', 'codex-work')).toHaveText(/Updated 2h/)
+      const recent = yield* cards(now - 60_000)
+      recent.expect(Locator.attr('data-part', 'account-updated')).toBeAbsent()
+    }),
+  )
+
   // Owner 2026-12-17: a turned-off account's card read "In use by this thread · Updated 13h ago"; refresh skips it.
   it('an account the thread last routed to reads in use only while it is on', () => {
     const routed = [{ account: 'claude-r' }]

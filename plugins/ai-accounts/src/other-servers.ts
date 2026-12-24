@@ -12,7 +12,7 @@ interface StoredText {
 type Stored = ReadonlyMap<string, StoredText>
 
 /** The times inside a stored reading: a re-read that found the account as it was moves only these. */
-const readingTimes = /"(?:checkedAt|fullReadAt)":\d+/gu
+const readingTimes = /"(?:checkedAt|fullReadAt|lowerSaidAt)":\d+/gu
 
 const changeOf = (before: StoredText | undefined, after: StoredText | undefined): AccountChange['change'] | null => {
   if (after === undefined) return 'removed'
