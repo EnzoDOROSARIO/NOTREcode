@@ -80,6 +80,7 @@ describe('threads migrations', () => {
           '018-threads-one-update-index',
           '021-message-marks',
           '022-thread-turns',
+          '023-card-and-subagent-marks',
         ],
       )
     }).pipe(Effect.provide(database)),

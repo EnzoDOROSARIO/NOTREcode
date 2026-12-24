@@ -9,6 +9,7 @@ import { alice, createThread, database } from './harness.ts'
 
 const session = 'agent.external.session'
 const spent = 'agent.external.spent'
+const subagent = 'agent.subagent'
 const Marks = Schema.Array(Schema.Struct({ kind: Schema.String, seq: Schema.Number }))
 
 describe("a CLI session's messages are found by their marks", () => {
@@ -22,10 +23,12 @@ describe("a CLI session's messages are found by their marks", () => {
         Schema.decodeUnknownEffect(Marks),
       )
       // The database as the version before left it: no marks, and a history longer than one batch.
+      yield* sql`DROP TRIGGER message_marks_later_added`
+      yield* sql`DROP TRIGGER message_marks_later_removed`
       yield* sql`DROP TRIGGER message_marks_added`
       yield* sql`DROP TRIGGER message_marks_removed`
       yield* sql`DROP TABLE message_marks`
-      yield* sql`DELETE FROM _migrations WHERE id = '021-message-marks'`
+      yield* sql`DELETE FROM _migrations WHERE id IN ('021-message-marks', '023-card-and-subagent-marks')`
       const marker = JSON.stringify([
         { _tag: 'Extension', kind: session, data: {} },
         { _tag: 'Extension', kind: spent, data: {} },
@@ -63,6 +66,49 @@ describe("a CLI session's messages are found by their marks", () => {
 
       yield* sql`DELETE FROM messages WHERE thread_id = ${thread.id} AND seq <= 1100`
       assert.deepStrictEqual(yield* marks, [{ kind: session, seq: sent.seq }], 'a message that goes takes its marks with it')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('the cards and subagent launches of a thread are found without reading its messages', () =>
+    Effect.gen(function* () {
+      const first = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(first, { title: 'Two cards, long history' })
+      const sql = yield* SqlClient.SqlClient
+      // The database as the version before left it.
+      yield* sql`DROP TRIGGER IF EXISTS message_marks_later_added`
+      yield* sql`DROP TRIGGER IF EXISTS message_marks_later_removed`
+      yield* sql`DELETE FROM _migrations WHERE id = '023-card-and-subagent-marks'`
+      const card = JSON.stringify([{ _tag: 'Text', text: 'Pick one <!--NotreUI root = Button("Go") -->' }])
+      const launch = JSON.stringify([{ _tag: 'Extension', kind: subagent, data: {} }])
+      const quoted = JSON.stringify([{ _tag: 'Text', text: `"${subagent}" and notreui are only named here` }])
+      yield* sql`WITH RECURSIVE n(seq) AS (SELECT 1 UNION ALL SELECT seq + 1 FROM n WHERE seq < 1200)
+        INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+        SELECT 'old-' || seq, ${thread.id}, seq, CASE seq WHEN 3 THEN ${card} WHEN 700 THEN ${launch} WHEN 1100 THEN ${card} ELSE ${quoted} END,
+          '{"id":"alice","kind":"human","installation":null}', NULL, NULL, 'old', seq FROM n`
+
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const sent = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: '<!--notreui root = Button("Later") -->' }] })
+        .pipe(withInvocation(alice))
+      const seqs = (input: { readonly comment?: string; readonly extension?: string; readonly cursor?: number }, order: 'asc' | 'desc' = 'asc') =>
+        Effect.map(kernel.invoke(messagesList, { thread: thread.id, limit: 2, order, ...input }), page => page.messages.map(message => message.seq))
+      assert.deepStrictEqual(yield* seqs({ comment: 'notreui' }), [3, 1100])
+      assert.deepStrictEqual(yield* seqs({ comment: 'notreui', cursor: 1100 }), [sent.seq])
+      assert.deepStrictEqual(yield* seqs({ comment: 'notreui' }, 'desc'), [sent.seq, 1100])
+      assert.deepStrictEqual(yield* seqs({ extension: subagent }), [700])
+      assert.deepStrictEqual(yield* seqs({ comment: 'notre' }), [3, 1100], 'another name still reads the text')
+
+      // Two unmarked messages get a card behind the triggers' back: a read that still looked at the text would find them.
+      yield* sql`UPDATE messages SET parts = ${card} WHERE thread_id = ${thread.id} AND seq IN (5, 6)`
+      assert.deepStrictEqual(yield* seqs({ comment: 'notreui' }), [3, 1100], 'the marks answer, not the text')
+
+      yield* sql`DELETE FROM messages WHERE thread_id = ${thread.id} AND seq <= 1100`
+      assert.deepStrictEqual(yield* seqs({ comment: 'notreui' }), [sent.seq])
+      const left = yield* Effect.flatMap(
+        sql`SELECT kind, seq FROM message_marks WHERE thread_id = ${thread.id} ORDER BY kind, seq`,
+        Schema.decodeUnknownEffect(Marks),
+      )
+      assert.deepStrictEqual(left, [{ kind: 'comment:notreui', seq: sent.seq }], 'a message that goes takes its marks with it')
     }).pipe(Effect.provide(database)),
   )
 })
