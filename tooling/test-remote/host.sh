@@ -288,7 +288,13 @@ walk() { # GREP_WORDS…
 }
 # Run ids in a state, oldest first. `walked` holds the answer for whoever asks many times about one moment: `status`, `ls`, and
 # the process that serves the queue, which walks again for each look because its runs change while it works.
-ids() { if [[ $1 = 'done' ]]; then walk 'done'; elif [[ -n ${walked+set} ]]; then printf '%s\n' "$walked"; else walk -v 'done'; fi | awk -F'\t' -v state="$1" '$1==state{print $3}'; }
+ids() {
+  local row rows
+  if [[ $1 = 'done' ]]; then rows=$(walk 'done'); elif [[ -n ${walked+set} ]]; then rows=$walked; else rows=$(walk -v 'done'); fi
+  # Read here, not by awk: one answer to a client asks ten times.
+  while IFS= read -r row; do [[ $row = "$1"$'\t'* ]] && printf '%s\n' "${row##*$'\t'}"; done <<<"$rows"
+  return 0
+}
 # What this host recorded for a run's files, in whole seconds, in `got`. Counted once: `durations.tsv` only grows.
 seconds_of() {
   local dir=$runs/$1 unknown=300

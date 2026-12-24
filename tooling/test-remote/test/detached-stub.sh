@@ -388,7 +388,10 @@ looks() {
   HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d LOOKS=$T/looks bash -c '. "$1"; eval "all_$(declare -f ids)"; ids() { echo "$1" >>"$LOOKS"; all_ids "$1"; }; next_run >/dev/null' _ "$T/functions.sh"
   grep -c running "$T/looks"
 }
-times; long=$(queue unit t/one.test.ts); one=$(looks); short=$(queue unit t/two.test.ts); two=$(looks); serve
+times; long=$(queue unit t/one.test.ts); one=$(looks); short=$(queue unit t/two.test.ts); two=$(looks)
+# A list already in hand is asked ten times for one answer to a client, so asking it again starts no program.
+: >"$T/programs"; known=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d PROGRAMS=$T/programs bash -c '. "$1"; walked=$(walk -v "done"); awk() { echo awk >>"$PROGRAMS"; command awk "$@"; }; ids waiting; ids running; walked=; ids waiting' _ "$T/functions.sh"); serve
+check "the runs of a list already read are named in their order, without a program" '[ "$known" = "$long"$'"'\\n'"'"$short" ] && [ ! -s "$T/programs" ]'
 check "a second run that waits costs no second look at the ones that go on" '[ "$one" -gt 0 ] && [ "$two" = "$one" ]'
 check "a run of few recorded seconds overtakes a longer one that came first" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
 times; echo '// again' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0

@@ -338,7 +338,7 @@ const parts = {
   leaves: 2,
   restart: 2,
   modules: 6,
-  order: 3,
+  order: 4,
   places: 2,
   strangers: 2,
   turns: 5,
