@@ -59,11 +59,19 @@ const lanes = Effect.fnUntraced(function* (
   )
   if (options.moved === true) yield* t.ledger.append(2, 'l-top', 'queued', LandingQueueFiles.movedDetail(0, 'thread-lead'))
   yield* t.ledger.append(2, 'l-top', 'running', row)
+  const script = t.path.join(t.root, 'delete-landed.sh')
+  yield* t.fs.writeFileString(script, 'echo "asked: $*"\n')
+  const log = t.path.join(t.root, 'delete-landed.log')
+  const deleteLanded = { script, repo: t.lander, base: 'main', log, jjRepo: '', replaced: 'delete', localNames: 'off', untouched: [] }
   const consumer = Effect.gen(function* () {
     const candidates = yield* makeLaneCandidates()
     const stack = { candidates, lines: options.lines ?? 2 }
 
-    return { candidates, one: yield* t.lane({ beside: { lane: 1, stack } }), two: yield* t.lane({ beside: { lane: 2, stack } }) }
+    return {
+      candidates,
+      one: yield* t.lane({ deleteLanded, beside: { lane: 1, stack } }),
+      two: yield* t.lane({ deleteLanded, beside: { lane: 2, stack } }),
+    }
   })
   const first = yield* consumer
   const underLines = options.underLines ?? under
@@ -81,6 +89,8 @@ const lanes = Effect.fnUntraced(function* (
     two,
     gates,
     log: Effect.map(t.git(t.origin, ['log', '--format=%s', 'main']), text => text.split('\n')),
+    /** What each ended gate asked the delete-landed hook: the lines its push carried, none without a push. */
+    asked: Effect.map(t.fs.readFileString(log), text => text.match(/asked: .*/gu) ?? []),
     rows: (seq: number) => Effect.map(t.events(seq), events => events.filter(event => !event.startsWith('note '))),
   }
 })
@@ -106,6 +116,7 @@ describe('a lane on top of the other lane', () => {
           assert.deepStrictEqual(rows.slice(0, 2), [`running ${row}`, `running ${row}; on top of 1`])
           assert.match(rows[2] ?? '', /^pushed /u)
           assert.lengthOf(rows, 3)
+          assert.deepStrictEqual(yield* ran.asked, ['asked: origin l-under', 'asked: origin l-top'])
         }),
       ),
     )
@@ -284,6 +295,7 @@ describe('a lane on top of the other lane', () => {
         assert.deepStrictEqual(yield* ran.log, ['base'])
         assert.deepStrictEqual(ran.gates, ['l-under on main', 'l-top on l-under'])
         assert.match((yield* ran.rows(2)).at(-1) ?? '', /^cancelled /u)
+        assert.deepStrictEqual(yield* ran.asked, ['asked: origin', 'asked: origin'], 'neither gate pushed: no branch counts as landed')
       }),
     ),
   )
