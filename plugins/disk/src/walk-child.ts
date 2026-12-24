@@ -8,9 +8,9 @@ import type { DiskWalk } from './walk.ts'
 const walkEntry: ChildEntry = { file: 'walk-main.ts', hidden: '__disk-walk' }
 
 /** The child ended without a whole answer. */
-export class WalkStopped extends Data.TaggedError('WalkStopped')<{ readonly message: string }> {}
+class WalkStopped extends Data.TaggedError('WalkStopped')<{ readonly message: string }> {}
 
-export type WalkChild = (request: WalkRequest) => Effect.Effect<DiskWalk, WalkStopped>
+type WalkChild = (request: WalkRequest) => Effect.Effect<DiskWalk, WalkStopped>
 
 const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(WalkRequest))
 const decodeLine = Schema.decodeEffect(Schema.fromJsonString(WalkLine))

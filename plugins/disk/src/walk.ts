@@ -50,7 +50,7 @@ export interface FileReading {
   readonly mtime: number | null
 }
 
-export interface FolderReading {
+interface FolderReading {
   /** Names of the folders inside; a link to a folder is not one. */
   readonly folders: ReadonlyArray<string>
   readonly files: ReadonlyArray<FileReading>
