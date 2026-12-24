@@ -85,6 +85,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/approval-views': 'which views answer an approval, as data',
     '@notrecode/web-plugin/panel-channel': 'one channel per panel',
     '@notrecode/web-plugin/thread-titles': 'reads thread titles',
+    '@notrecode/web-plugin/thread-starts': 'where a new thread begins on the event log',
     '@notrecode/web-plugin/id-scope': 'element ids',
     '@notrecode/web-plugin/palette-command': "a command's id and input",
     '@notrecode/web-plugin/composer-requests': 'a request bus',
