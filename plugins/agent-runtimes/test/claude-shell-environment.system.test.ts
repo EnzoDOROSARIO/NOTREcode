@@ -20,7 +20,7 @@ describe('a pattern that matches no file in a Claude Code command', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-claude-shell-' })
-      const environment = yield* ClaudeShellEnvironment.prepare({ fs, path, home })
+      const { environment } = yield* ClaudeShellEnvironment.prepare({ fs, path, home })
       const script = (yield* fs.readFileString(environment['CLAUDE_ENV_FILE'] ?? '')).trim()
       const asWritten = 'search --include=*.no-such-extension\nafter\nexit 0\n'
 

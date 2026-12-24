@@ -29,7 +29,7 @@ import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, 
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, agentExternalModels, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
-import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, piProtocolId, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-accounts'
 import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import {
@@ -41,6 +41,8 @@ import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { Efforts, ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeShellEnvironment } from './claude-shell-environment.ts'
+import { type LocalLaunch, plainLaunch } from './launch-files.ts'
+import { PiCommandLimit, piDefaultCommandLimitMs } from './pi-command-limit.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { codexGuardHook } from './codex-hook-trust.ts'
@@ -830,12 +832,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
+      const piLimitMs = definition.piCommandLimitMs ?? piDefaultCommandLimitMs
+      const launchIn = (home: string): Effect.Effect<LocalLaunch> => {
+        if (protocol.id === claudeCodeProtocolId && definition.claudePassUnmatchedGlobs !== false)
+          return ClaudeShellEnvironment.prepare({ fs: fileSystem, path, home })
+        if (protocol.id === piProtocolId && piLimitMs > 0) return PiCommandLimit.prepare({ fs: fileSystem, path, home, limitMs: piLimitMs })
+
+        return Effect.succeed(plainLaunch)
+      }
+      const localLaunch = keeperHome === null ? Effect.succeed(plainLaunch) : launchIn(keeperHome)
       const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
         protocol,
-        localEnvironment:
-          protocol.id === claudeCodeProtocolId && keeperHome !== null && definition.claudePassUnmatchedGlobs !== false
-            ? ClaudeShellEnvironment.prepare({ fs: fileSystem, path, home: keeperHome })
-            : Effect.succeed({}),
+        localLaunch,
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
         auth: definition.auth ?? 'cli',

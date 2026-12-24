@@ -70,6 +70,10 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'How long a command Claude Code runs in the foreground holds the turn, in milliseconds (at least 2000). Past it the command keeps running in the background, the agent goes on with its id and the output so far, and its end wakes the thread. A person’s message moves it after 2 seconds. 0 leaves commands in the foreground until their own timeout. Default 30000.',
   }),
+  piCommandLimitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])).annotate({
+    description:
+      'How long a command Pi runs may take when the agent named no timeout, in milliseconds (at least 1000). Past it the command is stopped, and the agent is told how to ask for longer. Pi itself sets no end, so a command that hangs would hold the turn until you stop it. Applies to turns on this machine. 0 sets no end. Default 1800000 (30 min).',
+  }),
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       'With claudeSessions: how long a running background agent or command keeps an idle session alive at most; it is then stopped with the session. Default 4 h.',

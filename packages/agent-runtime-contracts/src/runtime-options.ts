@@ -102,6 +102,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * milliseconds (at least 2000); 0 leaves it to the command's own timeout. Default 30 s.
    */
   claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])),
+  /**
+   * Pi only: how long a command may run when the agent named no timeout, in milliseconds; it is then stopped. 0 leaves it
+   * without an end, as Pi does. Local turns only. Default 30 min.
+   */
+  piCommandLimitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a warm session that waits for an answer is kept with no server connected. Default 15 min. */

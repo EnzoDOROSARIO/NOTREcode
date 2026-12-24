@@ -103,6 +103,28 @@ describe.concurrent('pi --mode json', () => {
   )
 
   live(
+    'starts pi with the limit of a command that names no timeout, and without it when the setting is 0',
+    () =>
+      Effect.gen(function* () {
+        const answer = Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('read the readme')
+          yield* kernel.invoke(agentRun, { threadId, agent: 'pi', wait: true })
+
+          return textOf(yield* messagesOf(threadId))
+        })
+        yield* withSession('pi', dirs => Effect.map(answer, text => assert.include(text, `extension:${dirs.home}/shell/pi-command-limit-1800.ts`)), {
+          keepers: true,
+        })
+        yield* withSession('pi', () => Effect.map(answer, text => assert.include(text, 'extension:none')), {
+          keepers: true,
+          runtimeOptions: { piCommandLimitMs: 0 },
+        })
+      }),
+    spawns(4),
+  )
+
+  live(
     'agent.interrupt kills pi and the run ends cancelled',
     () =>
       withSession('pi-hang', () =>

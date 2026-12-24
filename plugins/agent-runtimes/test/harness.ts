@@ -167,6 +167,8 @@ export interface SessionOptions {
         readonly launchPriority?: number | null
         /** The model the runtime's profile names: an alias (`sonnet`) the CLI resolves into the id it reports. */
         readonly model?: string
+        /** How long a Pi command that names no timeout may run: 0 is off, unset is the default (30 minutes). */
+        readonly piCommandLimitMs?: number
       }
     | undefined
   /** The `claude` the Claude Code runtime runs instead of the fake CLI: a shim for a recorded session (claude-live). */
@@ -266,7 +268,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   }
   if (options.mode === 'pi' || options.mode === 'pi-hang') {
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
-    runtimes.push(withSpawner(piRuntime(pi), nodeServices))
+    runtimes.push(withSpawner(piRuntime({ ...pi, ...options.runtimeOptions }), kept))
   }
   if (options.mode === 'antigravity' || options.mode === 'antigravity-hang') {
     const antigravity = { binary: process.execPath, args: [options.fakeAntigravity, ...(options.mode === 'antigravity-hang' ? ['--fake-hang'] : [])] }
@@ -338,6 +340,8 @@ export const withSession = (
     readonly account?: (dirs: Scratch) => ReadonlyArray<Plugin<RuntimeServices>>
     readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
     readonly runtimeOptions?: SessionOptions['runtimeOptions']
+    /** Runs local turns with the files and keepers of an installation home, as the built-in entry does. */
+    readonly keepers?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -348,6 +352,7 @@ export const withSession = (
         mode,
         vibeAuth: options.auth ?? 'cli',
         runtimeOptions: options.runtimeOptions,
+        keepers: options.keepers === true,
         plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])],
       },
       use(dirs),

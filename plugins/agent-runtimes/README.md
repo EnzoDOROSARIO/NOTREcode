@@ -254,7 +254,16 @@ move that command (its `background_tasks` control request, the same as Ctrl+B), 
 interrupts only when the message still waits 2 s later. A message from another agent
 or an automation waits for the command. With the setting at 0 nothing is moved, and "Send now" interrupts.
 
-Codex returns from a running command by itself, and polls it. The other CLIs are not covered.
+Codex returns from a running command by itself, and polls it, and OpenCode moves one to the background after 2 min.
+Antigravity, Copilot and Vibe are not covered.
+
+### A command that hangs does not hold a Pi turn for good (`agent-runtimes.piCommandLimitMs`, default 30 min)
+
+Pi has no background to move a command to, and gives one no end unless the agent names a `timeout`. A turn on this machine
+starts with a small Pi extension (`--extension <home>/shell/pi-command-limit-<seconds>.ts`) that names one for it: past
+30 min the command is stopped, and the agent reads its output so far and how to ask for longer. A `timeout` the agent named
+is kept, however long. `notre config set agent-runtimes.piCommandLimitMs 0` leaves commands without an end. A person's
+message still waits for the running command; stopping the turn is the way in. A turn on a worker has no limit.
 
 ### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, on by default)
 

@@ -17,7 +17,7 @@ describe('the shell script a local Claude Code turn starts with', () => {
     Effect.gen(function* () {
       const { fs, path, home } = yield* scratch
       const file = path.join(home, 'shell', 'claude-env.sh')
-      assert.deepStrictEqual(yield* ClaudeShellEnvironment.prepare({ fs, path, home }), { CLAUDE_ENV_FILE: file })
+      assert.deepStrictEqual(yield* ClaudeShellEnvironment.prepare({ fs, path, home }), { args: [], environment: { CLAUDE_ENV_FILE: file } })
       const written = yield* fs.readFileString(file)
       assert.include(written, 'setopt NO_NOMATCH')
 
@@ -33,7 +33,7 @@ describe('the shell script a local Claude Code turn starts with', () => {
       const { fs, path, home } = yield* scratch
       const blocked = path.join(home, 'a-file')
       yield* fs.writeFileString(blocked, '')
-      assert.deepStrictEqual(yield* ClaudeShellEnvironment.prepare({ fs, path, home: blocked }), {})
+      assert.deepStrictEqual(yield* ClaudeShellEnvironment.prepare({ fs, path, home: blocked }), { args: [], environment: {} })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -56,6 +56,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
   const detach = config.claudeDetachAfterMs === undefined ? {} : { claudeDetachAfterMs: config.claudeDetachAfterMs }
+  const piLimit = config.piCommandLimitMs === undefined ? {} : { piCommandLimitMs: config.piCommandLimitMs }
   const unansweredLimit = {
     ...(config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }),
     ...(config.claudeWakeIdleMs === undefined ? {} : { claudeWakeIdleMs: config.claudeWakeIdleMs }),
@@ -122,7 +123,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     // takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
     homed(commandcodeRuntime({ ...modelOf('commandcode'), ...turnOptions }), false),
     homed(opencodeRuntime({ ...modelOf('opencode'), ...turnOptions, ...setup }), true),
-    homed(piRuntime({ ...modelOf('pi'), ...turnOptions, ...setup }), false),
+    homed(piRuntime({ ...modelOf('pi'), ...turnOptions, ...piLimit, ...setup }), false),
     homed(antigravityRuntime({ ...modelOf('antigravity'), ...turnOptions, ...setup }), false),
     homed(vibeRuntime({ auth, ...modelOf('vibe'), ...turnOptions, ...setup }), false),
     // The keeper registry these runtimes share: the draining `notre serve` hands their CLI turns over through it.

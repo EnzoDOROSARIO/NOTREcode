@@ -66,7 +66,7 @@ if (argv.includes('--fake-hang')) {
       [
         {
           type: 'text',
-          text: `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} tools:${flag('--tools') ?? 'all'} approve:${argv.includes('--approve')}`,
+          text: `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} tools:${flag('--tools') ?? 'all'} approve:${argv.includes('--approve')} extension:${flag('--extension') ?? 'none'}`,
         },
       ],
       { usage: { ...usage, input: 0, output: 0, cacheRead: 0, cost: { ...usage.cost, total: 0 } } },

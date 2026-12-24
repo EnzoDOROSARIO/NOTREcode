@@ -82,6 +82,7 @@ import {
   runExternalProcess,
   type StartedCli,
 } from './process.ts'
+import { type LocalLaunch, plainLaunch } from './launch-files.ts'
 import { SessionLines } from './session-lines.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
@@ -324,8 +325,8 @@ export interface TurnDeps {
   readonly binary: string
   readonly args: ReadonlyArray<string>
   readonly protocol: ExternalProtocol
-  /** The defaults a launch on this machine adds (`ProcessRequest.localEnvironment`), read before each one. */
-  readonly localEnvironment: Effect.Effect<Readonly<Record<string, string>>>
+  /** What a launch on this machine adds: options that follow `args`, and `ProcessRequest.localEnvironment`. Read before each one. */
+  readonly localLaunch: Effect.Effect<LocalLaunch>
   readonly model: string | undefined
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
@@ -2007,14 +2008,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             countedSession = resumable
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
+            const added = local ? yield* deps.localLaunch : plainLaunch
             const request = {
               binary: deps.binary,
-              extraArgs: deps.args,
+              extraArgs: [...deps.args, ...added.args],
               cwd: root.root,
               environment: { ...leasedEnvironment, ...instructions },
               ownsHome: leased.ownsHome === true,
               protocol: protocolOf(resumable),
-              localEnvironment: local ? yield* deps.localEnvironment : {},
+              localEnvironment: added.environment,
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
               sessionId: resumable,
