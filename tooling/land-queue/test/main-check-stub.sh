@@ -166,7 +166,8 @@ node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq2.conf" --fleet "$T/f
 rm -f "$T/remote-calls" "$T/out" "$T/fleet/main-check/incomplete"
 (cd "$T/fleet" && PATH="$T/bin2:$PATH" LANDQ_CONFIG="$T/landq2.conf" bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc")
 check "an incomplete run retries once, says which step failed, and warns loudly" 'grep -q "WARNING main-check .*INCOMPLETE (rc=128 git worktree add failed" "$T/out" && grep -q "retrying once on lander-alias" "$T/out" && grep -q "INCOMPLETE after 2 attempts" "$T/out"'
-check "the retry runs the lander twice, so a transient failure gets its second chance" '[ "$(grep -c "^ssh " "$T/remote-calls")" = 2 ]'
+# Asking the lander once which files its gates cut (unit-first) is a call, not a run.
+check "the retry runs the lander twice, so a transient failure gets its second chance" '[ "$(grep "^ssh " "$T/remote-calls" | grep -vc "/unit-first")" = 2 ] && [ "$(grep -c "/unit-first" "$T/remote-calls")" = 1 ]'
 check "a run that never completed leaves the map alone" '! grep -q "LANDER_TEST_MAP" "$T/remote-calls"'
 # Without main-system/reds.txt every gate counts main's system reds as new, forever: main-check says so loudly, names the
 # one run that writes the baseline, and stops saying it once the file exists (even an empty "no system reds" baseline).
@@ -448,7 +449,20 @@ check "no answer, or one that asks for everything: every file runs in the whole 
 answer; FAKE_FIRST_RC=75; whole broken; R1=$?
 FAKE_FIRST_RC=77; whole cut; R2=$?
 check "a round that broke or was cut covers nothing: every file runs in the whole project" '[ "$R1 $R2" = "0 0" ] && grep -q "FIRST .* cut at its time limit" "$T/out3"'
-FAKE_FIRST_RC=0; echo "main_check_first_seconds=0" >>"$T/landq3.conf"; whole off; R1=$?
+# --- The likely-red files a gate's deadline cut lead the round, whatever the selector says; their list goes with a whole
+# record, not before.
+FAKE_FIRST_RC=0; ONE=$(printf 'a%.0s' $(seq 40)) TWO=$(printf 'b%.0s' $(seq 40)); mkdir -p "$L/unit-first" "$T/src/x"
+printf 'x/c.test.ts\nx/a.test.ts\n' >"$L/unit-first/$ONE"; printf 'x/a.test.ts\nx/gone.test.ts\n' >"$L/unit-first/$TWO"; : >"$L/unit-first/$TWO.tmp"
+for f in a b c; do echo 1 >"$T/src/x/$f.test.ts"; done; land "test: three files"
+fresh; advance cut-broken; FAKE_SHARD_RC=75 run3 landq3.conf
+check "a run without a whole record keeps the lists the gates left" '[ -s "$L/unit-first/$ONE" ] && [ -s "$L/unit-first/$TWO" ]'
+fresh; run3 landq3.conf
+check "what a gate cut leads the round, once each, without a file that is gone, and is named" 'grep -q "^first x/c.test.ts x/a.test.ts x/b.test.ts, " "$STUB_ROUNDS" && grep -q "first, cut from a landing gate: x/c.test.ts x/a.test.ts x/gone.test.ts" "$T/out3"'
+check "they spend the round's own budget: the selector gets what they leave" 'grep -q -- " --budget 1188 " "$T/selects"'
+check "a whole record drops the lists it read" '[ "$(cat "$MCD/last-sha")" = "$NEW" ] && [ "$(ls "$L/unit-first")" = "$TWO.tmp" ]'
+: >"$STUB_SELECTED"; echo x/c.test.ts >"$L/unit-first/$ONE"; fresh; advance cut-alone; run3 landq3.conf
+check "they run first without an answer from the selector too" 'grep -q "^first x/c.test.ts, " "$STUB_ROUNDS" && [ ! -e "$L/unit-first/$ONE" ]'
+answer; echo "main_check_first_seconds=0" >>"$T/landq3.conf"; whole off; R1=$?
 check "0 turns it off" '[ "$R1" = 0 ] && [ ! -e "$T/selects" ]'
 fi
 

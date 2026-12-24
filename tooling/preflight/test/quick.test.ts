@@ -111,7 +111,7 @@ describe('the quick preflight', () => {
     assert.match(slow, /^not checked: .*render-parity/u)
     assert.deepStrictEqual(QuickPreflight.uncovered([outcome('regen'), outcome('map')]), [slow])
     const rules = QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [] }).find(step => step.name === 'rules')?.command ?? []
-    assert.notInclude(rules, 'apps/cli/test/render-parity.test.ts')
+    for (const part of ['render-parity', 'render-parity-runs', 'render-parity-triggers']) assert.notInclude(rules, `apps/cli/test/${part}.test.ts`)
     assert.include(rules, 'plugins/ui-kit/test/kit-reuse.test.ts')
     assert.notInclude(rules, 'tooling/tree-rules/test/tree-rules.test.ts')
   })

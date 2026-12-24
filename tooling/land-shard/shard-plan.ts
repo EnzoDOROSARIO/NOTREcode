@@ -115,11 +115,13 @@ interface PricedFile {
   readonly on: ReadonlyMap<string, number>
   /** The one host that runs all of it, for a file whose tests ask for a platform or a tool; every host when undefined. */
   readonly home?: string | undefined
+  /** Planned before every longer file: a landing gate's likely reds, which its deadline must not reach. */
+  readonly first?: boolean
 }
 
 /**
- * Longest first, each file to the host whose least busy worker finishes it earliest. `lanes` holds when each worker is
- * free and is filled in place; the answer is each host's files with their start.
+ * The `first` files, then longest first, each file to the host whose least busy worker finishes it earliest. `lanes` holds
+ * when each worker is free and is filled in place; the answer is each host's files with their start.
  */
 const assign = (input: {
   readonly files: ReadonlyArray<PricedFile>
@@ -128,7 +130,7 @@ const assign = (input: {
   const share = new Map(input.hosts.map(host => [host.name, new Array<{ readonly file: string; readonly start: number }>()]))
   const longest = input.files
     .map(entry => ({ ...entry, total: input.hosts.reduce((sum, host) => sum + (entry.on.get(host.name) ?? 0), 0) }))
-    .sort((a, b) => b.total - a.total)
+    .sort((a, b) => Number(b.first ?? false) - Number(a.first ?? false) || b.total - a.total)
   for (const { file, on, home } of longest) {
     const allowed = home !== undefined && share.has(home) ? input.hosts.filter(host => host.name === home) : input.hosts
     let best: (typeof input.hosts)[number] | undefined
@@ -195,10 +197,14 @@ const planQueue = (input: {
   readonly only: string
   readonly picked: ReadonlyArray<string> | undefined
   readonly bound: ReadonlySet<string>
+  readonly first: ReadonlySet<string>
 }): Option.Option<QueuePlan> => {
   const selected = selection(input)
   if (!selected.ok) return Option.none()
-  const files = price({ selected, hostDurationsText: input.hostDurationsText, hosts: parseHosts(input.hostsText), bound: input.bound })
+  const files = price({ selected, hostDurationsText: input.hostDurationsText, hosts: parseHosts(input.hostsText), bound: input.bound }).map(entry => ({
+    ...entry,
+    first: input.first.has(entry.file),
+  }))
   const longest = Math.max(0, ...files.map(({ on }) => Math.min(...on.values())))
 
   return Option.some({ files, planLine: `queue ${String(files.length)} files, longest ${String(Math.round(longest / 1000))}s` })

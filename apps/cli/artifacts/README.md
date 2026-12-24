@@ -80,7 +80,7 @@ NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/config/test/config-cli.test
 ```
 
 `render-parity/` is separate: its files are baselines recorded from commands before they became generated commands,
-written with `NOTRECODE_RENDER_BASELINE=1` and compared by `test/render-parity.test.ts`. Refresh them only when the
+written with `NOTRECODE_RENDER_BASELINE=1` and compared by `test/render-parity*.test.ts`. Refresh them only when the
 plugin set or a renderer legitimately changed.
 
 ## What is legitimately hand-recorded

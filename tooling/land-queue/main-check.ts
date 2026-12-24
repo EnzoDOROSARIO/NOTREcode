@@ -348,7 +348,7 @@ const program = Effect.gen(function* () {
     /** The first round's folder on the lander. Its `sha` is written once it ended: only a run of that commit goes on from it. */
     const firstOut = `${mout}-first`
     const firstFiles = `${firstOut}.files`
-    const pickScript = (input: { readonly sha: string; readonly base: string; readonly mayMove: boolean }) =>
+    const pickScript = (input: { readonly sha: string; readonly base: string; readonly mayMove: boolean; readonly budget: number }) =>
       [
         ...lockLines,
         ...prepareScript({ sha: input.sha, w: mwt, o: firstOut }),
@@ -356,7 +356,7 @@ const program = Effect.gen(function* () {
         ...(input.mayMove ? newestLines : []),
         // The selector reads a record laid out as Vitest's cache, from a copy no test run writes.
         `T=$LANDER_TEST_MAP; R=node_modules/.land-record; rm -rf "$R"; mkdir -p "$R/vitest/map"; cp "$T/dependencies.json" "$R/vitest/map/"; cp "$T/reads.json" "$T/coverage.json" "$R/" 2>/dev/null`,
-        `printf '${CutFirst.mark}'; LAND_TEST_RECORD=$R node tooling/test-select/main.ts --base ${QueueConfRules.quote(input.base)} --budget ${String(firstSeconds)} --file-overhead 1 --max-file 90 --durations "$T/results.json" --json 2>"$O.select.err"`,
+        `printf '${CutFirst.mark}'; LAND_TEST_RECORD=$R node tooling/test-select/main.ts --base ${QueueConfRules.quote(input.base)} --budget ${String(input.budget)} --file-overhead 1 --max-file 90 --durations "$T/results.json" --json 2>"$O.select.err"`,
         `[ ! -s "$O.select.err" ] || { echo; echo "WHY $(tail -n 1 "$O.select.err")"; }`,
       ].join('\n')
     const firstScript = (input: { readonly sha: string; readonly seconds: number }) =>
@@ -833,6 +833,46 @@ const program = Effect.gen(function* () {
         { cwd: fleetPath },
       )
 
+    /**
+     * The likely-red files a landing gate's deadline cut (land-git.sh keep_unit_first): they lead the first round. A list
+     * stays on its lander until a run has a whole record, `forget`; it only orders the run, so one nobody could read
+     * loses no test.
+     */
+    const cutByGates = Effect.gen(function* () {
+      const folder = `"\${LANDER_KNOWN_REDS%/*}/unit-first"`
+      const read = yield* Effect.forEach(
+        parsed.hosts.map(QueueConfRules.host).filter(host => host.config !== ''),
+        host =>
+          Effect.gen(function* () {
+            const answer = yield* onHost(
+              host,
+              `{ cd ${folder} 2>/dev/null && ls | grep -E '^[0-9a-f]{40}$' | while read -r n; do printf 'LIST\\t%s\\n' "$n"; cat "$n"; done; printf 'READ\\n'; }`,
+            )
+            const lines = answer.stdout.split('\n')
+            if (!lines.includes('READ')) {
+              yield* Console.log(`main-check: ${host.name} did not answer (ssh ${host.ssh}); files its gates cut are not run first this time`)
+              return { host, lists: [], files: [] }
+            }
+
+            return {
+              host,
+              lists: lines.filter(line => line.startsWith('LIST\t')).map(line => line.slice('LIST\t'.length)),
+              files: lines.filter(line => /\.test\.tsx?$/u.test(line)),
+            }
+          }),
+        { concurrency: 4 },
+      )
+
+      return {
+        files: [...new Set(read.flatMap(({ files }) => files))],
+        forget: Effect.forEach(
+          read.filter(({ lists }) => lists.length > 0),
+          ({ host, lists }) => onHost(host, `cd ${folder} && rm -f ${lists.join(' ')}`),
+          { discard: true },
+        ),
+      }
+    })
+
     /** One lander's new lists, stored here before its own copies go; whether a gate runs there; its worktree. */
     const visit = Effect.fnUntraced(function* (host: QueueHost) {
       const answer = yield* onHost(
@@ -1113,6 +1153,8 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
       readonly base: string
       readonly mayMove: boolean
       readonly deadline: number
+      /** What the gates named as cut: they run whatever the selector says, once the tree is ready, on the same budget. */
+      readonly cut: ReadonlyArray<string>
     }): Effect.fn.Return<
       FirstRound | { readonly to: string } | undefined,
       PlatformError.PlatformError,
@@ -1123,7 +1165,9 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
       const start = yield* Clock.currentTimeMillis
       const without = (why: string) => Console.log(`main-check ${short}: no first round (${why}); the whole project runs in its own order`)
       const said = (stdout: string) => trimAll(/^WHY (.*)$/mu.exec(stdout)?.[1] ?? '')
-      const picked = yield* runOnLander(pickScript(input))
+      const times = input.cut.length === 0 ? '' : (yield* onLander('cat "$LANDER_TEST_MAP/results.json" 2>/dev/null')).stdout
+      const cut = CutFirst.within({ cut: input.cut, results: times, seconds: firstSeconds })
+      const picked = yield* runOnLander(pickScript({ ...input, budget: cut.left }))
       // What the preparation repaired: the whole run finds it done and says nothing.
       yield* Effect.forEach(picked.stdout.match(/^main-check: .*$/gmu) ?? [], line => Console.log(line), { discard: true })
       const to = /^MOVED ([0-9a-f]{40})$/mu.exec(picked.stdout)?.[1]
@@ -1132,15 +1176,20 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
       // The whole run meets the same lock and reports it.
       if (busy !== undefined) return undefined
       const selection = CutFirst.selection(picked.stdout)
-      if (selection === undefined) {
+      if (selection === undefined && (cut.files.length === 0 || !CutFirst.ready(picked.stdout))) {
         yield* without(said(picked.stdout) || 'its tree was not ready, or the selector gave no list')
         return undefined
       }
-      if (selection.files.length === 0) {
+      // A later landing may have moved or deleted a file a gate cut.
+      const listed = yield* onLander(
+        `cd ${QueueConfRules.quote(mwt)} && while read -r f; do [ -f "$f" ] && printf '%s\\n' "$f"; done | tee ${QueueConfRules.quote(firstFiles)}`,
+        [...new Set([...cut.files, ...(selection?.files ?? [])])].map(file => `${file}\n`).join(''),
+      )
+      const files = listed.stdout.split('\n').filter(line => line !== '')
+      if (files.length === 0) {
         yield* without('no test reaches the changes')
         return undefined
       }
-      yield* onLander(`cat >${QueueConfRules.quote(firstFiles)}`, selection.files.map(file => `${file}\n`).join(''))
       const ready = yield* Clock.currentTimeMillis
       const ran = yield* runOnLander(firstScript({ sha, seconds: Math.max(1, Math.round((input.deadline - ready) / 3000)) }))
       const rc = /^RC (\d+)$/mu.exec(ran.stdout)?.[1]
@@ -1155,14 +1204,14 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
       const { reds, flaky, judged } = found.reds.length === 0 ? { reds: [], flaky: [], judged: true } : yield* rerunReds(sha, found, input.deadline, log)
       // Nobody could rerun them: they are told once the whole run has judged them.
       const fresh = judged
-        ? yield* tellEarly({ sha, reds, run: 'the tests the landing gates cut, run first; the whole project goes on', log, why: selection.why })
+        ? yield* tellEarly({ sha, reds, run: 'the tests the landing gates cut, run first; the whole project goes on', log, why: selection?.why })
         : []
       const took = Math.floor(((yield* Clock.currentTimeMillis) - start) / 1000)
       yield* Console.log(
-        `main-check ${short}: FIRST ${String(selection.files.length)} file(s) the changes since ${input.base.slice(0, 12)} reach${rc === '77' ? ', cut at its time limit' : ''}: ${String(reds.length)} red, ${String(fresh.length)} new, ${String(flaky.length)} red first and green alone, ${String(took)}s; ${said(ran.stdout)}`,
+        `main-check ${short}: FIRST ${String(files.length)} file(s) the changes since ${input.base.slice(0, 12)} reach${rc === '77' ? ', cut at its time limit' : ''}: ${String(reds.length)} red, ${String(fresh.length)} new, ${String(flaky.length)} red first and green alone, ${String(took)}s; ${said(ran.stdout)}`,
       )
 
-      return judged ? { sha, why: selection.why, seen: found.reds, reds, flaky } : { sha, why: selection.why, seen: [], reds: [], flaky: [] }
+      return judged ? { sha, why: selection?.why, seen: found.reds, reds, flaky } : { sha, why: selection?.why, seen: [], reds: [], flaky: [] }
     })
 
     /** The one rerun of a run's reds, without the ones its first round judged. */
@@ -1247,6 +1296,14 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
         continue
       }
 
+      const cut = yield* cutByGates
+      if (cut.files.length > 0 && firstSeconds > 0 && lastSha !== '') {
+        // A gate leaves its list after its push: the newest main holds every commit these lists are from.
+        const tip = yield* mainTip
+        if (tip !== '') sha = tip
+        yield* Console.log(`main-check ${sha.slice(0, 12)}: first, cut from a landing gate: ${cut.files.join(' ')}`)
+      }
+
       let attempt = 1
       let start = 0
       let kind: 'complete' | 'cut' | 'none' = 'none'
@@ -1258,7 +1315,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
         start = yield* Clock.currentTimeMillis
         yield* Console.log(`=== ${stamp(start)} main-check ${sha} (attempt ${attempt})`)
         if (attempt === 1 && firstSeconds > 0 && lastSha !== '') {
-          const early = yield* firstRound({ sha, base: lastSha, mayMove: moves < 3, deadline })
+          const early = yield* firstRound({ sha, base: lastSha, mayMove: moves < 3, deadline, cut: cut.files })
           if (early !== undefined && 'to' in early) {
             yield* Console.log(`main-check ${sha.slice(0, 12)}: skipped, main moved on to ${early.to.slice(0, 12)} before a test started`)
             sha = early.to
@@ -1380,6 +1437,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
       if (reds.length === 0) yield* fs.writeFileString(path.join(outDir, 'last-green'), `${sha}\n`)
       yield* fs.writeFileString(path.join(outDir, 'last-sha'), `${sha}\n`)
       yield* fs.remove(incompleteMarker, { force: true })
+      yield* cut.forget
       const done = yield* Clock.currentTimeMillis
       const note = trimAll(yield* readText(path.join(outDir, 'shards.note')))
       yield* Console.log(

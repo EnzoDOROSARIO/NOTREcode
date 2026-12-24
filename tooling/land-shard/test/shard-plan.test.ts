@@ -141,6 +141,18 @@ describe('the queue of a gate', () => {
     assert.deepStrictEqual(short.files, ['f00', 'f01', 'f02'])
   })
 
+  it('a likely-red file is in the first claim however short it is, and every file still runs once', () => {
+    const files = [...Array.from({ length: 12 }, (_, at) => priced(`f${String(at).padStart(2, '0')}`, 20, 2000)), priced('short', 1, 100)]
+    const hosts = [host('fast', { workers: 2 }), host('slow')]
+    const claimOf = (from: typeof files) => ShardPlan.claim({ files: from, hosts, host: 'fast', rounds: 2 }).files
+    assert.notInclude(claimOf(files), 'short')
+    const led = files.map(entry => ({ ...entry, first: entry.file === 'short' }))
+    const claimed = claimOf(led)
+    assert.strictEqual(claimed[0], 'short')
+    const after = claimOf(led.filter(({ file }) => !claimed.includes(file)))
+    assert.strictEqual(new Set([...claimed, ...after]).size, claimed.length + after.length)
+  })
+
   it('the last host takes everything left in one run, unless that run could reach the limit of a batch', () => {
     const files = Array.from({ length: 30 }, (_, at) => priced(`f${String(at).padStart(2, '0')}`, 20, 20))
     const alone = (over: Parameters<typeof host>[1]) => ShardPlan.claim({ files, hosts: [host('fast', over)], host: 'fast', rounds: 2 })
@@ -159,6 +171,25 @@ describe('the queue of a gate', () => {
     assert.deepStrictEqual(claimed('fast'), ['direct'])
     assert.deepStrictEqual(claimed('slow', { hosts: [host('fast', { freeIn: 5_000 }), host('slow')] }), ['long'])
     assert.deepStrictEqual(claimed('fast', { hosts: [host('fast')], ordered: true }).toSorted(), ['direct', 'long'])
+  })
+
+  it('a likely-red file leads the direct ones, however short, and both are claimed before the others', () => {
+    const files = [
+      priced('long', 90, 9000),
+      ...Array.from({ length: 12 }, (_, at) => priced(`direct${String(at).padStart(2, '0')}`, 20, 2000)),
+      { ...priced('red', 1, 100), first: true },
+    ]
+    const claimed = ShardPlan.claimFirst({
+      files,
+      hosts: [host('fast', { workers: 2 }), host('slow')],
+      host: 'fast',
+      rounds: 2,
+      first: new Set(files.map(({ file }) => file).filter(file => file !== 'long')),
+      ordered: true,
+    }).files
+    assert.strictEqual(claimed[0], 'red')
+    assert.notInclude(claimed, 'long')
+    assert.isAbove(claimed.length, 1)
   })
 
   it('claims in any order run every file once, also after a host dropped', () => {
@@ -210,6 +241,7 @@ describe('the queue of a gate', () => {
         only: '',
         picked: ['a.test.ts', 'b.test.ts', 'c.test.ts'],
         bound: new Set(['a.test.ts', 'b.test.ts']),
+        first: new Set(['c.test.ts']),
       }),
     )
     assert.deepStrictEqual(
@@ -219,6 +251,10 @@ describe('the queue of a gate', () => {
         ['b.test.ts', 'fast'],
         ['c.test.ts', undefined],
       ],
+    )
+    assert.deepStrictEqual(
+      queue.files.map(({ first }) => first),
+      [false, false, true],
     )
     // Priced by its own recorded time on each host, whatever the hosts' speeds say.
     assert.deepStrictEqual(

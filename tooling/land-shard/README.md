@@ -46,7 +46,8 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    them also run on one other host that answers, and `away.note` says where, or that none did. A quarantined file is
    left out: the unit project runs it on no host.
    `SHARD_FIRST` names files the hosts claim before the others (a gate's direct tests). A host takes another file only
-   once the hosts finish the first ones sooner without it.
+   once the hosts finish the first ones sooner without it. `SHARD_LIKELY_RED` names files that lead even those (a gate's
+   likely reds), however short they are.
    A host whose run leaves no Vitest summary (OOM, ssh drop) stops claiming and its files go back to the queue; when every
    host dropped, each one that can start tries the rest once more. One Vitest per small chunk was the first design:
    11m19s against 9m06s for the static split, because Vitest's startup was paid per chunk.

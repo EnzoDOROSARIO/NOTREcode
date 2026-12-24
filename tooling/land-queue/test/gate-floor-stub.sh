@@ -44,7 +44,7 @@ case "\$1" in
   --run) sleep "\$(cat "$T/static-sleep" 2>/dev/null || echo 0)"; exit 0 ;;
   verification/src/scratch/main.ts) exit 0 ;;
   # A shard run whose only round is still running: its output is in <host>.log.batch, and <host>.log is still empty.
-  */shard-unit.ts) mkdir -p "\$3"; : >"\$3/one.log"; { echo ' ✓ extra2.test.ts (1 test) 3ms'
+  */shard-unit.ts) mkdir -p "\$3"; cat "\$SHARD_LIKELY_RED" >"$T/shard-red" 2>/dev/null; cat "\$SHARD_FIRST" >"$T/shard-first" 2>/dev/null; : >"\$3/one.log"; { echo ' ✓ extra2.test.ts (1 test) 3ms'
     [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'; } >"\$3/one.log.batch"
     sleep "\$(cat "$T/extra-sleep")"; exit 0 ;;
   *verdict-notes.ts) exit 0 ;;
@@ -52,7 +52,8 @@ esac
 exec "$REAL_NODE" "\$@"
 EOF
 # vitest: the floor run (it names guard.test.ts) sleeps floor-sleep, then passes or fails as floor-rc says; the rest of the
-# selection sleeps extra-sleep. Each run is written down, and a floor run that got to its summary says so.
+# selection (extra1, extra2) sleeps extra-sleep, the line's own file alone not at all. Each run is written down, and a
+# floor run that got to its summary says so.
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
 [ "\$1" = install ] && { sleep "\$(cat "$T/install-sleep" 2>/dev/null || echo 0)"; exit 0; }
@@ -61,7 +62,7 @@ printf '%s\n' "\$*" >>"$T/vitest-runs"
 files=\$(printf '%s\n' "\$@" | grep '\.test\.ts\$')
 case " \$* " in
   *" guard.test.ts "*) sleep "\$(cat "$T/floor-sleep" 2>/dev/null || echo 0)" ;;
-  *) [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'
+  *" extra"[12].test.ts" "*) [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'
      sleep "\$(cat "$T/extra-sleep" 2>/dev/null || echo 0)" ;;
 esac
 rc=\$(cat "$T/floor-rc" 2>/dev/null || echo 0)
@@ -194,7 +195,7 @@ check "a gate whose test step ran zero files is not READY" '[ "$GATERV" != 0 ]'
 check "it says tests did not run and fails as the host, so the queue requeues it" '[ "$GATEFAIL" = host ] && echo "$GATELINE" | grep -q "tests did not run"'
 echo "$SEL" >"$T/selection"; fake_guards guard.test.ts
 
-# 7. 2026-12-23: the files most likely red run in front of the floor. With no gate on record the order is today's.
+# 7. 2026-12-24: the files most likely red run in front of the rest. With no gate on record the order is today's.
 rm -rf "$T/x/logs"/*
 set_case 0 0 0 0
 LAND_GATE_DEADLINE=60 run_gate
@@ -204,10 +205,34 @@ echo src/a.ts >"$T/x/logs/20261222-101500-one/changed.files"
 echo "extra2.test.ts > rest > breaks" >"$T/x/logs/20261222-101500-one/tests.failing"
 set_case 0 0 0 30
 LAND_GATE_DEADLINE=2 run_gate
-check "a file an earlier gate saw red joins the floor, ahead of the rest, so the deadline no longer cuts it" '[ "$(grep -n "extra2.test.ts" "$T/vitest-runs" | cut -d: -f1)" -lt "$(grep -n "extra1.test.ts" "$T/vitest-runs" | cut -d: -f1)" ] && echo "$GATETIME" | grep -q "untested 1 "'
+check "a file an earlier gate saw red leads the one run of the rest, and is named untested when that run is cut" '[ "$(grep -c . "$T/vitest-runs")" = 2 ] && grep -q "extra2.test.ts extra1.test.ts" "$T/vitest-runs" && echo "$GATETIME" | grep -q "untested 2 "'
+check "the verdict names the likely-red file that was cut, apart from the other untested files, and for main-check" 'echo "$GATETIME" | grep -q "; likely-red files not run: extra2.test.ts, main-check runs them first" && [ "$(cat "$G/moved.untested")" = extra2.test.ts ]'
+gate_do() { PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; shift; "$@"' _ "$LG" "$@"; }
+gate_do keep_unit_first "$T/x/unit-first/abc"
+check "main-check gets it as a list of its own" '[ "$(cat "$T/x/unit-first/abc")" = extra2.test.ts ] && [ "$(ls "$T/x/unit-first")" = abc ]'
+echo " ✓ extra2.test.ts (1 test) 3ms" >>"$G/tests.log"
+check "a likely-red file that finished before the cut is not named" '[ -z "$(gate_do moved_untested)" ]'
+: >"$T/x/file"
+check "a list that cannot be written is said and refuses nothing" 'gate_do keep_unit_first "$T/x/file/abc" 2>/dev/null | grep -q "WARNING .*extra2.test.ts"'
 check "the run still holds every selected file once" '[ "$(grep -o "[a-z0-9]*\.test\.ts" "$T/vitest-runs" | sort | tr "\n" " ")" = "changed.test.ts extra1.test.ts extra2.test.ts guard.test.ts " ]'
+# A shard-unit.ts that can wait for the floor names SHARD_LOCAL_AFTER; only then are the likely reds moved into a split rest.
+direct_sel extra1.test.ts ''; set_case 0 0 0 0; echo '# SHARD_LOCAL_AFTER' >"$W/tooling/land-shard/shard-unit.ts"
+STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=60 run_gate
+echo '#' >"$W/tooling/land-shard/shard-unit.ts"
+check "a split rest is told its likely-red file and its direct test apart" '[ "$(cat "$T/shard-red")" = extra2.test.ts ] && [ "$(cat "$T/shard-first")" = extra1.test.ts ]'
+echo "$SEL" >"$T/selection"; set_case 0 0 0 30
 LAND_RED_FIRST_FILES=0 LAND_GATE_DEADLINE=2 run_gate
 check "LAND_RED_FIRST_FILES=0 keeps today's order" 'grep "extra1.test.ts" "$T/vitest-runs" | grep -q "extra2.test.ts"'
+
+# 8. A tree guard over the per-file cap is no part of the early floor: it runs after it, and no deadline reaches it.
+printf '%s' '{"projects":{"unit":{"files":{"guard.test.ts":{"duration":200000}}}}}' >"$T/x/map/results.json"
+set_case 0 0 4 300
+LAND_GATE_DEADLINE=2 run_gate
+check "a slow tree guard runs after the early floor, to its end past the deadline, and the rest alone is cut" '! grep -q guard "$G/floor.early" && [ -s "$T/floor-seen" ] && [ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 2 "'
+# After a red floor the rest runs to its end (the deadline cuts it only behind a green one), so it does not sleep here.
+set_case 0 0 4 0 1
+LAND_GATE_DEADLINE=2 run_gate
+check "its red refuses the gate" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

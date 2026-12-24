@@ -115,7 +115,7 @@ blocker:
 3. Hand the rest to executors with disjoint directories, one finding each, and a brief that carries the verbatim output
    and the failing test to write: [plan-and-delegate](../plan-and-delegate/SKILL.md).
 4. Gates before claiming done: `pnpm run check` or the touched subset — `typecheck`, `lint`, `fmt:check`,
-   `regen -- --check`, and the suites the fix touches. `apps/cli/test/render-parity.test.ts` baselines move with any
+   `regen -- --check`, and the suites the fix touches. `apps/cli/test/render-parity*.test.ts` baselines move with any
    user-visible CLI wording (`NOTRECODE_RENDER_BASELINE=1` re-records every case under `apps/cli/artifacts/render-parity/`),
    and generated help with `pnpm run regen`.
 

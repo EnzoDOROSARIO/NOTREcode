@@ -24,6 +24,8 @@ import { Preflight } from './main.ts'
 /** Builds, dev servers, process tests and tests that boot the CLI or the built-in plugins among the tree guards: seconds each, and not source rules. They stay at the gate. */
 const slowGuards: ReadonlySet<string> = new Set([
   'apps/cli/test/entry-chunk.test.ts',
+  'apps/cli/test/render-parity-runs.test.ts',
+  'apps/cli/test/render-parity-triggers.test.ts',
   'apps/cli/test/render-parity.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/boot-preload.test.ts',

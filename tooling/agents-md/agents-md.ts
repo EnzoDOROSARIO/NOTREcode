@@ -532,6 +532,16 @@ export class AgentsMd {
   }
 }
 
+/** What one walk learned of a path, kept for its other mentions: the plans name the same few hundred paths thousands of times. */
+const remembered = <A, E, R>(ask: (key: string) => Effect.Effect<A, E, R>) => {
+  const known = new Map<string, A>()
+
+  return (key: string): Effect.Effect<A, E, R> => {
+    const answer = known.get(key)
+    return answer === undefined ? Effect.tap(ask(key), found => Effect.sync(() => known.set(key, found))) : Effect.succeed(answer)
+  }
+}
+
 /**
  * Resolves every relative link of `files` (repository-relative) against `root`: the path must exist and, when it has an
  * `#anchor`, the target Markdown file must define it. An unreadable target is a missing file, never an exception: the
@@ -549,6 +559,14 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
   const path = yield* Path.Path
   const anchorsOf = new Map<string, ReadonlyArray<string>>()
   const ignored = yield* makeIgnoreCheck({ root: input.root })
+  const lookup = remembered((target: string) =>
+    Effect.gen(function* () {
+      const info = yield* fs.stat(path.join(input.root, target)).pipe(Effect.option)
+      const isIgnored = yield* ignored({ path: target, directory: Option.isSome(info) && info.value.type === 'Directory' })
+
+      return { info, ignored: isIgnored }
+    }),
+  )
   const dead: Array<DeadLink> = []
   const skipIgnored = input.ignoredTargets === 'skip'
   let links = 0
@@ -560,9 +578,8 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
       links++
       const target = link.path === '' ? file : path.normalize(path.join(path.dirname(file), link.path))
       const absolute = path.join(input.root, target)
-      const info = yield* fs.stat(absolute).pipe(Effect.option)
+      const { info, ignored: ignoredTarget } = yield* lookup(target)
       const asWritten = link.anchor === undefined ? link.path : `${link.path}#${link.anchor}`
-      const ignoredTarget = yield* ignored({ path: target, directory: Option.isSome(info) && info.value.type === 'Directory' })
       if (ignoredTarget) {
         if (!skipIgnored) dead.push({ file, target: asWritten, reason: 'ignored-file' })
         continue
@@ -609,6 +626,10 @@ export const checkMentions = Effect.fn('agents-md check mentions')(function* (in
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const ignored = yield* makeIgnoreCheck({ root: input.root })
+  const isDirectory = remembered((target: string) =>
+    Effect.map(fs.stat(path.join(input.root, target)).pipe(Effect.option), info => Option.isSome(info) && info.value.type === 'Directory'),
+  )
+  const exists = remembered((target: string) => fs.exists(path.join(input.root, target)))
   const decoded = decodePackageScripts(yield* fs.readFileString(path.join(input.root, 'package.json')).pipe(Effect.orElseSucceed(() => '{}')))
   const scripts = new Set<string>(Result.isSuccess(decoded) ? Object.keys(decoded.success.scripts ?? {}) : [])
   const noteDate = (file: string) => /-(\d{4}-\d{2}-\d{2})/u.exec(file)?.[1]
@@ -644,13 +665,11 @@ export const checkMentions = Effect.fn('agents-md check mentions')(function* (in
       if (/^\.(?:notrecode|claude|codex)\//u.test(mention.target)) continue
       // Only a path under a directory the repository still has is a repo path: `research/ideas/x.ts` names a
       // proposal, and no moved file can be inferred from a directory that never existed.
-      const top = yield* fs.stat(path.join(input.root, mention.target.split('/')[0] ?? '')).pipe(Effect.option)
-      if (Option.isNone(top) || top.value.type !== 'Directory') continue
-      const parent = yield* fs.stat(path.join(input.root, path.dirname(mention.target))).pipe(Effect.option)
-      if (Option.isNone(parent) || parent.value.type !== 'Directory') continue
+      if (!(yield* isDirectory(mention.target.split('/')[0] ?? ''))) continue
+      if (!(yield* isDirectory(path.dirname(mention.target)))) continue
       mentions++
-      if (yield* fs.exists(path.join(input.root, mention.target))) continue
-      if (yield* fs.exists(path.join(input.root, path.dirname(file), mention.target))) continue
+      if (yield* exists(mention.target)) continue
+      if (yield* exists(path.join(path.dirname(file), mention.target))) continue
       if (yield* ignored({ path: mention.target, directory: false })) continue
       const entry = baselined.get(key(file, mention.mention))
       if (entry === undefined) stale.push({ file, ...mention, reason: 'missing-path' })

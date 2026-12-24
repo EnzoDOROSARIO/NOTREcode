@@ -31,6 +31,9 @@ import { ShardSkips } from './shard-skips.ts'
  * `SHARD_LOCAL_AFTER` names a file: the local host claims its first files once it exists (the gate's floor still runs
  * there), the other hosts start at once.
  *
+ * `SHARD_LIKELY_RED` names a list of files that lead those of `SHARD_FIRST` and are planned before the longer ones, so they
+ * run in the first batches (the gate's likely reds, `late_to_rest` in tooling/land-queue/land-git.sh).
+ *
  * `SHARD_AWAY_FILES` names a list of files the local host runs itself (a gate's floor: the line's own test files). Those
  * whose tests may skip here (`hostBound`) also run on the first other host that answers, with its first batch, whatever
  * the record says of them: it predates the change. `away.note` says where, or why no host did, which is never a red. With
@@ -709,8 +712,14 @@ const program = Effect.gen(function* () {
   if (earlier !== undefined) {
     skipNote += done === undefined ? ` earlier round not used (rc ${earlier.rc || 'missing'});` : ` ${String(done.files.size)} file(s) of an earlier round;`
   }
-  const firstEnv = record ? '' : yield* envString('SHARD_FIRST')
-  const firstFiles = new Set(firstEnv === '' ? [] : (yield* readText(firstEnv)).split('\n').filter(file => file !== ''))
+  const namedIn = Effect.fnUntraced(function* (name: string) {
+    const list = record ? '' : yield* envString(name)
+    const text = list === '' ? '' : yield* readText(list)
+
+    return new Set(text.split('\n').filter(file => file !== ''))
+  })
+  const likelyRed = yield* namedIn('SHARD_LIKELY_RED')
+  const firstFiles = new Set([...likelyRed, ...(yield* namedIn('SHARD_FIRST'))])
   const awayEnv = record ? '' : yield* envString('SHARD_AWAY_FILES')
   // The unit project leaves a quarantined file out, so a batch of only such files ends without a summary and drops its host.
   const quarantined = yield* SystemProject.quarantinedIn(tree)
@@ -1152,6 +1161,7 @@ const program = Effect.gen(function* () {
     only,
     picked,
     bound,
+    first: likelyRed,
   })
   if (Option.isNone(plan)) {
     yield* writeText(path.join(out, 'plan.txt'), '')

@@ -42,7 +42,7 @@ Run each from the repo root and require exit 0:
 1. Every new operation has a feature-map row and its evidence, or an explicit `none`.
 2. Every new user-facing capability is exposed on every channel (agent tool, MCP, CLI, palette).
 3. A change to config, plugins or the CLI also runs `apps/cli/test/remote-*.test.ts` and
-   `apps/cli/test/render-parity.test.ts`: the render baselines drift on main within the hour otherwise.
+   `apps/cli/test/render-parity*.test.ts`: the render baselines drift on main within the hour otherwise.
 4. A lint cap was never raised to pass; no helper commit edits a size budget: the landing script
    ([tooling/land-line](../../../../tooling/land-line/README.md)) sets each from the integrated build, with its measured
    numbers in a `Budget-Raise:` trailer.

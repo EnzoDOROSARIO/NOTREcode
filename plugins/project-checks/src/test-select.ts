@@ -1172,6 +1172,8 @@ const tableReaders: ReadonlyArray<string> = [
   'apps/cli/test/command-table.test.ts',
   'apps/cli/test/contract.test.ts',
   'apps/cli/test/w1.test.ts',
+  'apps/cli/test/render-parity-runs.test.ts',
+  'apps/cli/test/render-parity-triggers.test.ts',
   'apps/cli/test/render-parity.test.ts',
   'tooling/plugin-boundaries/test/*.test.ts',
   'tooling/agents-md/test/*.test.ts',

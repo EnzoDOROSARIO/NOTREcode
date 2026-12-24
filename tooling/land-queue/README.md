@@ -546,8 +546,8 @@ CPU for the unit shard, not gate wall time.
 
 The floor (the tree guards and the test files the line changed) needs no selection, so `unit_tests` starts it at once and
 selects and plans beside it; the other hosts' shards start as soon as the plan is known, and this host's own shard waits
-for the floor (`SHARD_LOCAL_AFTER`). A file the early floor could not know (over `--max-file`, or a likely red one
-`red_first` adds) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. A cut reads what the
+for the floor (`SHARD_LOCAL_AFTER`). A file the early floor could not know (a tree guard or a test file of the
+line over `--max-file`) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. A cut reads what the
 rest had printed by then, the round or run still going included (`rest_logs`), so a red it had shown refuses the landing; `test/gate-cut.test.ts` proves it. In two gates
 read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cachyos). `LAND_FLOOR_EARLY=0` restores the
 old order. `phases.tsv` in the gate's kept logs has one `<epoch>\t<phase>` row per phase: start, floor, floor-end,
@@ -678,13 +678,18 @@ test files found` is named `not run`, leaves its list and loses the red it had.
 
 `test/deferred-system.system.test.ts` proves it with two fake landers.
 
-## The unit floor starts with the files most likely red
+## The rest starts with the files most likely red
 
-`red_first` puts at most `LAND_RED_FIRST_FILES` (24, `0` is off) files in front of the unit floor and gives Vitest their
-order in `LAND_RED_FIRST`; the rest still runs longest first. A file scores for being changed, for sharing a folder or a
-name with a changed path, and for being red in earlier gates (`changed.files` and `tests.failing` under the gate logs),
+`red_first` picks at most `LAND_RED_FIRST_FILES` (24, `0` is off) files and gives Vitest their order in `LAND_RED_FIRST`.
+Those the early floor does not hold lead the rest (`late_to_rest`): the first files of an unsharded run, in the first
+batches of the shards (`SHARD_LIKELY_RED` of `shard-unit.ts`). The line's direct tests come next, then the others. Until 2026-12-24 they had a Vitest run of
+their own between the floor and the rest. The deadline can cut them now, and never a tree guard or a test file of the
+line. The verdict names one that was cut (`likely-red files not run: …`), and the lander leaves its name for main-check
+(`unit-first/<sha>` beside the known reds). Its first round starts with those files, on the round's own budget
+(`main_check_first_seconds`; with 0 they run in the whole project's own order), and the list goes once a record is whole. Without an early floor they lead the
+floor. The others still run longest first. A file scores for being changed, for sharing a folder or a name with a changed path, and for being red in earlier gates (`changed.files` and `tests.failing` under the gate logs),
 more so when those gates touched the same paths; a slow file ranks after a short one. With nothing to score, today's
-order stays. The gate still runs to its end: this shows a red sooner and keeps likely reds from being cut by the deadline.
+order stays. The gate still runs to its end: this shows a red sooner and makes the deadline less likely to cut it.
 
 An unsharded unit run goes through the signed per-file cache, then runs its red files again plainly for their `FAIL` lines.
 Both share one budget (`RUNTO`). A run cut off there names the cut-off in its log, runs nothing again and refuses the

@@ -25,6 +25,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/exposed-flag-descriptions.test.ts',
   'apps/cli/test/operation-namespaces.test.ts',
   'apps/cli/test/ops-ids.test.ts',
+  'apps/cli/test/render-parity-runs.test.ts',
+  'apps/cli/test/render-parity-triggers.test.ts',
   'apps/cli/test/render-parity.test.ts',
   'apps/web/test/control-radius.test.ts',
   // It walks each plugin's `src/ui` it lists: deleting the activity panel's folder turned it red on main (2026-12-18).

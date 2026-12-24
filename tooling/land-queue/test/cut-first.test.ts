@@ -32,6 +32,17 @@ describe('cut first', () => {
     assert.strictEqual(CutFirst.likely({ file: 'x.test.ts', why: undefined, landings }), undefined)
   })
 
+  it('spends the round on what a gate cut first, once each, and leaves the rest of it to the selector', () => {
+    const results = JSON.stringify({ projects: { unit: { files: { 'a.test.ts': { duration: 9000 }, 'long.test.ts': { duration: 95_000 } } } } })
+    assert.deepStrictEqual(CutFirst.within({ cut: ['a.test.ts', 'new.test.ts', 'a.test.ts'], results, seconds: 100 }), {
+      files: ['a.test.ts', 'new.test.ts'],
+      left: 86,
+    })
+    assert.deepStrictEqual(CutFirst.within({ cut: ['a.test.ts', 'long.test.ts', 'new.test.ts'], results, seconds: 100 }).files, ['a.test.ts', 'new.test.ts'])
+    assert.deepStrictEqual(CutFirst.within({ cut: ['a.test.ts'], results: 'none', seconds: 3 }), { files: [], left: 3 })
+    assert.deepStrictEqual(CutFirst.within({ cut: [], results: '', seconds: 1200 }), { files: [], left: 1200 })
+  })
+
   it('reads a selection, and nothing from an answer that is none', () => {
     const answer = { _tag: 'Selected', files: ['x.test.ts'], why, estimate: { seconds: 3 } }
     assert.deepStrictEqual(CutFirst.selection(`prepared\n${CutFirst.mark}${JSON.stringify(answer)}\n`)?.files, ['x.test.ts'])

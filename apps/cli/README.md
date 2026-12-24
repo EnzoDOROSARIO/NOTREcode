@@ -274,7 +274,8 @@ then (2026-11-24) `threads list|rename|archive|unarchive|search|export|fork`, `r
 `processes list|stop|restart`, `review show|accept|changes|reject`, `envelopes show|revoke`, `mcp list|refresh`,
 `code diagnostics`, `watchtower scan|report|diff`, `trust status`, `workspaces path|status|snapshot` (45 commands),
 then `trust revoke`, `mcp remove` and `runs list` (third wave).
-[test/render-parity.test.ts](test/render-parity.test.ts) runs each against the text the hand-written command printed,
+[test/render-parity.test.ts](test/render-parity.test.ts), [test/render-parity-runs.test.ts](test/render-parity-runs.test.ts) and
+[test/render-parity-triggers.test.ts](test/render-parity-triggers.test.ts) run each against the text the hand-written command printed,
 recorded in [artifacts/render-parity/](artifacts/render-parity/) before it was deleted (`NOTRECODE_RENDER_BASELINE=1`, or a
 comma list of case names), failures included: the second wave is byte-identical in 56 of 56 cases (11 record a failure);
 `trust revoke` and `mcp remove` print the same in 5 of 5 cases once confirmed, and now ask first (destructive: `--yes`,

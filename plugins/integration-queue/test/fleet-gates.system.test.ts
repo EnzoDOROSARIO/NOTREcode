@@ -58,6 +58,8 @@ const timeoutOnlyRerun = ['exec', 'vitest', 'run', '--maxWorkers=1', '--no-file-
  * instead of listing them as an exclusive filter that would hide everything they do not cover.
  */
 const landGitAlwaysRun = [
+  'apps/cli/test/render-parity-runs.test.ts',
+  'apps/cli/test/render-parity-triggers.test.ts',
   'apps/cli/test/render-parity.test.ts',
   'tooling/tree-rules/test/tree-rules.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',

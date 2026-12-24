@@ -10,7 +10,7 @@ import { stubParts } from './stub-parts.ts'
 describe.concurrent('floor-early', () => {
   stubParts('./floor-early-stub.sh', {
     'starts the floor beside the selection, and the shards beside the floor': { part: 'order', checks: 8 },
-    'runs a likely-red file here once, and counts its red': { part: 'likely', checks: 3 },
+    'starts the rest with a likely-red file, counts its red, and keeps a slow file of the line in the floor': { part: 'likely', checks: 5 },
     'refuses a red floor beside green shards or an empty selection': { part: 'red', checks: 2 },
     'refuses a red floor or a red rest without shards, a red file over the cap and a red shard': { part: 'red-rest', checks: 5 },
     "lets the selection and the cache plan read the whole record beside the floor's own": { part: 'record', checks: 3 },

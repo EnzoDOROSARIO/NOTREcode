@@ -18,17 +18,23 @@ const DeclaredKind = Schema.Struct({ id: Schema.String, producer: Schema.String,
 const decodeKind = Schema.decodeUnknownOption(DeclaredKind)
 const decodeEntry = Schema.decodeUnknownOption(Schema.Struct({ kind: Schema.Unknown }))
 
+/** Read side by side: one at a time, the thousands of small files outlast the time limit on a busy host. */
+const reads = { concurrency: 32 } as const
+
 const declaredKinds = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
   const manifests = yield* fs.glob('{packages,plugins}/*/package.json', { root })
   assert.isAbove(manifests.length, 50, 'the scan reached the workspace packages')
-  const modules = yield* Effect.forEach(manifests, manifest =>
-    Effect.map(fs.readFileString(path.join(root, manifest)), source => {
-      const entry = Option.getOrUndefined(Option.flatMap(decodeManifest(source), parsed => Option.fromNullishOr(parsed.exports?.['./notification'])))
-      return typeof entry === 'string' ? [path.join(root, path.dirname(manifest), entry)] : []
-    }),
+  const modules = yield* Effect.forEach(
+    manifests,
+    manifest =>
+      Effect.map(fs.readFileString(path.join(root, manifest)), source => {
+        const entry = Option.getOrUndefined(Option.flatMap(decodeManifest(source), parsed => Option.fromNullishOr(parsed.exports?.['./notification'])))
+        return typeof entry === 'string' ? [path.join(root, path.dirname(manifest), entry)] : []
+      }),
+    reads,
   )
   const kinds = yield* Effect.forEach(modules.flat(), file =>
     Effect.map(
@@ -71,19 +77,22 @@ const definedKinds = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
   const files = yield* fs.glob('{packages,plugins}/*/src/**/*.ts', { root })
-  const found = yield* Effect.forEach(files, file =>
-    Effect.map(fs.readFileString(path.join(root, file)), source =>
-      source
-        .split('NotificationKinds.define({')
-        .slice(1)
-        .flatMap(after => {
-          const body = after.slice(0, after.indexOf('\n})'))
-          const id = /\bid:\s*'([^']+)'/u.exec(body)?.[1]
-          const field = /\bproducer:\s*([^,\n]+)/u.exec(body)?.[1]?.trim()
-          const producer = field === undefined ? undefined : producerOf(source, field)
-          return id === undefined ? [] : [{ id, producer: producer ?? `unreadable: ${field ?? 'none'}`, file }]
-        }),
-    ),
+  const found = yield* Effect.forEach(
+    files,
+    file =>
+      Effect.map(fs.readFileString(path.join(root, file)), source =>
+        source
+          .split('NotificationKinds.define({')
+          .slice(1)
+          .flatMap(after => {
+            const body = after.slice(0, after.indexOf('\n})'))
+            const id = /\bid:\s*'([^']+)'/u.exec(body)?.[1]
+            const field = /\bproducer:\s*([^,\n]+)/u.exec(body)?.[1]?.trim()
+            const producer = field === undefined ? undefined : producerOf(source, field)
+            return id === undefined ? [] : [{ id, producer: producer ?? `unreadable: ${field ?? 'none'}`, file }]
+          }),
+      ),
+    reads,
   )
 
   return found.flat()

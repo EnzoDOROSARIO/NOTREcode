@@ -294,6 +294,14 @@ check "what was left then ran in one run" '[ "$(batches local)" = 2 ]'
 unset SHARD_EXCLUDE; export FAKE_FILES=$seven; mv "$S/host-durations.whole" "$S/host-durations.json"
 fi
 
+if part first; then
+# 11. A gate's likely reds and direct tests: one helper alone claims exactly those first, the short likely red among them.
+printf 'b.test.ts\nc.test.ts\n' >"$S/direct.files"; echo f.test.ts >"$S/red.files"
+out=$S/run11; export SHARD_EXCLUDE="me|cachyos" SHARD_FIRST=$S/direct.files SHARD_LIKELY_RED=$S/red.files; run "$out"; unset SHARD_EXCLUDE SHARD_FIRST SHARD_LIKELY_RED
+check "the first batch holds the likely red and the direct tests, no other file" '[ "$(head -1 "$S/calls" | tr " " "\n" | sort | tr "\n" " ")" = "b.test.ts c.test.ts emi f.test.ts " ]'
+check "every file still ran once, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | grep -c .)" = 7 ]'
+fi
+
 # The last part has no guard to close: what is added at the end of this file belongs to it.
 part prepared || { echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; }
 

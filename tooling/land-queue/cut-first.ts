@@ -16,6 +16,15 @@ const Answer = Schema.Struct({
 
 export type CutSelection = typeof Answer.Type
 
+/** Vitest's results cache, as the lander keeps it beside the test map. */
+const Results = Schema.Struct({
+  projects: Schema.Struct({ unit: Schema.Struct({ files: Schema.Record(Schema.String, Schema.Struct({ duration: Schema.Number })) }) }),
+})
+const decodeResults = Schema.decodeUnknownOption(Schema.fromJsonString(Results))
+/** What the selector counts for a file too: its recorded time (3 s without one) and 1 s to start it. */
+const unknownSeconds = 3
+const overheadSeconds = 1
+
 const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Answer))
 const mark = 'SELECTED '
 
@@ -35,6 +44,27 @@ export class CutFirst {
   static selection(stdout: string): CutSelection | undefined {
     const line = stdout.split('\n').find(text => text.startsWith(mark))
     return line === undefined ? undefined : Option.getOrUndefined(decodeAnswer(line.slice(mark.length)))
+  }
+
+  /** Whether the tree was prepared and the selector asked, whatever it answered. */
+  static ready(stdout: string): boolean {
+    return stdout.split('\n').some(text => text.startsWith(mark))
+  }
+
+  /** The files a gate cut that fit in the round's `seconds`, in their order, and what they leave of it to the selector. */
+  static within(input: { readonly cut: ReadonlyArray<string>; readonly results: string; readonly seconds: number }) {
+    const recorded = Option.getOrUndefined(decodeResults(input.results))?.projects.unit.files ?? {}
+    const files = new Array<string>()
+    let left = input.seconds
+    for (const file of new Set(input.cut)) {
+      const duration = recorded[file]?.duration
+      const cost = (duration === undefined ? unknownSeconds : duration / 1000) + overheadSeconds
+      if (cost > left) continue
+      files.push(file)
+      left -= cost
+    }
+
+    return { files, left: Math.floor(left) }
   }
 
   static landings(log: string): ReadonlyArray<Landing> {
