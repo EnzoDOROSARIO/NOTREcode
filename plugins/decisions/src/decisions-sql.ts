@@ -83,6 +83,7 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
         Request: Schema.Int,
         Result: Row,
         execute:
+          // whole-table-read: the newest rows in the order of its own key, `limit` rows read.
           limit => sql`SELECT sequence, at, operation_id AS "operationId", contribution, verdict, correlation_id AS "correlationId", approved_by AS "approvedBy"
           FROM decisions ORDER BY sequence DESC LIMIT ${limit}`,
       })

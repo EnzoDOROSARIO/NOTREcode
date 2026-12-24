@@ -1727,6 +1727,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     size: query('size')(
       Effect.map(
         Effect.flatMap(
+          // whole-table-read: it counts all runs, from the smallest index and not from the rows.
           sql`SELECT (SELECT COUNT(*) FROM runs) AS runs, (SELECT COUNT(*) FROM runs WHERE state IN ${sql.in(RunStates.terminal)})
               - (SELECT COUNT(*) FROM runs WHERE parent_run_id > '' AND +state IN ${sql.in(RunStates.terminal)}) AS settled`,
           decodeSize,

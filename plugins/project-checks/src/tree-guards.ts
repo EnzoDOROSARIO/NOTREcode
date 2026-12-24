@@ -96,6 +96,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations, the
   // scripted jj flags (owner, 2026-12-07), conflict markers in Markdown, the test free-disk floor, watch tails, Node imports, the one highlighter, the words of a view, clickable rows and the
   // composition guards G1, G2, G4, G5, G6, G8, G10, G12, G14, G15 and G16, and the god-plugin ranking.
+  // How every SQL statement of the sources searches: one that reads a whole growing table is refused.
+  'tooling/sql-plans/test/sql-plans.test.ts',
   'tooling/tree-rules/test/tree-rules.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',

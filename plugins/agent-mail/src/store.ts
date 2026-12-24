@@ -303,6 +303,7 @@ export const makeStore = Effect.gen(function* () {
       ? Effect.succeed<ReadonlyArray<Mail>>([])
       : Effect.flatMap(
           // The `+` keeps SQLite off the indexes by thread and by address, which hold every mail ever sent there.
+          // whole-table-read: the index it walks holds only the mails that still wait.
           sql`SELECT * FROM agent_mail WHERE state = 'queued' AND to_kind != 'human' AND (+${sql.in('thread', threads)} OR +${sql.in(
             'to_address',
             threads.map(thread => `thread:${thread}`),

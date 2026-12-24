@@ -1,0 +1,137 @@
+/** A statement no source reading can finish: a part of it is known only while the code runs. */
+export interface Unread {
+  readonly file: string
+  /** How the source reader starts the statement; absent, every unfinished statement of the file. */
+  readonly begins?: string
+  readonly why: string
+  /** What the running code sends instead, one text per form: planned like any other statement. */
+  readonly sent?: ReadonlyArray<string>
+}
+
+const dsh = "It reads DSH's own database file, once, when a person imports it."
+const moved = 'A migration step: the table it names lives only inside it, and it runs once.'
+const newest = 'ORDER BY updated_at DESC, run_id LIMIT ?'
+/** The runs of a kind when nothing else narrows them: picked in the thread index, of the whole home or per thread. */
+const ofKind = (filter: string, perThread = false) =>
+  `rowid IN (SELECT rowid FROM (SELECT rowid, RANK() OVER (${perThread ? 'PARTITION BY thread_id ' : ''}ORDER BY updated_at DESC) AS near FROM runs INDEXED BY runs_thread_kind WHERE (${filter}${perThread ? ' AND thread_id IS NOT NULL' : ''})) WHERE near <= ?)`
+// The list without a filter is not among them: it walks the index of the newest and stops at its limit (newest-plan.test.ts).
+const lists = 'The filters come from the caller of runs.list or from recovery. These are the ones callers send; a new one gets its text here.'
+const sharing = 'It counts the tables that hold other people, when somebody asks whether the server can go back to one user.'
+
+export const unread: ReadonlyArray<Unread> = [
+  { file: 'plugins/backlog/src/import-dsh.ts', why: dsh },
+  { file: 'plugins/memory/src/import-dsh.ts', why: dsh },
+  { file: 'plugins/usage/src/usage-import-dsh.ts', why: dsh },
+  { file: 'packages/outside-sync/src/store.ts', why: 'Each connected service brings its own table names. Nobody checks these statements here.' },
+  { file: 'packages/runtime/src/sharing.ts', why: sharing },
+  { file: 'packages/storage/src/index.ts', begins: 'SELECT max(rowid) AS end FROM ?', why: 'The last row of a table comes off the end of its key.' },
+  { file: 'plugins/ai-accounts/src/account-id-sweep.ts', begins: 'UPDATE "?" SET', why: 'It renames an account everywhere, once per renamed account.' },
+  { file: 'plugins/members/src/requests.ts', begins: 'SELECT id, org, participant, NULL AS installation', why: moved },
+  { file: 'plugins/members/src/requests.ts', begins: 'DELETE FROM team_requests', why: moved },
+  { file: 'plugins/tracing/src/trace-store.ts', begins: 'INSERT INTO trace_hourly_', why: moved },
+  { file: 'plugins/tracing/src/trace-store.ts', begins: 'INSERT INTO trace_spans_appended', why: moved },
+  {
+    file: 'plugins/usage/src/usage-store-sql.ts',
+    begins: 'SELECT thread AS "key", calls',
+    why: 'Its table is made from a list of sums. The search is by its key.',
+  },
+  { file: 'plugins/usage/src/usage-archive.ts', begins: 'INSERT INTO usage_hourly SELECT', why: moved },
+  {
+    file: 'plugins/artifacts/src/catalog.ts',
+    begins: 'SELECT id, media_type, size',
+    why: 'The filter is built from what the caller asks for.',
+    sent: [
+      'SELECT id FROM artifacts ORDER BY created_at DESC, id DESC LIMIT ?',
+      "SELECT id FROM artifacts WHERE (INSTR(LOWER(COALESCE(name, '')), ?) > 0) ORDER BY created_at DESC, id DESC LIMIT ?",
+    ],
+  },
+  {
+    file: 'plugins/agent-mail/src/store.ts',
+    begins: 'SELECT * FROM (SELECT rowid FROM agent_mail WHERE ? = ?',
+    why: 'The mailbox names the columns its addresses are in.',
+    sent: ['agent', 'thread', 'from_thread', 'from_id', 'to_address'].map(
+      column => `SELECT * FROM (SELECT rowid FROM agent_mail WHERE ${column} = ? AND 1 = 1 AND 1 = 1 ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+    ),
+  },
+  {
+    file: 'plugins/delegation/src/plugin.ts',
+    begins: 'UPDATE delegations SET woken_at',
+    why: 'The caller hands over which children it woke for.',
+    sent: ['UPDATE delegations SET woken_at = ? WHERE "run_id" IN (?)'],
+  },
+  {
+    file: 'plugins/inbox/src/store.ts',
+    begins: 'UPDATE inbox_items SET ?',
+    why: 'The change and its guard come from a table of actions.',
+    sent: [
+      'UPDATE inbox_items SET seen_at = ?, updated_at = ? WHERE participant_id = ? AND installation IS ? AND "id" IN (?, ?) AND seen_at IS NULL',
+      `UPDATE inbox_items SET status = 'read', updated_at = ? WHERE participant_id = ? AND installation IS ? AND "id" IN (?, ?) AND status = 'unread'`,
+    ],
+  },
+  {
+    file: 'plugins/runs/src/journal.ts',
+    begins: 'SELECT ? FROM runs WHERE run_id IN (SELECT picked.run_id',
+    why: lists,
+    sent: ['', 'kind = ? AND ', '"kind" IN (?, ?) AND ', '"state" IN (?, ?) AND '].map(
+      filter =>
+        `SELECT * FROM runs WHERE run_id IN (SELECT picked.run_id FROM json_each(?) AS named CROSS JOIN runs AS picked WHERE picked.run_id IN (SELECT run_id FROM runs WHERE (${filter}thread_id = named.value) ${newest})) ${newest}`,
+    ),
+  },
+  {
+    file: 'plugins/runs/src/journal.ts',
+    begins: 'SELECT ? FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER()',
+    why: lists,
+    sent: [ofKind('kind = ?', true), '"state" IN (?, ?) AND +thread_id IN (?, ?)', '"state" IN (?, ?) AND kind = ? AND +thread_id IN (?, ?)'].map(
+      filter =>
+        `SELECT * FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE (${filter} AND thread_id IS NOT NULL)) WHERE thread_rank <= ?) ${newest}`,
+    ),
+  },
+  {
+    file: 'plugins/runs/src/journal.ts',
+    begins: 'SELECT ? FROM runs INDEXED BY runs_compensation WHERE',
+    why: lists,
+    sent: [
+      ...['kind = ?', '"kind" IN (?, ?)'].map(filter => `SELECT * FROM runs WHERE (${ofKind(filter)}) ORDER BY +updated_at DESC, run_id LIMIT ?`),
+      ...[
+        'project = ?',
+        'thread_id = ?',
+        'thread_id IN (?, ?)',
+        'kind = ? AND thread_id = ?',
+        '"kind" IN (?, ?) AND thread_id = ?',
+        '"run_id" IN (?, ?)',
+        '"state" IN (?, ?)',
+        '"state" IN (?, ?) AND kind = ?',
+        '"state" IN (?, ?) AND project = ?',
+        '"state" IN (?, ?) AND (project = ? OR "run_id" IN (?, ?))',
+        '"state" IN (?, ?) AND +thread_id = ?',
+        '"state" IN (?, ?) AND kind = ? AND +thread_id = ?',
+        '"state" IN (?, ?) AND thread_id = ?',
+      ].map(filter => `SELECT * FROM runs WHERE (${filter}) ${newest}`),
+      ...['project = ?', '(project = ? OR "run_id" IN (?, ?))', '1 = 1'].map(
+        scope => `SELECT * FROM runs INDEXED BY runs_compensation WHERE ("compensation" IN (?, ?) AND ${scope}) ${newest}`,
+      ),
+    ],
+  },
+  {
+    file: 'plugins/runs/src/run-archive.ts',
+    begins: 'SELECT * FROM ? WHERE run_id = ?',
+    why: 'One statement per table of a run.',
+    sent: ['runs', 'run_activities', 'run_signals', 'run_waits', 'run_records'].map(table => `SELECT * FROM ${table} WHERE run_id = ?`),
+  },
+  {
+    file: 'plugins/spaces/src/store.ts',
+    begins: 'SELECT id, space_id, parent_id',
+    why: 'One condition per word searched for.',
+    sent: ["SELECT id FROM space_pages WHERE (LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(text_cache) LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 20"],
+  },
+  {
+    file: 'plugins/usage/src/usage-store-sql.ts',
+    begins: 'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key"',
+    why: "All its filters together never run: with a thread or a participant the older days' half is left out. Without filters it is judged as written.",
+  },
+  {
+    file: 'plugins/usage/src/usage-store-sql.ts',
+    begins: 'SELECT "key", SUM("calls")',
+    why: "All its filters together never run: with a thread or a participant the older days' half is left out. Without filters it is judged as written.",
+  },
+]

@@ -61,6 +61,7 @@ const versionOf = (row: VersionRow) =>
 /** The installation's composition history: one row per version, append-only; a rollback is a new version. */
 export const makeVersionStore = (sql: SqlClient.SqlClient) => {
   const latest = Effect.gen(function* () {
+    // whole-table-read: the newest row in the order of its own key, one row read.
     const rows = yield* sql<VersionRow>`SELECT version, document, author, message, created_at FROM composition_versions ORDER BY version DESC LIMIT 1`
 
     const [row] = rows
@@ -75,6 +76,7 @@ export const makeVersionStore = (sql: SqlClient.SqlClient) => {
     })
   const list = (limit: number) =>
     Effect.flatMap(
+      // whole-table-read: the newest rows in the order of its own key, `limit` rows read.
       sql<VersionRow>`SELECT version, document, author, message, created_at FROM composition_versions ORDER BY version DESC LIMIT ${limit}`,
       rows => Effect.forEach(rows, versionOf),
     )

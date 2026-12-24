@@ -321,6 +321,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:packages/storage
       '@notrecode/transport':
         specifier: workspace:*
         version: link:packages/transport
@@ -333,6 +336,9 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
+      '@sqlite.org/sqlite-wasm':
+        specifier: 3.50.4-build1
+        version: 3.50.4-build1
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -14938,6 +14944,10 @@ packages:
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
 
+  '@sqlite.org/sqlite-wasm@3.50.4-build1':
+    resolution: {integrity: sha512-Qig2Wso7gPkU1PtXwFzndh+CTRzrIFxVGqv6eCetjU7YqxlHItj+GvQYwYTppCRgAPawtRN/4AJcEgB9xDHGug==}
+    hasBin: true
+
   '@sqlite.org/sqlite-wasm@3.53.0-build1':
     resolution: {integrity: sha512-PfWPWN2n+/37doa8oh2/oUXk4OOsRYZsxc1W1sDXIGb/Pu5Yrb+f2eyYpgQMGITVX7HVgxhs9P18Rc6I97ym/g==}
     engines: {node: '>=22'}
@@ -19957,6 +19967,8 @@ snapshots:
   '@sindresorhus/is@7.2.0': {}
 
   '@speed-highlight/core@1.2.24': {}
+
+  '@sqlite.org/sqlite-wasm@3.50.4-build1': {}
 
   '@sqlite.org/sqlite-wasm@3.53.0-build1': {}
 

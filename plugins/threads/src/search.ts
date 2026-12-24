@@ -41,6 +41,7 @@ export class ThreadSearchIndex {
         // Another process may have created it while this one waited for the write lock.
         if ((yield* existing).length > 0) return
         yield* sql`CREATE VIRTUAL TABLE threads_search_fts USING fts5(entry_id UNINDEXED, thread_id UNINDEXED, kind UNINDEXED, text)`
+        // whole-table-read: it fills a new index, once per database.
         yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) SELECT id, thread_id, kind, text FROM thread_search_entries`
       }).pipe(sql.withTransaction)
 
@@ -89,6 +90,7 @@ export class ThreadSearchIndex {
       yield* Effect.forEach(
         Array.chunksOf(missing, repairChunkRows),
         // The index is asked again inside the transaction: an entry written over a purged one during the walk has its row.
+        // whole-table-read: the repair asks the index again, only for entries it found missing.
         ids => sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
           SELECT id, thread_id, kind, text FROM thread_search_entries
           WHERE ${sql.in('id', ids)} AND id NOT IN (SELECT entry_id FROM threads_search_fts)`,
@@ -114,6 +116,7 @@ export class ThreadSearchIndex {
       WHERE m.rowid > ${after} AND m.rowid <= ${upTo} AND json_extract(part.value, '$._tag') = 'Text'
         AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
       GROUP BY m.id`
+    // whole-table-read: every title is compared with the index once per start.
     const untitledEntries = sql`SELECT 'title:' || threads.id, threads.id, 'title', threads.title FROM threads
       WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id)`
     const saveWatermark = (rowid: number) =>
@@ -127,11 +130,14 @@ export class ThreadSearchIndex {
       }).pipe(sql.withTransaction)
 
     return Effect.gen(function* () {
+      // whole-table-read: every title is compared with the index once per start.
       const untitled = yield* sql`SELECT 1 FROM threads
         WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id) LIMIT 1`
       if (untitled.length > 0)
         yield* Effect.gen(function* () {
+          // whole-table-read: only when a title is missing from the index.
           if (input.fullTextSearch) yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) ${untitledEntries}`
+          // whole-table-read: only when a title is missing from the index.
           yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${untitledEntries}`
         }).pipe(sql.withTransaction)
 

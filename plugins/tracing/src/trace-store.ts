@@ -644,6 +644,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   const spansOf = SqlSchema.findAll({
     Request: Schema.String,
     Result: SpanRow,
+    // whole-table-read: spans have no index on purpose (migration 006), and are kept for an hour.
     execute: traceId => sql`SELECT ${columns} FROM trace_spans WHERE trace_id = ${traceId} ORDER BY start_us`,
   })
   const matched = (query: typeof ListQuery.Type) => sql`matched AS (
@@ -659,6 +660,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     Result: SummaryRow,
     // The traces are ranked and cut to the limit first; only then is each one's first span looked up. Ranking the spans
     // of every trace took 710 ms over 100,000 spans, this 219 ms (2026-12-24, m1 under load), and it holds the thread.
+    // whole-table-read: spans have no index on purpose (migration 006), and are kept for an hour.
     execute: query => sql`WITH ${isFiltered(query) ? matched(query) : sql``}
         totals AS MATERIALIZED (
           SELECT trace_id, MIN(start_us) AS start_us, MAX(end_us) AS end_us, COUNT(*) AS spans,

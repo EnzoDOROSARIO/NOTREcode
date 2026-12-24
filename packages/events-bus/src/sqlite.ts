@@ -136,7 +136,9 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
       const byRows = pastRows.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE offset <= ${keepAfter} RETURNING offset`
       // The oldest row is the one with the lowest offset. Asking for any row past the age read the whole table, payloads
       // included, whenever there was none: up to 2.5 s from a cold disk, every minute (2026-12-24).
+      // whole-table-read: the first row in the order of its own key, one row read.
       const oldest = yield* sql<{ readonly at: number }>`SELECT at FROM bus_events ORDER BY offset LIMIT 1`
+      // whole-table-read: it runs only when the oldest event is past its age, and the table keeps `maxRows` at most.
       const byAge = (oldest[0]?.at ?? now) >= now - maxAgeMs ? [] : yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
 
       return byRows.length + byAge.length

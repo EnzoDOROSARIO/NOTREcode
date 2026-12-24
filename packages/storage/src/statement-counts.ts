@@ -33,6 +33,17 @@ const maxCallers = 50
 const others = '(other statements)'
 const otherCallers = '(others)'
 
+/**
+ * `SCAN messages`, `SCAN runs USING INDEX …`; not `SCAN CONSTANT ROW` nor a subquery's own rows. A virtual table reads
+ * whole only with no constraint (`INDEX 0:`): a full-text search names its words after it, `json_each` its list.
+ */
+export const scanOf = (step: string) => {
+  const scanned = /^SCAN (?!CONSTANT ROW|\()(.+)$/.exec(step)?.[1]
+  const virtual = scanned === undefined ? null : /^(\S+) VIRTUAL TABLE INDEX (.*)$/.exec(scanned)
+  if (virtual === null) return scanned
+  return virtual[2] === '0:' ? virtual[1] : undefined
+}
+
 const observers = new WeakMap<SqlClient.SqlClient, StatementObserver>()
 const countings = new WeakMap<SqlClient.SqlClient, Counting>()
 

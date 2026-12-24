@@ -165,6 +165,7 @@ export const makeRunArchive = Effect.fn('run archive make')(function* () {
    * first, because `state` lies behind the run's input and snapshot; `CROSS JOIN` keeps SQLite from starting at every ended run.
    */
   const freezable = (options: { readonly kind: string; readonly before: number; readonly limit: number }) =>
+    // whole-table-read: the daily pass needs the kind and age of every run, and both come from an index, not from the rows.
     sql`WITH aged AS MATERIALIZED (SELECT run_id FROM runs INDEXED BY runs_thread_kind WHERE kind = ${options.kind} AND updated_at < ${options.before})
       SELECT runs.run_id FROM aged CROSS JOIN runs ON runs.run_id = aged.run_id WHERE aged.run_id NOT IN (SELECT run_id FROM run_cold_steps)
         AND state IN ${sql.in(RunStates.terminal)}

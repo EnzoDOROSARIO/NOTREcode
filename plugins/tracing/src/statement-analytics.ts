@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { type StatementCount, StatementCounts } from '@notrecode/storage/statement-counts'
+import { scanOf, type StatementCount, StatementCounts } from '@notrecode/storage/statement-counts'
 import { Effect, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 
@@ -60,17 +60,6 @@ const weightOf = (sort: typeof Ranking.Type, count: StatementCount) =>
   ({ time: count.totalMs, calls: count.calls, rows: count.rows, slowest: count.maxMs })[sort]
 
 const planned = /^(?:select|insert|update|delete|replace|with)\b/i
-
-/**
- * `SCAN messages`, `SCAN runs USING INDEX …`; not `SCAN CONSTANT ROW` nor a subquery's own rows. A virtual table reads
- * whole only with no constraint (`INDEX 0:`): a full-text search names its words after it, `json_each` its list.
- */
-const scanOf = (step: string) => {
-  const scanned = /^SCAN (?!CONSTANT ROW|\()(.+)$/.exec(step)?.[1]
-  const virtual = scanned === undefined ? null : /^(\S+) VIRTUAL TABLE INDEX (.*)$/.exec(scanned)
-  if (virtual === null) return scanned
-  return virtual[2] === '0:' ? virtual[1] : undefined
-}
 
 /** The plan does not depend on the values, which stay unbound (NULL). A table dropped since then has no plan any more. */
 const planOf = (sql: SqlClient.SqlClient, count: StatementCount) =>

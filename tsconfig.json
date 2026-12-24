@@ -45,6 +45,7 @@
     "tooling/our-free-model",
     "tooling/quarantine",
     "tooling/regen",
+    "tooling/sql-plans",
     "tooling/typecheck",
     "tooling/test-leaks",
     "tooling/test-remote",
