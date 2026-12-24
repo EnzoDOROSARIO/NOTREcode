@@ -1346,6 +1346,42 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return new Map(found.flat().map(facts => [facts.thread, facts] as const))
         })
 
+      /** What a child's row takes from its messages: its model, the step it is on, and its last answer as one line and as text. */
+      type Spoken = { readonly model: string | null; readonly current: string | null; readonly answer: { readonly line: string; readonly text: string } | null }
+      /**
+       * What each child last said, by viewer and thread, with the newest message it was read at: messages are only added, so
+       * it holds until the thread has a newer one. A page's watch asks for every child again each time one of them moves.
+       */
+      const spokenOf = new Map<string, Spoken & { readonly seq: number; readonly settled: boolean }>()
+      const spoken = (input: {
+        readonly threadId: string
+        readonly settled: boolean
+        readonly newestSeq: number | undefined
+        readonly views: Effect.Effect<ReadonlyMap<string, ToolView>, never, Kernel>
+      }) =>
+        Effect.gen(function* () {
+          const viewer = (yield* CurrentInvocation).participant.id
+          const key = `${viewer}\u0000${input.threadId}`
+          const known = spokenOf.get(key)
+          if (known !== undefined && known.seq === input.newestSeq && known.settled === input.settled) return known
+          const messages = yield* recentMessages(input.threadId, newest => modelIn(newest) !== null && (!input.settled || answerIn(newest) !== null))
+          const answer = input.settled ? (answerIn(messages)?.text ?? null) : null
+          const read: Spoken = {
+            model: modelIn(messages),
+            current: input.settled ? null : ChildOutcome.currentStep({ messages, views: yield* input.views }),
+            answer: answer === null ? null : { line: oneLine(answer), text: TextKit.clip({ text: answer.trim(), max: 4_000 }) },
+          }
+          // An unreadable thread answers no message: that is asked again, never kept.
+          if (input.newestSeq !== undefined && messages.length > 0) {
+            spokenOf.delete(key)
+            spokenOf.set(key, { ...read, seq: input.newestSeq, settled: input.settled })
+            const oldest = spokenOf.size > 4096 ? spokenOf.keys().next() : undefined
+            if (oldest?.done === false) spokenOf.delete(oldest.value)
+          }
+
+          return read
+        })
+
       /** One delegation row under `parent` (null for the turn's own): the row a view draws, and nothing about its own children. */
       const childRow = (input: {
         /** A delegation row, or the same few fields a run-tree child reads from its run and thread. */
@@ -1379,10 +1415,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     onSome: found =>
                       found.state === 'failed' ? null : 'A cancelled run cannot be retried: ask the agent of this thread to delegate the task again.',
                   })
-          const messages = yield* recentMessages(input.row.child_thread, newest => modelIn(newest) !== null && (!settled || answerIn(newest) !== null))
-          const answer = settled ? (answerIn(messages)?.text ?? null) : null
-          const current = settled ? null : ChildOutcome.currentStep({ messages, views: yield* input.views })
-          const model = modelIn(messages)
+          const { answer, current, model } = yield* spoken({
+            threadId: input.row.child_thread,
+            settled,
+            newestSeq: input.placements.get(input.row.child_thread)?.newestSeq,
+            views: input.views,
+          })
 
           const reason = reading.laterFailed ? 'A later turn failed' : Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
           const result =
@@ -1390,8 +1428,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               ? ChildOutcome.verdict({ cancelled: !reading.laterFailed && Option.exists(run, found => found.state === 'cancelled'), error: reason })
               : answer === null
                 ? null
-                : oneLine(answer)
-          const detail = state === 'failed' ? (reason ?? answer) : answer
+                : answer.line
+          const detail = state === 'failed' ? (reason ?? answer?.text ?? null) : (answer?.text ?? null)
           return {
             source: 'notrecode' as const,
             id: input.row.run_id,

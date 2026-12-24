@@ -764,13 +764,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         readonly done: number
         readonly snoozed_until: number | null
         readonly settled: number
-        readonly empty: number
+        readonly newest_seq: number
       }>`SELECT t.id AS id, l.parent_thread AS parent, COALESCE(k.pinned, 0) AS pinned,
           (k.done_seq IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
           CASE WHEN k.snoozed_until > ${input.now} THEN k.snoozed_until ELSE NULL END AS snoozed_until,
           (COALESCE(k.pinned, 0) = 0 AND t.updated_at <= ${input.settledBefore}) AS settled,
-          NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id) AS empty
+          COALESCE((SELECT MAX(m.seq) FROM messages m WHERE m.thread_id = t.id), 0) AS newest_seq
         FROM threads t
         LEFT JOIN thread_links l ON l.thread_id = t.id
         LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
@@ -785,7 +785,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             done: row.done === 1,
             snoozedUntil: row.snoozed_until,
             settled: row.settled === 1,
-            empty: row.empty === 1,
+            empty: row.newest_seq === 0,
+            newestSeq: row.newest_seq,
           })),
         ),
         Effect.mapError(storageFailure),

@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { agent } from '@notrecode/kernel-test/invocation'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -360,6 +360,27 @@ describe("reading a coordinator's children in batches", () => {
         const row = three.rows.find(each => each.threadId === ended)
         assert.deepStrictEqual([row?.state, row?.model, row?.detail], ['failed', 'm-119', 'said 119'])
         assert.isAtMost(three.read, 20 + 100 + 20)
+
+        // A page asks for the whole list again each time one child moves: only the child that spoke is read, ended ones too.
+        const again = yield* listed
+        assert.deepStrictEqual([again.rows, again.read], [three.rows, 0])
+        yield* kernel
+          .invokeEncoded(messagesSend.id, {
+            thread: near,
+            parts: [
+              { _tag: 'Text', text: 'said more' },
+              { _tag: 'ToolCall', callId: 'call-more', tool: 'Look', input: { path: 'file-more' } },
+            ],
+          })
+          .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: 'more' })))
+        const moved = yield* listed
+        assert.isTrue(moved.rows.find(each => each.threadId === near)?.current?.includes('file-more'))
+        assert.isAbove(moved.read, 0)
+        assert.isAtMost(moved.read, 20)
+
+        // What one person was shown is never another's answer: each reader reads for themselves.
+        const other = yield* listed.pipe(Effect.provideService(CurrentInvocation, human('bob', { correlationId: 'bob' })))
+        assert.isAbove(other.read, 0)
       }),
     ),
   )

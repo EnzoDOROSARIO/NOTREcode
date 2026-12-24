@@ -217,6 +217,8 @@ export const PlacementFacts = ThreadFacts.mapFields(fields => ({
   backgroundJobs: fields.backgroundJobs,
   startedAt: fields.startedAt,
   endedAt: fields.endedAt,
+  /** The number of the thread's newest stored message, `0` when it has none: messages are only added, so the same number means the same messages. */
+  newestSeq: Schema.Number,
 }))
 export type PlacementFacts = typeof PlacementFacts.Type
 

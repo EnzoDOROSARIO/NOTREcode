@@ -62,7 +62,11 @@ const placementsPlugin = definePlugin({
       name: 'fixture',
       run: input =>
         Effect.succeed({
-          facts: (input.threads ?? []).map(thread => ({ ...emptyFacts(thread), state: thread === 'works' ? ('working' as const) : ('waiting' as const) })),
+          facts: (input.threads ?? []).map(thread => ({
+            ...emptyFacts(thread),
+            newestSeq: 0,
+            state: thread === 'works' ? ('working' as const) : ('waiting' as const),
+          })),
         }),
     }),
   ]),
