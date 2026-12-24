@@ -30,7 +30,17 @@ describe('agent children --brief', () => {
     }
     const [routed, unrouted] = lines([
       child,
-      { ...child, threadId: 'bbbbbbbb-2222', account: null, model: null, current: 'waiting', waitingOn: 'Its quota to reset', lastStepAt: null, unreadMail: 2, result: null },
+      {
+        ...child,
+        threadId: 'bbbbbbbb-2222',
+        account: null,
+        model: null,
+        current: 'waiting',
+        waitingOn: 'Its quota to reset',
+        lastStepAt: null,
+        unreadMail: 2,
+        result: null,
+      },
     ])
     assert.match(routed ?? '', /^aaaaaaaa count the apples\s+working\s+claude-lm claude-code\/opus step 5m ago · apples: 3$/u)
     assert.match(unrouted ?? '', /^bbbbbbbb count the apples\s+waiting\s+- - step - · waits for: Its quota to reset · 2 unread · -$/u)

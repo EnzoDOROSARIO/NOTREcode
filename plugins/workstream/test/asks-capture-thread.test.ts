@@ -55,9 +55,7 @@ describe('workstream.asks.capture from a thread', () => {
       )
       yield* post([said('Please review my change when you can')], { ...agent, participant: { id: 'lead', kind: 'mcp' } })
 
-      const view = yield* kernel
-        .invoke(workstreamAsksCapture, { root, apply: true })
-        .pipe(withInvocation({ ...agent, scope: { thread } }))
+      const view = yield* kernel.invoke(workstreamAsksCapture, { root, apply: true }).pipe(withInvocation({ ...agent, scope: { thread } }))
       const seen = `#${String(newest.seq)}`
       assert.deepStrictEqual(
         view.proposed.map(proposal => [proposal.text, proposal.seen]),

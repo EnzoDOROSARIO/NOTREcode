@@ -22,7 +22,9 @@
   },
   "notrecode": {
     "id": "activity",
-    "extends": ["./since"],
+    "extends": [
+      "./since"
+    ],
     "tui": [
       {
         "screen": "activity",

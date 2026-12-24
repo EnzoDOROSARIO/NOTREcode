@@ -107,9 +107,7 @@ describe('catchUp.installation', () => {
       yield* Ref.set(session, 0)
       const back = yield* check().pipe(alice)
       assert.strictEqual(back.state, 'changed')
-      assert.deepStrictEqual(back.changes, [
-        { source: 'accounts', text: 'claude-a: quota spent', before: 'claude-a: session 60% left, week 80% left' },
-      ])
+      assert.deepStrictEqual(back.changes, [{ source: 'accounts', text: 'claude-a: quota spent', before: 'claude-a: session 60% left, week 80% left' }])
     }).pipe(Effect.provide(database)),
   )
 })

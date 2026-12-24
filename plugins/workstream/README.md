@@ -61,22 +61,22 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 
 ## Operations
 
-| Operation                 | Kind     | What                                                                                                            |
-| ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
-| `workstream.recap`        | query    | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                 |
-| `workstream.changelog`    | query    | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing` |
-| `workstream.check`        | query    | the `plans:check` rules over the working copy and `trunk()..@`                                                  |
-| `workstream.link`         | mutation | a thread works on these workstreams, phases, plans or items (several at once)                                   |
-| `workstream.unlink`       | mutation | removes links                                                                                                   |
-| `workstream.thread`       | query    | a thread's links; the context column's **Work** card reads it                                                   |
+| Operation                 | Kind     | What                                                                                                                                                                                       |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `workstream.recap`        | query    | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                                                                                            |
+| `workstream.changelog`    | query    | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing`                                                                            |
+| `workstream.check`        | query    | the `plans:check` rules over the working copy and `trunk()..@`                                                                                                                             |
+| `workstream.link`         | mutation | a thread works on these workstreams, phases, plans or items (several at once)                                                                                                              |
+| `workstream.unlink`       | mutation | removes links                                                                                                                                                                              |
+| `workstream.thread`       | query    | a thread's links; the context column's **Work** card reads it                                                                                                                              |
 | `workstream.asks.capture` | mutation | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; `apply: true` appends them to the asks file |
-| `workstream.asks.export`  | mutation | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes         |
-| `workstream.asks.stale`   | query    | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`        |
-| `workstream.asks.get`     | query    | one ask with its answer message, commits and threads                                                            |
-| `workstream.asks.close`   | mutation | the person's close or decline, with their words; `by: owner` required                                           |
-| `workstream.asks.merge`   | mutation | writes `dupe:` and moves evidence onto the canonical ask                                                        |
-| `workstream.backends`     | query    | the tracker backends plugins registered, and the work nodes a sync projects onto them                           |
-| `workstream.sync`         | mutation | projects the work nodes `from..to` changed onto those backends; previews unless `dryRun: false`                 |
+| `workstream.asks.export`  | mutation | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes                                                                                    |
+| `workstream.asks.stale`   | query    | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`                                                                                   |
+| `workstream.asks.get`     | query    | one ask with its answer message, commits and threads                                                                                                                                       |
+| `workstream.asks.close`   | mutation | the person's close or decline, with their words; `by: owner` required                                                                                                                      |
+| `workstream.asks.merge`   | mutation | writes `dupe:` and moves evidence onto the canonical ask                                                                                                                                   |
+| `workstream.backends`     | query    | the tracker backends plugins registered, and the work nodes a sync projects onto them                                                                                                      |
+| `workstream.sync`         | mutation | projects the work nodes `from..to` changed onto those backends; previews unless `dryRun: false`                                                                                            |
 
 Each is an agent tool, an MCP tool, a `notre workstream …` command and a palette row. The recap reads jj directly
 (`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many

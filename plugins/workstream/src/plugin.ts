@@ -427,9 +427,10 @@ const threadUnread = (thread: string) =>
 const personMessages = Effect.fn('workstream asks read thread')(function* (input: { readonly thread: string; readonly cursor?: number | undefined }) {
   const kernel = yield* Kernel
   const window = input.cursor === undefined ? { last: 1 } : { from: input.cursor + 1 }
-  const { turns } = yield* kernel
-    .invokeEncoded('threads.turns', { thread: input.thread, ...window })
-    .pipe(Effect.flatMap(decodeTurnsAnswer), Effect.mapError(() => threadUnread(input.thread)))
+  const { turns } = yield* kernel.invokeEncoded('threads.turns', { thread: input.thread, ...window }).pipe(
+    Effect.flatMap(decodeTurnsAnswer),
+    Effect.mapError(() => threadUnread(input.thread)),
+  )
   const chosen = turns.slice(0, captureReads)
   const said = yield* Effect.forEach(
     chosen,
@@ -1404,7 +1405,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               // Read before the write lock is taken: a long thread must not hold up another session's capture.
-              const said = input.messages === undefined ? yield* personMessages({ thread: yield* threadOf({ threadId: input.thread }), cursor: input.cursor }) : null
+              const said =
+                input.messages === undefined ? yield* personMessages({ thread: yield* threadOf({ threadId: input.thread }), cursor: input.cursor }) : null
               const read = said === null ? {} : { read: said.read }
               const messages = said?.messages ?? input.messages ?? []
               const annotations = [...(said?.annotations ?? []), ...(input.annotations ?? [])]
@@ -1429,7 +1431,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const current = file === undefined ? capturedSeed(root) : yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
                 const ids = new Set(files.flatMap(each => each.asks.map(ask => ask.id)))
                 const fresh = result.proposed.filter(proposal => !ids.has(proposal.id))
-                if (fresh.length === 0) return { applied: true, proposed: [...result.proposed], written: [], skipped: result.skipped + result.proposed.length, ...read }
+                if (fresh.length === 0)
+                  return { applied: true, proposed: [...result.proposed], written: [], skipped: result.skipped + result.proposed.length, ...read }
                 const lines = fresh.map(proposal =>
                   WorkstreamMarkdown.renderAsk({
                     id: proposal.id,

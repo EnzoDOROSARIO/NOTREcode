@@ -210,8 +210,7 @@ const SlowRow = Schema.Struct({
 const ErrorRow = Schema.Struct({ operationId: Schema.String, errorTag: Schema.String, failures: Schema.Number })
 
 /** What a caller weighs in the ranking asked for, so the first caller is the one behind the operation's place. */
-const weightOf = (sort: Ranking, row: typeof CallerRow.Type) =>
-  ({ calls: row.calls, failures: row.failures, time: row.timedUs, slowest: row.slowestUs })[sort]
+const weightOf = (sort: Ranking, row: typeof CallerRow.Type) => ({ calls: row.calls, failures: row.failures, time: row.timedUs, slowest: row.slowestUs })[sort]
 
 const viaOf = (via: string) => (via === '' ? null : via)
 
@@ -326,7 +325,8 @@ export const operationAnalytics =
     const errorsOf = SqlSchema.findAll({
       Request: Schema.Struct({ ...WindowRequest.fields, operations: Schema.Array(Schema.String) }),
       Result: ErrorRow,
-      execute: query => sql`SELECT operation_id AS "operationId", CASE error_tag WHEN '' THEN 'unknown' ELSE error_tag END AS "errorTag", SUM(failures) AS failures
+      execute:
+        query => sql`SELECT operation_id AS "operationId", CASE error_tag WHEN '' THEN 'unknown' ELSE error_tag END AS "errorTag", SUM(failures) AS failures
         FROM trace_hourly
         WHERE failures > 0 AND operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
           AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})

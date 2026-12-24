@@ -76,15 +76,18 @@ const merge = (readings: ReadonlyArray<Reading>): Reading => ({
 
 const machines = Effect.gen(function* () {
   const kernel = yield* Kernel
-  const listed = yield* kernel.invokeEncoded('host.targets', {}).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(MachineTargets)),
-    Effect.timeoutOption(patience),
-    Effect.map(Option.map(answer => answer.targets)),
-    Effect.mapError(words),
-    Effect.result,
-  )
+  const listed = yield* kernel
+    .invokeEncoded('host.targets', {})
+    .pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(MachineTargets)),
+      Effect.timeoutOption(patience),
+      Effect.map(Option.map(answer => answer.targets)),
+      Effect.mapError(words),
+      Effect.result,
+    )
   if (listed._tag === 'Failure') return { facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason: listed.failure }] } satisfies Reading
-  if (Option.isNone(listed.success)) return { facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason: 'host.targets did not answer in time' }] } satisfies Reading
+  if (Option.isNone(listed.success))
+    return { facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason: 'host.targets did not answer in time' }] } satisfies Reading
   const readings = yield* Effect.forEach(
     listed.success.value,
     target => {
@@ -169,10 +172,7 @@ const listed = (facts: ReadonlyArray<Fact>) => {
     const lines = facts.filter(fact => fact.source === source)
     const rest = lines.length - linesPerSource
 
-    return [
-      ...lines.slice(0, linesPerSource).map(fact => ({ source, text: fact.text })),
-      ...(rest > 0 ? [{ source, text: `and ${String(rest)} more` }] : []),
-    ]
+    return [...lines.slice(0, linesPerSource).map(fact => ({ source, text: fact.text })), ...(rest > 0 ? [{ source, text: `and ${String(rest)} more` }] : [])]
   })
 }
 

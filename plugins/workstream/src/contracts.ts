@@ -546,7 +546,11 @@ export const workstreamAsksCapture = defineOperation({
       Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The thread to read when `messages` is absent; default the calling thread.' }),
     ),
     annotations: Schema.optionalKey(Schema.Array(CaptureAnnotation).check(Schema.isMaxLength(2_000))),
-    cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'Only messages and annotations after this sequence are proposed; without it, a thread read takes only the newest message of a person.' })),
+    cursor: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: 'Only messages and annotations after this sequence are proposed; without it, a thread read takes only the newest message of a person.',
+      }),
+    ),
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the proposals into the asks file; without it, nothing changes.' })),
     path: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1)).annotate({

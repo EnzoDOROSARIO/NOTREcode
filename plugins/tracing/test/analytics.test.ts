@@ -233,7 +233,13 @@ describe('analytics.operations', () => {
       // Twelve calls over twelve hours, the oldest the slowest; the last one alone is under an hour old.
       yield* seeded(
         Array.from({ length: 12 }, (_, index) =>
-          spanOf({ operation: 'chat.invoke', startedAt: now - (12 - index) * hour + 60_000, durationMs: 1_200 - index * 100, failed: index === 0, bytes: index + 1 }),
+          spanOf({
+            operation: 'chat.invoke',
+            startedAt: now - (12 - index) * hour + 60_000,
+            durationMs: 1_200 - index * 100,
+            failed: index === 0,
+            bytes: index + 1,
+          }),
         ),
         { maxAgeMillis: hour, minSpans: 1 },
       )
@@ -241,7 +247,10 @@ describe('analytics.operations', () => {
       const answer = yield* kernel.invoke(analyticsOperations, { last: '24h', operation: 'chat.invoke' })
       const chat = answer.operations[0]
       assert.deepStrictEqual([chat?.calls, chat?.failures, chat?.maxMs, chat?.totalMs], [12, 1, 1_200, 7_800])
-      assert.deepStrictEqual(chat?.topCallers.map(caller => caller.calls), [12])
+      assert.deepStrictEqual(
+        chat?.topCallers.map(caller => caller.calls),
+        [12],
+      )
       assert.isTrue((chat?.p95Ms ?? 0) >= 1_200, `p95 ${chat?.p95Ms}`)
       assert.deepStrictEqual([answer.slowest[0]?.durationMs, answer.slowest[0]?.startedAt], [1_200, now - 12 * hour + 60_000])
       assert.deepStrictEqual([chat?.bytesOut, chat?.p50Bytes, chat?.p95Bytes], [12, 12, 12])
@@ -324,7 +333,13 @@ describe('analytics.operations', () => {
       yield* seeded(
         [
           ...Array.from({ length: 6 }, (_, index) =>
-            call({ operation: 'usage.record', participant: 'automation:stalled', via: 'delegation stalled sweep', startedAt: now - 9_000 + index, durationMs: 1 }),
+            call({
+              operation: 'usage.record',
+              participant: 'automation:stalled',
+              via: 'delegation stalled sweep',
+              startedAt: now - 9_000 + index,
+              durationMs: 1,
+            }),
           ),
           // One caller, though each call names another run: an id in a name never makes a row of its own.
           ...['0c8a4f6e-1111-4222-8333-444455556666', '1d9b5a7f-1111-4222-8333-444455556666'].map((id, index) =>
