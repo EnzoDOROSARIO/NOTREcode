@@ -139,10 +139,12 @@ const recordSession = Effect.gen(function* () {
   yield* term.resize(120, 40)
   yield* frames.until(seen => seen.model.width === 120 && seen.text.includes('Hello from the agent.'))
 
-  // A click on the sidebar's top border, as a real SGR mouse report: the fold resolves it against the frame it drew, and
-  // the sidebar takes the focus.
-  yield* term.bytes('\u001b[<0;2;1M')
-  yield* frames.until(seen => seen.model.focus === 'sidebar')
+  // A click on the thread's own row (the third: the border and the search field come first), as a real SGR mouse report:
+  // the fold resolves it against the frame it drew. Opening a thread resets its context, so a context object that is not
+  // the one before the click is the reload the click caused.
+  const before = (yield* frames.latest)?.model.context
+  yield* term.bytes('\u001b[<0;2;3M')
+  yield* frames.until(seen => seen.model.selected !== null && seen.model.context !== null && seen.model.context !== before)
   // Paste: a bracketed paste is one recorded input, not bytes a replay would decode again to a different event.
   yield* term.bytes('\u000e')
   yield* frames.until(seen => seen.model.selected === null && seen.text.includes('new thread'))

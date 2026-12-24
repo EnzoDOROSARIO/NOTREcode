@@ -182,7 +182,12 @@ const play = Effect.fn('replay play')(function* (input: {
       if (Option.isSome(divergence)) return yield* Effect.fail(divergence.value)
     })
 
-  const draw = (): Effect.Effect<void> => Effect.flatMap(painter.paint(loop.view(model).drawn), capture => Effect.sync(() => void frames.push(capture)))
+  const draw = (): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const seen = loop.view(model)
+      hits = seen.hits
+      return Effect.map(painter.paint(seen.drawn), capture => void frames.push(capture))
+    })
 
   /**
    * An answered message is checked against the recording once and folded in. Witnesses are matched by tag rather than
