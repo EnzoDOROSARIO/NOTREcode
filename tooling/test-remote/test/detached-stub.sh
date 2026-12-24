@@ -39,6 +39,7 @@ if [ -e "$STUB/no-flock-$2" ]; then command() { [ "$*" = "-v flock" ] && return 
 export HOME=$STUB/$2; unset XDG_CACHE_HOME; exec bash -c "$3"
 E
 cat >"$T/vitest.mjs" <<'E'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 let rc = 0
 if (process.argv[2] === 'list') {
@@ -57,6 +58,12 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
     fs.writeFileSync(`${process.env.STUB}/said`, '')
   }
   if (text.includes('TALKS')) console.log('first words\nand more')
+  // As a typecheck: a process in a session of its own, which the end of this group does not reach.
+  if (text.includes('OWN')) {
+    const own = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30_000)'], { detached: true, stdio: 'ignore' })
+    own.unref()
+    fs.writeFileSync(`${process.env.STUB}/own`, String(own.pid))
+  }
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
   if (text.includes('SILENT') && !fs.existsSync(`${process.env.STUB}/speak`)) continue
   if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
@@ -470,6 +477,16 @@ echo none >"$T/a/d/heavy-limit"; idle; other=$(remote submit unit t/two.test.ts)
 check "a heavy-limit that is no number lets no further one start" '[ "$(state "$heavy")" = waiting ]'
 touch "$T/go"; remote wait "$heavy" 20 >/dev/null; rc=$?
 check "and the third starts once they have ended" '[ $rc = 0 ] && [ "$(at "$heavy" picked)" -ge "$(at "$id" ended)" ] && [ "$(at "$heavy" picked)" -ge "$(at "$second" ended)" ]'
+fi
+
+if want outlives; then
+hosts a=a; own_ends() { [ -s "$T/own" ] || return 1; for _ in $(seq 1 100); do kill -0 "$(cat "$T/own")" 2>/dev/null || return 0; sleep 0.1; done; kill "$(cat "$T/own")"; return 1; }
+echo '// OWN HOLD cut' >t/hold.test.ts; NOTRECODE_TEST_DETACHED_CAP_SECONDS=2 remote run unit t/hold.test.ts >/dev/null; drained a
+check "a run cut at its time limit ends the process it started in a session of its own" 'own_ends'
+rm "$T/own"; echo '// OWN HOLD stop' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/own"; remote stop "$id" >/dev/null
+check "so does a stopped one" 'own_ends'
+echo '// OWN' >t/one.test.ts; remote run unit t/one.test.ts >/dev/null; rc=$?
+check "and one that ends by itself, whose verdict stays green" '[ $rc = 0 ] && own_ends'
 fi
 
 if want live; then

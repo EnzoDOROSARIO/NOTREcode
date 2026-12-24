@@ -62,6 +62,24 @@ shard)
   kill "$shard"; wait "$shard" 2>/dev/null
   touch "$T/go"; fj wait "$first_job" 20 >/dev/null; fj wait "$second_job" 20 >/dev/null
   ;;
+outlives)
+  # A process in a session of its own, as a typecheck has: the end of the job's process group does not reach it.
+  room 20000; export OWN_NODE; OWN_NODE=$(command -v node)
+  cat >"$T/own.sh" <<'E'
+perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec @ARGV' "$OWN_NODE" -e 'require("fs").writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60000)' "$1" </dev/null >/dev/null 2>&1
+until [ -s "$1" ]; do sleep 0.1; done
+[ -z "$2" ] || sleep 60
+E
+  written() { for _ in $(seq 1 100); do [ -s "$1" ] && return; sleep 0.1; done; return 1; }
+  ended() { [ -s "$1" ] || return 1; for _ in $(seq 1 100); do kill -0 "$(cat "$1")" 2>/dev/null || return 0; sleep 0.1; done; kill "$(cat "$1")"; return 1; }
+  id=$(fj run kept -- bash "$T/own.sh" "$T/kept" ""); fj wait "$id" 20 >/dev/null
+  id=$(fj run --max 2 cut -- bash "$T/own.sh" "$T/cut" hold); fj wait "$id" 40 >/dev/null
+  check "a job cut at its time limit ends the process it started in a session of its own" '[ "$(cat "$S/fj/$id/rc")" = 124 ] && ended "$T/cut"'
+  id=$(fj run stopped -- bash "$T/own.sh" "$T/stopped" hold); written "$T/stopped"; fj stop "$id"
+  check "so does a stopped one" 'ended "$T/stopped"'
+  check "what a job that ended by itself left running, a server for the next jobs, stays" 'kill -0 "$(cat "$T/kept")"'
+  kill "$(cat "$T/kept")"
+  ;;
 checkout)
   room 20000
   git init -q -b main "$T/origin"; cd "$T/origin" || exit 1; echo one >file; git add file; git commit -qm one; first=$(git rev-parse HEAD)

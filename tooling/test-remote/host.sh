@@ -437,8 +437,10 @@ run_one() { # ID LANE WORKERS, in its own session
     local -a limited; limited=()
     [[ -s $dir/limit ]] && limited=(bash "$0" _limited "$(cat "$dir/limit")")
     local began; began=$(now_ms)
-    # The run is one process group: the cap, a stop and a normal end all leave nothing of it behind.
-    ${limited[@]+"${limited[@]}"} env CI=1 NOTRECODE_HOST_SLICES=off NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" ${recording[@]+"${recording[@]}"} nice -n 19 perl -e '
+    # The run is one process group, and what leaves that group still has the mark: the cap, a stop and a normal end all
+    # leave nothing of it behind.
+    local mark_of_run="NOTRECODE_QUEUE_RUN=$root/$id/$$"
+    ${limited[@]+"${limited[@]}"} env "$mark_of_run" CI=1 NOTRECODE_HOST_SLICES=off NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" ${recording[@]+"${recording[@]}"} nice -n 19 perl -e '
       my ($m, $stop) = (shift, shift); my ($p, $asked);
       my $end = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; exit shift };
       $SIG{TERM} = $SIG{INT} = sub { $p ? $end->(143) : ($asked = 1) }; $SIG{ALRM} = sub { $end->(124) };
@@ -446,7 +448,7 @@ run_one() { # ID LANE WORKERS, in its own session
       my $child = fork; if (!$child) { setpgrp(0,0); $SIG{$_} = "DEFAULT" for qw(TERM INT ALRM); exec @ARGV; exit 127 }
       $p = $child; $end->(143) if $asked;
       alarm $m; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$dir/stop" "${command[@]}"
-    rc=$?
+    rc=$?; end_marked "$mark_of_run"
     [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended at the $(cat "$dir/limit") MB a run may take beside a landing gate: not a red test, send it again"
     # These two have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
     if [[ $project = typecheck || $project = preflight ]] && [[ $rc = [01] ]]; then

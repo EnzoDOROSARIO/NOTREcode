@@ -297,6 +297,7 @@ const parts = {
   silent: 4,
   memory: 6,
   heavy: 3,
+  outlives: 3,
   live: 5,
   workers: 5,
   takeover: 3,
@@ -333,6 +334,7 @@ const slow = new Set([
   'memory',
   'full',
   'heavy',
+  'outlives',
   'verbs',
   'preflight',
 ])

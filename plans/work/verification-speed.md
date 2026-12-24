@@ -343,3 +343,4 @@ stale; a lockfile change. Each must turn red or force a run.
 [gra]: https://graphite.com/docs/merge-queue-optimizations
 [zuul]: https://zuul-ci.org/docs/zuul/latest/gating.html
 [batch]: https://blog.theopnv.com/posts/2026/08/merge-queues/
+- [ ] A landing gate on cachyos rarely meets the 3 minutes: on 2026-12-24 its 76 gates had a p50 of 306 s, 4 were under 180 s and 44 were cut at the 300 s deadline; m1's 115 gates had 203 s, 43 and 11. With 60 packages or more to check the typecheck's p50 was 100 to 145 s against 35 to 47 s. Few jobs beside it did not help the p50. Next: A/B/A with 2 and 4 checkers and vitest workers there, as the host swaps ^c4gte3mx

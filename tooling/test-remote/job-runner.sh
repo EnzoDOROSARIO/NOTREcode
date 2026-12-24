@@ -57,7 +57,7 @@ macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; [ -z 
   if [ "$want" = -b ] || [ "$want" != "$have" ]; then ps -Ao pid=,pgid= | awk -v g="$2" '$2==g{print $1}' | while read -r p; do taskpolicy $want -p "$p" 2>/dev/null; done; have=$want; fi; sleep 3; done; }
 slots() { if [ -n "$(gates)" ]; then echo 1; elif firstalive; then seq 1 $((many-1)); else seq 1 $many; fi; }
 case "${1:-ls}" in
-run) shift; alone=0; max=600
+run) shift; alone=0; max=600; unset FJ_PG # a job that starts another one does not take it along when it is cut
   while :; do case "$1" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; *) break;; esac; done
   name=$1; shift; [ "${1:-}" = -- ] && shift
   room >&2 || exit 75
@@ -82,6 +82,7 @@ _job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
   export FJ_PG=$d/pgid
   if [ "$(uname)" = Darwin ]; then ( until [ -s "$FJ_PG" ]; do [ -f "$d/rc" ] && exit; sleep 1; done; macfence $$ "$(cat "$FJ_PG")" ) 8>&- 9>&- & f=$!; fi
   nice -n 19 ${box[@]+"${box[@]}"} ${limit[@]+"${limit[@]}"} perl -e '$m=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} if($^O eq "darwin"){open(G,">",$ENV{FJ_PG});print G $p;close G} $SIG{TERM}=$SIG{INT}=sub{kill "TERM",-$p; sleep 3; kill "KILL",-$p; exit 143}; $SIG{ALRM}=sub{kill "TERM",-$p; sleep 5; kill "KILL",-$p; exit 124}; alarm $m; waitpid $p,0; exit($? & 127 ? 128+($? & 127) : $?>>8)' "$max" "$@" 8>&- 9>&-; rc=$?; [ -n "$f" ] && { kill "$f"; wait "$f" 2>/dev/null; [ ${#box[@]} -eq 0 ] || cpus 0-11; }
+  unset FJ_PG; case $rc in 124|137|143) end_marked "FJ_PG=$d/pgid";; esac
   date +%s > "$d/end"; uptime >> "$d/load"; echo "$rc" > "$d/rc"; echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s" > "$d/state";;
 wait) d=$J/$2; end=$(( $(date +%s) + ${3:-230} ))
   while [ ! -f "$d/rc" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 1; done
@@ -122,6 +123,8 @@ checkout) shift; more=; [ "${1:-}" = --more ] && { more=1; shift; }
   # Packages are second names of the store's files: a further checkout costs its own files only.
   cd "$dir" && "$here/$(basename "$0")" run install -- pnpm install --frozen-lockfile --prefer-offline --package-import-method=hardlink;;
 log) cat "$J/$2/log";;
-stop) d=$J/$2; [ -f "$d/rc" ] && exit 0; p=$(cat "$d/pid"); s=$(ps -o command= -p "$p"); case "$s" in *"$2"*) kill -TERM -- "-$p"; echo stopped > "$d/state"; echo 143 > "$d/rc"; [ ${#box[@]} -eq 0 ] || cpus 0-11;; esac;;
+stop) d=$J/$2; [ -f "$d/rc" ] && exit 0; p=$(cat "$d/pid"); s=$(ps -o command= -p "$p"); case "$s" in *"$2"*) kill -TERM -- "-$p"
+    # The runner gives the job 3 s to end; only then what left its group is ended.
+    for _ in 1 2 3 4 5; do kill -0 -- "-$p" 2>/dev/null || break; sleep 1; done; unset FJ_PG; end_marked "FJ_PG=$d/pgid"; echo stopped > "$d/state"; echo 143 > "$d/rc"; [ ${#box[@]} -eq 0 ] || cpus 0-11;; esac;;
 ls) for d in $(ls -1t "$J" | grep -E '^[0-9]{6}-' | head -20); do echo "$d: $(cat "$J/$d/state")"; done;;
 esac

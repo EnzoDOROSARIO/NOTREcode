@@ -120,6 +120,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.
+- **Nothing of a run stays when it ends**, by itself, at the time limit or stopped. A typecheck starts a session of its own, which the
+  end of the run's process group does not reach, so each run has a mark in its environment, and what still has it is ended too.
 - **A landing gate comes first.** While its lock is held, or a gate elsewhere has a shard here:
   - Runs that had started before go on and are never paused: a stopped test hits its time limits. On a Linux host they are in
     `fj.slice` of the user's own systemd (`NOTRECODE_TEST_DETACHED_SLICE`; empty: none) at the idle CPU weight, main-check's
@@ -167,6 +169,8 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
   while the disk filled ends the same way.
 - **Beside a landing gate no job starts**, with two exceptions: one that waited while a gate ended, and on Linux one job, with at most
   3000 MB of memory, beside a gate in `gate.slice`. Jobs there have the idle CPU weight; beside a gate outside that slice they keep to 4 of 12 CPUs.
+- **A job that is stopped or cut at its limit leaves nothing running**, also not what it started in a session of its own. A job that ends by
+  itself keeps what it left running, such as a server for the next jobs: stop that yourself.
 - **`fjbin checkout <thread> <revision>` instead of a copy.** It moves a free checkout the thread already has on that host (a third argument names which one), or makes its first: a
   git worktree of one shared repository, with packages that are second names of the pnpm store's files. `--more` adds another. It refuses to
   move a checkout with unsaved edits, or one a job uses. An older folder joins with `echo thread:<id> > <folder>/.owner`.

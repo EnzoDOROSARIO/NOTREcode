@@ -13,6 +13,19 @@ writer_lives() { # FILE PID
     exit 1 if !@s || !@t; $_ //= 0 for $days, @t;
     exit(($days * 86400 + $t[0] * 3600 + $t[1] * 60 + $t[2]) + 5 < time - $s[9])' "$1"
 }
+# The processes that have NAME=VALUE in their environment, whoever their parent is and whatever session they are in: a
+# typecheck starts one of its own, so the end of a run's process group does not reach it (cachyos, 2026-12-24: one held 3 GB
+# beside two landing gates after its job was cut). The caller must not have the variable exported itself.
+marked() {
+  if [ -d /proc/self ]; then grep -lzxF -- "$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3
+  else local all; all=$(ps -axEww -o pid=,command=); awk -v mark=" $1 " 'index($0 " ", mark) {print $1}' <<<"$all"; fi
+}
+end_marked() { # NAME=VALUE
+  local left; left=$(marked "$1"); [ -n "$left" ] || return 0
+  kill -TERM $left 2>/dev/null
+  for _ in 1 2 3; do sleep 1; left=$(marked "$1"); [ -n "$left" ] || return 0; done
+  kill -KILL $left 2>/dev/null; return 0
+}
 free_disk_mb() { df -Pm "$1" | awk 'NR==2{print $4}'; }
 
 # What deleting each folder would give back, the largest first: a file with a second name elsewhere (a package from the pnpm
