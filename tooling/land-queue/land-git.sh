@@ -1110,12 +1110,17 @@ floor_refuse() {
   [ -f "$G/tests.rc" ] || { p=$SP_tests; kill_group "$p"; }
   if [ ! -f "$G/system.rc" ] && [ ! -f "$G/system.untested" ]; then echo tests >"$G/system.killed"; p=$SP_system; kill_group "$p"; UNTESTEDNOTE="$UNTESTEDNOTE; the system files did not finish"; fi
 }
+# rest_logs → the output so far of the selection after the floor, one path per line. A run writes its log only when it ends,
+# so a cut also reads what the running one has printed: tests.cache.json and .err of a run on this host, `<host>.log.batch`
+# of a shard's round, which is the whole rest with one host left (seq 3562, 2026-12-24: 298 files ran for 145 s, unread).
+rest_logs() {
+  local f
+  for f in "$G/tests.log" "$G/tests.cache.json" "$G/tests.cache.err" "$G"/shards/*.log "$G"/shards/*.log.batch; do [ ! -f "$f" ] || echo "$f"; done
+}
 # floor_refused_log: the step's log after floor_refuse, as after a deadline: the floor's, and the reds the rest had finished.
 floor_refused_log() {
   [ -f "$G/tests.rc" ] && return 0
-  local logs=("$G/tests.log") f
-  for f in "$G"/shards/*.log "$G"/shards/*.log.batch; do [ -f "$f" ] && logs+=("$f"); done
-  lander deadline-cut "$G" tests "${logs[@]}" >"$G/tests.cut" 2>"$G/tests.cut.err" || cp "$G/floor.log" "$G/tests.log"
+  lander deadline-cut "$G" tests $(rest_logs) >"$G/tests.cut" 2>"$G/tests.cut.err" || cp "$G/floor.log" "$G/tests.log"
   echo 1 >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
   # First in the detail, which the ledger cuts at its end: an author who reads one red must not take it for the whole list.
   grep -vxF -f <(lander ran-files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
@@ -1736,9 +1741,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The deadline ended the rest of the selection after a green floor. A killed file's partial FAIL lines prove nothing,
   # but a file that finished red before the cut is a red like any (bd84b1eb, 2026-12-22: 2871 lost 6 such reds, landed
   # as 2870): lander deadline-cut writes the step's log with them and answers its rc, and only the files the rest never
-  # finished are main-check's, named in the note. The rest's output so far: tests.log (one run), shards/<host>.log.
+  # finished are main-check's, named in the note. rest_logs is its output so far.
   if [ -f "$G/tests.untested" ]; then
-    local cut; cut=$(ask tests deadline-cut "$G" tests "$G/tests.log" "$G"/shards/*.log 2>"$G/tests.cut.err") || cut=""
+    local cut; cut=$(ask tests deadline-cut "$G" tests $(rest_logs) 2>"$G/tests.cut.err") || cut=""
     [ -n "$cut" ] || { cp "$G/floor.log" "$G/tests.log"; cut="0 $(grep -c . "$G/extra.files" 2>/dev/null)"; }
     echo "${cut%% *}" >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
     late=${cut#* }
@@ -1864,7 +1869,7 @@ keep_gate_logs() {
   gate_steps
   cp "$G"/*.log "$a"/ 2>/dev/null
   for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
-  [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/lost.note "$G"/shards/rc "$G"/shards/*.log "$a/shards/" 2>/dev/null
+  [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/lost.note "$G"/shards/rc "$G"/shards/*.log "$G"/shards/*.log.batch "$a/shards/" 2>/dev/null
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null

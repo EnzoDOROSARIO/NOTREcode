@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# gate-floor-stub.sh [<land-git.sh>]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
+# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
 # cachyos at load ~30 with `tests  system  s` empty: the 300 s deadline, counted from the gate's start, ended both test
 # steps while the static steps still ran, the batch was READY with zero tests, and main went red on
 # apps/cli/test/core-commands.test.ts. Now the tree guards and the line's own test files always run to completion, only the
 # rest of the selection is deadline-cut (`untested N`), the clock starts when the test step starts, and a gate whose test
 # step ran nothing is never READY: it says "tests did not run" and the queue requeues it. Runs the real gates() and
 # unit_tests against a fake checkout, selector, cache and vitest. Pass a path to check an older lander: against the
-# pre-floor script the first cases fail.
+# pre-floor script the first cases fail. A part runs only its cases of what a cut rest had already printed (gate-cut.test.ts).
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 . "$(cd "$(dirname "$0")" && pwd)/stub-watch.sh"
-LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
+LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
+PART=${2:-}; part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
 T=$(mktemp -d "${TMPDIR:-/tmp}/gate-floor-stub.XXXXXX") || exit 1; trap 'rm -rf "$T"' EXIT; watch_stub "$T"
@@ -35,9 +36,17 @@ cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
   tooling/test-select/main.ts) cat "$T/selection"; exit 0 ;;
-  tooling/cache/main.ts) exit 1 ;;
+  # The cache run of the rest: its output is in tests.cache.json until it ends.
+  tooling/cache/main.ts) case "\$* " in *guard.test.ts*) exit 1 ;; *extra1.test.ts*) ;; *) exit 1 ;; esac
+    [ -f "$T/cache-red" ] || exit 1
+    printf ' ✓ extra2.test.ts (1 test) 3ms\n ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'
+    sleep "\$(cat "$T/extra-sleep")"; exit 1 ;;
   --run) sleep "\$(cat "$T/static-sleep" 2>/dev/null || echo 0)"; exit 0 ;;
   verification/src/scratch/main.ts) exit 0 ;;
+  # A shard run whose only round is still running: its output is in <host>.log.batch, and <host>.log is still empty.
+  */shard-unit.ts) mkdir -p "\$3"; : >"\$3/one.log"; { echo ' ✓ extra2.test.ts (1 test) 3ms'
+    [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'; } >"\$3/one.log.batch"
+    sleep "\$(cat "$T/extra-sleep")"; exit 0 ;;
   *verdict-notes.ts) exit 0 ;;
 esac
 exec "$REAL_NODE" "\$@"
@@ -69,7 +78,7 @@ run_gate() { # run_gate → GATERV, GATEFAIL, GATELINE, GATETIME, ELAPSED
   local t0; t0=$(date +%s)
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
-    MEMBERS=(one); TESTS=" changed.test.ts"; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=1; MAX_WORKERS=2
+    MEMBERS=(one); TESTS=" changed.test.ts"; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=${STUB_NO_SHARD:-1}; MAX_WORKERS=2
     triage() { :; }
     gates; r=$?; cp "'"$T"'"/floor-done "'"$T"'"/floor-seen 2>/dev/null; echo "RC=$r FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"'"$T"'/rc"; echo "${GATETIME:-}" >"'"$T"'/gatetime"' _ "$LG" >"$T/out" 2>&1
   ELAPSED=$(( $(date +%s) - t0 ))
@@ -81,6 +90,7 @@ run_gate() { # run_gate → GATERV, GATEFAIL, GATELINE, GATETIME, ELAPSED
 set_case() { echo "$1" >"$T/install-sleep"; echo "$2" >"$T/static-sleep"; echo "$3" >"$T/floor-sleep"; echo "$4" >"$T/extra-sleep"; echo "${5:-0}" >"$T/floor-rc"; }
 echo "$SEL" >"$T/selection"
 
+if [ -z "$PART" ]; then
 # 1. A floor slower than the deadline: it runs to the end, only the rest of the selection is cut.
 set_case 0 0 4 300
 LAND_GATE_DEADLINE=2 run_gate
@@ -107,7 +117,9 @@ set_case 0 0 4 30
 LAND_GATE_DEADLINE=0 run_gate
 wait
 check "landq.deadline ends the rest of the selection, never the floor" '[ -s "$T/floor-seen" ] && [ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 2 "'
+fi
 
+if part late; then
 # 4b. bd84b1eb (2026-12-22: 2871 refused with 6 reds in its cut rest, landed as 2870): a rest file that finished red
 # before the deadline is a red, and only the files the rest never finished are untested, named first in the detail.
 set_case 0 0 0 30; : >"$T/extra-red"
@@ -116,6 +128,29 @@ rm -f "$T/extra-red"
 check "a rest file that finished red before the deadline refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
 check "only the file the rest never finished is untested" 'echo "$GATETIME" | grep -q "untested 1 unit file"'
 check "the untested note leads the gate detail" 'echo "$GATETIME" | grep -qE "^gate [0-9]+m[0-9]+s \(untested"'
+fi
+
+if part round; then
+# 4b'. The same red in a shard's round the cut ended (seq 3562, 2026-12-24: 298 files ran for 145 s and nobody read them).
+set_case 0 0 0 30; : >"$T/extra-red"
+STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=2 run_gate
+rm -f "$T/extra-red"
+check "a red in the round the deadline cut refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
+check "every file that round finished counts as run" '! echo "$GATETIME" | grep -q "untested [0-9]"'
+set_case 0 0 0 30
+STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=2 run_gate
+check "a cut round without a red lands, and names the one file it did not finish" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 unit file"'
+fi
+
+if part cache; then
+# The same for a rest that runs on this host alone, through the cache.
+set_case 0 0 0 30; : >"$T/cache-red"
+LAND_GATE_DEADLINE=2 run_gate
+rm -f "$T/cache-red"
+check "a red in the cache run the deadline cut refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
+check "every file that cache run finished counts as run" '! echo "$GATETIME" | grep -q "untested [0-9]"'
+fi
+if [ -n "$PART" ]; then echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; fi
 
 # 4c. Line 3291 (2026-12-24) read as 251 untested files; 1,355 more were over the budget, in a clause the ledger had cut.
 echo "${SEL%\}},\"deferred\":{\"files\":[\"o1.test.ts\",\"o2.test.ts\",\"o3.test.ts\"],\"seconds\":30,\"slow\":[],\"budgetSeconds\":900}}" >"$T/selection"

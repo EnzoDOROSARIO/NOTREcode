@@ -513,7 +513,8 @@ CPU for the unit shard, not gate wall time.
 The floor (the tree guards and the test files the line changed) needs no selection, so `unit_tests` starts it at once and
 selects and plans beside it; the other hosts' shards start as soon as the plan is known, and this host's own shard waits
 for the floor (`SHARD_LOCAL_AFTER`). A file the early floor could not know (over `--max-file`, or a likely red one
-`red_first` adds) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. In two gates
+`red_first` adds) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. A cut reads what the
+rest had printed by then, the round or run still going included (`rest_logs`), so a red it had shown refuses the landing; `test/gate-cut.test.ts` proves it. In two gates
 read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cachyos). `LAND_FLOOR_EARLY=0` restores the
 old order. `phases.tsv` in the gate's kept logs has one `<epoch>\t<phase>` row per phase: start, floor, floor-end,
 selected, planned, floor-late, shards, shards-end, rest, then steps-end, triaged and gates-end for the time after the
