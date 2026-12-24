@@ -10,6 +10,9 @@ import { renderOutput, TableLayout } from '../src/render.ts'
 const now = new Date(2026, 11, 12, 18, 0).getTime()
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 
+/** The product writes a day in its reader's locale, so the words expected here follow the host's: `Dec 9`, `9 déc.`. */
+const dayWord = (day: number) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(at(day, 8))
+
 /** One row of the list a test draws: a stamp, a kind and the words, as an operation's output holds them. */
 interface Row {
   readonly at?: number
@@ -29,7 +32,7 @@ describe('the render engine a timeline needs', () => {
           rows: [{ at: now - 30 * 60_000 }, { at: at(11, 22) }, { at: at(9, 8) }, { at: at(1, 8) }],
         },
       ),
-      ['30m ago · Today', '20h ago · Yesterday', '3d ago · Dec 9', 'Dec 1 · Dec 1'],
+      ['30m ago · Today', '20h ago · Yesterday', `3d ago · ${dayWord(9)}`, `Dec 1 · ${dayWord(1)}`],
     )
   })
 
@@ -56,7 +59,7 @@ describe('the render engine a timeline needs', () => {
       '8h ago   Today two',
       'Yesterday',
       '20h ago  Yesterday one',
-      'Dec 9',
+      dayWord(9),
       '3d ago   Older one',
     ])
   })

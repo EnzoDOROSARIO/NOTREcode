@@ -6,6 +6,8 @@ import { TextKit, wallSeconds } from '../src/text.ts'
 const now = Date.UTC(2026, 11, 4, 12, 0, 0)
 const minute = 60_000
 const day = 24 * 60 * minute
+/** A local day as the product writes it: in the host's language, which a landing must not depend on (`text-locale.test.ts` names one). */
+const dayWord = (at: number, year?: 'numeric') => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year }).format(at)
 
 describe('TextKit', () => {
   it('ages a stamp: short in rows, with ago in details, a date after 7 days, unknown when missing', () => {
@@ -63,8 +65,8 @@ describe('TextKit', () => {
     const today = new Date(2026, 11, 12, 18, 0).getTime()
     assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 12, 0, 30).getTime(), now: today }), 'Today')
     assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 11, 23, 59).getTime(), now: today }), 'Yesterday')
-    assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9')
-    assert.strictEqual(TextKit.day({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9, 2025')
+    assert.strictEqual(TextKit.day({ at: new Date(2026, 11, 9, 8, 0).getTime(), now: today }), dayWord(new Date(2026, 11, 9).getTime()))
+    assert.strictEqual(TextKit.day({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), dayWord(new Date(2025, 11, 9).getTime(), 'numeric'))
   })
 
   it('groups a list by day: Today, Yesterday, Previous 7 days for the five days before, then the date', () => {
@@ -72,9 +74,9 @@ describe('TextKit', () => {
     const group = (day: number, hour = 8) => TextKit.dayGroup({ at: new Date(2026, 11, day, hour, 0).getTime(), now: today })
     assert.deepStrictEqual(
       [group(12, 0), group(11, 23), group(10), group(6, 0), group(5, 23)],
-      ['Today', 'Yesterday', 'Previous 7 days', 'Previous 7 days', 'Dec 5'],
+      ['Today', 'Yesterday', 'Previous 7 days', 'Previous 7 days', dayWord(new Date(2026, 11, 5).getTime())],
     )
-    assert.strictEqual(TextKit.dayGroup({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9, 2025')
+    assert.strictEqual(TextKit.dayGroup({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), dayWord(new Date(2025, 11, 9).getTime(), 'numeric'))
   })
 
   it('counts a noun', () => {

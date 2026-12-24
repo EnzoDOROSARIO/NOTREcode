@@ -89,6 +89,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@notrecode/kernel-test": "workspace:*"
   }
 }
