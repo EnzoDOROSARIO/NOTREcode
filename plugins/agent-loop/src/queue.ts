@@ -206,6 +206,12 @@ const encodeAttachments = Schema.encodeSync(Schema.fromJsonString(Schema.Array(M
 const encodeParts = Schema.encodeSync(Schema.Array(Schema.toCodecJson(MessagePart)))
 const attachmentsOf = (row: Row): ReadonlyArray<MessagePart> => (row.attachments === null ? [] : Option.getOrElse(decodeAttachments(row.attachments), () => []))
 
+/** Who queued a row, when that was an automation: an agent's mail, a trigger's reminder. A person's row has none. */
+const automationOf = (row: Row) =>
+  row.sender === null || row.sender === undefined
+    ? undefined
+    : Option.getOrUndefined(Option.filter(decodeSender(row.sender), sender => sender.kind === 'automation'))
+
 /** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
 const decodeWakeTurn = Schema.decodeUnknownOption(Schema.Struct({ wake: Schema.Struct({ keeperId: Schema.String }) }))
 const externalPrefix = 'agent.external.'
@@ -365,22 +371,33 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     )
 
   /**
-   * Moves one row to `index` of its thread's order by handing the thread's own seqs out again in the new order: the
-   * other threads' rows keep theirs, and one transaction means a concurrent send claims either order, never a mix.
+   * Moves one row to a place among its thread's other rows by handing the thread's own seqs out again in the new order:
+   * the other threads' rows keep theirs, and one transaction means a concurrent send claims either order, never a mix.
    */
-  const move = (threadId: string, id: string, index: number) =>
+  const place = (threadId: string, id: string, indexIn: (others: ReadonlyArray<Row>) => number) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const rows = yield* sql<Row & { readonly seq: number }>`SELECT ${columns}, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
         const moving = rows.find(row => row.id === id)
         if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
         const order = rows.filter(row => row.id !== id)
-        order.splice(Math.min(index, order.length), 0, moving)
+        order.splice(Math.min(indexIn(order), order.length), 0, moving)
         yield* Effect.forEach(Array.zip(order, rows), ([row, slot]) => sql`UPDATE message_queue SET seq = ${slot.seq} WHERE id = ${row.id}`, { discard: true })
 
         return { moved: true, messages: order.map(toMessage) }
       }),
     )
+
+  const move = (threadId: string, id: string, index: number) => place(threadId, id, () => index)
+
+  /**
+   * Puts a person's new last row before the automatic ones that wait behind the last person's row: an agent's mail never
+   * delays a person. The order is the stored one, so the list shows it and a person may still move a mail to the front.
+   */
+  const personFirst = (row: Row) =>
+    automationOf(row) === undefined
+      ? Effect.asVoid(place(row.thread_id, row.id, others => others.findLastIndex(other => automationOf(other) === undefined) + 1))
+      : Effect.void
 
   /**
    * The run kinds that are a thread's turns: every kind `agent.run` starts, the native loop's and each external runtime's
@@ -666,12 +683,6 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         )
       : Effect.succeed(null)
 
-  /** Who queued a row, when that was an automation: an agent's mail, a trigger's reminder. A person's row has none. */
-  const automationOf = (row: Row) =>
-    row.sender === null || row.sender === undefined
-      ? undefined
-      : Option.getOrUndefined(Option.filter(decodeSender(row.sender), sender => sender.kind === 'automation'))
-
   /** Whether a row may share a turn: automatic, text only, and not posted by an earlier try. */
   const shares = (row: Row) => automationOf(row) !== undefined && row.attachments === null && !toMessage(row).posted
 
@@ -911,6 +922,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             const [updated] =
               yield* sql<Row>`UPDATE message_queue SET thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL, sending_until = NULL, attempts = 0, posted_seq = NULL WHERE id = ${id} AND state != 'sending' RETURNING ${columns}`
 
+            if (updated !== undefined) yield* personFirst(updated)
+
             return updated === undefined ? { kind: 'missing' as const, row: null } : { kind: 'queued' as const, row: updated }
           }
           const [deleted] = yield* sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING ${columns}`
@@ -1063,7 +1076,10 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   state: 'queued',
                   error: null,
                   attachments: attachmentsJson,
+                  sender: senderJson,
                 }
+                yield* personFirst(row)
+
                 return { row, fresh: true }
               }),
             )
@@ -1073,11 +1089,11 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             const last = yield* lastTurn(input.threadId)
             if (Option.isSome(last) && activeStates.includes(last.value.state)) return queued
             if (yield* isPaused(input.threadId)) return queued
-            // Only the queue's head goes out, and only once nothing else on the thread waits or is being sent: a press
+            // Only the queue's head goes out, and only once nothing before it waits and nothing is being sent: a press
             // that lands while the previous row is still posting (under host load the turn has not started yet, so
             // `lastTurn` still reads the old completed turn) must wait for its own turn instead of going out with it.
             const [ahead] =
-              yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND state IN ('queued', 'sending') LIMIT 1`
+              yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND (state = 'sending' OR (state = 'queued' AND seq < (SELECT seq FROM message_queue WHERE id = ${stored.row.id}))) LIMIT 1`
             if (ahead !== undefined) return queued
             // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
             // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send

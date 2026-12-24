@@ -55,7 +55,7 @@ export const agentQueueList = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "The thread's queued messages, oldest first: what is sent after the turn that runs now completes, a person's one per turn, automatic ones in a row together. Read-only.",
+    "The thread's queued messages in the order they are sent after the turn that runs now completes: a person's first, one per turn, then the automatic ones, together. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose queue is read.' }) }),
   output: Schema.Struct({
     messages: Schema.Array(QueuedMessage),
@@ -72,7 +72,7 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). A person's message gets a turn of its own; agents' mails and automatic reminders waiting in a row are read by one turn. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). Runs only when the user asked.",
+    "Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). A person's message goes before the agents' mails and automatic reminders that wait, in a turn of its own; those are read by one turn. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). Runs only when the user asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
