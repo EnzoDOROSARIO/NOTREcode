@@ -2399,6 +2399,7 @@ describe('the thread list rows', () => {
 
   it.effect('scene: the row of the thread the shell shows reads as current', () =>
     Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => Effect.sync(() => shellChannel.publish({ activeThreadId: '', openThreadIds: [] })))
       shellChannel.publish({ activeThreadId: 'a', openThreadIds: [] })
       const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
       s.expect(Locator.attr('data-thread', 'a')).toExist()

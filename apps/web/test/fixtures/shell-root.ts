@@ -11,6 +11,7 @@ import { pluginUiChunksLoaded } from '../../src/web/shell/plugin-contributions.t
 import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.ts'
 import { ThemePart } from '@notrecode/web-plugin/theme-part'
 import { pageSettingsPart } from '@notrecode/web-plugin/settings-sections-part'
+import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { SettingsSectionsPart as ConfigSettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
@@ -109,6 +110,9 @@ export const bootShell = (options: BootOptions = {}) =>
       Effect.sync(() => pageSettingsPart.provide(ConfigSettingsSectionsPart)),
       release => Effect.sync(release),
     )
+    // The shell tells the thread list which threads are open through the page's channel, one per worker: a thread left in it
+    // reads as open to the next file's list. Before the mount, so it runs once the root is gone and draws no more.
+    yield* Effect.addFinalizer(() => Effect.sync(() => shellChannel.publish({ activeThreadId: '', openThreadIds: [] })))
     const scene = yield* SceneKernel.make({ scene: 'shell-root', fixtures: [] })
     const registry = options.registry ?? shellRegistry()
     const { ShellRoot } = makeShellRoot({ registry, loadShellActions: options.loadShellActions ?? Effect.succeed(pageActions), pageAgent: options.pageAgent })

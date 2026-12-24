@@ -5,6 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { Effect, Schema } from 'effect'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
@@ -175,6 +176,22 @@ describe('the thread panel’s regions as slots', () => {
       yield* appeared(page.element, '[data-thread-panel=""] [data-ui-item="demo"] [data-demo]', 'count 1')
       assert.strictEqual(panelOf(page.element, 't2')?.querySelector('[data-ui-item="demo"] [data-demo]')?.textContent, 'count 0')
     }).pipe(Effect.scoped),
+  )
+
+  it.effect('a page that is gone leaves no open thread to the next one', () =>
+    Effect.gen(function* () {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const page = yield* bootShell()
+          yield* appeared(page.element, '#thread-title')
+          page.root.send(secondThread('t2'))
+          yield* appeared(page.element, '[data-thread-panel="t2"]')
+          assert.deepStrictEqual(shellChannel.current().openThreadIds, ['t2'])
+        }),
+      )
+
+      assert.deepStrictEqual(shellChannel.current(), { activeThreadId: '', openThreadIds: [] })
+    }),
   )
 
   it.effect('lets a plugin replace a built-in item in every tab, and the replaced one gives its place up', () =>
