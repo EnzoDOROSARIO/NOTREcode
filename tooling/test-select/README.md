@@ -177,6 +177,23 @@ top comment is the definition.
   (`main_check_coverage_seconds` in landq.conf, off by default) with `coverage-upkeep.ts`: `prune` drops the rows the
   commits since the last check may have made untrue, `pick` takes the files without one that load the most modules, and
   `fold` adds what `shard-unit.ts` recorded for them to `coverage.json` beside `reads.json`, each module record stored once.
+  It stays off because it shortens a small gate, not a batch: with 203 files recorded right before each of main's last 400
+  commits, the carry drops 26 % of the recorded seconds a single commit reaches, 21 % for 5 commits together, 13 % for
+  10 and 1 % for 20 (calculated 2026-12-24 from main's history, no test ran). Most losses are a changed import list or
+  load-time statement.
+  On three real batches of 21 to 91 modules whose reds are known, even a perfect recording brings none of the five reds
+  the budget cuts back, so the recording stays off for good (2026-12-24; calculated on a replay, not a gate run):
+
+  | Landing | Reds in the 900 s cut, today | With a perfect recording | Selected seconds, today | With a perfect recording |
+  | ------- | ---------------------------- | ------------------------ | ----------------------- | ------------------------ |
+  | 3283    | 0 of 2                       | 0 of 2                   | 6,944                   | 6,944                    |
+  | 3285    | 1 of 1                       | 1 of 1                   | 6,579                   | 6,565                    |
+  | 3287    | 3 of 6                       | 3 of 6                   | 8,453                   | 8,218                    |
+
+  Three of the five broke on module-level code, which every loader runs. When an added import or constant counts for nobody,
+  3285 falls to 2,970 s, but that rule is unsafe. The price: 4 s more on a 4.5 s file, and 1 GB compressed for all 3,219
+  unit files.
+
 - **Cut.** A module is a skeleton (top-level statements that run at load, and its import list), bindings (inert
   top-level declarations: imports, functions, classes of methods and plain fields that extend nothing or a class `effect`
   builds, consts of literals, functions, `new Map([…])` and `new Set([…])`, and consts built by `Schema.*` or a lazy
