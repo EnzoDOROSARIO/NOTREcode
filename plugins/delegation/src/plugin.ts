@@ -226,15 +226,28 @@ const migrations: ReadonlyArray<Migration> = [
     id: '010-delegations-late-after',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN late_after INTEGER`),
   },
+  {
+    // The short fields of every delegation, without its task text: that text sits in the middle of the row, so a read of
+    // any later field walks through all of it (5.5 s for 140 reads by parent in 33 minutes, live, 2026-12-24).
+    // migration-guard-allow: a small table (about 650 rows when written), and the dropped index is a prefix of the new one
+    id: '011-delegations-facts',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE INDEX delegations_facts ON delegations (parent_thread, created_at, child_thread, run_id, agent, title, depth, trigger_id,
+          reported_at, woken_at, resumed_at, parent_run, waiting_at, stalled_at, late_run, resolved_at, limit_resumed_run)`,
+        sql`DROP INDEX delegations_parent`,
+      ),
+    ),
+  },
 ]
 
-const Row = Schema.Struct({
+/** A delegation without its task text: every field `delegations_facts` holds, so a read of these alone never opens a row. */
+const Facts = Schema.Struct({
   child_thread: Schema.String,
   parent_thread: Schema.String,
   run_id: Schema.String,
   agent: Schema.NullOr(Schema.String),
   title: Schema.String,
-  task: Schema.String,
   depth: Schema.Number,
   trigger_id: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
@@ -246,9 +259,13 @@ const Row = Schema.Struct({
   stalled_at: Schema.NullOr(Schema.Number),
   late_run: Schema.NullOr(Schema.String),
 })
+type Facts = typeof Facts.Type
+const factColumns = Object.keys(Facts.fields).join(', ')
+
+const Row = Schema.Struct({ ...Facts.fields, task: Schema.String })
 type Row = typeof Row.Type
 
-const followedChild = (row: Row): FollowedChild => ({
+const followedChild = (row: Facts): FollowedChild => ({
   threadId: row.child_thread,
   runId: row.run_id,
   reportedAt: row.reported_at,
@@ -267,6 +284,8 @@ interface DelegateBatch {
   trigger: { readonly id: string; readonly parentId: string; readonly each: boolean } | undefined
 }
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeFacts = Schema.decodeUnknownEffect(Schema.Array(Facts))
+const decodeTasks = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ child_thread: Schema.String, task: Schema.String })))
 
 /** What `agent.delegate` reads of `host.metrics`: the 1-minute load, when the probe answered. */
 const HostLoad = Schema.Struct({ load: Schema.NullOr(Schema.Struct({ one: Schema.Number })) })
@@ -309,12 +328,11 @@ const decodeRunAccount = Schema.decodeUnknownOption(
     execution: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
   }),
 )
-/** The rows the limit sweep reads: whose child it is, the failure it was started again from, and the task to restate. */
+/** The rows the limit sweep reads: whose child it is and the failure it was started again from. */
 const LimitRow = Schema.Struct({
   child_thread: Schema.String,
   parent_thread: Schema.String,
   agent: Schema.NullOr(Schema.String),
-  task: Schema.String,
   limit_resumed_run: Schema.NullOr(Schema.String),
 })
 const decodeLimitRows = Schema.decodeUnknownEffect(Schema.Array(LimitRow))
@@ -410,9 +428,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
       const byParent = (parent: string) =>
-        Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_thread = ${parent} ORDER BY created_at, child_thread`, decodeRows).pipe(
-          Effect.mapError(storage('read delegations')),
-        )
+        Effect.flatMap(
+          sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE parent_thread = ${parent} ORDER BY created_at, child_thread`,
+          decodeFacts,
+        ).pipe(Effect.mapError(storage('read delegations')))
+      /** The task texts of these children by thread: long, so read only for the ones an answer shows or restates. */
+      const tasksOf = (children: ReadonlyArray<string>) =>
+        children.length === 0
+          ? Effect.succeed<ReadonlyMap<string, string>>(new Map())
+          : Effect.flatMap(sql`SELECT child_thread, task FROM delegations WHERE ${sql.in('child_thread', children)}`, decodeTasks).pipe(
+              Effect.mapError(storage('read delegations')),
+              Effect.map((rows): ReadonlyMap<string, string> => new Map(rows.map(row => [row.child_thread, row.task] as const))),
+            )
       const byChild = (child: string) =>
         Effect.map(
           Effect.flatMap(sql`SELECT * FROM delegations WHERE child_thread = ${child}`, decodeRows).pipe(Effect.mapError(storage('read delegations'))),
@@ -1176,6 +1203,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const recentRuns = yield* TurnRuns.recentOf({ threads: rows.map(row => row.child_thread), perThread: childRecentRuns }).pipe(
             Effect.orElseSucceed((): ReadonlyMap<string, ReadonlyArray<RunSummary>> => new Map()),
           )
+          const tasks = yield* tasksOf(rows.map(row => row.child_thread))
           const statuses = yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const recent = recentRuns.get(row.child_thread) ?? []
@@ -1190,7 +1218,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 title: row.title,
                 depth: row.depth,
                 parentThreadId: row.parent_thread,
-                task: TextKit.clip({ text: row.task, max: childTaskChars }),
+                task: TextKit.clip({ text: tasks.get(row.child_thread) ?? '', max: childTaskChars }),
                 state: watched.get(row.run_id)?.state ?? 'unknown',
                 reported: row.reported_at !== null,
                 result: answer === null ? null : answer.text.slice(0, 2_000),
@@ -1269,13 +1297,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
                 if (Option.isNone(run) || RunStates.isTerminal(run.value.state)) return []
                 const read = yield* reading(row.child_thread)
+                const task = (yield* tasksOf([row.child_thread])).get(row.child_thread) ?? ''
 
                 const child: ChildActivity = {
                   threadId: row.child_thread,
                   runId: row.run_id,
                   parentRunId: row.parent_run,
                   title: row.title,
-                  task: row.task,
+                  task,
                   agent: row.agent,
                   model: Option.getOrNull(Option.map(decodeRunModel(run.value.input), turn => turn.model)),
                   state: run.value.state,
@@ -1457,7 +1486,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const withRedos = (parentThread: string, rows: ReadonlyArray<TurnChild>) =>
         Effect.gen(function* () {
           if (!rows.some(row => row.state === 'failed' && row.source === 'notrecode')) return rows
-          const redos = Redos.of(yield* byParent(parentThread).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => [])))
+          const redos = Redos.of(yield* byParent(parentThread).pipe(Effect.orElseSucceed((): ReadonlyArray<Facts> => [])))
 
           return rows.map(row => {
             const redo = row.state === 'failed' ? redos.get(row.id) : undefined
@@ -1504,9 +1533,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             // All its thread delegated, whichever of its turns did: the row's run is only its latest.
             const childRows = yield* byParent(parentThread)
             const placements = yield* placementsOf(childRows.map(row => row.child_thread))
+            const tasks = yield* tasksOf(childRows.map(row => row.child_thread))
             const children = yield* Effect.forEach(
               childRows,
-              row => childRow({ row, parent: parent.id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views, placements }),
+              row =>
+                childRow({
+                  row: { ...row, task: tasks.get(row.child_thread) ?? '' },
+                  parent: parent.id,
+                  depth: Math.min(parent.depth + 1, maxTurnChildDepth),
+                  views,
+                  placements,
+                }),
               { concurrency: 4 },
             ).pipe(Effect.flatMap(rows => withRedos(parentThread, rows)))
             for (const child of children) {
@@ -1757,7 +1794,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const rows = yield* byParent(threadId)
           const placements = yield* placementsOf(rows.map(row => row.child_thread))
           const now = yield* Clock.currentTimeMillis
-          const knownOf = (row: Row) => {
+          const knownOf = (row: Facts) => {
             const known = finishedChildren.get(finishedKey(row.run_id))
             return known !== undefined && ChildState.settledSince({ finishedAt: known.finishedAt, placed: placements.get(row.child_thread) }) ? known : null
           }
@@ -1772,15 +1809,21 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const activeRows = states.filter(isActive)
           const allSettledRows = states.filter(state => !isActive(state))
           const settledRows = allSettledRows.toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at).slice(0, recentSettled)
-          const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, placements, run }), {
-            concurrency: 6,
-          })
+          const tasks = yield* tasksOf([...activeRows, ...settledRows].flatMap(({ row, known }) => (known === null ? [row.child_thread] : [])))
+          const withTask = (row: Facts) => ({ ...row, task: tasks.get(row.child_thread) ?? '' })
+          const delegatedActive = yield* Effect.forEach(
+            activeRows,
+            ({ row, run }) => childRow({ row: withTask(row), parent: null, depth: 0, views, placements, run }),
+            {
+              concurrency: 6,
+            },
+          )
           const delegatedSettled = yield* Effect.forEach(
             settledRows,
             ({ row, run, known }): Effect.Effect<TurnChild, never, Kernel> =>
               known !== null
                 ? Effect.succeed(known)
-                : childRow({ row, parent: null, depth: 0, views, placements, run }).pipe(
+                : childRow({ row: withTask(row), parent: null, depth: 0, views, placements, run }).pipe(
                     Effect.tap(child =>
                       Effect.sync(() => {
                         if (child.state === 'finished' || Option.exists(run, detail => detail.state === 'cancelled'))
@@ -2002,7 +2045,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        * message; otherwise the trigger watches only theirs. Its row keeps `reported_at` null with no trigger, which
        * `agent.delegate` does not count as open.
        */
-      const leaveBatch = (row: Row) =>
+      const leaveBatch = (row: Facts) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const triggerId = row.trigger_id
@@ -2036,9 +2079,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sweepStalled = Effect.gen(function* () {
         const kernel = yield* Kernel
         const now = yield* Clock.currentTimeMillis
-        const open = yield* Effect.flatMap(sql`SELECT * FROM delegations WHERE reported_at IS NULL AND stalled_at IS NULL`, decodeRows).pipe(
-          Effect.mapError(storage('read delegations')),
-        )
+        const open = yield* Effect.flatMap(
+          sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE reported_at IS NULL AND stalled_at IS NULL ORDER BY created_at, child_thread`,
+          decodeFacts,
+        ).pipe(Effect.mapError(storage('read delegations')))
         // A child no run ever started for goes first: dropping it from its batch's trigger reports its settled siblings
         // together, before this sweep would report each of them on its own (#63).
         const listed = yield* Effect.forEach(open, row =>
@@ -2117,7 +2161,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         const invocation = yield* CurrentInvocation
         const now = yield* Clock.currentTimeMillis
         const rows = yield* Effect.flatMap(
-          sql`SELECT child_thread, parent_thread, agent, task, limit_resumed_run FROM delegations
+          sql`SELECT child_thread, parent_thread, agent, limit_resumed_run FROM delegations
             WHERE resolved_at IS NULL ORDER BY created_at, child_thread`,
           decodeLimitRows,
         ).pipe(Effect.mapError(storage('read delegations')))
@@ -2179,6 +2223,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               // Nobody waits on an archived child, as for a stalled one: closed for good.
               const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
               if (child.archivedAt !== null) return
+              // Read before the claim, so a read that fails leaves the row for the next sweep.
+              const task = (yield* tasksOf([row.child_thread])).get(row.child_thread)
+              if (task === undefined) return
               // Claimed before anything starts: every server on this database sweeps the same rows, and only the one whose
               // write still finds the row as it read it starts the child.
               const claimed = yield* sql`UPDATE delegations SET limit_resumed_run = ${latest.runId}
@@ -2201,7 +2248,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               yield* kernel
                 .invoke(messagesSend, {
                   thread: row.child_thread,
-                  parts: [{ _tag: 'Text', text: resumeText({ task: row.task, reason: latest.reason }) }],
+                  parts: [{ _tag: 'Text', text: resumeText({ task, reason: latest.reason }) }],
                 })
                 .pipe(
                   Effect.mapError(failure('messages.send')),
