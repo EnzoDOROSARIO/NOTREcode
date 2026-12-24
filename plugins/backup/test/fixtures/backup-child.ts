@@ -20,21 +20,21 @@ const runtime = local(profile).pipe(
 )
 
 /**
- * What this process holds: `booted` right before the operation and `rss` right after it. The difference is what the
- * archive costs — a streamed one is flat, a buffered one holds the file, the tar and the gzip output at once.
+ * The most memory this process has held so far, in bytes: `booted` right before the operation and `peak` right after it.
+ * The difference is what the archive costs, also when a buffer is given back before the report.
  */
-const usage = () => ({ rss: process.memoryUsage.rss() })
+const highest = () => process.resourceUsage().maxRSS * 1024
 
 const program = Effect.gen(function* () {
-  const booted = process.memoryUsage.rss()
+  const booted = highest()
   const kernel = yield* Kernel
   if (command === 'preview') {
     const plan = yield* kernel.invoke(installationRestorePreview, { archive: archive ?? '', home: target ?? '' })
-    return { command, fresh: plan.fresh, verified: plan.verified, files: plan.files, booted, ...usage() }
+    return { command, fresh: plan.fresh, verified: plan.verified, files: plan.files, booted, peak: highest() }
   }
   const written = yield* kernel.invoke(installationBackup, { out: archive ?? '' })
 
-  return { command, bytes: written.bytes, sha256: written.sha256, files: written.files, database: written.database, booted, ...usage() }
+  return { command, bytes: written.bytes, sha256: written.sha256, files: written.files, database: written.database, booted, peak: highest() }
 })
 
 // `runMain` turns the SIGTERM a timed-out test sends into an interruption, so the restore's scoped scratch directory is
