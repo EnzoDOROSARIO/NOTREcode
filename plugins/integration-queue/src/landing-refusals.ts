@@ -78,15 +78,17 @@ const stateOf = (line: Standing): LandingStatus => line.waiting ?? line.verdict?
 const refusalBookmarks = (events: ReadonlyArray<FleetEvent>): ReadonlyArray<string> =>
   standingsOf(events).flatMap(line => (line.waiting !== null || line.verdict === null || !refusalStates.has(line.verdict.state) ? [] : [line.bookmark]))
 
+/** Every line under the stem of its name, so a refusal is held against its own few attempts and never the whole ledger. */
+const byStem = (lines: ReadonlyArray<Standing>): ReadonlyMap<string, ReadonlyArray<Standing>> => Map.groupBy(lines, line => stemOf(line.bookmark))
+
 /**
- * Whether `newer` is the attempt that answers `older`, or two different works that happen to share a stem. A retry is
+ * Whether `newer`, a line of the same stem, is the attempt that answers `older`, or a different work. A retry is
  * queued by the same owner as the refusal it answers, after that refusal settled. So `l-pr-80` and `l-pr-81` are not one
  * work (two threads pushed them, and neither was queued after the other's refusal), and neither are `l-batch-9` and
  * `l-batch-10` (both were queued before either refused).
  */
 const answers = (older: Standing, newer: Standing): boolean => {
   if (newer.bookmark === older.bookmark) return false
-  if (stemOf(newer.bookmark) !== stemOf(older.bookmark)) return false
   if (!attemptStates.has(stateOf(newer))) return false
   if (older.by === null || older.by !== newer.by) return false
   const settled = older.verdict?.n ?? null
@@ -105,9 +107,9 @@ const staysText = (seconds: number): string => {
 }
 
 /** The newest attempt of the work that answered this refusal, by the seq its own `queued` event carries, or null. */
-const replacementOf = (refusal: Standing, lines: ReadonlyArray<Standing>): number | null => {
+const replacementOf = (refusal: Standing, attempts: ReadonlyArray<Standing>): number | null => {
   const seqs: Array<number> = []
-  for (const line of lines) {
+  for (const line of attempts) {
     if (!answers(refusal, line)) continue
     const seq = line.queued?.n ?? null
     if (seq !== null) seqs.push(seq)
@@ -119,13 +121,14 @@ const replacementOf = (refusal: Standing, lines: ReadonlyArray<Standing>): numbe
 /** The first rule that holds, in the owner's order: a newer attempt, main, origin, then time. */
 const reasonOf = (input: {
   readonly refusal: Standing
-  readonly lines: ReadonlyArray<Standing>
+  /** The lines of the refusal's own stem (`byStem`). */
+  readonly attempts: ReadonlyArray<Standing>
   readonly landed: ReadonlySet<string>
   readonly gone: ReadonlySet<string>
   readonly now: number
   readonly staysFor: number
 }): string | null => {
-  const replaced = replacementOf(input.refusal, input.lines)
+  const replaced = replacementOf(input.refusal, input.attempts)
   if (replaced !== null) return `replaced by ${String(replaced)}`
   if (input.landed.has(input.refusal.bookmark)) return 'on main'
   if (input.gone.has(input.refusal.bookmark)) return 'gone from origin'
@@ -151,10 +154,18 @@ const refusalAttention = (input: {
   readonly staysFor: number
 }): ReadonlyMap<string, LandingAttention> => {
   const lines = standingsOf(input.events)
+  const stems = byStem(lines)
   const answer = new Map<string, LandingAttention>()
   for (const refusal of lines) {
     if (refusal.waiting !== null || refusal.verdict === null || !refusalStates.has(refusal.verdict.state)) continue
-    const reason = reasonOf({ refusal, lines, landed: input.landed, gone: input.gone, now: input.now, staysFor: input.staysFor })
+    const reason = reasonOf({
+      refusal,
+      attempts: stems.get(stemOf(refusal.bookmark)) ?? [],
+      landed: input.landed,
+      gone: input.gone,
+      now: input.now,
+      staysFor: input.staysFor,
+    })
     answer.set(refusal.bookmark, { needsAttention: reason === null, reason })
   }
 

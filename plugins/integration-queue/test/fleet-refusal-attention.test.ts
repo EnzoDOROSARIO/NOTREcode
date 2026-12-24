@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { vi } from 'vitest'
 import type { LandingStatus } from '../src/contracts.ts'
 import type { FleetEvent } from '../src/landing-fleet.ts'
 import { Refusals } from '../src/landing-refusals.ts'
@@ -161,6 +162,29 @@ describe('a refusal still asks for attention only while somebody could act on it
     ]
 
     assert.deepStrictEqual(Refusals.refusalBookmarks(events).toSorted(), ['l-machine', 'l-refused'])
+  })
+})
+
+describe('the rule on a ledger that keeps growing', () => {
+  /** `count` refused lines of `count` different works, one after the other. */
+  const refused = (count: number): ReadonlyArray<FleetEvent> =>
+    Array.from({ length: count }, (_, index) => event(index, '2026-12-22 08:00:00', `l-work${String(index)}x-1`, 'refused', 'NOT_PUSHED gate=tests'))
+
+  /** How many names the rule took apart: the real `exec` runs, only its calls are counted. */
+  const namesRead = (events: ReadonlyArray<FleetEvent>): number => {
+    const exec = vi.spyOn(RegExp.prototype, 'exec')
+    try {
+      assert.strictEqual(attentionOf(events).size, events.length)
+
+      return exec.mock.calls.length
+    } finally {
+      exec.mockRestore()
+    }
+  }
+
+  it('a refusal is held against its own work only: four times the lines cost four times the reads, not sixteen', () => {
+    // 2026-12-24: 288 refusals against 2,298 lines took 316 ms at every read of the queue, on the server's one thread.
+    assert.isAtMost(namesRead(refused(200)), 4 * namesRead(refused(50)))
   })
 })
 
