@@ -5,6 +5,7 @@ import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
+import { retryButton } from '@notrecode/web-plugin/retry-button'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect, Layer, Option, Record, Schema } from 'effect'
 import {
@@ -1270,7 +1271,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return h.p
           .class(styles.placeholder)
           .attr('role', 'alert')
-          .children(`This view could not load (${failure}). Reload the page; if it keeps failing, disable the plugin that provides it.`)
+          .children(`This view could not load (${failure}). If Retry does not help, disable the plugin that provides it. `, retryButton(h))
       // A slot item (a chip in a bar) draws nothing while its code loads: a "Loading…" line would stretch its one-line bar.
       if (body === undefined && options.key.startsWith('slot:') && options.loading === undefined)
         return h.span.attr('data-wb-body-loading', options.key).onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
@@ -1316,7 +1317,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .class(styles.placeholder)
               .attr('role', 'status')
               .attr('data-wb-reload-failed', options.key)
-              .children(`The updated view could not load (${failure}); the previous version stays. Reload the page to try again.`)
+              .children(`The updated view could not load (${failure}); the previous version stays. `, retryButton(h))
           : // The swap a `--hot` build makes kept the body but not its Model (`model-carry.ts`): say it started over.
             import.meta.env.NOTRECODE_HOT && registry.carry?.restarted(options.key, options.instance) === true
             ? h.p

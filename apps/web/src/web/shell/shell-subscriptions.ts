@@ -4,6 +4,7 @@ import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
 import { Layouts } from '@notrecode/runtime-contracts/layout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { PageParts, pageCode } from '@notrecode/web-plugin/page-part'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import {
   focusedDraftProjectAttribute,
@@ -176,7 +177,7 @@ const rowLookup = (registry: ShellRegistry) => ({ kinds: registry.rowKinds, edit
  */
 const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
   Stream.unwrap(
-    Effect.promise(() => import('./row-press.ts')).pipe(
+    pageCode(() => import('./row-press.ts')).pipe(
       Effect.tap(chunk => Effect.sync(() => (rowPress = chunk))),
       Effect.map(chunk =>
         Stream.merge(
@@ -553,6 +554,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make(
         'status',
         Stream.unwrap(KernelClient.use(client => Effect.succeed(client.status))).pipe(
+          // Back after a drop: the parts whose code could not load while it was down are asked for again, waited for by nobody.
+          Stream.tap(status => Effect.sync(() => (status === 'connected' ? void PageParts.again() : undefined))),
           Stream.map(status => ShellMessage.ReceivedStatus({ status })),
           Stream.catch(() => Stream.make(ShellMessage.ReceivedStatus({ status: 'closed' }))),
         ),
@@ -583,7 +586,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         participant === ''
           ? Stream.empty
           : Stream.unwrap(
-              Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(
+              pageCode(() => import('@notrecode/presence/web/follow')).pipe(
                 Effect.map(follow => follow.Follow.track(participant, thread === '' ? undefined : thread)),
               ),
             ).pipe(
@@ -647,10 +650,10 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('long-press', longPress(options.registry)),
       // The phone corner button's press-and-hold fan (`quick-actions-press.ts`), loaded with the phone layout and while open.
       Subscription.make('quick-press', connected && model.panels.phone, on =>
-        on ? Stream.unwrap(Effect.promise(() => import('./quick-actions-press.ts')).pipe(Effect.map(chunk => chunk.quickPress))) : Stream.empty,
+        on ? Stream.unwrap(pageCode(() => import('./quick-actions-press.ts')).pipe(Effect.map(chunk => chunk.quickPress))) : Stream.empty,
       ),
       Subscription.make('quick-dismiss', model.quickActions.open, on =>
-        on ? Stream.unwrap(Effect.promise(() => import('./quick-actions-press.ts')).pipe(Effect.map(chunk => chunk.quickDismiss))) : Stream.empty,
+        on ? Stream.unwrap(pageCode(() => import('./quick-actions-press.ts')).pipe(Effect.map(chunk => chunk.quickDismiss))) : Stream.empty,
       ),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off). A
       // generation after the first may come with a new web build (`notre serve --hot`): the page checks it, as after a
@@ -666,6 +669,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
                   retriedPluginUi,
                   Effect.map(loaded => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled] })),
                   Effect.orElseSucceed(() => ShellMessage.LoadedPluginUi({ entries: 0, enabled: [] })),
+                  // An item gone while its plugin was away is registered again now.
+                  Effect.tap(() => Effect.sync(() => void PageParts.again())),
                   Effect.tap(() => (index > 0 ? Effect.forkDetach(BuildSkew.afterReconnect) : Effect.void)),
                 ),
               ),

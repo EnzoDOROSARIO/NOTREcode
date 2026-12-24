@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { resolveSlot } from '@notrecode/runtime-contracts/slot-order'
 import { createRegistry, slotItemKey } from '@notrecode/docklayout/ui/body'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
@@ -93,7 +94,7 @@ pageSettingsFixes.provide({ sections: pageRegistry.settingsSections, subscribe: 
 pageToolViews.provide(pageRegistry.toolView)
 
 // The turns a plugin's thread list follows, read from `agent.events` only once a view subscribes.
-pageTurns.provide(() => Stream.unwrap(Effect.promise(() => import('./turn-steps.ts')).pipe(Effect.map(module => module.turnSteps))))
+pageTurns.provide(() => Stream.unwrap(pageCode(() => import('./turn-steps.ts')).pipe(Effect.map(module => module.turnSteps))))
 
 // The theme cards' previews read the generated decorations table, which only the shell carries.
 pageThemeDecorations.provide(() => import('../theme-decorations.gen.ts').then(module => module.themeDecorations))
@@ -107,7 +108,7 @@ provideAttachmentReads()
 // The agent loop's and AI accounts' contracts load with the panel's first call, not with the entry (index.html preloads
 // the chunk, so a new thread's agent and model read it without a round trip of their own). `loadChunkOnce` keeps the views
 // the chunk loaded and drops a load that failed, so a read after a short drop asks for the chunk again.
-const agentReadViews = loadChunkOnce(Effect.promise(() => import('./agent-reads.ts')).pipe(Effect.map(module => module.agentReadViews)))
+const agentReadViews = loadChunkOnce(pageCode(() => import('./agent-reads.ts')).pipe(Effect.map(module => module.agentReadViews)))
 const views = <A, E>(read: (loaded: AgentReads) => Effect.Effect<A, E>) => Effect.flatMap(agentReadViews, read)
 agentReads.provide({
   run: (client, input, options) => views(loaded => loaded.run(client, input, options)),

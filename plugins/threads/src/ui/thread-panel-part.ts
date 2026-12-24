@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
@@ -48,14 +49,14 @@ import {
 } from '@notrecode/threads/web/thread-view-part'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
-const ComposerMore = Component.lazy('ComposerMore', () => import('@notrecode/threads/web/composer-more-component').then(module => module.ComposerMore))
-const ColumnHandle = Component.lazy('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
-const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
-const StartBar = Component.lazy('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
+const ComposerMore = pagePart('ComposerMore', () => import('@notrecode/threads/web/composer-more-component').then(module => module.ComposerMore))
+const ColumnHandle = pagePart('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
+const ProjectPicker = pagePart('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
+const StartBar = pagePart('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
-const TurnRail = Component.lazy('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
-const QueueThreadPicker = Component.lazy('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
-const Scrubber = Component.lazy('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
+const TurnRail = pagePart('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
+const QueueThreadPicker = pagePart('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
+const Scrubber = pagePart('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
 
 /**
  * One live thread as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): its view and run, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two

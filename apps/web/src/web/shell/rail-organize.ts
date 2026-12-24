@@ -1,6 +1,6 @@
-import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel, Rails } from '@notrecode/runtime-contracts/layout'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { css } from '@notrecode/design/css'
 import type { ShellRegistry } from './shell-layout.ts'
@@ -9,7 +9,7 @@ import type { RailRow } from './rail-organize-view.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
 
 /** The Organize rail panel's list and its edits load with the panel: the page's entry carries only this. */
-const RailOrganizeChild = Component.lazy('RailOrganize', () => import('./rail-organize-view.ts').then(module => module.RailOrganizeView))
+const RailOrganizeChild = pagePart('RailOrganize', () => import('./rail-organize-view.ts').then(module => module.RailOrganizeView))
 
 /**
  * Why a panel cannot open: no plugin registers its kind any more (owner round 31, r31-img3). Only once the plugins' UI

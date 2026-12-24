@@ -1,4 +1,5 @@
 import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { shouldShare, type SharedPresence } from './composer-cursors.ts'
 import type { ComposerReports, SharedComposerClient } from './shared-composer.ts'
@@ -123,7 +124,7 @@ export const bindWhenShared = Effect.fn('bind when shared')(function* (options: 
   const self = options.client.participant.id
   while (true) {
     const company = yield* waitForCompany({ presenceOf, generations: options.client.generations, threadId: options.threadId, self })
-    const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
+    const { bindSharedComposer } = yield* pageCode(() => import('./shared-composer.ts'))
     yield* Effect.raceFirst(
       // Its own scope: the binder's release (overlay, listeners, the caret it showed) runs when Invisible wins the race.
       Effect.scoped(

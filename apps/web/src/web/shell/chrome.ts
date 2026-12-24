@@ -1,4 +1,5 @@
-import { Component, type View } from '@effect/ui'
+import type { View } from '@effect/ui'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
 import type { BadgeCount, DockHeads } from '@notrecode/docklayout/ui/view'
@@ -436,7 +437,7 @@ const shellButton = <M>(
     .children(...(mask === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(mask))]), options.label, options.badge ?? null)
 }
 
-const ThemeSwitchChild = Component.lazy('ThemeSwitch', () => import('../views/theme-component.ts').then(module => module.ThemeSwitch))
+const ThemeSwitchChild = pagePart('ThemeSwitch', () => import('../views/theme-component.ts').then(module => module.ThemeSwitch))
 
 /** The button is the host's only child, so the rail and the menu lay it out as their own row. */
 const switchHost = css.class({ display: 'contents' })

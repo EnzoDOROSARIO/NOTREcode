@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { Effect, Schema } from 'effect'
 import type { PageActions, ShellAction } from '../shell-actions.ts'
@@ -12,7 +13,7 @@ let loadedActions: PageActions | undefined
  */
 export const loadShellActions: Effect.Effect<PageActions> = Effect.suspend(() =>
   loadedActions === undefined
-    ? Effect.promise(() => import('../shell-actions.ts')).pipe(
+    ? pageCode(() => import('../shell-actions.ts')).pipe(
         Effect.map(chunk => chunk.pageActions),
         Effect.tap(actions => Effect.sync(() => (loadedActions = actions))),
       )

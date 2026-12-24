@@ -3,18 +3,22 @@ import { css } from '@notrecode/design/css'
 import { Effect, Match, Option, Schema } from 'effect'
 import { buttonClasses } from './button-classes.ts'
 import type { KernelClient } from './client.ts'
+import { PageParts } from './page-part.ts'
+import { hintAttribute, retryButton } from './retry-button.ts'
 
 type Client = typeof KernelClient.Service
 
 /**
  * A step a hint names that the page can take itself: the owner's rule is that a warning which says what to do offers the
  * button that does it. `OpenSetting` is a setting the hint names without a value, which only a person can pick.
+ * `RetryParts` is named by no text: a view that could not load draws it (`HintActions.retry`).
  */
 const ConfigSet = Schema.TaggedStruct('ConfigSet', { key: Schema.NonEmptyString, value: Schema.String })
 const PluginEnable = Schema.TaggedStruct('PluginEnable', { plugin: Schema.NonEmptyString })
 const ServeRestart = Schema.TaggedStruct('ServeRestart', {})
 const OpenSetting = Schema.TaggedStruct('OpenSetting', { key: Schema.NonEmptyString })
-const HintAction = Schema.Union([ConfigSet, PluginEnable, ServeRestart, OpenSetting])
+const RetryParts = Schema.TaggedStruct('RetryParts', {})
+const HintAction = Schema.Union([ConfigSet, PluginEnable, ServeRestart, OpenSetting, RetryParts])
 type HintAction = typeof HintAction.Type
 
 const placeholder = /[<>]/u
@@ -43,15 +47,17 @@ const label = (action: HintAction): string =>
     PluginEnable: each => `Enable ${each.plugin}`,
     ServeRestart: () => 'Restart server',
     OpenSetting: each => `Open ${each.key}`,
+    RetryParts: () => 'Retry',
   })
 
-/** What the page says once the step ran. */
-const done = (action: HintAction): string =>
+/** What the page says once the step ran; nothing for Retry, whose part appears or says again that it failed. */
+const done = (action: HintAction): string | undefined =>
   Match.valueTags(action, {
     ConfigSet: each => `${each.key} is now ${each.value}.`,
     PluginEnable: each => `${each.plugin} is on.`,
     ServeRestart: () => 'The server is restarting.',
     OpenSetting: each => `Opened ${each.key}.`,
+    RetryParts: () => undefined,
   })
 
 const jsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
@@ -69,10 +75,9 @@ const run = (client: Client, action: HintAction): Effect.Effect<void, unknown> =
     PluginEnable: each => Effect.asVoid(client.invokeById('plugins.enable', { id: each.plugin })),
     ServeRestart: () => Effect.asVoid(client.invokeById('serve.restart', {})),
     OpenSetting: () => Effect.void,
+    RetryParts: () => PageParts.retry,
   })
 
-/** The attribute a hint's button carries its step in: the page's click listener reads it and runs `page.hint.run`. */
-const attribute = 'data-hint-action'
 const encodeAction = Schema.encodeSync(Schema.fromJsonString(HintAction))
 const decodeAction = Schema.decodeUnknownOption(Schema.fromJsonString(HintAction))
 
@@ -104,7 +109,7 @@ const buttons = <M>(h: Html.H<M>, text: string) => {
           ...actions.map((action, index) =>
             h.button
               .attr('type', 'button')
-              .attr(attribute, encodeAction(action))
+              .attr(hintAttribute, encodeAction(action))
               .class(index === 0 ? buttonClasses.primarySm : buttonClasses.secondarySm)
               .children(label(action)),
           ),
@@ -112,4 +117,4 @@ const buttons = <M>(h: Html.H<M>, text: string) => {
 }
 
 /** The steps a hint names, as data: read them, label them, take one, or draw them as buttons the page runs. */
-export const HintActions = { of, label, done, run, buttons, encode: encodeAction, decode, attribute, HintAction } as const
+export const HintActions = { of, label, done, run, buttons, retry: retryButton, encode: encodeAction, decode, attribute: hintAttribute, HintAction } as const

@@ -1,4 +1,4 @@
-import { Component } from '@effect/ui'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import type { AddFlowView } from '@notrecode/web-plugin/add-flow'
 import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -20,7 +20,7 @@ import { registerQuickActionsControl } from './quick-actions-setting.ts'
  * A chunk of its own, fetched at boot before the shell mounts (`entry.ts`), never with the first paint: the views cost
  * what a plugin's UI costs, and the page's entry carries none of the contracts they read.
  *
- * The dialogs, the queue and the context view stay `Component.lazy`, as the panel drew them: each loads with its first
+ * The dialogs, the queue and the context view are a `pagePart` each, as the panel drew them: each loads with its first
  * draw, never with this chunk.
  */
 const loadCloneDialog = () => import('@notrecode/workspace/clone-dialog')
@@ -28,10 +28,10 @@ const loadAddMachineDialog = () => import('@notrecode/paired-servers/add-machine
 const loadQueue = () => import('@notrecode/agent-loop/web/message-queue')
 const loadThreadContext = () => import('@notrecode/agent-loop/web/thread-context')
 const loadContextColumn = () => import('../views/context-column-component.ts')
-const CloneDialog = Component.lazy('CloneDialog', () => loadCloneDialog().then(module => module.CloneDialog))
-const AddMachineDialog = Component.lazy('AddMachineDialog', () => loadAddMachineDialog().then(module => module.AddMachineDialog))
-const Queue = Component.lazy('Queue', () => loadQueue().then(module => module.Queue))
-const ThreadContext = Component.lazy('ThreadContext', () => loadThreadContext().then(module => module.ThreadContext))
+const CloneDialog = pagePart('CloneDialog', () => loadCloneDialog().then(module => module.CloneDialog))
+const AddMachineDialog = pagePart('AddMachineDialog', () => loadAddMachineDialog().then(module => module.AddMachineDialog))
+const Queue = pagePart('Queue', () => loadQueue().then(module => module.Queue))
+const ThreadContext = pagePart('ThreadContext', () => loadThreadContext().then(module => module.ThreadContext))
 
 const addFlow: AddFlowView = {
   clone: (h, input) => CloneDialog(h, input),
@@ -50,7 +50,7 @@ const presence: PresenceReads = {
   // The contract loads with the first follow of someone who replays, never with the page.
   moves: input =>
     Stream.unwrap(
-      Effect.promise(() => import('@notrecode/presence/contracts/views')).pipe(
+      pageCode(() => import('@notrecode/presence/contracts/views')).pipe(
         Effect.map(contracts =>
           Stream.unwrap(
             KernelClient.use(client =>

@@ -1,5 +1,6 @@
 import { encodedOperation } from '@notrecode/transport/client'
 import { Effect } from 'effect'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { pageDialogs } from '@notrecode/web-plugin/dialog'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
@@ -44,7 +45,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
   return (generation: PluginVersions) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const [{ uiContributions }, { uiOperations }, { pluginsList }, { PluginUi }] = yield* Effect.promise(loaded)
+      const [{ uiContributions }, { uiOperations }, { pluginsList }, { PluginUi }] = yield* loadChunk(loaded)
       // The page needs each plugin's status and grants, not its setup checks: those are Settings' to run. A guest may
       // not read `plugins.list`, so the loaded operation ids come from `ui.operations` there.
       const [entries, plugins, operations] = yield* Effect.all(

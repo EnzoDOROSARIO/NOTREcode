@@ -1,7 +1,8 @@
-import { Component, type View } from '@effect/ui'
+import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { type Panel, Layouts, Rails } from '@notrecode/runtime-contracts/layout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
 import type { LayoutH, makeLayoutView } from '@notrecode/docklayout/ui/view'
 import { ModelChanges } from '@notrecode/threads/contracts'
@@ -68,26 +69,24 @@ type H = Html.H<ShellMessage>
 type Content = View.Content<ShellMessage, KernelClient>
 
 /** The WebMCP strip (`@notrecode/webmcp/web/pairing-strip`): its own chunk, loaded with the pairing that draws it. */
-const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('@notrecode/webmcp/web/pairing-strip').then(module => module.WebMcpStrip))
+const WebMcpStripChild = pagePart('WebMcpStrip', () => import('@notrecode/webmcp/web/pairing-strip').then(module => module.WebMcpStrip))
 
 /**
  * The Settings dialog's frame (`settings-dialog.ts`): its own chunk, loaded with the first open. The sections stay the
  * shell's content (the `sections` slot), so the frame can move out of the page without them.
  */
-const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
-const QuickActionsReplaceChild = Component.lazy('QuickActionsReplace', () =>
-  import('./quick-actions-replace-view.ts').then(module => module.QuickActionsReplaceView),
-)
-const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
+const PageDialogChild = pagePart('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
+const QuickActionsReplaceChild = pagePart('QuickActionsReplace', () => import('./quick-actions-replace-view.ts').then(module => module.QuickActionsReplaceView))
+const TipsHostChild = pagePart('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 import { contextCardsRegion } from '../views/context-arrangement.ts'
-const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
-const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
-const FollowFrame = Component.lazy('FollowFrame', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowFrame))
+const ContextColumnChild = pagePart('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
+const RailUndo = pagePart('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
+const FollowFrame = pagePart('FollowFrame', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowFrame))
 /** The folded tag's status-bar chip, from the same chunk: a follow that is tucked away loads one module, not two. */
-const FollowTagChip = Component.lazy('FollowTagChip', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowTagChip))
-const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
+const FollowTagChip = pagePart('FollowTagChip', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowTagChip))
+const SettingsDialogChild = pagePart('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 /** A panel's width handle, keyed by the panel: two unkeyed handles would share one instance once a panel is copied. */
-const DocumentColumnChild = Component.lazy('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
+const DocumentColumnChild = pagePart('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
 
 /** Whether the right side area holds a panel and shows it: DSH's top bar toggle says Hide then. */
 const rightDockOpen = (model: ShellModel) => {

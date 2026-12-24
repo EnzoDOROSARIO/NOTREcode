@@ -1,4 +1,5 @@
 import { Component, Subscription } from '@effect/ui'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { DragPreviews } from '@notrecode/web-plugin/drag-preview'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -41,7 +42,7 @@ import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 const accountOf = (target: string) => (target.startsWith('account:') ? target.slice('account:'.length) : '')
 
 /** The add-account dialog loads with its first press: the panel's own chunk stays the list and the detail. */
-export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
+export const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 
 const initial: PanelModel = {
   accounts: [],

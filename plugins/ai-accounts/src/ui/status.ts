@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { MenuTrigger, Popover, Tooltip } from '@effect/ui-kit'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -1037,7 +1038,7 @@ const Model = Schema.Struct({
 })
 
 /** The add-account dialog the AI accounts panel opens too, loaded with the first press of +. */
-export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
+export const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 
 /** A chip's provider mark, from the one brand set every page draws. */
 const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>

@@ -2269,7 +2269,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'it takes the step a warning or error names, which its own button carries (`HintActions.buttons`)',
     title: 'Take the step a warning names',
     description:
-      'Takes one step a warning or error on the page names, as its button does: `ConfigSet` writes the setting (`config.set`), `PluginEnable` turns the plugin on (`plugins.enable`), `ServeRestart` restarts the server (`serve.restart`), `OpenSetting` opens Settings on that setting. The page says what changed. Run only when the user asked.',
+      'Takes one step a warning or error on the page names, as its button does: `ConfigSet` writes the setting (`config.set`), `PluginEnable` turns the plugin on (`plugins.enable`), `ServeRestart` restarts the server (`serve.restart`), `OpenSetting` opens Settings on that setting, `RetryParts` loads again the parts of the page that could not load. The page says what changed. Run only when the user asked.',
     input: Schema.Struct({ action: HintActions.HintAction }),
     run: call =>
       call.input.action._tag === 'OpenSetting'

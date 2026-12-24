@@ -1,7 +1,9 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { HintActions } from './hint-actions.ts'
 import { IslandEvents, IslandParams } from './island.ts'
+import { pagePart } from './page-part.ts'
 import { slotSource } from './page-sources.ts'
 import { runAsks } from './shell-channel.ts'
 
@@ -33,24 +35,15 @@ const decodeEvent = Schema.decodeUnknownOption(IslandEvents)
 /** One lazy child per item and input: the component loads once, and its input is its own. */
 const children = new Map<string, ReturnType<typeof childOf>>()
 
-/**
- * A load that failed (the connection dropped while the chunk was fetched) forgets its child, so the next draw (the
- * registry registers the page's plugin UI again once reconnected) loads it again instead of keeping the failure.
- */
-const childOf = (key: string, slot: string, id: string, params: Readonly<Record<string, string>>) =>
-  Component.lazy(`Slot:${id}`, () =>
-    slotSource()
-      .load(slot, id)
-      .then(
-        body => {
-          if (body === undefined) throw new SlotItemGone(id)
-          return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
-        },
-        (error: unknown) => {
-          children.delete(key)
-          throw error
-        },
-      ),
+const childOf = (slot: string, id: string, params: Readonly<Record<string, string>>) =>
+  pagePart(
+    `Slot:${id}`,
+    async () => {
+      const body = await slotSource().load(slot, id)
+      if (body === undefined) throw new SlotItemGone(id)
+      return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
+    },
+    { saysFailure: true },
   )
 
 /** The child `slotItems` draws for `id` in `slot` with `params`: the same one every draw, so a scene can name it (`childEmit`). */
@@ -58,7 +51,7 @@ export const slotItemChild = (slot: string, id: string, params: Readonly<Record<
   const key = `${slot}\u0000${id}\u0000${JSON.stringify(params)}`
   const known = children.get(key)
   if (known !== undefined) return known
-  const made = childOf(key, slot, id, params)
+  const made = childOf(slot, id, params)
   children.set(key, made)
   return made
 }
@@ -117,7 +110,8 @@ export const slotItems = <Msg, R = never>(
           return onEmit?.(decoded)
         },
         fallback: result => {
-          if (result._tag === 'Failure') return h.span.children(`${item.id} could not load: reload the page, or update the plugin.`)
+          if (result._tag === 'Failure')
+            return h.span.attr('role', 'status').children(`${item.id} could not load. If Retry does not help, update its plugin. `, HintActions.retry(h))
           return pending === undefined ? h.span : pending()
         },
       })

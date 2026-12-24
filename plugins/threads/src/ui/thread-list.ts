@@ -1,4 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
@@ -67,7 +68,7 @@ import { CreatorFace, creatorFace, readCreators } from './row-creator.ts'
 import { keepRowFocus } from './row-focus.ts'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
-const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
+const ProjectPicker = pagePart('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
 
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more

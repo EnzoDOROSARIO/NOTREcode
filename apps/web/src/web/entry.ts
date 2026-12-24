@@ -113,9 +113,25 @@ const servedConnection = () => {
 
 const pageAddress = () => ({ search: globalThis.location.search, hash: globalThis.location.hash })
 
+/**
+ * A blank tab is the worst failure mode: what a boot throws becomes a readable screen with the next step (over plain HTTP,
+ * that step is an HTTPS origin or an SSH tunnel: there is no `crypto.subtle` on this one). The screen's wording is a chunk
+ * of its own, fetched by a page that failed to boot and never by one that boots.
+ */
+const bootFailed = async (error: unknown): Promise<void> => {
+  const { bootFailureView, showBootFailure } = await import('./boot-failure.ts')
+  showBootFailure(container, bootFailureView({ error, secureContext: globalThis.isSecureContext, origin: globalThis.location.origin }))
+}
+
 /** The page on its connection, for the page's lifetime: a connected route's page when one takes it (`?setup`), else the shell. */
 const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) =>
-  void Effect.runFork(PageMount.open({ container, address: pageAddress(), kernel, connected }).pipe(Effect.andThen(Effect.never), Effect.scoped))
+  void Effect.runFork(
+    PageMount.open({ container, address: pageAddress(), kernel, connected }).pipe(
+      Effect.andThen(Effect.never),
+      Effect.scoped,
+      Effect.catchDefect(error => Effect.promise(() => bootFailed(error))),
+    ),
+  )
 
 const start = async () => {
   if (served) return servedConnection()
@@ -131,10 +147,4 @@ registerServiceWorker()
 BuildSkew.watchPreloadErrors()
 /** From boot, so text typed before a newer build arrives still holds its reload back. */
 ReloadMoment.followInput()
-// A blank tab is the worst failure mode: anything `start` throws becomes a readable screen with the next step
-// (over plain HTTP, that step is an HTTPS origin or an SSH tunnel: there is no `crypto.subtle` on this one). The screen's
-// wording is a chunk of its own, fetched by a page that failed to boot and never by one that boots.
-void start().catch(async error => {
-  const { bootFailureView, showBootFailure } = await import('./boot-failure.ts')
-  showBootFailure(container, bootFailureView({ error, secureContext: globalThis.isSecureContext, origin: globalThis.location.origin }))
-})
+void start().catch(bootFailed)

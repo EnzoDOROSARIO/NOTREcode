@@ -1,7 +1,9 @@
-import { Component } from '@effect/ui'
+import type { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 import type { KernelClient } from './client.ts'
+import { HintActions } from './hint-actions.ts'
+import { pagePart } from './page-part.ts'
 import { pageSettingsForm } from './page-sources.ts'
 
 /**
@@ -23,7 +25,7 @@ export type SettingsFormProps = typeof SettingsFormProps.Type
 
 export type SettingsFormComponent = Component.Mountable<SettingsFormProps, unknown, KernelClient, never>
 
-const PluginSettingsChild = Component.lazy('PluginSettings', () => pageSettingsForm.load())
+const PluginSettingsChild = pagePart('PluginSettings', () => pageSettingsForm.load(), { saysFailure: true })
 
 /**
  * One plugin's settings, as the Settings section draws them; `key` keeps two panels' forms apart. Its on/off switch is
@@ -37,6 +39,6 @@ export const pluginSettings = <Msg>(h: Html.H<Msg>, options: { readonly plugin: 
       PluginSettingsChild(h, {
         key: options.key,
         props: { plugin: options.plugin, query: '', modifiedOnly: false, omit: [`${options.plugin}.enabled`] },
-        fallback: result => (result._tag === 'Failure' ? h.span.children('Settings could not load: reload the page.') : h.span),
+        fallback: result => (result._tag === 'Failure' ? h.span.attr('role', 'status').children('Settings could not load. ', HintActions.retry(h)) : h.span),
       }),
     )

@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { attachmentReads, type AttachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { Effect } from 'effect'
 
@@ -10,8 +11,8 @@ import { Effect } from 'effect'
  * panel's attachment cluster was a lazy chunk of its own (`attachment-io.ts`), and its two contract modules were most of
  * what that chunk carried.
  */
-const artifacts = () => Effect.promise(() => import('@notrecode/artifacts/contracts'))
-const fileTools = () => Effect.promise(() => import('@notrecode/tools-core/contracts'))
+const artifacts = () => pageCode(() => import('@notrecode/artifacts/contracts'))
+const fileTools = () => pageCode(() => import('@notrecode/tools-core/contracts'))
 
 const views: AttachmentReads = {
   get: (client, input) => Effect.flatMap(artifacts(), contracts => client.invoke(contracts.artifactsGet, input)),

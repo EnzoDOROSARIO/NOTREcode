@@ -1,7 +1,8 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '../contracts.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
@@ -12,7 +13,7 @@ import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
-const RunControl = Component.lazy('RunControl', () => import('./run-control-component.ts').then(module => module.RunControl))
+const RunControl = pagePart('RunControl', () => import('./run-control-component.ts').then(module => module.RunControl))
 
 /**
  * The run control as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the run's state and the

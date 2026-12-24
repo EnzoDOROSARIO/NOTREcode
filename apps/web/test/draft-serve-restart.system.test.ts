@@ -19,13 +19,32 @@ const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 const Created = Schema.Struct({ id: Schema.String })
 const Listed = Schema.Struct({ messages: Schema.Array(Schema.Struct({ seq: Schema.Number })) })
 
+/** What happened to each page, for the message of a wait that gives up: its errors, the requests that failed, where it went. */
+const happened = new WeakMap<Page, Array<string>>()
+
+const follow = (page: Page): void => {
+  const lines: Array<string> = []
+  happened.set(page, lines)
+  page.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') lines.push(`console ${message.type()}: ${message.text().slice(0, 600)}`)
+  })
+  page.on('pageerror', error => lines.push(`page error: ${(error.stack ?? error.message).slice(0, 600)}`))
+  page.on('requestfailed', request => lines.push(`request failed: ${request.url()} (${request.failure()?.errorText ?? 'no reason'})`))
+  page.on('framenavigated', frame => lines.push(`navigated: ${frame.url()}`))
+}
+
 /** Waits for what the page shows, at most a minute, and names what it waited for when it gives up. */
 const seen = (locator: Locator, what: string) =>
   Effect.tryPromise(() => locator.waitFor({ state: 'visible', timeout: 60_000 })).pipe(
     Effect.catch(() =>
       Effect.flatMap(
         Effect.promise(() => locator.page().locator('body').innerText()),
-        text => Effect.die(new Error(`the page never showed ${what}; it showed:\n${text.slice(0, 1_500)}`)),
+        text =>
+          Effect.die(
+            new Error(
+              `the page never showed ${what}; it showed:\n${text.slice(0, 1_500)}\nwhat happened to it:\n${(happened.get(locator.page()) ?? []).slice(-60).join('\n')}`,
+            ),
+          ),
       ),
     ),
   )
@@ -80,6 +99,7 @@ describe('web: a composer draft survives a serve restart and a reload', () => {
             instance => Effect.promise(() => instance.close()),
           )
           const page = yield* Effect.promise(() => browser.newPage({ viewport: { width: 1280, height: 800 } }))
+          follow(page)
           yield* Effect.promise(() => page.goto(`${first.url}/?thread=${encodeURIComponent(thread.id)}`))
           yield* seen(draftField(page), 'the composer')
           yield* seen(page.locator('#messages').getByText('the one sent message', { exact: true }), 'the sent message')

@@ -1,7 +1,8 @@
-import { Command, Component, Mount, type View } from '@effect/ui'
+import { Command, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel } from '@notrecode/runtime-contracts/layout'
 import { Bodies } from '@notrecode/docklayout/ui/body'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
@@ -98,7 +99,7 @@ const pointOf = (layout: ShellModel['panels']): { readonly x: number; readonly y
  * ui-kit's Menu and its modal machinery stay a chunk of their own, not in the page's entry; `preload` fetches it with the
  * shell so the first press on ⋯ opens the menu at once instead of waiting on the network while the state already toggled.
  */
-const TabMenuChild = Component.lazy('TabMenu', () => import('@notrecode/web-plugin/tab-menu-view').then(module => module.TabMenuView))
+const TabMenuChild = pagePart('TabMenu', () => import('@notrecode/web-plugin/tab-menu-view').then(module => module.TabMenuView))
 
 /**
  * The open tab's menu, against its tab; nothing while no tab's menu is open. Opened from the thread's ⋯ in its header, it
@@ -194,7 +195,7 @@ class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
       const client = yield* KernelClient
 
       return ({ threadId, act }) =>
-        Effect.promise(() => import('./thread-tab-acts.ts')).pipe(
+        pageCode(() => import('./thread-tab-acts.ts')).pipe(
           Effect.flatMap(acts => acts.runThreadAct({ client, threadId, act })),
           Effect.as(ShellMessage.MovedFocus()),
         )

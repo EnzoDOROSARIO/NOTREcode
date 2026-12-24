@@ -1,7 +1,9 @@
-import { Component, UiSchema } from '@effect/ui'
+import { type Component, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 import type { KernelClient } from './client.ts'
+import { HintActions } from './hint-actions.ts'
+import { pagePart } from './page-part.ts'
 import { pageOperationForm } from './page-sources.ts'
 
 /**
@@ -24,7 +26,7 @@ type OperationFormChanged = typeof OperationFormEvents.Type
 export type OperationFormComponent = Component.Mountable<OperationFormProps, OperationFormChanged, KernelClient, never>
 
 /** The lazy child itself, which a scene names to stand in for the form's events. */
-export const OperationFormChild = Component.lazy('OperationForm', () => pageOperationForm.load())
+export const OperationFormChild = pagePart('OperationForm', () => pageOperationForm.load(), { saysFailure: true })
 
 /** The form for `operation`'s input; `key` keeps two views' forms apart, and a new operation draws a new form. */
 export const operationForm = <Msg>(
@@ -39,6 +41,6 @@ export const operationForm = <Msg>(
         key: `${options.key}-${options.operation}`,
         props: { operation: options.operation },
         onEmit: event => options.changed(event),
-        fallback: result => (result._tag === 'Failure' ? h.span.children('The form could not load: reload the page.') : h.span),
+        fallback: result => (result._tag === 'Failure' ? h.span.attr('role', 'status').children('The form could not load. ', HintActions.retry(h)) : h.span),
       }),
     )

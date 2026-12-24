@@ -10,7 +10,8 @@ describe('layout bundle', () => {
       Effect.gen(function* () {
         const chunks = yield* measureLayout({ entry: `${import.meta.dirname}/bundle-entry.ts` })
         const eager = chunks.filter(chunk => chunk.eager)
-        expect(yield* eagerGzip(chunks), JSON.stringify(eager.map(chunk => chunk.modules))).toBeLessThan(layoutBudgets.eagerGzipBytes)
+        const bytes = yield* eagerGzip(chunks)
+        expect(bytes, `${bytes} B gz: ${JSON.stringify(eager.map(chunk => chunk.modules))}`).toBeLessThan(layoutBudgets.eagerGzipBytes)
         const eagerModules = eager.flatMap(chunk => chunk.modules)
         for (const lazyOnly of ['src/keys.ts', 'src/dom.ts', 'src/preset-calls.ts', 'runtime-contracts/src/layout-operations.ts'])
           expect(

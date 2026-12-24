@@ -1,6 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Match, Schema } from 'effect'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -37,7 +38,7 @@ import { registerSettingPickers } from './setting-pickers.ts'
 /** A layout action as the part sends it to the shell's layout, typed by the layout contract. */
 const layoutAction = (message: LayoutAction): LayoutAction => message
 
-const SettingsSectionsChild = Component.lazy('SettingsSections', loadSettingsSections)
+const SettingsSectionsChild = pagePart('SettingsSections', loadSettingsSections)
 
 const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
   Effect.sync(() => {

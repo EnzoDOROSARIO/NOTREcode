@@ -1,4 +1,5 @@
-import { Component, type View } from '@effect/ui'
+import { pagePart } from '@notrecode/web-plugin/page-part'
+import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { KernelClient } from '../kernel-client.ts'
 import type { HistoryEvent } from './history-menu-view.ts'
@@ -37,7 +38,7 @@ const labelOf = (model: ShellModel, place: Place, kindTitle: (kind: string) => s
 }
 
 /** ui-kit's Menu loads with the first press on the chevron, not with the page (it stays out of the entry chunk). */
-const HistoryMenuChild = Component.lazy('HistoryMenu', () => import('./history-menu-view.ts').then(module => module.HistoryMenuView))
+const HistoryMenuChild = pagePart('HistoryMenu', () => import('./history-menu-view.ts').then(module => module.HistoryMenuView))
 
 export type HistoryMenuNode = View.Content<ShellMessage, KernelClient> | null
 

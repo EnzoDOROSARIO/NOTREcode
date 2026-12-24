@@ -319,7 +319,11 @@ const pureCalls = [
 // 42 450 → 42 550 on 2026-12-22 for `IslandEvents.RunAsked`: an island asks the page to ask a person and then run a
 // declared operation. The event union is one Schema every view decodes at boot, so its fields cannot load later.
 // 42 464 B gz measured on cachyos (Linux).
-export const layoutBudgets = { eagerGzipBytes: 42_550 } as const
+// 42 550 → 43 100 on 2026-12-24 for the Retry of a view whose code could not load: it is drawn while the server is away,
+// so neither it nor its button style can load later. 41 969 → 42 889 B gz measured on emi (Linux), nearly all of it
+// `button-classes.ts`, which the bundler keeps whole; the hints' Schemas were cut out first (`retry-button.ts`). m1
+// (macOS) measures 42 999 B for the same button; ~100 B over that for the lander's next host.
+export const layoutBudgets = { eagerGzipBytes: 43_100 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

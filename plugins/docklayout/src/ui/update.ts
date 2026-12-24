@@ -511,10 +511,10 @@ export interface LayoutPartOptions<R> {
    */
   readonly newTab?: () => { readonly kind: string; readonly params: Panel['params'] } | undefined
   /**
-   * Asked before a body that failed to load says so: `retry` loads it once more, `reloading` keeps it loading because the
-   * host is about to reload the page (its build changed under it). Default: the failure shows at once.
+   * What a body that failed to load does before it says so: the host loads it again as often as it sees fit, or never
+   * answers because it is about to reload the page (its build changed under it). Default: the failure shows at once.
    */
-  readonly recoverLoad?: (() => Effect.Effect<'retry' | 'reloading'>) | undefined
+  readonly recoverLoad?: (<A>(load: () => Promise<A>) => Effect.Effect<A, unknown>) | undefined
   /**
    * The project the page scopes now (`data-scoped-project`, the bubbles write it): `undefined` while scope is off, `''`
    * for All. A kind that opens on it (`PanelKind.project: 'opens'`, views-and-projects VP21) and is opened naming no
@@ -539,22 +539,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
 
   const recoverLoad = options.recoverLoad
   const LoadBody = Command.make('LoadBody', { args: { key: Schema.String } }, ({ key }) => {
-    const load = Effect.tryPromise(() => registry.load(key))
-    const recovered =
-      recoverLoad === undefined
-        ? load
-        : load.pipe(
-            Effect.catch(error =>
-              Effect.flatMap(recoverLoad(), outcome => (outcome === 'reloading' ? Effect.never : Effect.tryPromise(() => registry.load(key)))).pipe(
-                Effect.catch(() => Effect.fail(error)),
-              ),
-            ),
-          )
-    return recovered.pipe(
+    const load = () => registry.load(key)
+    return Effect.tryPromise(load).pipe(
+      Effect.catch(({ cause }) => recoverLoad?.(load) ?? Effect.fail(cause)),
       Effect.map(body =>
         body === undefined ? LayoutMessage.FailedBody({ key, message: `nothing is registered under ${key}` }) : LayoutMessage.LoadedBody({ key }),
       ),
-      Effect.catch(error => Effect.succeed(LayoutMessage.FailedBody({ key, message: String(error.cause) }))),
+      Effect.catch(error => Effect.succeed(LayoutMessage.FailedBody({ key, message: String(error) }))),
     )
   })
 

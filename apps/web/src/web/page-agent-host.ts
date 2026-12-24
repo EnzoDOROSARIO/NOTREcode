@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import type { PageAgentHost } from '@notrecode/webmcp/web/page-agent'
 import { Effect } from 'effect'
 import type { ShellRegistry } from './shell/shell-layout.ts'
@@ -19,7 +20,7 @@ export const pageAgentHost = (options: {
   openKinds: () => Object.values(options.model().panels.layout.panels).map(panel => panel.kind),
   controller: dispatch =>
     Effect.flatMap(
-      Effect.promise(() => import('./page-agent-controller.ts')),
+      pageCode(() => import('./page-agent-controller.ts')),
       module => module.pageAgentController({ ...options, dispatch }),
     ),
   paired: pairing => options.messages.WebMcpPaired(pairing),

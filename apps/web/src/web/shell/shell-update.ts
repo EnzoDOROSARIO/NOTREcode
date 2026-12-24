@@ -1,5 +1,7 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component } from '@effect/ui'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { chunkTries } from '@notrecode/web-plugin/chunk-tries'
 import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -122,7 +124,10 @@ class RunHint extends Command.Service<RunHint>()('RunHint', {
       return ({ action }) =>
         HintActions.run(client, action).pipe(
           Effect.match({
-            onSuccess: () => toasts.show({ message: HintActions.done(action) }),
+            onSuccess: () => {
+              const message = HintActions.done(action)
+              if (message !== undefined) toasts.show({ message })
+            },
             onFailure: error => toasts.show({ message: `${HintActions.label(action)} failed: ${describeError(error)}` }),
           }),
           Effect.as(Component.noop),
@@ -220,7 +225,7 @@ export const makeShellActions = (load: Effect.Effect<PageActions>): ShellActions
   return {
     load: Effect.suspend(() =>
       cached === undefined
-        ? Effect.all({ actions: load, commands: Effect.promise(() => import('../ui-control/run-command.ts')) }, { concurrency: 'unbounded' }).pipe(
+        ? Effect.all({ actions: load, commands: pageCode(() => import('../ui-control/run-command.ts')) }, { concurrency: 'unbounded' }).pipe(
             Effect.tap(loaded =>
               Effect.sync(() => {
                 cached = loaded
@@ -313,7 +318,7 @@ const ReloadPage = Command.make('ReloadPage', { args: {} }, () =>
  */
 const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: {} }, () =>
   Effect.gen(function* () {
-    const { ReloadMoment } = yield* Effect.promise(() => import('../reload-moment.ts'))
+    const { ReloadMoment } = yield* pageCode(() => import('../reload-moment.ts'))
     ReloadMoment.followInput()
     const startedAt = globalThis.performance.now()
     const moment = yield* Clock.currentTimeMillis.pipe(
@@ -327,7 +332,7 @@ const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: {} }, () =>
   }),
 )
 const ReloadOntoUpdate = Command.make('ReloadOntoUpdate', { args: {} }, () =>
-  Effect.all([Effect.promise(() => import('../reload-moment.ts')), Clock.currentTimeMillis]).pipe(
+  Effect.all([pageCode(() => import('../reload-moment.ts')), Clock.currentTimeMillis]).pipe(
     Effect.map(([module, wallClockMs]) => module.ReloadMoment.reload({ wallClockMs })),
     Effect.as(Component.noop),
   ),
@@ -394,7 +399,7 @@ const SettingsSectionsFiltered = Command.make(
 
 /** Scrolls the focused thread to the message the followed participant is on, once it is drawn (presence's `follow.ts`, lazy). */
 const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schema.String } }, ({ messageId }) =>
-  Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(
+  pageCode(() => import('@notrecode/presence/web/follow')).pipe(
     Effect.andThen(follow => follow.Follow.reveal(messageId)),
     Effect.as(ShellMessage.MovedFocus()),
   ),
@@ -413,7 +418,7 @@ const PresentReplay = Command.make(
 /** Outlines a plugin's UI item where it lives (`locate-ui.ts`, lazy, with what to open when it is not on screen). */
 const LocateUiItem = Command.make('LocateUiItem', { args: { slot: Schema.String, item: Schema.String } }, ({ slot, item }) =>
   Effect.gen(function* () {
-    const locate = yield* Effect.promise(() => import('./locate-ui.ts'))
+    const locate = yield* pageCode(() => import('./locate-ui.ts'))
 
     locate.LocateUi.show({ slot, item })
     return ShellMessage.MovedFocus()
@@ -548,7 +553,7 @@ const loadingSettings = (): ReadonlyArray<ShellCommand> => [LoadSettings.make({}
  * arrives once the chunk has loaded and the render that inserts it has run (a task boundary drains it).
  */
 const OpenSettingsFrame = Command.make('OpenSettingsFrame', { args: {} }, () =>
-  Effect.promise(() => import('./settings-dialog.ts')).pipe(
+  pageCode(() => import('./settings-dialog.ts')).pipe(
     Effect.andThen(Effect.yieldNow),
     Effect.as(ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })),
   ),
@@ -662,7 +667,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     registry: options.registry,
     defaultDocument: ShellLayout.defaultDocument,
     upgrade: ShellLayout.upgrade,
-    recoverLoad: BuildSkew.recoverLoad,
+    // A replaced build is no matter of trying again, so the served build is looked at first.
+    recoverLoad: load => Effect.flatMap(BuildSkew.recoverLoad(), outcome => (outcome === 'reloading' ? Effect.never : chunkTries(load))),
     // The project the bubbles chose (views-and-projects VP21), read at each open: a view that opens on it takes it.
     scopedProject: () => (typeof document === 'undefined' ? undefined : (document.documentElement.getAttribute(scopedProjectAttribute) ?? undefined)),
     // A strip's `+`: the launcher of views when a plugin offers one, else the new-thread page (read at each press).
@@ -1471,7 +1477,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
               }),
             ),
       HintPressed: (message): ShellStep => runCommand(model, { id: pageCommandId('hint.run'), input: { action: message.action } }),
-      RanHint: (message): ShellStep => step(model, [RunHint.make({ action: message.action })]),
+      RanHint: (message): ShellStep => {
+        const run = RunHint.make({ action: message.action })
+        if (message.action._tag !== 'RetryParts') return step(model, [run])
+        // The panels keep their own record of the bodies that failed; one Retry asks for those too.
+        const retried = layout.layoutUpdate(model.panels, LayoutMessage.RetriedBodies())
+        return step({ ...model, panels: retried.model }, [run, ...lifted(retried.commands, toPanels)])
+      },
       // The route setting changed anywhere (`config.changes`): what new threads start on is read again.
       InstallationRouteChanged: (): ShellStep => step(model, [ReadInstallationRoute.make({})]),
       ReceivedInstallationRoute: (message): ShellStep => step({ ...model, installationRoute: message.route }),

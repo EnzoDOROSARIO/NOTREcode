@@ -1,4 +1,5 @@
 import type { TransportClient } from '@notrecode/transport/client'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Effect } from 'effect'
 import { draftsOpen } from '../contracts.ts'
 import type { SharedPresence } from './composer-cursors.ts'
@@ -60,7 +61,7 @@ export const bindSharedComposer = Effect.fn('bind shared composer')(function* (o
 
   const names = new Map(company.watchers.flatMap(watcher => (watcher.name === null ? [] : [[watcher.participant, watcher.name] as const])))
   // The caret layer loads with the sync chunk, on the first shared thread: a lone user never downloads it.
-  const { mountCursorOverlay } = yield* Effect.promise(() => import('./cursor-overlay.ts'))
+  const { mountCursorOverlay } = yield* pageCode(() => import('./cursor-overlay.ts'))
   const overlay = yield* Effect.acquireRelease(
     Effect.sync(() =>
       mountCursorOverlay({

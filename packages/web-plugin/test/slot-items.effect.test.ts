@@ -2,13 +2,16 @@
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { UiSchema } from '@effect/ui'
-import { Effect, Fiber, Schema, Stream } from 'effect'
+import { Effect, Fiber, Option, Schema, Stream } from 'effect'
 import { KernelClient } from '../src/client.ts'
+import { HintActions } from '../src/hint-actions.ts'
 import { IslandEvents, type IslandModule } from '../src/island.ts'
+import { PageParts } from '../src/page-part.ts'
 import { pageSlots, slotSource } from '../src/page-sources.ts'
 import { markdownNodes } from '../src/markdown.ts'
 import { slotItems } from '../src/slot-items.ts'
 import { runAsks } from '../src/shell-channel.ts'
+import { type ToastInput, toasts } from '../src/toast.ts'
 
 const appeared = (element: Element, selector: string) =>
   Effect.callback<Element>(resume => {
@@ -105,6 +108,84 @@ describe('slotItems', () => {
       release(body)
       yield* appeared(element, '[data-slot-item="item"] [data-loaded]')
       assert.strictEqual(element.querySelector('[data-pending]'), null)
+    }),
+  )
+
+  // 2026-12-23: the server restarted while `drafts.composer-binder` loaded, and it said "could not load" until a reload.
+  it.effect('draws an item whose first load was cut off, with nothing registered again', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      let loads = 0
+      pageSlots.provide({
+        ordered: slot => (slot === 'test.cut' ? [{ id: 'cut' }] : []),
+        load: () => {
+          loads += 1
+          return loads === 1 ? Promise.reject(new TypeError('Failed to fetch dynamically imported module')) : Promise.resolve(body)
+        },
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const CutHost = Html.component({ name: 'CutHost', model: Schema.String, message: Schema.Never }).make({
+        init: $ => $.set(''),
+        update: {},
+        view: h => h.div.children(...slotItems(h, { slot: 'test.cut', params: {}, key: 'cut' })),
+      })
+      yield* BrowserHost.mountEffect(CutHost, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, idleClient))
+      yield* appeared(element, '[data-slot-item="cut"] [data-loaded]')
+      assert.strictEqual(loads, 2)
+    }),
+  )
+
+  it.effect('says an item whose tries are spent could not load, and Retry and a reconnect ask for it again', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      let loads = 0
+      pageSlots.provide({
+        ordered: slot => (slot === 'test.broken' ? [{ id: 'broken' }] : []),
+        load: () => {
+          loads += 1
+          // Code that arrived and is wrong: it is not tried again by itself.
+          return loads < 3 ? Promise.reject(new Error('the build is broken')) : Promise.resolve(body)
+        },
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const BrokenHost = Html.component({ name: 'BrokenHost', model: Schema.String, message: Schema.Never }).make({
+        init: $ => $.set(''),
+        update: {},
+        view: h => h.div.children(...slotItems(h, { slot: 'test.broken', params: {}, key: 'broken' })),
+      })
+      yield* BrowserHost.mountEffect(BrokenHost, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, idleClient))
+      const button = yield* appeared(element, `[data-slot-item="broken"] [${HintActions.attribute}]`)
+      assert.strictEqual(button.textContent, 'Retry')
+      const pressed = Option.getOrThrow(HintActions.decode(button.getAttribute(HintActions.attribute)))
+      assert.deepStrictEqual(pressed, { _tag: 'RetryParts' })
+      assert.strictEqual(loads, 1)
+      const said: Array<ToastInput> = []
+      yield* Effect.acquireRelease(
+        Effect.sync(() => toasts.subscribe(input => void said.push(input))),
+        unsubscribe => Effect.sync(unsubscribe),
+      )
+
+      yield* HintActions.run(idleClient, pressed)
+      assert.strictEqual(loads, 2)
+      assert.strictEqual(said.at(-1)?.action?.label, 'Retry', 'a Retry that did not help says so and stays on offer')
+
+      yield* Effect.promise(() => PageParts.again())
+      yield* appeared(element, '[data-slot-item="broken"] [data-loaded]')
+      assert.isNull(element.querySelector(`[${HintActions.attribute}]`))
+      yield* Effect.promise(() => PageParts.again())
+      assert.strictEqual(loads, 3, 'a part that loaded is not asked for again')
     }),
   )
 

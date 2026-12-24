@@ -53,10 +53,20 @@ describe('a body that failed to load asks the host first', () => {
     return command.effect.pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
   }
 
+  it.effect('says why it failed when there is no host to ask', () =>
+    Effect.gen(function* () {
+      const { registry, calls } = failingOnce()
+      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
+      const message = 'TypeError: Failed to fetch dynamically imported module'
+      assert.deepStrictEqual(yield* loadCommand(part), LayoutMessage.FailedBody({ key: 'flaky', message }))
+      assert.strictEqual(calls(), 1)
+    }),
+  )
+
   it.effect('loads it once more when the build is the page’s own', () =>
     Effect.gen(function* () {
       const { registry, calls } = failingOnce()
-      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.succeed('retry' as const) })
+      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: load => Effect.tryPromise(load) })
       assert.deepStrictEqual(yield* loadCommand(part), LayoutMessage.LoadedBody({ key: 'flaky' }))
       assert.strictEqual(calls(), 2)
     }),
@@ -66,7 +76,7 @@ describe('a body that failed to load asks the host first', () => {
   it.live('keeps loading while the page reloads onto a new build', () =>
     Effect.gen(function* () {
       const { registry } = failingOnce()
-      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.succeed('reloading' as const) })
+      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.never })
       const answer = yield* loadCommand(part).pipe(Effect.timeoutOption('50 millis'))
       assert.isTrue(answer._tag === 'None', 'no failure is said while the page reloads')
     }),

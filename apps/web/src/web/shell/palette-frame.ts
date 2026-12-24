@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { Match } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { overlayStyles } from '../views/overlay-styles.ts'
 import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import type { PaletteContext, PaletteState } from '../views/palette.ts'
@@ -48,6 +49,7 @@ const styles = {
    */
   fallback: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 0.75 }),
   fallbackStrip: css.class({ flex: 'none', height: '2px', backgroundColor: 'accent' }),
+  failure: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, margin: 0, padding: 1.5, color: 'fg-muted', fontSize: 'sm' }),
   fallbackBar: css.class({ flex: 'none', height: '40px', borderRadius: 'md', backgroundColor: 'bg-muted' }),
 }
 
@@ -107,16 +109,19 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                     Unpreviewed: event => inputs.onPreview(event),
                   })(event),
                 // While the body's chunk loads: the shapes its read draws, never a blank dialog.
-                fallback: result =>
-                  h.div
+                fallback: result => {
+                  if (result._tag === 'Failure')
+                    return h.p.attr('role', 'status').class(styles.failure).children('The palette could not load. ', HintActions.retry(h))
+                  return h.div
                     .attr('id', 'palette-body-loading')
                     .class(styles.fallback)
                     .attr('aria-busy', 'true')
-                    .attr('aria-label', result._tag === 'Failure' ? 'The palette could not load' : 'Loading the palette')
+                    .attr('aria-label', 'Loading the palette')
                     .children(
                       h.div.class(styles.fallbackStrip),
                       ...Array.from({ length: 3 }, (_, index) => h.div.key(`loading:${index}`).class(styles.fallbackBar)),
-                    ),
+                    )
+                },
               }),
             ),
           inputs.pluginActions,

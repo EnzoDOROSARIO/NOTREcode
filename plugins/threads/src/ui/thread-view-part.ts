@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
@@ -152,14 +153,14 @@ export class ThreadRouteSave {
 }
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
-const Composer = Component.lazy('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
-const ComposerTray = Component.lazy('ComposerTray', () => import('@notrecode/threads/web/composer-tray-component').then(module => module.ComposerTray))
-const ImageGallery = Component.lazy('ImageGallery', () => import('@notrecode/threads/web/image-gallery-component').then(module => module.ImageGallery))
-const Timeline = Component.lazy('Timeline', () => import('@notrecode/threads/web/timeline-component').then(module => module.Timeline))
-const SettingsFix = Component.lazy('SettingsFix', () => import('@notrecode/threads/web/settings-fix-component').then(module => module.SettingsFix))
-const SteerGuard = Component.lazy('SteerGuard', () => import('@notrecode/threads/web/steer-guard-component').then(module => module.SteerGuard))
+const Composer = pagePart('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
+const ComposerTray = pagePart('ComposerTray', () => import('@notrecode/threads/web/composer-tray-component').then(module => module.ComposerTray))
+const ImageGallery = pagePart('ImageGallery', () => import('@notrecode/threads/web/image-gallery-component').then(module => module.ImageGallery))
+const Timeline = pagePart('Timeline', () => import('@notrecode/threads/web/timeline-component').then(module => module.Timeline))
+const SettingsFix = pagePart('SettingsFix', () => import('@notrecode/threads/web/settings-fix-component').then(module => module.SettingsFix))
+const SteerGuard = pagePart('SteerGuard', () => import('@notrecode/threads/web/steer-guard-component').then(module => module.SteerGuard))
 
-const ImageMenu = Component.lazy('ImageMenu', () => import('@notrecode/threads/web/image-menu-component').then(module => module.ImageMenu))
+const ImageMenu = pagePart('ImageMenu', () => import('@notrecode/threads/web/image-menu-component').then(module => module.ImageMenu))
 
 /**
  * The thread view as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the thread's messages, the

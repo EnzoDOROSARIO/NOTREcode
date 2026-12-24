@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { agentEvents, agentInterrupt, agentRun, agentSteer, agentSteerDeliver, agentsList, agentsOfThread } from '@notrecode/agent-loop/contracts'
 import { MessagePart } from '@notrecode/threads/contracts'
@@ -14,7 +15,7 @@ import { Effect, Schema, Stream } from 'effect'
  * contract. The queue's contracts load with the first queued message, as they did in the panel (its own chunk).
  */
 
-const queueContracts = () => Effect.promise(() => import('@notrecode/agent-loop/queue'))
+const queueContracts = () => pageCode(() => import('@notrecode/agent-loop/queue'))
 
 /** One queued part as the page's view has it, narrowed back to the plugin's own message part. */
 const messageParts = Schema.decodeUnknownEffect(Schema.Array(MessagePart))

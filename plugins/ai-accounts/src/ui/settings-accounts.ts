@@ -15,6 +15,7 @@ import {
   LoginInstructions,
 } from '../contracts.ts'
 import { accountsImportFrom, ImportResult, type ImportRow } from '../import-contracts.ts'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import type { IslandModule } from '@notrecode/web-plugin'
 import { Clock, Context, Effect, Schema, Stream } from 'effect'
 import { copyText, CopyUnavailable } from '@notrecode/web-plugin/clipboard'
@@ -23,7 +24,7 @@ import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
 
 /** DSH's Add account dialog, the one the AI accounts panel opens: fetched only when Add an account is pressed. */
-const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
+const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
 import { inlineError, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'

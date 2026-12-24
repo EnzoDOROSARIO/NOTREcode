@@ -1,5 +1,6 @@
-import { Command, Component } from '@effect/ui'
+import { Command } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Schema } from 'effect'
@@ -80,7 +81,7 @@ class SaveRegionLayout extends Command.Service<SaveRegionLayout>()('shell/SaveRe
 }
 
 /** ui-kit's Menu loads with the first time a person opens the items menu, not with the page. */
-const StatusMenuChild = Component.lazy('StatusMenu', () => import('./status-menu-view.ts').then(module => module.StatusMenuView))
+const StatusMenuChild = pagePart('StatusMenu', () => import('./status-menu-view.ts').then(module => module.StatusMenuView))
 
 /** The items menu, against its button; nothing while it is closed. */
 const menu = (

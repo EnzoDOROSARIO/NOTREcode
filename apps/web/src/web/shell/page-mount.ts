@@ -1,3 +1,5 @@
+import { chunkTries } from '@notrecode/web-plugin/chunk-tries'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { BrowserHost } from '@effect/ui/html'
 import type { PageRoute } from '@notrecode/web-plugin/page-route'
 import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
@@ -56,7 +58,7 @@ export class PageMount {
       const resources = Layer.provideMerge(ThemePart.hostLayer, options.kernel)
       // The page's views of the plugins a thread panel may not name (`shell/page-views.ts`) are a chunk of their own, fetched
       // here and landed before the shell draws: a detached page (`?gallery`, a pairing link) never mounts it.
-      const views = yield* Effect.promise(() => import('./page-views.ts'))
+      const views = yield* Effect.orDie(chunkTries(() => import('./page-views.ts')))
       views.providePageViews()
       // The Settings part loads beside the connection, so it adds no round trip before connecting; only the mount waits.
       const settingsPart = yield* Effect.forkChild(views.SettingsPartLoad.effect(), { startImmediately: true })
@@ -95,7 +97,7 @@ export class PageMount {
         loadShellActions,
         pageAgent: agent =>
           Stream.unwrap(
-            Effect.promise(() => Promise.all([import('../page-agent-host.ts'), import('@notrecode/webmcp/web/page-agent')])).pipe(
+            pageCode(() => Promise.all([import('../page-agent-host.ts'), import('@notrecode/webmcp/web/page-agent')])).pipe(
               Effect.map(([host, glue]) => glue.pageAgent(host.pageAgentHost({ ...agent, registry: pageRegistry }))),
             ),
           ),

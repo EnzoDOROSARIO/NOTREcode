@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import type { BadgeCount } from '@notrecode/docklayout/ui/view'
 import type { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { Effect, Stream } from 'effect'
@@ -19,7 +20,7 @@ const sourcesOf = (kinds: ReadonlyArray<{ readonly id: string; readonly badge?: 
 
 /** Every badge's count, merged: the reading loads with the first count, so a page with no badge never fetches it. */
 const counts = (sources: ReadonlyArray<BadgeSource>) =>
-  Stream.unwrap(Effect.promise(() => import('./panel-badge-counts.ts')).pipe(Effect.map(module => module.badgeCounts(sources))))
+  Stream.unwrap(pageCode(() => import('./panel-badge-counts.ts')).pipe(Effect.map(module => module.badgeCounts(sources))))
 
 /**
  * A kind's pill as the layout draws it: its count and the tone its read gave, nothing at 0. Before the plugins' kinds are

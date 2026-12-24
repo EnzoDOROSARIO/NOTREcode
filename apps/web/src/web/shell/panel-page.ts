@@ -1,5 +1,6 @@
-import { Component, type View } from '@effect/ui'
+import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { pagePart } from '@notrecode/web-plugin/page-part'
 import { documentColumnFallback, pageColumnOf, type PageColumn } from '@notrecode/web-plugin/document-column'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
@@ -10,7 +11,7 @@ import { css } from '@notrecode/design/css'
  * A view that brings a page of its own (its root carries `documentColumnClass`) keeps it — the handle paints that
  * column first — and a kind that declares `false` fills its pane: no column, no handle (a terminal, a browser).
  */
-const DocumentColumnChild = Component.lazy('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
+const DocumentColumnChild = pagePart('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
 
 /** What the shell reads off a panel kind to draw its page: `PanelKind.pageColumn`. */
 interface PageKind {
