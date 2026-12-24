@@ -259,18 +259,23 @@ hosts a=a; lane=$T/a/d/lanes/1; kept=$lane/node_modules/.notrecode-module-cache;
 with() { echo "$1" >pnpm-lock.yaml; remote run unit --fresh t/one.test.ts >/dev/null; rc=$?; drained a; compiled=$(tail -1 "$T/compiled"); }
 # Which folder a lane gets, asked of host.sh itself up to its verbs: a run for each lockfile would say the same 2 s later.
 here=$(dirname "$0")/..; { cat "$here/disk.sh"; sed '/^verb=/,$d' "$here/host.sh"; } >"$T/functions.sh"
-folder() { echo "$1" >"$lock"; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d NOTRECODE_TEST_DETACHED_SPARE_DISK_MB=${SPARE:-1} bash -c '. "$1"; other=$3; [ -z "$other" ] || node() { echo "$other"; }; module_cache "$2"' _ "$T/functions.sh" "$lane" "${NODE:-}"; }
+# Another Node and the room to spare are arguments: pnpm gives all it starts a NODE of its own, as the line below does.
+export NODE=/pnpm/sets/this
+folder() { # LOCKFILE [NODE] [SPARE MB]
+  echo "$1" >"$lock"
+  HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d NOTRECODE_TEST_DETACHED_SPARE_DISK_MB=${3:-1} bash -c '. "$1"; other=$3; [ -z "$other" ] || node() { echo "$other"; }; module_cache "$2"' _ "$T/functions.sh" "$lane" "${2:-}"
+}
 remote unit t/one.test.ts >/dev/null; rc=$?; drained a
 check "no installed lockfile to go by: Vitest gets the arguments it always got" '[ $rc = 0 ] && [ "$(cat "$T/compiled")" = - ] && [ ! -e "$kept" ]'
 with first; first=$compiled; second=$(folder second)
 check "a lockfile finds its folder again after another one ran in the lane" '[ $rc = 0 ] && [ "$(folder first)" = "$first" ] && [ "$second" != "$first" ] && [ "$(dirname "$first")" = "$kept" ] && [ "$(dirname "$second")" = "$kept" ] && [ -e "$first/module" ]'
-other=$(NODE='v0.0.0 other' folder first)
+other=$(folder first 'v0.0.0 other')
 check "another Node has a folder of its own" '[ -d "$other" ] && [ "$other" != "$first" ]'
 mkdir "$T/outside" "$kept/mine"; : >"$T/outside/file"; link=$kept/lock-$(printf '0%.0s' $(seq 40)); ln -s "$T/outside" "$link"; touch -h -t 200001010000 "$link"; touch -t 200001010000 "$kept/mine"
 third=$(folder third); touch -t 200101010000 "$first"; touch -t 200201010000 "$second"; touch -t 200301010000 "$other"; touch -t 200401010000 "$third"
 folder first >/dev/null; fourth=$(folder fourth)
 check "the four used last stay: the oldest one, used again, outlives a newer one" '[ -e "$first/module" ] && [ -d "$other" ] && [ -d "$third" ] && [ -d "$fourth" ] && [ ! -e "$second" ]'
-short=$(SPARE=99999999 folder first)
+short=$(folder first "" 99999999)
 check "on a disk short of room only the folder in use stays, and what the queue did not make is left alone" '[ "$short" = "$first" ] && [ "$(ls "$kept" | sort | tr "\n" " ")" = "$(printf "%s\n" "${link##*/}" "${first##*/}" mine | sort | tr "\n" " ")" ] && [ -e "$T/outside/file" ]'
 rm -rf "$kept"; ln -s "$T/outside" "$kept"; linked=$(folder first); rm "$kept"; : >"$kept"; with first
 check "a folder that is a link or cannot be made: the run goes on as if there were none" '[ -z "$linked" ] && [ "$compiled$rc" = -0 ] && [ "$(ls "$T/outside")" = file ]'
