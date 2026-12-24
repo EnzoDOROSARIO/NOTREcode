@@ -1,5 +1,5 @@
+import { ThreadFeed, type ThreadFeedState } from '@notrecode/runtime-contracts/thread-feed'
 import { type ThreadsEvent, threadsWatch } from '@notrecode/threads/follow-contracts'
-import { ThreadFeed, type ThreadFeedState } from '@notrecode/threads/thread-feed'
 import { type PendingGuess, type ThreadGuessEvent, ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import { Effect, Stream } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
