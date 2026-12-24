@@ -2,7 +2,8 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect } from 'effect'
+import { Effect, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { type Message, messagesList, messagesSend } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database, send, text } from './harness.ts'
@@ -43,6 +44,39 @@ describe('messages.list by correlation id', () => {
       const all = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 2 })
       assert.deepStrictEqual(bodies(all), ['first', 'filler 0'], 'without a correlation id the page is unchanged')
       assert.strictEqual(all.next, all.messages.at(-1)?.seq, 'and its next cursor still points at the following page')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('looks the id up in its index, in both orders, instead of walking the thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* postUnder(kernel, thread.id, 'step:1', 'first')
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes('correlation_id = ')) statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      yield* Effect.forEach(['asc', 'desc'] as const, order =>
+        kernel.invoke(messagesList, { thread: thread.id, correlationId: 'step:1', order, limit: 1 }),
+      ).pipe(Effect.provideService(Tracer.Tracer, recording))
+      assert.strictEqual(statements.length, 2, 'one statement per order')
+      const sql = yield* SqlClient.SqlClient
+      for (const statement of statements) {
+        const plan = yield* sql.unsafe<{ readonly detail: string }>(
+          `EXPLAIN QUERY PLAN ${statement}`,
+          Array.from({ length: statement.split('?').length - 1 }, () => 1),
+        )
+        const steps = plan.map(step => step.detail).join('\n')
+        assert.include(steps, 'messages_by_correlation (thread_id=? AND correlation_id=?)', steps)
+      }
     }).pipe(Effect.provide(database)),
   )
 })
