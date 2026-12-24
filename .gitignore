@@ -20,6 +20,7 @@ docs/reference/config.md
 docs/reference/operations.md
 # The machines `pnpm run test:remote` fans out to belong to whoever runs it, not to the repository.
 .notrecode/test-workers.json
+# An older test:remote kept its records here; it writes .tmp/test-remote now.
 .notrecode/test-remote-*
 # Marks the workspace that lands: its test runs go first on the fleet (tooling/test-remote/README.md).
 .notrecode/landing-runs

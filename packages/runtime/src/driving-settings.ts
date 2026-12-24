@@ -1,5 +1,5 @@
-import type { DrivingSettings, TrustReport } from '@notrecode/runtime-contracts/services'
-import { Effect, Equal, FileSystem, Option, Path, Schema } from 'effect'
+import { type DrivingSettings, TrustError, type TrustReport } from '@notrecode/runtime-contracts/services'
+import { Cause, Effect, Equal, FileSystem, Option, Path, Schema } from 'effect'
 import type { NotrecodeConfig } from './config.ts'
 
 const Applied = Schema.fromJsonString(
@@ -9,6 +9,12 @@ const decodeApplied = Schema.decodeUnknownOption(Applied)
 
 /** The part of a configuration that decides what a turn may do: approvals, and every plugin's own settings (tools and their sandbox included). */
 const appliedOf = (config: NotrecodeConfig) => JSON.stringify({ project: config.project, approvals: config.approvals.mode, plugins: config.plugins.builtin })
+
+/** What stopped the check, for the person who reads the warning: trust says it in its own words and how to go on. */
+const reasonOf = <E>(cause: Cause.Cause<E>) => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause))
+  return error instanceof TrustError ? `${error.reason}. ${error.hint}` : (Cause.pretty(cause).split('\n')[0] ?? '')
+}
 
 /** `DrivingSettings` of one runtime: `load` reads the configuration a trusted project would boot with, from the files. */
 export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F>(options: {
@@ -55,7 +61,7 @@ export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F
         // The caller says it, once per run; it asks again, so a warning here would repeat.
         Effect.catchCause(cause =>
           Effect.as(Effect.logDebug(`the settings of ${request.project} could not be compared with the ones applied here`, cause), {
-            why: 'its settings could not be read',
+            why: `its settings could not be read: ${reasonOf(cause)}`,
             unread: true,
           }),
         ),

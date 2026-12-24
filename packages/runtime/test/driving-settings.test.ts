@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { TrustError } from '@notrecode/runtime-contracts/services'
 import { Effect, FileSystem, Path } from 'effect'
 import { makeDrivingSettings } from '../src/driving-settings.ts'
 import { mergeConfig } from '../src/index.ts'
@@ -38,7 +39,7 @@ const asked = (options: {
       current: Effect.succeed(configOf(dirs.project, undefined)),
       trust: project =>
         options.trustFails === true
-          ? Effect.fail('unreadable')
+          ? Effect.fail(new TrustError({ reason: `${project}/.notrecode holds 513 files, above the 512-file limit`, hint: 'Remove generated files.' }))
           : Effect.succeed({
               project,
               status: options.status ?? 'trusted',
@@ -88,7 +89,9 @@ describe('whether a process applies the settings of another project', () => {
       assert.include(yield* why({ file: { approvals: { mode: 'full-access' } }, status: 'changed' }), 'not trusted')
       assert.include(yield* why({ file: undefined, plugins: ['guard.ts'] }), 'plugins or hooks')
       assert.include(yield* why({ file: undefined, hooks: ['.claude/settings.json'] }), 'plugins or hooks')
-      assert.deepInclude(yield* asked({ file: undefined, trustFails: true }), { why: 'its settings could not be read', unread: true })
+      const unread = yield* asked({ file: undefined, trustFails: true })
+      assert.isTrue(unread?.unread)
+      assert.match(unread?.why ?? '', /^its settings could not be read: .* holds 513 files, above the 512-file limit\. Remove generated files\.$/u)
       assert.deepInclude(yield* asked({ file: { approvals: { mode: 'ask' } } }), { unread: false })
     }),
   )

@@ -289,7 +289,7 @@ const parts = {
   modules: 6,
   order: 7,
   limit: 5,
-  newer: 7,
+  newer: 9,
   edited: 1,
   landing: 3,
   urgent: 3,

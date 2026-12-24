@@ -71,8 +71,13 @@ const nightlyAtOnce = 4
 const nightlyOwner = 'nightly-main'
 /** Its presence makes this workspace the one that lands: its runs go first and are not counted. Untracked, and nobody else's to write. */
 const landingMark = '.notrecode/landing-runs'
+/**
+ * What this tool keeps in a workspace. Never in `.notrecode/`: the trust check reads all of that folder and refuses past
+ * 512 files, and the server then starts no run of the workspace (2026-12-24, 311 records of one day held 14 threads).
+ */
+const keptFolder = '.tmp/test-remote'
 /** One file per run this workspace sent, naming its hosts: a host that does not answer cannot say that it holds a part. */
-const sentFolder = '.notrecode/test-remote-sent'
+const sentFolder = `${keptFolder}/sent`
 /** Between two calls to a host that stopped answering while a part waited there. */
 const askSilentAgain = '5 seconds'
 /** The one word of `submit` and `run` that is not a file. */
@@ -160,7 +165,7 @@ interface MergedTree {
 const snapshotCommit = Effect.fn('detached snapshot')(function* (merged: MergedTree | undefined) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const kept = path.resolve('.notrecode/test-remote-index')
+  const kept = path.resolve(keptFolder, 'index')
   // Two submits of one workspace at the same time each write their own index; the last one's is kept for its file times.
   const index = `${kept}.${yield* Digest.Digest.pipe(
     Effect.flatMap(digest => Clock.currentTimeNanos.pipe(Effect.flatMap(now => digest.digestHex(Digest.sha256, utf8.encode(String(now)))))),
@@ -370,7 +375,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
       return true
     }
-    const kept = path.resolve('.tmp/test-remote', `recorded-${id}-${part.workerId}.patch`)
+    const kept = path.resolve(keptFolder, `recorded-${id}-${part.workerId}.patch`)
     yield* fs.makeDirectory(path.dirname(kept), { recursive: true })
     yield* fs.writeFile(kept, patch)
     yield* Console.error(
@@ -884,7 +889,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       )
     const answer = yield* collect(id, Math.max(0, Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000)))
     // Every host answered and the run is over: nothing is left to send elsewhere.
-    if (answer.state === 'ended' && answer.reports.length === parsed.workers.length) yield* fs.remove(path.resolve(sentFolder, `${id}.json`), { force: true })
+    if (answer.state === 'ended' && answer.reports.length === parsed.workers.length)
+      yield* Effect.forEach([id, `${id}.json`], name => fs.remove(path.resolve(sentFolder, name), { force: true }), { discard: true })
 
     return answer.code
   }

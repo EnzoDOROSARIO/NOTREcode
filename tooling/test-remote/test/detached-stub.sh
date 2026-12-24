@@ -354,13 +354,16 @@ check "--keep-older keeps both" '[ "$(state "$last")" = waiting ] && [ "$(state 
 serve; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; echo '// HOLD v2' >t/hold.test.ts; next=$(remote submit unit t/hold.test.ts)
 running=$(state "$id"); touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$next" 20 >/dev/null
 check "a run that has started is never replaced" '[ "$running" = running ] && [ $rc = 0 ]'
+check "the record of a run is dropped once its end was told, and nothing is kept in .notrecode, which the trust check reads whole" '[ -d .tmp/test-remote/sent ] && [ ! -e ".tmp/test-remote/sent/$id" ] && [ ! -e ".tmp/test-remote/sent/$id.json" ] && [ -z "$(find .notrecode -name "test-remote*" 2>/dev/null)" ]'
+remote wait "$id" 20 >/dev/null; rc=$?
+check "a run without a record here, as one sent before the records moved, is still waited for on its host" '[ $rc = 0 ]'
 rm "$T/go" "$T/bin/jj"
 fi
 
 if want edited; then
 # Two edits and the look between them in one second, made certain: every time is the same, and ctime, which nobody can set, is left out.
 hosts a=a; git config core.trustctime false; same='touch -t 202601010000'
-echo '// v2' >t/one.test.ts; $same t/one.test.ts; before=$(queue unit t/one.test.ts); $same .notrecode/test-remote-index
+echo '// v2' >t/one.test.ts; $same t/one.test.ts; before=$(queue unit t/one.test.ts); $same .tmp/test-remote/index
 echo '// v3' >t/one.test.ts; $same t/one.test.ts; after=$(queue unit t/one.test.ts)
 check "an edit of the same length in the second of the last submit is sent, not answered by the run before it" '[ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ] && [ "$(git -C "$T/a/d/repo.git" show "$(cat "$T/a/d/runs/$after/sha"):t/one.test.ts")" = "// v3" ]'
 fi
