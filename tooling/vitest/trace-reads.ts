@@ -36,7 +36,16 @@ import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cach
 
 declare global {
   // Vitest's per-worker state: `filepath` is the test file the worker is running.
-  var __vitest_worker__: { readonly filepath?: string | undefined } | undefined
+  var __vitest_worker__:
+    | {
+        readonly filepath?: string | undefined
+        readonly config?: { readonly setupFiles?: ReadonlyArray<string> } | undefined
+        readonly evaluatedModules?: {
+          readonly fileToModulesMap: Map<string, Set<{ readonly id: string; readonly imports: Set<string> }>>
+          getModuleById(id: string): { readonly file: string | null } | undefined
+        }
+      }
+    | undefined
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
   var __notrecode_trace_packages__: Trace | undefined
@@ -116,7 +125,8 @@ const fromPackage = () => {
     .split('\n')
     .slice(1)
     .find(line => line.includes('/') && !line.includes('node:') && !line.includes('/tooling/vitest/trace-reads.ts'))
-  return caller !== undefined && caller.includes('/node_modules/') && !passesOn.test(caller)
+  // Below the root only: a checkout that itself lies in a `node_modules` (a test's fixture) is no package.
+  return caller !== undefined && caller.replaceAll(root, '').includes('/node_modules/') && !passesOn.test(caller)
 }
 
 const traces = (globalThis.__notrecode_trace_reads__ ??= new Map<string, Trace>())
@@ -150,6 +160,20 @@ const forget = () => {
   globalThis.__notrecodeProcessState = undefined
   forgetElements()
   vi.resetModules()
+}
+
+/** The checkout files a test file loaded, its setup files included; `undefined` when Vitest's module graph is not there. */
+const loadedBy = (file: string): ReadonlySet<string> | undefined => {
+  const graph = globalThis.__vitest_worker__?.evaluatedModules
+  if (graph === undefined || !graph.fileToModulesMap.has(file)) return undefined
+  const seen = new Set([file, ...(globalThis.__vitest_worker__?.config?.setupFiles ?? [])])
+  for (const each of seen)
+    for (const node of graph.fileToModulesMap.get(each) ?? [])
+      for (const id of node.imports) {
+        const loaded = graph.getModuleById(id)?.file
+        if (Predicate.isString(loaded)) seen.add(loaded)
+      }
+  return seen
 }
 
 const keyOf = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file)
@@ -254,7 +278,18 @@ const listening = (child: childProcess.ChildProcess | childProcess.SpawnSyncRetu
   hearing(child, ['send'])
 }
 
-const starts = (args: ReadonlyArray<unknown>) => mark(overCheckout(args) ? 'spawned' : 'started')
+/** What a turn asks about the host: these read no file of a checkout and run none of its code, wherever they start. */
+const hostProbes = new Set(['df', 'hostname', 'ps', 'uname'])
+/** What keeps the host awake while a turn runs: started outside the checkout, it waits and looks for no path it was told. */
+const sleepInhibitors = new Set(['caffeinate', 'systemd-inhibit'])
+
+const starts = (args: ReadonlyArray<unknown>) => {
+  const [command] = args
+  const program = Predicate.isString(command) ? command.slice(command.lastIndexOf('/') + 1) : ''
+  if (hostProbes.has(program)) return
+  if (overCheckout(args)) mark('spawned')
+  else if (!sleepInhibitors.has(program)) mark('started')
+}
 const promisified: unique symbol = Symbol.for('nodejs.util.promisify.custom')
 
 /**
@@ -401,10 +436,14 @@ afterAll(() => {
   // A child found by a path it was handed in a file, a link or its input reads what no call here names.
   if (trace.told && trace.started) trace.spawned = true
   const sorted = (paths: Set<string>) => [...paths].sort()
+  // Vitest's record names every module the file could load, a lazy `import()` it never reached included. A child process
+  // loads out of sight, so a file that starts one names none and keeps the whole list. Node's own modules have no path.
+  const loaded = trace.spawned ? undefined : loadedBy(file)
+  const ran = loaded === undefined ? undefined : [...loaded].flatMap(module => (module.startsWith('/') ? (relative(module) ?? []) : [])).sort()
   native.mkdirSync(directory, { recursive: true })
   native.writeFileSync(
     `${directory}/${key.replaceAll('/', '__')}.json`,
-    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0 })}\n`,
+    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0, ran })}\n`,
   )
   forget()
 })

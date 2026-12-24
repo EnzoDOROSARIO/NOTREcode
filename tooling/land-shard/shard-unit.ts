@@ -898,7 +898,7 @@ const program = Effect.gen(function* () {
             if (trace === '1')
               yield* Runner.ignore({
                 command: 'rsync',
-                args: ['-a', '-e', sshE, `${targets[h] ?? ''}:${remoteDir}/${readsDirectory}/`, `${log}.cache/reads/`],
+                args: ['-az', '-e', sshE, `${targets[h] ?? ''}:${remoteDir}/${readsDirectory}/`, `${log}.cache/reads/`],
               })
             if (coverage === '1')
               yield* Runner.ignore({

@@ -1,10 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Record } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema } from 'effect'
 import { mergeRecordCaches } from '../shard-record.ts'
 
-/** The durations a record run leaves: this run's times for the test map, and each host's own for the next split. */
+const Merged = Schema.Struct({
+  projects: Schema.Struct({
+    unit: Schema.Struct({
+      modules: Schema.Array(Schema.String),
+      files: Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) })),
+    }),
+  }),
+})
+const decodeMerged = Schema.decodeUnknownSync(Schema.fromJsonString(Merged))
 
+/** The durations a record run leaves: this run's times for the test map, and each host's own for the next split. */
 const results = (files: globalThis.Record<string, number>) =>
   JSON.stringify({ version: 1, projects: { unit: { files: Record.map(files, duration => ({ duration })) } } })
 
@@ -84,6 +93,40 @@ describe('shard record merge', () => {
         'moved.test.ts': { duration: 3000 },
         // ten times slower on a busy host: held to 1.25 times what that host took before
         'busy.test.ts': { duration: 1500 },
+      })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // 2026-12-24: every CLI test was a loader of every command, so an edit of one command ran them all.
+  it.effect('a file is a loader of the modules it ran, not of the ones behind a lazy import it never reached', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const out = yield* fs.makeTempDirectoryScoped()
+      const directory = path.join(out, 'box.cache')
+      yield* fs.makeDirectory(path.join(directory, 'reads'), { recursive: true })
+      const modules = ['src/cli.ts', 'src/serve.ts', 'src/table.json', 'node_modules/effect/index.js']
+      const names = ['ran.test.ts', 'failed.test.ts', 'spawned.test.ts', 'untraced.test.ts']
+      const files = Object.fromEntries(names.map(name => [name, { deps: [0, 1, 2, 3] }]))
+      yield* fs.writeFileString(path.join(directory, 'dependencies.json'), JSON.stringify({ projects: { unit: { modules, files } } }))
+      yield* fs.writeFileString(
+        path.join(directory, 'results.json'),
+        JSON.stringify({ projects: { unit: { files: Object.fromEntries(names.map(name => [name, { duration: 5, failed: name === 'failed.test.ts' }])) } } }),
+      )
+      const trace = (file: string, ran?: ReadonlyArray<string>) =>
+        fs.writeFileString(path.join(directory, 'reads', `${file}.json`), JSON.stringify({ file, ran }))
+      yield* trace('ran.test.ts', ['src/cli.ts'])
+      yield* trace('failed.test.ts', ['src/cli.ts'])
+      yield* trace('spawned.test.ts')
+      yield* mergeRecordCaches({ out, directories: [directory], previous: path.join(out, 'none.json'), reference: undefined })
+      const { unit } = decodeMerged(yield* fs.readFileString(path.join(out, 'dependencies.json'))).projects
+      const loaded = Record.map(unit.files, row => row.deps.map(at => unit.modules[at]))
+
+      assert.deepStrictEqual(loaded, {
+        'ran.test.ts': ['src/cli.ts', 'src/table.json', 'node_modules/effect/index.js'],
+        'failed.test.ts': modules,
+        'spawned.test.ts': modules,
+        'untraced.test.ts': modules,
       })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

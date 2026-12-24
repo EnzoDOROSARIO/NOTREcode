@@ -8,6 +8,11 @@ import { HostSpeed } from './host-speed.ts'
  * with every module record it shares with other files stored once (`coverage.json`, read by the selector's
  * `coverageOf`).
  *
+ * A unit file's row keeps only the modules it ran. Vitest lists every module it could load, so each CLI test counted as a
+ * loader of every command behind a lazy `import()` (2026-12-24: 48 of 58 recorded files picked for an edit of the module
+ * behind `serve` never ran it). A failed file stopped early and a file that started a child process ran modules out of
+ * sight: both keep Vitest's list, and so does everything that is not a module.
+ *
  * `host-durations.json` keeps each host's own unscaled durations, for the split of the next run (`ShardPlan.planStatic`):
  * a file moves between hosts from run to run, so the earlier times (`previous`) stay for every file that still runs, and
  * a fresh one is held to what the host took before (`holdDurations`).
@@ -42,6 +47,8 @@ const Trace = Schema.Struct({
   listed: Schema.optionalKey(Schema.Array(Schema.String)),
   walked: Schema.optionalKey(Schema.Array(Schema.String)),
   probed: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The checkout modules the file ran; missing when it started a child process, whose modules nothing sees. */
+  ran: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 const decodeDependencies = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
@@ -66,6 +73,17 @@ interface ProjectBuilder {
   config?: ModuleRef | undefined
   globalSetup?: ModuleRef | undefined
 }
+
+const isModule = /\.(?:[cm]?[jt]s|[jt]sx)$/u
+
+/** `row` without the modules the file never ran. */
+const narrowed = (input: { readonly modules: ReadonlyArray<string>; readonly row: ModuleRef; readonly ran: ReadonlySet<string> }): ModuleRef => ({
+  ...input.row,
+  deps: input.row.deps.filter(at => {
+    const module = input.modules[at] ?? ''
+    return !isModule.test(module) || module.includes('node_modules/') || input.ran.has(module)
+  }),
+})
 
 const remap = (input: { readonly project: typeof DependencyProject.Type; readonly into: ProjectBuilder; readonly row: ModuleRef }): ModuleRef => {
   const intern = (at: number) => {
@@ -108,6 +126,7 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
       readonly probed: ReadonlyArray<string>
     }
   > = {}
+  const ranModules = new Map<string, ReadonlySet<string>>()
   // Most files load the same modules unchanged and observe them alike: each distinct (path, record) is kept once.
   const records: Array<readonly [string, unknown]> = []
   const recordIndex = new Map<string, number>()
@@ -162,6 +181,8 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
         ...(trace.value.walked === undefined ? {} : { walked: trace.value.walked }),
         probed: trace.value.probed ?? [],
       }
+      if (trace.value.ran === undefined) ranModules.delete(trace.value.file)
+      else ranModules.set(trace.value.file, new Set(trace.value.ran))
     }
     const coverage = yield* fs.readDirectory(path.join(directory, 'coverage')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     for (const entry of coverage) {
@@ -178,6 +199,14 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
       covered[file.value.file] = { passed: file.value.passed, modules }
     }
   }
+
+  const failed = new Set(shares.flatMap(({ files }) => Object.entries(files).flatMap(([file, row]) => (row.failed === true ? [file] : []))))
+  const unit = projects['unit']
+  if (unit !== undefined)
+    for (const [file, ran] of ranModules) {
+      const row = unit.files[file]
+      if (row !== undefined && !failed.has(file)) unit.files[file] = narrowed({ modules: unit.modules, row, ran })
+    }
 
   const dependencyProjects: globalThis.Record<string, DependencyProjectOut> = {}
   for (const [name, project] of Object.entries(projects)) {

@@ -14,7 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  */
 const timeout = 120_000
 
-const Trace = Schema.Struct({ file: Schema.String, read: Schema.Array(Schema.String) })
+const Trace = Schema.Struct({ file: Schema.String, read: Schema.Array(Schema.String), ran: Schema.optionalKey(Schema.Array(Schema.String)) })
 
 const testFile = [
   "import { expect, test } from 'vitest'",
@@ -66,6 +66,45 @@ const pageConfig = (install: string) =>
     '',
   ].join('\n')
 
+/** A file that reads its own data at its top level through a shared helper, and imports `extra`. */
+const loadingFile = (own: string, extra: string) =>
+  [
+    "import { expect, test } from 'vitest'",
+    "import { Effect } from 'effect'",
+    "import { text } from './helper.ts'",
+    extra,
+    `const own = await Effect.runPromise(text('${own}'))`,
+    `test('has its data', () => expect(own).toBe('${own}'))`,
+    '',
+  ].join('\n')
+
+const helperFile = [
+  "import { Effect, FileSystem } from 'effect'",
+  "import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'",
+  'export const text = (path: string) =>',
+  '  Effect.gen(function* () {',
+  '    const fs = yield* FileSystem.FileSystem',
+  '    yield* fs.exists(path)',
+  '    return yield* fs.readFileString(path)',
+  '  }).pipe(Effect.provide(NodeFileSystem.layer))',
+  '',
+].join('\n')
+
+/** A line that starts a child process in the checkout, as a turn does. */
+const starting = (command: string, ...args: ReadonlyArray<string>) =>
+  `process.getBuiltinModule('child_process').execFileSync('${command}', ${JSON.stringify(args)})`
+
+const sharedConfig = (install: string) =>
+  [
+    'export default {',
+    '  test: {',
+    '    isolate: false, fileParallelism: false,',
+    `    projects: [{ extends: true, test: { name: 'trace-fixture', include: ['*.test.ts'], setupFiles: [${JSON.stringify(`${install}/tooling/vitest/trace-reads.ts`)}] } }],`,
+    '  },',
+    '}',
+    '',
+  ].join('\n')
+
 describe('trace recorders', () => {
   it.effect(
     'a recorded file of a shared worker gets its own copy of a custom element, not the one an earlier file defined',
@@ -92,6 +131,73 @@ describe('trace recorders', () => {
           const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
           assert.strictEqual(Number(exitCode), 0, output)
           assert.match(output, /Tests\s+2 passed/u)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.effect(
+    'a file inherits what a module it loads read for an earlier file, and nothing of what another file read',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const install = path.resolve(import.meta.dirname, '../../..')
+          const root = yield* fs.makeTempDirectoryScoped({ directory: path.join(install, 'node_modules'), prefix: '.trace-fixture-' })
+          const files = {
+            'vitest.config.ts': sharedConfig(install),
+            'helper.ts': helperFile,
+            // Its second read runs in a callback, with no module left on the stack.
+            'shared.ts': [
+              "import { Effect } from 'effect'",
+              "import { text } from './helper.ts'",
+              "export const shared = await Effect.runPromise(text('shared.txt'))",
+              "export const later = () => import('./later.ts')",
+              '',
+            ].join('\n'),
+            'through.ts': "export { shared } from './shared.ts'\n",
+            'later.ts': 'export const later = 1\n',
+            'shared.txt': 'shared.txt',
+            'a.txt': 'a.txt',
+            'b.txt': 'b.txt',
+            'c.txt': 'c.txt',
+            'a.test.ts': loadingFile('a.txt', `import './shared.ts'\n${starting('node', '--version')}`),
+            'b.test.ts': loadingFile('b.txt', "import './through.ts'"),
+            'c.test.ts': loadingFile('c.txt', starting('uname')),
+          }
+          yield* Effect.forEach(Object.entries(files), ([name, content]) => fs.writeFileString(path.join(root, name), content))
+
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const handle = yield* spawner.spawn(
+            ChildProcess.make('node', [path.join(install, 'node_modules/vitest/vitest.mjs'), 'run', '--root', root, '--no-color'], {
+              cwd: root,
+              env: { NO_COLOR: '1', CI: '1', NOTRECODE_TRACE_READS: '1' },
+              extendEnv: true,
+            }),
+          )
+          const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+          assert.strictEqual(Number(exitCode), 0, output)
+
+          const readBy = (name: string) =>
+            fs.readFileString(path.join(root, `node_modules/.vitest/reads/${name}.test.ts.json`)).pipe(
+              Effect.map(Schema.decodeUnknownSync(Schema.fromJsonString(Trace))),
+              Effect.map(trace => trace.read.filter(each => each.endsWith('.txt'))),
+            )
+          // Whichever of the first two ran first loaded `shared.ts`; the other one depends on its read as much.
+          assert.deepStrictEqual(yield* readBy('a'), ['a.txt', 'shared.txt'])
+          assert.deepStrictEqual(yield* readBy('b'), ['b.txt', 'shared.txt'])
+          assert.deepStrictEqual(yield* readBy('c'), ['c.txt'])
+          // `shared.ts` could load `later.ts`, and no file asked it to: Vitest's own record lists it all the same.
+          const ranBy = (name: string) =>
+            fs.readFileString(path.join(root, `node_modules/.vitest/reads/${name}.test.ts.json`)).pipe(
+              Effect.map(Schema.decodeUnknownSync(Schema.fromJsonString(Trace))),
+              Effect.map(trace => trace.ran?.filter(each => !each.startsWith('tooling/')).map(each => path.basename(each))),
+            )
+          assert.deepStrictEqual(yield* ranBy('b'), ['b.test.ts', 'helper.ts', 'shared.ts', 'through.ts'])
+          // Nobody sees what a child loads, unless it only asks about the host.
+          assert.isUndefined(yield* ranBy('a'))
+          assert.deepStrictEqual(yield* ranBy('c'), ['c.test.ts', 'helper.ts'])
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     timeout,
