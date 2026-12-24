@@ -37,7 +37,7 @@ sign-in was not available to this session), so this is one outside opinion, not 
 3. **4 h** for a moved command, on Claude Code's side and on ours, which stopped both at 30 min.
 4. **What does not detach**: a terminal's interactive programs, a person's own commands, a program whose next step reads the result, and
    a check whose verdict is the exit code.
-5. **Codex** is left as it is. Antigravity, Copilot, OpenCode, Pi and Vibe: unknown, nobody checked.
+5. **Codex** is left as it is. Antigravity, Copilot, OpenCode, Pi and Vibe: read on 2026-12-24, below.
 
 ## Next
 
@@ -62,3 +62,24 @@ and then 60 s, and one message from a person during the second.
   capability cannot be used to tell whether a CLI knows the request.
 - The moved call's result says "manually backgrounded by user".
 - Not seen: the thread's message for the second end (the check stopped as it arrived), and a command past 30 minutes.
+
+## The other CLIs (2026-12-24)
+
+Read in their code, bundles and issue trackers. No turn was run, so nothing here is measured. NOTREcode starts one
+process per turn for each of them and gives it no input after the prompt: a message sent during a turn waits for the
+turn's end, whatever the command does, and "Send now" can only answer that.
+
+| CLI               | Does a long command hold the turn?                                                                                                                                                                                                                                 | Read in                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pi 1.10.0         | **Yes, without end.** The tool's own words: "Timeout in seconds (optional, no default timeout)". No background run was found. A steer in its RPC mode waits for the running tools too.                                                                             | its bundle and `CHANGELOG.md`                                                                                                                                        |
+| OpenCode          | **For 2 minutes.** Then the command moves to the background by itself and its end is announced. `POST /api/session/:id/background` moves it sooner. `opencode run` stays open until the background work of its prompt ends, so the thread still counts as running. | source 2.4.5 (`core/src/tool/plugin/shell.ts`, `cli/src/run/noninteractive.ts`); 2.6.6 is installed                                                                  |
+| Antigravity 1.6.1 | **At most 10 s for the agent, possibly without end for the process.** The command moves to the background, but `--print` can then wait forever for it, and 1.2.6 stopped it when the turn ended.                                                                   | reports by users: [#2541](https://github.com/google-antigravity/antigravity-cli/issues/2541) (open), [kaoiro #377](https://github.com/sakuraiyuta/kaoiro/issues/377) |
+| Copilot 1.0.129   | **Unknown for `-p`.** The agent chooses to wait or not. In its ACP mode a command left running keeps the prompt open unless it was started detached.                                                                                                               | [#5293](https://github.com/github/copilot-cli/issues/5293), confirmed by its maintainer on 1.0.106 (closed); the bundle is compressed and was not read               |
+| Vibe 3.2.7        | **Unknown.** Its newer runtime, whose output NOTREcode reads, offers the agent background processes by default; its older one has none and kills a command after 300 s.                                                                                            | `core/config/vibe_schema.py`, `core/tools/builtins/bash.py`                                                                                                          |
+
+What follows:
+
+- Pi is the one where the first incident can repeat as it was: one command, no limit.
+- OpenCode has the request we need, but `run --standalone` keeps its server to itself. Reaching it means driving
+  `opencode serve` ourselves, which would also let a message in during a turn.
+- For Antigravity, look at the process and not at the agent: a turn that has answered can stay open for hours.
