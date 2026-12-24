@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { CommandSpec } from 'effect/cli'
 import { ConfigProvider, Effect, FileSystem, Option, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
-import { commandGroups } from '../src/command-table.ts'
+import { commandGroups, commandTable } from '../src/command-table.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { runCliIn } from '@notrecode/cli-testing'
@@ -192,6 +192,30 @@ describe.concurrent('a typo names what was meant', () => {
       assert.include(nearMissHelp.text, 'Did you mean', `notre agents lst --help: ${nearMissHelp.text}`)
       assert.strictEqual(nearMissHelp.failure?.message, nearMiss.failure?.message, `notre agents lst --help: ${nearMissHelp.text}`)
       assert.strictEqual(nearMissHelp.exitCode, nearMiss.exitCode, `notre agents lst --help: ${nearMissHelp.text}`)
+    }),
+  )
+
+  // `--help` is dropped for a mistyped subcommand, so the parser reports the word. A command no help lists (`server run`)
+  // and an argument in the place of a subcommand (`context <thread-id>`) are no typo: without the flag the command ran.
+  live('--help never runs a hidden command or a group that takes an argument', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const tree = cliTree.make({ commands: yield* generatedPlan(dirs) })
+      const takingArgument = (path: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> => {
+        const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['notre', ...path]))
+        if (spec === undefined) return []
+        const here = path.length > 0 && spec.subcommands.length > 0 && spec.arguments.length > 0 ? [path] : []
+        return [...here, ...spec.subcommands.flatMap(sub => takingArgument([...path, sub.name]))]
+      }
+      const groups = takingArgument([])
+      assert.includeDeepMembers([...groups], [['context'], ['agent', 'steer']])
+      const hidden = commandTable.filter(entry => entry.hidden === true && entry.path !== '__complete').map(entry => entry.path.split(' '))
+      assert.deepInclude(hidden, ['server', 'run'])
+      for (const args of [...groups.map(path => [...path, 'no-such-thing']), ...hidden]) {
+        const helped = yield* run(dirs, [...args, '--help'])
+        assert.strictEqual(helped.exitCode, 0, `notre ${args.join(' ')} --help: ${helped.text}`)
+        assert.include(helped.stdout, 'USAGE', `notre ${args.join(' ')} --help: ${helped.text}`)
+      }
     }),
   )
 

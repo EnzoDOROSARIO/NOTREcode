@@ -1,4 +1,4 @@
-import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
+import { Argument, CliConfig, CliError, CliOutput, Command, CommandSpec, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@notrecode/cli-plugin'
 import { Host } from '@notrecode/host'
@@ -1030,6 +1030,20 @@ const expandAliases = (args: ReadonlyArray<string>, table: AliasTable): Readonly
   return [...args.slice(0, start), ...table.expand(args.slice(start, stop)), ...args.slice(stop)]
 }
 
+/**
+ * Whether the words end in one the parser refuses as an unknown subcommand (`agents add`). The parser's own tree decides,
+ * hidden commands included, and a command that takes an argument reads the word as that argument (`context <thread-id>`):
+ * only a line that can run nothing may lose its `--help`.
+ */
+const namesUnknownSubcommand = (command: Command.Command.Any, words: ReadonlyArray<string>): boolean => {
+  for (const [index, word] of words.entries()) {
+    const spec = Option.getOrUndefined(CommandSpec.resolve(command, [command.name, ...words.slice(0, index)]))
+    if (spec === undefined || spec.subcommands.length === 0) return false
+    if (!spec.subcommands.some(sub => sub.name === word || sub.alias === word)) return spec.arguments.length === 0
+  }
+  return false
+}
+
 /** Every hand-written command path and group, so an unknown word can be compared to them before any runtime boots. */
 const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ['op'], // `ops` alias (`Command.withAlias`)
@@ -1495,9 +1509,6 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       // this refusal.
       yield* refuseUnservedGroup({ args, generated })
       const words = typedCommandWords(args)
-      const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
-      const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
-      const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
       // Every argument a flag (bare `notre`, `notre -c`): build the root command and its flags alone, not the 30 ms whole tree.
       // A flag's value may be a command word's place (`notre --verbose threads list`), so any bare word keeps the whole tree.
       const noCommandWord =
@@ -1505,7 +1516,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       const only = noCommandWord ? rootCommandOnly : rootWord(args, generated)
       // `notre --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
       // boots: the generated plan is the cached manifest.
-      const request = helpTiers.request(runArgs)
+      const request = helpTiers.request(args)
       if (request?.kind === 'everyday')
         return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated, aliases: invocation, clashes: cached.clashes })))
       // `--all` is the parser's own root document (its flags, its `--json` shape and one line per top-level word) and this
@@ -1536,6 +1547,8 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       }
       const parsers = yield* contributedTree.parsers(only)
       const command = makeCli(generated, only, parsers, false, invocation)
+      // The parser answers `--help` before it reports an unknown subcommand: without the flag it names the mistyped word.
+      const runArgs = namesUnknownSubcommand(command, words ?? []) ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
       const out = yield* Output
       const formatter = CliOutput.defaultFormatter({ colors: settings.color })
       // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
