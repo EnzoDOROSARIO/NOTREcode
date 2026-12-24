@@ -6,11 +6,12 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsGet, threadsMany } from '@notrecode/threads/contracts'
-import { Effect, Ref } from 'effect'
+import { NotificationKinds, notifyPublish } from '@notrecode/runtime-contracts/notifications'
+import { Effect, Ref, Schema, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { inboxArchive, inboxMarkRead, inboxMarkSeen, inboxSnooze, inboxThreadBadges } from '../src/contracts.ts'
-import { inboxPlugin } from '../src/index.ts'
+import { inboxArchive, inboxMarkRead, inboxMarkSeen, inboxSnooze, inboxThreadBadges, RepeatedAsks } from '../src/contracts.ts'
+import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, countsInbox, createThread, database, listInbox, notify } from './harness.ts'
 
 /** Counts the thread reads, hides `hidden` threads from alice as membership does, and can refuse the batch read. */
@@ -135,6 +136,76 @@ describe('inbox thread access', () => {
         assert.strictEqual(counts.unread, live.filter(item => item.status === 'unread').length)
         assert.strictEqual(counts.unseen, live.filter(item => item.seenAt === null).length)
       }
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-24: every badge read 7,400 whole rows, notice and body included, to answer eight numbers.
+  it.effect('counts read no row whole, and a question asked again in one thread once', () =>
+    Effect.gen(function* () {
+      const asked = NotificationKinds.define({
+        id: RepeatedAsks.noticeKind,
+        title: 'An agent asks you a question',
+        version: 1,
+        producer: 'fixture',
+        severity: 'blocking',
+        payload: Schema.Struct({}),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind: asked, owner: aliceRef }] })])
+      const [first, second] = [yield* createThread(kernel), yield* createThread(kernel)]
+      const ask = (id: string, thread: string, title: string) =>
+        kernel
+          .invoke(notifyPublish, {
+            schemaVersion: 1,
+            eventId: id,
+            producer: asked.producer,
+            kind: asked.id,
+            kindVersion: asked.version,
+            severity: asked.severity,
+            occurredAt: 1,
+            audience: { _tag: 'Participant', participant: 'alice' },
+            subject: { kind: 'question', id, thread },
+            title,
+            body: title,
+            payload: {},
+            actions: [],
+            groupKey: 'questions',
+            dedupeKey: id,
+          })
+          .pipe(withInvocation(alice))
+      yield* ask('q-1', first.id, 'Which style?')
+      yield* ask('q-2', first.id, 'Which style?')
+      yield* ask('q-3', first.id, 'Which color?')
+      yield* ask('q-4', second.id, 'Which style?')
+      yield* notify(kernel, { participant: aliceRef, thread: first.id, title: 'Done', body: 'x' })
+      yield* notify(kernel, { participant: aliceRef, thread: first.id, title: 'Done again', body: 'x' })
+
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: span => {
+          const native = new Tracer.NativeSpan(span)
+          const attribute = native.attribute.bind(native)
+          native.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes('FROM inbox_items')) statements.push(value)
+            attribute(key, value)
+          }
+          return native
+        },
+      })
+      const counts = yield* countsInbox(kernel).pipe(Effect.provideService(Tracer.Tracer, recording))
+      assert.strictEqual(statements.length, 1)
+      assert.notMatch(statements[0] ?? '', /SELECT \*|\bbody\b/u)
+
+      // Four asks are three questions; the two finished rows are two.
+      const { items } = yield* listInbox(kernel, { status: 'all' })
+      const unread = RepeatedAsks.fold(items).map(row => row.item)
+      assert.strictEqual(items.length, 6)
+      assert.strictEqual(unread.length, 5)
+      assert.strictEqual(counts.unread, 5)
+      assert.strictEqual(counts.unseen, 6)
+      assert.deepStrictEqual(
+        counts.byKind.filter(row => row.unread > 0),
+        counts.byKind.map(({ kind }) => ({ kind, unread: unread.filter(item => item.kind === kind).length })).filter(row => row.unread > 0),
+      )
     }).pipe(Effect.provide(database)),
   )
 })

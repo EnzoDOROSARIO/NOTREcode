@@ -15,6 +15,7 @@ import {
   mailNoticeKind,
   needsYou,
   NotificationSource,
+  RepeatedAsks,
 } from './contracts.ts'
 import { CenterModel, Notice } from './center/model.ts'
 import { InboxSnooze, type InboxTab, type InboxView } from './center/storage-contract.ts'
@@ -193,12 +194,25 @@ const ItemRow = Schema.Struct({
 })
 type ItemRow = typeof ItemRow.Type
 
+/** Active rows alike for a badge: one thread, kind and state, and for asks one question. `newest` is the last one's time. */
+const PendingGroupRow = Schema.Struct({
+  thread: Schema.NullOr(Schema.String),
+  kind: Schema.Literals(attentionKinds),
+  notice_kind: Schema.NullOr(Schema.String),
+  ask: Schema.NullOr(Schema.String),
+  unread: Schema.Number,
+  unseen: Schema.Number,
+  count: Schema.Number,
+  newest: Schema.Number,
+})
+
 const CursorRow = Schema.Struct({ seq: Schema.Number })
 const IdRow = Schema.Struct({ id: Schema.String })
 const DueRow = Schema.Struct({ due: Schema.NullOr(Schema.Number) })
 const ClosureRow = Schema.Struct({ revision: Schema.NullOr(Schema.Int), closed_at: Schema.Int })
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(ItemRow))
+const decodePendingGroups = Schema.decodeUnknownEffect(Schema.Array(PendingGroupRow))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(IdRow))
 const decodeWriters = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: ParticipantJson })))
 const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
@@ -508,6 +522,32 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
             Effect.mapError(storageFailure),
             Effect.map(rows => new Map(rows.map(row => [row.thread, row.count] as const))),
           ),
+
+    /**
+     * The active rows a badge counts, grouped so no row is read whole: an inbox keeps thousands of finished runs nobody
+     * marked read, and every badge asks (`inbox.counts`). A repeated ask keeps its question, so the caller folds it.
+     */
+    pendingGroups: (filter: ListFilter) =>
+      sql`SELECT thread, kind, notice_kind, ask, unread, unseen, COUNT(*) AS count, MAX(created_at) AS newest FROM (
+          SELECT thread, kind, created_at, CASE WHEN notice IS NULL THEN NULL ELSE notice_kind END AS notice_kind,
+            CASE WHEN notice_kind = ${RepeatedAsks.noticeKind} THEN title END AS ask, status = 'unread' AS unread, seen_at IS NULL AS unseen
+          FROM inbox_items WHERE ${where({ ...filter, status: 'all', pending: true, cursor: undefined, limit: undefined })}
+        ) GROUP BY thread, kind, notice_kind, ask, unread, unseen`.pipe(
+        Effect.flatMap(decodePendingGroups),
+        Effect.mapError(storageFailure),
+        Effect.map(rows =>
+          rows.map(row => ({
+            thread: row.thread,
+            kind: row.kind,
+            title: row.ask ?? '',
+            createdAt: row.newest,
+            notification: row.notice_kind === null ? null : { kind: row.notice_kind },
+            unread: row.unread !== 0,
+            unseen: row.unseen !== 0,
+            count: row.count,
+          })),
+        ),
+      ),
 
     /** The rows and the cursor they reflect, read in one transaction so a watcher can drop every change it already has. */
     snapshot: (filter: ItemFilter) =>

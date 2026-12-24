@@ -75,11 +75,11 @@ export class InboxBadges {
 
   /**
    * The number of unread rows those tabs hold. A kind sits in exactly one tab (`inInboxTab`), so a row one tab claims is
-   * never counted twice, whatever the badge counts.
+   * never counted twice, whatever the badge counts. A row that stands for several says how many in `count`.
    */
-  static readonly of = (badge: InboxBadge, unread: ReadonlyArray<InboxTabRow>): number => {
+  static readonly of = (badge: InboxBadge, unread: ReadonlyArray<InboxTabRow & { readonly count?: number }>): number => {
     const tabs = InboxBadges.tabs(badge)
-    return unread.filter(row => tabs.some(tab => inInboxTab(tab, row))).length
+    return unread.reduce((sum, row) => (tabs.some(tab => inInboxTab(tab, row)) ? sum + (row.count ?? 1) : sum), 0)
   }
 }
 
@@ -223,9 +223,12 @@ interface FoldedRow<Row extends FoldableRow> {
  * fold the asks on one key, so each counts a repeated ask once (Linear's grouped notifications, GitHub's "and 1 more").
  */
 export class RepeatedAsks {
+  /** The notice an asked question leaves in the inbox. */
+  static readonly noticeKind = 'questions.asked'
+
   /** The key two rows share when they ask the same question in one thread; null for every other row. */
   static readonly key = (row: Omit<FoldableRow, 'createdAt'>): string | null =>
-    row.notification?.kind === 'questions.asked' && row.thread !== null ? `${row.thread}\u0000${row.title}` : null
+    row.notification?.kind === RepeatedAsks.noticeKind && row.thread !== null ? `${row.thread}\u0000${row.title}` : null
 
   /** One row per repeated ask, the newest, counted; every other row stands alone, in the order given. */
   static readonly fold = <Row extends FoldableRow>(items: ReadonlyArray<Row>): ReadonlyArray<FoldedRow<Row>> => {

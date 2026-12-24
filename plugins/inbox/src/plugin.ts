@@ -93,7 +93,7 @@ import { type MentionCandidate, parseMentions, resolveMentions } from './mention
 import { RunTitles } from './run-titles.ts'
 import { executeAction, neutralRefusal } from './center/actions.ts'
 import { CenterModel } from './center/model.ts'
-import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
+import { type AudienceResolver, type InboxTab, routeRequestOf } from './center/storage-contract.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -957,7 +957,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         )
       }
 
-      const visible = (items: ReadonlyArray<InboxItem>) =>
+      const visible = <Row extends { readonly thread: string | null }>(items: ReadonlyArray<Row>) =>
         Effect.gen(function* () {
           const threads = [...new Set(items.flatMap(item => (item.thread === null ? [] : [item.thread])))]
           // An inbox names hundreds of threads and every badge asks: they are read a batch at a time. What a batch leaves out
@@ -1682,25 +1682,28 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             Effect.gen(function* () {
               const filter = yield* filterFor({})
               // Access is checked per thread, so only the rows counted are read, never every row and thread the inbox kept.
-              const active = yield* visible(yield* store.list({ ...filter, status: 'all', pending: true }))
+              const active = yield* visible(yield* store.pendingGroups(filter))
 
               // A question asked again in one thread is one row on the page, so the badges count it once.
-              const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)
-              const forYou = unread.filter(item => inInboxTab('for-you', item)).length
-              const needsAction = unread.filter(item => inInboxTab('needs-action', item)).length
+              const unread = RepeatedAsks.fold(active.filter(group => group.unread)).map(({ item }) =>
+                RepeatedAsks.key(item) === null ? item : { ...item, count: 1 },
+              )
+              const total = (groups: typeof unread) => groups.reduce((sum, group) => sum + group.count, 0)
+              const inTab = (tab: InboxTab) => total(unread.filter(group => inInboxTab(tab, group)))
+              const needsAction = inTab('needs-action')
               // The number every surface draws (`inbox.badge`): the server decides it here, once, and no view adds two
               // tab counts of its own (owner 2026-12-22: the agents' runs must not reach the bell's pill).
               const badge = options.badge ?? 'for-you'
               return {
-                unread: unread.length,
-                unseen: active.filter(item => item.seenAt === null).length,
+                unread: total(unread),
+                unseen: total(active.filter(group => group.unseen)),
                 needsYou: needsAction,
-                forYou,
+                forYou: inTab('for-you'),
                 needsAction,
-                agents: unread.filter(item => inInboxTab('agents', item)).length,
+                agents: inTab('agents'),
                 badge: InboxBadges.of(badge, unread),
                 badgeTabs: InboxBadges.tabs(badge),
-                byKind: attentionKinds.map(kind => ({ kind, unread: unread.filter(item => item.kind === kind).length })),
+                byKind: attentionKinds.map(kind => ({ kind, unread: total(unread.filter(group => group.kind === kind)) })),
               }
             }),
         }),
