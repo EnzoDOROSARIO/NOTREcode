@@ -313,7 +313,7 @@ class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
       const dialogs = yield* PageDialog
 
       return input =>
-        Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
+        pageCode(() => import('@notrecode/threads/web/queue-change-run')).pipe(
           Effect.flatMap(({ QueueChanges }) => QueueChanges.run(client, dialogs, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged({ ...answer, sending: sendsQueued(input.change, input.busy) ? input.id : null })),
         )
@@ -334,7 +334,7 @@ class PauseQueue extends Command.Service<PauseQueue>()('PauseQueue', {
       const client = yield* KernelClient
 
       return input =>
-        Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
+        pageCode(() => import('@notrecode/threads/web/queue-change-run')).pipe(
           Effect.flatMap(({ QueueChanges }) => QueueChanges.pause(client, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged({ ...answer, sending: null })),
         )

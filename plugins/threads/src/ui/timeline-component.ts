@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
@@ -176,7 +177,7 @@ export const RevealQuote = Command.make(
   'RevealQuote',
   { args: { root: Schema.String, text: Schema.String, messageId: Schema.String } },
   ({ root, text, messageId }) =>
-    Effect.promise(() => import('@notrecode/web-plugin/quote-marks')).pipe(
+    pageCode(() => import('@notrecode/web-plugin/quote-marks')).pipe(
       Effect.map(({ QuoteMarks }) => {
         const scroller = document.getElementById(root)
         return TimelineMessage.QuoteShown({ found: scroller !== null && QuoteMarks.reveal({ root: scroller, text, messageId }) })
@@ -499,7 +500,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
 export const MentionCards = Mount.makeStream('TimelineMentionCards', { args: {} }, (root: Element) =>
   root instanceof HTMLElement
     ? Stream.fromEffect(
-        Effect.scoped(Effect.promise(() => import('@notrecode/threads/web/mention-card')).pipe(Effect.flatMap(cards => cards.bindMentionCards({ root })))),
+        Effect.scoped(pageCode(() => import('@notrecode/threads/web/mention-card')).pipe(Effect.flatMap(cards => cards.bindMentionCards({ root })))),
       )
     : Stream.empty,
 )
