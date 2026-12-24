@@ -1,4 +1,4 @@
-import { type FileChangeStamp, FileStamp, sameFileStamp } from '@notrecode/host'
+import { type FileChangeStamp, FileStamp, isRacyStamp, sameFileStamp } from '@notrecode/host'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Cause, Clock, Config, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Record, Ref, Schema } from 'effect'
@@ -220,11 +220,8 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
 
   /**
    * A file's hash, reused while its change stamp holds (verification/bench/recompute/trust-status.ts: every `config.get` hashed all of
-   * `.notrecode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
-   * timestamp tick would leave it unchanged. A window of zero asks for no such protection, and then a stamp ahead of the
-   * clock never disables the memo: the wall clock is read to the millisecond while stamps are not, and Linux reads a
-   * stamping clock that can run a tick ahead of it, so a file written a moment ago looks future-stamped by a little.
-   * A host without stamps hashes every time.
+   * `.notrecode/`). A stamp within the racy window of the moment it was hashed is never reused (`isRacyStamp`). A host
+   * without stamps hashes every time.
    */
   const hashFile = (absolute: string, stamp: Option.Option<FileChangeStamp>, hashed: Hashed) =>
     Effect.gen(function* () {
@@ -236,8 +233,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const digested = yield* hashBytes(yield* fs.readFile(absolute))
       if (Option.isSome(stamp)) {
         const now = yield* Clock.currentTimeNanos
-        const changed = stamp.value.mtimeNs > stamp.value.ctimeNs ? stamp.value.mtimeNs : stamp.value.ctimeNs
-        hashed.next.set(absolute, { stamp: stamp.value, hash: digested, racy: racyWindowNanos > 0n && now - changed < racyWindowNanos })
+        hashed.next.set(absolute, { stamp: stamp.value, hash: digested, racy: isRacyStamp(stamp.value, now, racyWindowNanos) })
       }
 
       return digested

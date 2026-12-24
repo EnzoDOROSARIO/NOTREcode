@@ -58,6 +58,16 @@ export const sameFileStamp = (left: FileChangeStamp, right: FileChangeStamp) =>
   left.mtimeNs === right.mtimeNs &&
   left.ctimeNs === right.ctimeNs
 
+/**
+ * True while a write in the same timestamp tick could leave the stamp as it is: a content memo taken this close to the
+ * file's last change is never reused. A window of zero asks for no such protection, so a stamp slightly ahead of the wall
+ * clock (Linux stamps files from a clock that can run a tick ahead) never disables the memo.
+ */
+export const isRacyStamp = (stamp: FileChangeStamp, nowNanos: bigint, windowNanos: bigint) => {
+  const changed = stamp.mtimeNs > stamp.ctimeNs ? stamp.mtimeNs : stamp.ctimeNs
+  return windowNanos > 0n && nowNanos - changed < windowNanos
+}
+
 export class FileStamps {
   /** No stamps: every caller re-reads what it would have memoized. */
   static readonly layerNone: Layer.Layer<never> = Layer.succeed(FileStamp, noFileStamp)

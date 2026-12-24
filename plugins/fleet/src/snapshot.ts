@@ -1,4 +1,5 @@
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { type FileChangeStamp, FileStamp, isRacyStamp, sameFileStamp } from '@notrecode/host'
+import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { FileEntry } from './protocol.ts'
 
@@ -19,6 +20,24 @@ export interface Snapshot {
   readonly readBlob: (hash: string) => Effect.Effect<Uint8Array, SnapshotFailed>
 }
 
+interface RememberedFile {
+  readonly stamp: FileChangeStamp
+  readonly entry: FileEntry
+  /** Read so soon after its last change that a second write could have kept the stamp: read again next time. */
+  readonly racy: boolean
+}
+
+/** What the last snapshot of one root read, so the next one reads only the files whose change stamp moved. */
+export class SnapshotMemo {
+  files: ReadonlyMap<string, RememberedFile> = new Map()
+  readonly racyWindowNanos: bigint
+
+  /** `racyWindowMillis`: a write this close to the moment a file was read may share its timestamp tick, so it is read again. */
+  constructor(racyWindowMillis = 2_000) {
+    this.racyWindowNanos = BigInt(racyWindowMillis) * 1_000_000n
+  }
+}
+
 /** How a snapshot decides what not to carry; the installation home is refused, every sensitive name is skipped. */
 export interface SnapshotOptions {
   /**
@@ -32,6 +51,8 @@ export interface SnapshotOptions {
   readonly maxBytes?: number | undefined
   /** Refuse a snapshot holding one file larger than this many bytes. Unset carries no cap. */
   readonly maxFileBytes?: number | undefined
+  /** The memo of this same root's last snapshot; it is updated in place. Unset reads and hashes every file. */
+  readonly memo?: SnapshotMemo | undefined
 }
 
 const ignoredDirectories = new Set(['node_modules'])
@@ -208,35 +229,59 @@ const listFiles = Effect.fn('snapshot list-files')(function* (root: string, inve
   return [...(yield* walk(''))].sort()
 })
 
-/** Snapshots the working copy as it is on disk: one sha256 per file, uncommitted and untracked files included. */
+/**
+ * Snapshots the working copy as it is on disk: one sha256 per file, uncommitted and untracked files included. With a
+ * `memo`, a file whose change stamp has not moved since the last snapshot keeps its hash without being read.
+ */
 export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, options: SnapshotOptions = {}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
+  const stamps = yield* FileStamp
   const hash = (content: Uint8Array) => digest.digestHex(Digest.sha256, content)
   const readWorkspaceFile = (relative: string) => fs.readFile(path.join(root, relative)).pipe(Effect.mapError(error => failure(relative, error.message)))
 
   yield* refuseSharedHome(root, options)
   const startedAt = performance.now()
   const paths = yield* listFiles(root, options.files)
-  const manifest = yield* Effect.forEach(
-    paths,
-    relative =>
-      Effect.gen(function* () {
-        const content = yield* readWorkspaceFile(relative)
-        const contentHash = yield* hash(content)
-        // The mode travels with the content: a test that spawns a fixture CLI fails on the worker when it lands as 0600.
-        const info = yield* fs.stat(path.join(root, relative)).pipe(Effect.mapError(error => failure(relative, error.message)))
+  const now = yield* Clock.currentTimeNanos
+  const memo = options.memo
+  const next = new Map<string, RememberedFile>()
+  let read = 0
+  const readEntry = (relative: string) =>
+    Effect.gen(function* () {
+      const content = yield* readWorkspaceFile(relative)
+      const contentHash = yield* hash(content)
+      // The mode travels with the content: a test that spawns a fixture CLI fails on the worker when it lands as 0600.
+      const info = yield* fs.stat(path.join(root, relative)).pipe(Effect.mapError(error => failure(relative, error.message)))
+      read += 1
 
-        const entry: FileEntry = { path: relative, hash: contentHash, size: content.byteLength }
-        if ((info.mode & 0o111) === 0) return entry
-        const runnable: FileEntry = { ...entry, executable: true }
-        return runnable
-      }),
-    { concurrency: 16 },
-  )
+      const entry: FileEntry = { path: relative, hash: contentHash, size: content.byteLength }
+      if ((info.mode & 0o111) === 0) return entry
+      const runnable: FileEntry = { ...entry, executable: true }
+      return runnable
+    })
+  const entryOf = (relative: string) =>
+    Effect.gen(function* () {
+      if (memo === undefined) return yield* readEntry(relative)
+      // Taken before the read: a write in between moves the stamp, so the next snapshot reads the file again.
+      const stamp = yield* stamps.stamp(path.join(root, relative))
+      // A link's own stamp does not move when the file it points at changes.
+      if (Option.isNone(stamp) || stamp.value.kind !== 'File') return yield* readEntry(relative)
+      const known = memo.files.get(relative)
+      if (known !== undefined && !known.racy && sameFileStamp(known.stamp, stamp.value)) {
+        next.set(relative, known)
+        return known.entry
+      }
+      const entry = yield* readEntry(relative)
+      next.set(relative, { stamp: stamp.value, entry, racy: isRacyStamp(stamp.value, now, memo.racyWindowNanos) })
+
+      return entry
+    })
+  const manifest = yield* Effect.forEach(paths, entryOf, { concurrency: 16 })
+  if (memo !== undefined) memo.files = next
   const pathByHash = new Map(manifest.map(entry => [entry.hash, entry.path]))
-  yield* Effect.annotateCurrentSpan({ files: manifest.length })
+  yield* Effect.annotateCurrentSpan({ files: manifest.length, read })
   yield* refuseOversize(root, manifest, options)
   const snapshot: Snapshot = {
     id: (yield* hash(textEncoder.encode(JSON.stringify(manifest)))).slice(0, 16),

@@ -82,7 +82,7 @@ import { reachableUrl } from './reachable-url.ts'
 import { SshUses } from './ssh-use.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
-import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
+import { emptySnapshot, type Snapshot, SnapshotFailed, SnapshotMemo, takeSnapshot } from './snapshot.ts'
 import { workspaceMounts, WorkspacePlacements } from './workspace-operations.ts'
 import { fleetWorkerSource } from './worker-source.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -155,6 +155,8 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
 
 /** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
 const testsRunKind = 'tests.run'
+/** Workspaces whose file hashes stay in memory between commands. */
+const rememberedWorkspaces = 8
 
 const encodeTestsInput = Schema.encodeUnknownEffect(Schema.toCodecJson(TestsInput))
 const decodeTestsRunOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TestsRunOutput))
@@ -615,8 +617,18 @@ export const fleetPlugin = (options: FleetOptions) =>
       }
       const rootOf = (input: { readonly workspace?: string | undefined }) =>
         input.workspace === undefined ? Effect.map(invoke(workspaceRoot, {}), result => result.root) : Effect.succeed(input.workspace)
+      // Each workspace's last read, most recently used last: a command sent again reads only the files that changed.
+      const memos = new Map<string, SnapshotMemo>()
+      const memoOf = (root: string) => {
+        const memo = memos.get(root) ?? new SnapshotMemo()
+        memos.delete(root)
+        memos.set(root, memo)
+        const [oldest] = memos.keys()
+        if (memos.size > rememberedWorkspaces && oldest !== undefined) memos.delete(oldest)
+        return memo
+      }
       const snapshotOf = (root: string) =>
-        takeSnapshot(root, { maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes }).pipe(
+        takeSnapshot(root, { maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes, memo: memoOf(root) }).pipe(
           Effect.provide(services),
           Effect.mapError(error => new PlacementFailed({ message: `${error.path}: ${error.message}`, hint: error.hint })),
           Effect.map(snapshot => {
