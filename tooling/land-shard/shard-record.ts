@@ -49,6 +49,9 @@ const Trace = Schema.Struct({
   probed: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The checkout modules the file ran; missing when it started a child process, whose modules nothing sees. */
   ran: Schema.optionalKey(Schema.Array(Schema.String)),
+  spawned: Schema.optionalKey(Schema.Boolean),
+  /** A bundler was loaded in the file's worker: it reads past the trace. */
+  addons: Schema.optionalKey(Schema.Boolean),
 })
 
 const decodeDependencies = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
@@ -124,6 +127,8 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
       readonly listed: ReadonlyArray<string>
       readonly walked?: ReadonlyArray<string>
       readonly probed: ReadonlyArray<string>
+      /** The trace names everything the file read. */
+      readonly complete: boolean
     }
   > = {}
   const ranModules = new Map<string, ReadonlySet<string>>()
@@ -180,6 +185,7 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
         // Absent stays absent: the cache reads a trace without it as one that walked every folder it listed.
         ...(trace.value.walked === undefined ? {} : { walked: trace.value.walked }),
         probed: trace.value.probed ?? [],
+        complete: trace.value.spawned === false && trace.value.addons === false,
       }
       if (trace.value.ran === undefined) ranModules.delete(trace.value.file)
       else ranModules.set(trace.value.file, new Set(trace.value.ran))
@@ -249,7 +255,8 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
     const files: globalThis.Record<string, (typeof traced)[string]> = {}
     for (const key of keys) {
       const trace = traced[key]
-      if (trace !== undefined) files[key] = trace
+      // A failed file may have stopped before the read it would have made.
+      if (trace !== undefined) files[key] = { ...trace, complete: trace.complete && !failed.has(key) }
     }
     yield* fs
       .writeFileString(path.join(input.out, 'reads.json'), JSON.stringify({ version: 1, files }))

@@ -101,6 +101,8 @@ const FileTrace = Schema.Struct({
   /** The listed folders it walked to the bottom; the result cache's keys tell them apart, the selection does not. */
   walked: Schema.optionalKey(Schema.Array(Schema.String)),
   probed: Schema.Array(Schema.String),
+  /** Nothing read out of the trace's sight: no child process over the checkout, no bundler, and the file passed. */
+  complete: Schema.optionalKey(Schema.Boolean),
 })
 export type FileTrace = typeof FileTrace.Type
 
@@ -117,6 +119,8 @@ interface Traces {
   readonly probed: ReadonlyMap<string, ReadonlySet<string>>
   /** The unit files that went through a link nobody can follow: what they read is unknown, so every change selects them. */
   readonly unplaced: ReadonlySet<string>
+  /** The unit files whose trace names everything they read (`FileTrace.complete`). */
+  readonly complete: ReadonlySet<string>
 }
 
 const traceFile = 'reads.json'
@@ -150,7 +154,8 @@ const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Typ
       else if (behind.followed.length > 0) for (const path of behind.paths) add(index, path, file)
     }
   }
-  return { read, listed, probed, unplaced }
+  const complete = new Set(files.flatMap(([file, trace]) => (trace.complete === true ? [file] : [])))
+  return { read, listed, probed, unplaced, complete }
 }
 
 /** The traces of the texts given: a merged `reads.json`, or the per-file traces of an unmerged run; `none` when none decodes. */
@@ -985,6 +990,9 @@ const ownModule = (root: string, module: string) => module.startsWith(`${root.re
 /**
  * The unit files that read a path no module imports (`readerMarks`): those whose own source, or a repository module the
  * record says they loaded, carries one of the marks. Every source is read once, whatever the number of changed paths.
+ * A file whose trace is complete answers for its own source only: a module it loaded that names the path and could start
+ * a program did not, so it read nothing there. A server module naming `src/web/entry.ts` for Vite put 451 unit files
+ * behind that entry, and a hint naming `features.json` put 369 behind any plugin's list (2026-12-24).
  */
 const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly root: string
@@ -994,13 +1002,15 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly programs: ReadonlyArray<string>
   /** With a trace, the in-process reads are known: only a source that reads out of the trace's sight counts. */
   readonly traced: boolean
+  readonly complete: ReadonlySet<string>
   readonly text: (file: string) => Effect.Effect<string, never, Reads>
 }) {
   const readers = new Map<string, Set<string>>()
   if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks)) && Array.isReadonlyArrayEmpty(input.programs)) return readers
   const sources = new Set<string>()
   const loadedModules = new Set<string>()
-  for (const [file, loaded] of input.records) {
+  const records = [...input.records].map(([file, loaded]) => [file, input.complete.has(file) ? [] : loaded] as const)
+  for (const [file, loaded] of records) {
     sources.add(absolute(input.root, file))
     for (const module of loaded) loadedModules.add(module)
   }
@@ -1034,7 +1044,7 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
     { concurrency: 32, discard: true },
   )
 
-  for (const [file, loaded] of input.records) {
+  for (const [file, loaded] of records) {
     const own = [absolute(input.root, file), ...loaded]
     const starts = !input.traced || own.some(source => spawning.has(source))
     for (const source of own) {
@@ -1378,6 +1388,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     marks: fallbacks.map(path => ({ path, marks: namedMark(path) })),
     programs: [],
     traced: false,
+    // The trace may predate the path, so it cannot vouch that nobody reads it.
+    complete: new Set(),
     text: input.text,
   })
   for (const [file, paths] of naming) because([file], `fallback ${[...paths].join(', ')}`)
@@ -1404,7 +1416,15 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...dataPaths.map(path => ({ path, marks: namedMark(path) })),
   ].filter(entry => entry.marks.length > 0)
   const programs = dataPaths.filter(ProgramReaders.isProgram)
-  const readers = yield* pathReaders({ root, records: records.value.files, marks, programs, traced: Option.isSome(traced), text: input.text })
+  const readers = yield* pathReaders({
+    root,
+    records: records.value.files,
+    marks,
+    programs,
+    traced: Option.isSome(traced),
+    complete: Option.isSome(traced) ? traced.value.complete : new Set(),
+    text: input.text,
+  })
   for (const [file, paths] of readers) because([file], `marks ${[...paths].join(', ')}`)
 
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)

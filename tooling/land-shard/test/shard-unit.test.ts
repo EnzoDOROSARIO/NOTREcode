@@ -223,6 +223,7 @@ describe.concurrent('shard-unit', () => {
             listed: ['data', 'docs'],
             walked: ['docs'],
             probed: ['data/missing.txt'],
+            complete: false,
           })
           // Coverage needs one module graph per test file, so the recording isolates them.
           assert.match(yield* fs.readFileString(path.join(root, 'vitest.args')), / --isolate /u)

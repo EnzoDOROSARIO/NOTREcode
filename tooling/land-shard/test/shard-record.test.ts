@@ -130,4 +130,35 @@ describe('shard record merge', () => {
       })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  // 2026-12-24: 451 unit files ran for the web entry because a server module they loaded names it for Vite.
+  it.effect('a trace is complete when the file passed and nothing read past it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const out = yield* fs.makeTempDirectoryScoped()
+      const directory = path.join(out, 'box.cache')
+      yield* fs.makeDirectory(path.join(directory, 'reads'), { recursive: true })
+      const flags = {
+        'quiet.test.ts': { spawned: false, addons: false },
+        'failed.test.ts': { spawned: false, addons: false },
+        'spawned.test.ts': { spawned: true, addons: false },
+        'bundled.test.ts': { spawned: false, addons: true },
+        'silent.test.ts': {},
+      }
+      const files = Record.map(flags, (_, file) => ({ duration: 5, failed: file === 'failed.test.ts' }))
+      yield* fs.writeFileString(path.join(directory, 'results.json'), JSON.stringify({ projects: { unit: { files } } }))
+      for (const [file, flag] of Object.entries(flags))
+        yield* fs.writeFileString(path.join(directory, 'reads', `${file}.json`), JSON.stringify({ file, ...flag }))
+      yield* mergeRecordCaches({ out, directories: [directory], previous: path.join(out, 'none.json'), reference: undefined })
+      const merged: { readonly files: globalThis.Record<string, { readonly complete: boolean }> } = JSON.parse(
+        yield* fs.readFileString(path.join(out, 'reads.json')),
+      )
+
+      assert.deepStrictEqual(
+        Object.keys(merged.files).filter(file => merged.files[file]?.complete === true),
+        ['quiet.test.ts'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

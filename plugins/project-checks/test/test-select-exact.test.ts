@@ -42,6 +42,15 @@ const sources = new Map([
     `/** The terminal half of the shared server (plans/03-harness.md). */\nimport { ChildProcess } from 'effect/process'\nexport const entry = new URL('../main.ts', import.meta.url)\nChildProcess.make('node', [entry.pathname])\n`,
   ],
   ['apps/cli/test/attach.test.ts', `import { entry } from '../src/attach.ts'\n`],
+  // Names the page's entry for a bundler it starts only when asked to serve.
+  [
+    'apps/web/src/server/page.ts',
+    `import { createServer } from 'vite'\nexport const page = () => createServer({ root: new URL('../..', import.meta.url).pathname, warmup: ['./src/web/entry.ts'] })\n`,
+  ],
+  ['apps/web/test/loads.test.ts', `import { page } from '../src/server/page.ts'\n`],
+  ['apps/web/test/serves.test.ts', `import { page } from '../src/server/page.ts'\npage()\n`],
+  // Starts nothing on the recorded run, and names the entry itself.
+  ['apps/web/test/names.test.ts', `import { ChildProcess } from 'effect/process'\nconst entry = new URL('../src/web/entry.ts', import.meta.url)\n`],
   ['verification/src/scratch.ts', `export const scratch = 1\n`],
   ['verification/test/scratch.test.ts', `import { scratch } from '../src/scratch.ts'\n`],
 ])
@@ -64,9 +73,11 @@ const record = JSON.stringify({
                   ? [index('plugins/manager/src/template.ts')]
                   : file.startsWith('apps/cli/')
                     ? [index('apps/cli/src/attach.ts')]
-                    : file.startsWith('verification/')
-                      ? [index('verification/src/scratch.ts')]
-                      : []),
+                    : file === 'apps/web/test/loads.test.ts' || file === 'apps/web/test/serves.test.ts'
+                      ? [index('apps/web/src/server/page.ts')]
+                      : file.startsWith('verification/')
+                        ? [index('verification/src/scratch.ts')]
+                        : []),
               ],
             },
           ]),
@@ -75,11 +86,20 @@ const record = JSON.stringify({
   },
 })
 
-/** A trace in which no unit file read anything the cases change. */
+const complete = new Set(['apps/web/test/loads.test.ts', 'apps/web/test/names.test.ts'])
+
+/** One file read the page's entry in sight, so the trace knows the path. */
+const read = new Map([['verification/test/scratch.test.ts', ['apps/web/src/web/entry.ts']]])
+
+/** A trace in which no unit file read anything else the cases change. */
 const emptyTrace = Option.some(
   JSON.stringify({
     version: 1,
-    files: Object.fromEntries(modules.filter(file => file.endsWith('.test.ts')).map(file => [file, { read: [], listed: [], probed: [] }])),
+    files: Object.fromEntries(
+      modules
+        .filter(file => file.endsWith('.test.ts'))
+        .map(file => [file, { read: read.get(file) ?? [], listed: [], probed: [], complete: complete.has(file) }]),
+    ),
   }),
 )
 
@@ -124,6 +144,15 @@ describe('exact selection', () => {
   it.effect('a plan a spawning module cites only in a comment selects none of its loaders', () =>
     Effect.gen(function* () {
       expect(filesOf(yield* answerFor({ path: 'plans/03-harness.md', traced: true }))).not.toContain('apps/cli/test/attach.test.ts')
+    }),
+  )
+
+  it.effect('a module that names a file selects the tests that could have read it out of sight, not one whose trace is complete', () =>
+    Effect.gen(function* () {
+      const files = filesOf(yield* answerFor({ path: 'apps/web/src/web/entry.ts', traced: true }))
+      expect(files).toContain('apps/web/test/serves.test.ts')
+      expect(files, 'a test that names the file itself always runs').toContain('apps/web/test/names.test.ts')
+      expect(files).not.toContain('apps/web/test/loads.test.ts')
     }),
   )
 
