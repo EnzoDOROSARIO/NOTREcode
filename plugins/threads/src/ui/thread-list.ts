@@ -280,7 +280,7 @@ const factsBatch = 100
  * past the first hundred without facts drew under Idle and outside its parent. A subscription rather than a Command: a
  * read the page did not ask a person for, so a scene that resolves pages never has to answer it. The short wait first
  * coalesces the restarts a burst of changes causes: a restart closes the previous wait before it sends anything. The
- * list's `first` read has no burst behind it and the first paint waits on it, so it asks at once. No row wanted reads
+ * list's `first` reads have no burst behind them and the first paint waits on them, so they ask at once. No row wanted reads
  * nothing: it used to hold the key for that wait, so a new tab's first rows waited twice (half a second, 2026-12-23).
  */
 export const readFacts = (input: readonly [string, number], first: boolean) => {
@@ -1582,6 +1582,8 @@ type ActiveInput = {
   readonly activeGone: ReadonlyArray<string>
   /** The ids the active subagents read in flight serves; `null` when none runs. */
   readonly activeReading: string | null
+  /** The rows a facts read answered without: drawn as the counts name them, since no answer is on its way. */
+  readonly factsMissed: ReadonlyArray<string>
   /** The subagent threads the item under each opened row said it draws. */
   readonly childrenDrawn: Readonly<Record<string, ReadonlyArray<string>>>
   readonly finishedShown: ReadonlyArray<string>
@@ -1697,6 +1699,13 @@ const childRows = (model: ChildRowsInput) => {
 }
 
 /**
+ * Whether the counts name this subagent and its state is still to be read. They name working and waiting ones alike: drawn
+ * now, nine that wait were listed under Running for a moment after every page load. A turn seen running needs no read.
+ */
+const stateUnread = (model: Pick<ActiveInput, 'factsMissed'> & Pick<DrawnInput, 'activity' | 'facts'>, threadId: string): boolean =>
+  model.facts[threadId] === undefined && !model.factsMissed.includes(threadId) && !model.activity.some(entry => entry.threadId === threadId)
+
+/**
  * The subagents a turn works on at any depth that the Active section draws, each with its ancestors root first (owner
  * 2026-12-20: running grandchildren drew nowhere): each one no drawn row draws under it already. A parent the filter or
  * a folded section leaves out, one behind "Show N finished", or a line of the item under a row (it nests nothing) draws
@@ -1722,7 +1731,7 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
     .toSorted((left, right) => left.ancestors.length - right.ancestors.length)
     .flatMap(entry => {
       const thread = known.get(entry.thread)
-      if (thread === undefined || covered.has(thread.id) || rows.rests(thread.id) || !inScope(model, thread)) return []
+      if (thread === undefined || covered.has(thread.id) || stateUnread(model, thread.id) || rows.rests(thread.id) || !inScope(model, thread)) return []
       // Drawn here, it draws its own opened subagents under it.
       covered.add(thread.id)
       cover(thread.id)
@@ -1892,16 +1901,18 @@ type PaintInput = DrawnInput & { readonly countsReading: boolean; readonly threa
 
 /**
  * Whether a first read the state sections draw from has not answered: the rows' facts, the counts (Running's subagents),
- * the threads those name, and each drawn opened row's subagent page. Drawn before them, the sections re-arranged for
+ * the threads those name and their states, and each drawn opened row's subagent page. Drawn before them, the sections re-arranged for
  * seconds after a reload as each landed (owner 2026-12-20, :7340).
  */
 const firstPaintPending = (model: PaintInput) => {
   const missing = missingThreads(model)
+  const known = new Set(knownThreads(model).map(thread => thread.id))
   const drawn = drawnRows(model)
   return (
     !model.factsRead ||
     (model.counts === null && model.countsReading) ||
     (missing !== '' && missing !== model.threadsAsked) ||
+    (model.counts?.activeSubagents ?? []).some(entry => known.has(entry.thread) && stateUnread(model, entry.thread)) ||
     openedParents(model).some(parent => model.childPages[parent] === undefined && drawn.has(parent) && countsUnloadedChildren(model, parent))
   )
 }
@@ -3190,6 +3201,8 @@ const ThreadListDef = Html.component({
     factsAt: Schema.Record(Schema.String, Schema.Number),
     /** The rows and version the `threads.facts` read in flight serves; `null` when none runs. */
     factsReading: Schema.NullOr(FactsRead),
+    /** The wanted rows a facts read answered without (it failed, or the server knows no such row). */
+    factsMissed: Schema.Array(Schema.String),
     /**
      * `threads.facts` answered once (or failed) for the rows a page loaded: until then a row's state is unknown, and the
      * state sections wait rather than draw a run waiting on the person under Idle.
@@ -3333,6 +3346,7 @@ const makeThreadList = (compact: boolean) =>
           factsVersion: 0,
           factsAt: {},
           factsReading: null,
+          factsMissed: [],
           factsRead: false,
           countsReading: false,
           painted: false,
@@ -3400,7 +3414,7 @@ const makeThreadList = (compact: boolean) =>
         $.model.factsReading === null
           ? ([wantedFacts($.model), $.model.factsVersion] as const)
           : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
-        input => readFacts(input, !$.model.factsRead),
+        input => readFacts(input, !$.model.painted),
       ),
       Subscription.make(
         'thread-pin-marks',
@@ -4094,6 +4108,8 @@ const makeThreadList = (compact: boolean) =>
       LoadedFacts: ($, { facts }) => {
         // Rows known before the first page landed are not the list's: their facts place none of its rows.
         const coversRows = $.model.firstPage !== undefined
+        const answered = new Set(facts.map(fact => fact.thread))
+        const asked = [...$.model.factsMissed, ...($.model.factsReading?.wanted.split(',') ?? [])]
         const read = {
           facts: {
             ...$.model.facts,
@@ -4108,6 +4124,7 @@ const makeThreadList = (compact: boolean) =>
             ),
           },
           factsReading: null,
+          factsMissed: [...new Set(asked)].filter(id => id !== '' && !answered.has(id)),
           factsRead: $.model.factsRead || coversRows,
         }
         return $.evolve({ ...read, painted: paintedAfter({ ...$.model, ...read }) })
@@ -5501,8 +5518,14 @@ const makeThreadList = (compact: boolean) =>
             open: plan !== null,
             id: 'thread-row-menu',
             triggerId: plan === null ? null : onItem ? `select-${model.menu}` : `row-actions-${model.menu}`,
-            // A right click opens it where the pointer is, as a desktop context menu does; the ⋯ and the keyboard, under the ⋯.
-            ...(menuPoint === null ? {} : { anchor: { x: menuPoint.x, y: menuPoint.y, width: 0, height: 0 } }),
+            // A right click opens it where the pointer is, as a desktop context menu does; the ⋯ and the keyboard, under the
+            // ⋯. A finger's long press hangs it off the title: a phone's ⋯ is clipped past the row's end, outside the screen,
+            // and a menu placed there ran off the page and widened it.
+            ...(menuPoint !== null
+              ? { anchor: { x: menuPoint.x, y: menuPoint.y, width: 0, height: 0 } }
+              : plan === null || model.canHover
+                ? {}
+                : { anchor: `select-${model.menu}` }),
             items:
               plan === null
                 ? []

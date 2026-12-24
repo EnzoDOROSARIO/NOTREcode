@@ -2071,6 +2071,15 @@ describe('the thread list empty drafts', () => {
           gone: [],
         }),
       )
+      s.subscription(
+        s.subscriptions.find(key => key.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('grand', false), state: 'working', parent: 'mid' },
+            { ...fact('mid', false), parent: 'lead' },
+          ],
+        }),
+      )
       s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'grand'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'grand'), Locator.text('Lead plan › Mid step'))).toExist()
@@ -3449,9 +3458,64 @@ describe('the thread list first paint and subagent toggles', () => {
     }),
   )
 
+  // Visual council pictures, 2026-12-24: a page just opened listed all eleven subagents under Running, nine of them waiting,
+  // then dropped the nine once their states were read.
+  it.effect('scene: subagents whose states are not read yet hold the skeleton, and the waiting ones are never listed as running', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
+      const read = (wanted: string, facts: ReadonlyArray<ReturnType<typeof fact>>) => {
+        const key = factsKey()
+        s.subscription(key, ThreadListMessage.ReadingFacts({ wanted, version: 0 }))
+        s.subscription(factsKey(), ThreadListMessage.LoadedFacts({ facts }))
+      }
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:')) ?? ''
+      s.subscription(countsKey, ThreadListMessage.ReadingCounts())
+      read('lead', [{ ...fact('lead', false), subagents: 3 }])
+      s.subscription(
+        countsKey,
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 4, sections: { idle: 1 }, activeSubagents: ['works', 'waits', 'unanswered'].map(id => ({ thread: id, ancestors: ['lead'] })) }),
+        }),
+      )
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'unanswered,waits,works'),
+        ThreadListMessage.LoadedActiveSubagents({ threads: [thread('works', 2), thread('waits', 1), thread('unanswered', 1)], gone: [] }),
+      )
+      s.expect(Locator.attr('data-threads-loading')).toExist()
+      s.expect(Locator.attr('data-thread', 'waits')).toBeAbsent()
+      // The read answers for two of them: the one it says nothing of is drawn rather than hidden for good.
+      read('unanswered,waits,works', [
+        { ...fact('works', false), parent: 'lead', state: 'working' },
+        { ...fact('waits', false), parent: 'lead', state: 'waiting', wake: { on: '1 run to finish', at: null } },
+      ])
+      const running = (id: string) => Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))
+      s.expect(Locator.attr('data-threads-loading')).toBeAbsent()
+      s.expect(running('works')).toExist()
+      s.expect(running('unanswered')).toExist()
+      s.expect(Locator.attr('data-thread', 'waits')).toBeAbsent()
+      // One the counts name later waits for its own state too, unless a turn of it is seen running.
+      s.subscription(
+        s.subscriptions.find(key => key.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 6,
+            sections: { idle: 1 },
+            activeSubagents: ['works', 'waits', 'late', 'live'].map(id => ({ thread: id, ancestors: ['lead'] })),
+          }),
+        }),
+      )
+      s.subscription(activeSubagentKey(s) ?? '', ThreadListMessage.LoadedActiveSubagents({ threads: [thread('late', 1), thread('live', 1)], gone: [] }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'live', state: 'running' } }))
+      s.expect(running('live')).toExist()
+      s.expect(Locator.attr('data-thread', 'late')).toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a running subagent whose facts are not read yet is drawn once, in Running, not also as a row of its own', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead,sub', 0]), ThreadListMessage.ReadingFacts({ wanted: 'lead,sub', version: 0 }))
       s.subscription(Subscription.keyOf('facts', ['lead,sub', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 1 }] }))
       s.subscription(
         s.subscriptions.find(key => key.startsWith('counts:')) ?? '',

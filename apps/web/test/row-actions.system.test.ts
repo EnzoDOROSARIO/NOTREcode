@@ -153,6 +153,16 @@ describe('a row action panel', () => {
           const at = { clientX: 40, clientY: 120, pointerType: 'touch', bubbles: true, isPrimary: true }
           yield* Effect.promise(() => title.dispatchEvent('pointerdown', at))
           yield* wait(mobile, '#thread-row-menu [data-row-menu-item="done"]')
+          // Hung off the row's clipped ⋯ it ran past the screen's right edge and widened the page (417 px on a 390 px phone).
+          const placed = yield* Effect.promise(() =>
+            mobile.locator('#thread-row-menu').evaluate(menu => {
+              const box = menu.getBoundingClientRect()
+              return { left: box.left, right: box.right, page: document.documentElement.scrollWidth }
+            }),
+          )
+          assert.isAtLeast(placed.left, 0, 'the menu starts on the screen')
+          assert.isAtMost(placed.right, phone.width, 'the menu ends on the screen')
+          assert.isAtMost(placed.page, phone.width, 'the open menu does not widen the page')
           yield* Effect.promise(() => title.dispatchEvent('pointerup', at))
           assert.isFalse(yield* Effect.promise(() => mobile.locator('#palette').isVisible()), 'the row menu, not the sheet of operations')
           yield* paths.shoot(mobile, `${shots}/phone-01-long-press-menu.png`)
