@@ -467,4 +467,23 @@ is removed before the lead has seen the result. The numbers are judgements of th
 
 - [ ] Page catalogs: run the speed and permission cases above; keep at 50 ms faster with none outdated, else remove (ask n31anv3z) ^w5tcatgs
 - [ ] Stored pages: count their use from 2026-12-24 05:11:42 CET (the access fix is live, server build f2ef3399) to 2027-01-07 05:11:42 CET with the access question in the time, remove the count that day, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page; if they save nothing, remove them (ask n31anv3z) ^w5tpages
+  How the owner reads the count on 2027-01-07. No page shows it, and a phone cannot show it by itself (its address bar
+  cannot run the line below, the page's script policy refuses it): a phone needs a computer and a cable.
+  Every browser, every installed app and every address of the server keeps its own count, so read each one in use.
+  (1) Computer, Chrome or Edge: open NOTREcode at the usual address, press Option+Command+J (Ctrl+Shift+J on Windows and
+  Linux). Safari: turn on Settings > Advanced > "Show features for web developers", then press Option+Command+C.
+  (2) iPhone or iPad, needs a Mac: on the phone turn on Settings > Apps > Safari > Advanced > Web Inspector (older iOS:
+  Settings > Safari > Advanced), connect the cable, open NOTREcode on the phone and keep it on screen. On the Mac, in
+  Safari's Develop menu, choose the phone, then the NOTREcode page (an installed one is under "Home Screen Web Apps"), then Console.
+  (3) Android with Chrome, any computer with Chrome: on the phone tap the build number seven times, turn on Developer
+  options > USB debugging, connect the cable and accept the question, open NOTREcode. On the computer open
+  `chrome://inspect/#devices`, press Inspect under the NOTREcode page, then Console.
+  (4) In the console paste this line, press Enter and send the answer with the name of the device and browser (Chrome may
+  first ask to type `allow pasting`):
+  `(u => u ? 'first ' + new Date(u.since).toLocaleString() + ', ' + Math.min(14, (Date.now() - u.since) / 864e5).toFixed(1) + ' days, ' + JSON.stringify(u) : 'nothing counted')(JSON.parse(localStorage.getItem('notrecode.stored-pages.use')))`
+  It answers the first day, the number of days and the counts, or `nothing counted`.
+  Report each browser with its own first day and days; one with clearly fewer than 14 days is named as such and never added
+  up as a full one. A Safari tab (not an installed app) can lose its count after 7 days of Safari use without a visit to
+  NOTREcode, so a late first day there may be a restart. The steps for phones come from the Apple, WebKit and Chrome
+  guides and were not tried on a real phone.
 - [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh
