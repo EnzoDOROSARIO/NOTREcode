@@ -1488,6 +1488,27 @@ describe('thread view "Since you left" line', () => {
     assert.deepStrictEqual(reads(send(left.model, ThreadViewMessage.ReturnedToNewest())), ['LoadTail'], 'a new press asks')
   })
 
+  it('the newest message pressed while a jump still places its own wins over it', () => {
+    const open = readingUp()
+    const jumped = send(open, ThreadViewMessage.RevealedMessage({ messageId: '', root: 'thread-scroll', seq: 1_000 })).model
+    const landing = around(jumped, { messageId: '', seq: 1_000 }, range(981, 1_060), 1_060).model
+    assert.isTrue(landing.landing)
+    const pressed = send(landing, ThreadViewMessage.ReturnedToNewest()).model
+    const moved = send(pressed, ThreadViewMessage.LeftLater()).model
+    assert.strictEqual(moved, pressed, 'the jump moved the page, not the reader')
+    const settled = send(moved, ThreadViewMessage.RevealSettled({ found: true }))
+    assert.deepStrictEqual(
+      settled.commands.map(command => command.name),
+      ['LandOnNewest'],
+    )
+    const back = send(settled.model, ThreadViewMessage.LandedOnNewest()).model
+    assert.isFalse(back.landing)
+    const shorter = { ...back, later: 1_040 }
+    assert.strictEqual(send(shorter, ThreadViewMessage.ShowedLater()).model, shorter, 'a window that ends elsewhere does not end the ask')
+    const answer = ThreadViewMessage.ReceivedTail({ threadId: 't1', opened: back.opened, messages: range(4_921, 5_000), next: 4_921 })
+    assert.isNull(send(back, answer).model.later)
+  })
+
   it('a night away that let the last read message go still says where it is, and the jump there is one read', () => {
     const read = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
     // The window kept only the newest pages while the tab was hidden; the place stands at 1 000.

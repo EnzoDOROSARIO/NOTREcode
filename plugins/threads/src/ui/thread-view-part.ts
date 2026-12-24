@@ -1402,12 +1402,15 @@ const MeasureWindow = Command.make(
     }),
 )
 
-/** The newest page replaced the window: the reversed box shows its end again, once the rows are drawn. */
+/**
+ * The reversed box shows its end again, once the rows are drawn: the newest page replaced the window, or a jump that was
+ * still landing took the reader away from it.
+ */
 const LandOnNewest = Command.make('LandOnNewest', { args: { scroller: Schema.String } }, ({ scroller }) =>
   Effect.callback<ThreadViewMessage>(resume => {
     const handle = requestAnimationFrame(() => {
       const box = document.getElementById(scroller)
-      if (box !== null) box.scrollTop = 0
+      if (box !== null) MessageWindow.showNewest(box)
       resume(Effect.succeed(ThreadViewMessage.LandedOnNewest()))
     })
     return Effect.sync(() => cancelAnimationFrame(handle))
@@ -2618,7 +2621,9 @@ const readPage = (model: ThreadViewModel, ask: typeof PageAsk.Type, now = false)
   const cursor = model[edge]
   if (cursor === null || model.threadId === '') return only(model)
   const known = model.asking[edge]
-  const current = known !== null && known.cursor === cursor && known.opened === model.opened ? known : null
+  // The newest page is the same one wherever the window ends meanwhile.
+  const same = known !== null && (known.cursor === cursor || known.ask === 'newest')
+  const current = same && known.opened === model.opened ? known : null
   if (current === null) return askPage(model, { ask, cursor, opened: model.opened, tries: 1 })
   // The page after the window never takes the place of the newest one: the reader asked for that.
   if (!now && (current.ask === ask || current.ask === 'newest')) return only(model)
@@ -4215,7 +4220,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     // An answer that comes once they read elsewhere would take the text from under them (`ReceivedTail`).
     LeftLater: (): ThreadViewStep =>
-      model.asking.later?.ask === 'newest' ? only({ ...answeredPage(model, 'later'), late: model.late?.edge === 'later' ? null : model.late }) : only(model),
+      model.asking.later?.ask === 'newest' && !model.landing
+        ? only({ ...answeredPage(model, 'later'), late: model.late?.edge === 'later' ? null : model.late })
+        : only(model),
     ShowedLater: (): ThreadViewStep => (model.landing ? only(model) : nextPage(model, 'later')),
     PageFailed: (message): ThreadViewStep => {
       const { edge, cursor } = message.late
@@ -4272,7 +4279,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     },
     ReachedNewest: (): ThreadViewStep => (model.later === null ? bounded(only(model), timelinePage) : only(model)),
-    LandedOnNewest: (): ThreadViewStep => only(model),
+    LandedOnNewest: (): ThreadViewStep => only(model.landing ? { ...model, landing: false } : model),
     // It ends a jump that still waits: `trimmed` keeps that page, and the unread line's, from taking the reader away again.
     ReturnedToNewest: (): ThreadViewStep => readPage(model.seek === null ? model : { ...model, seek: null, trimmed: true }, 'newest'),
     ReceivedEarlier: (message): ThreadViewStep => {
@@ -4488,7 +4495,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     // A reader who scrolled past the page while the jump landed stands among grey rows whose ask was not taken
     // (`ShowedLater`), and nothing says it again: the page below is read as soon as the jump is over.
-    RevealSettled: (): ThreadViewStep => (model.landing ? nextPage({ ...model, landing: false }, 'later') : only(model)),
+    RevealSettled: (): ThreadViewStep => {
+      if (!model.landing) return only(model)
+      // The newest message was pressed while the jump still placed its own: the press is the later wish, so it wins.
+      if (model.asking.later?.ask === 'newest') return { model, commands: [LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+      return nextPage({ ...model, landing: false }, 'later')
+    },
     Replay: (message): ThreadViewStep => replayed(model, message.event),
     Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
     ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
