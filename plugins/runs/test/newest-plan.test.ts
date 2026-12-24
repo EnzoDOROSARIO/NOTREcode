@@ -70,6 +70,38 @@ describe('reads of the runs table that name threads', () => {
       assert.include(plan, 'SEARCH runs USING INDEX runs_thread_kind (thread_id=? AND kind=?)')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  // 2026-12-24: whether a thread has a run still going read all its runs, 400 ms for each background-jobs card.
+  it.live("a thread's open runs are found among the open runs, its settled ones by the thread", () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+      const like = /FROM runs WHERE .*thread_id.*ORDER BY updated_at DESC/su
+
+      for (const input of [{ threadId: 'a' }, { threadIds: ['a', 'b'] }]) {
+        const open = yield* planOf({ db, read: kernel.invoke(runsList, { ...input, states: ['queued', 'running', 'waiting', 'waitingApproval'] }), like })
+        assert.include(open, 'SEARCH runs USING INDEX runs_state (state=?)')
+      }
+
+      const settled = yield* planOf({ db, read: kernel.invoke(runsList, { threadId: 'a', states: ['running', 'completed'] }), like })
+      assert.include(settled, 'SEARCH runs USING INDEX runs_thread (thread_id=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  // 2026-12-24: a report to a coordinator with 435 children read all their runs to name the few that failed: 3.4 s on a cold cache.
+  it.live("each thread's newest failed run is found among the failed ones", () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+
+      const plan = yield* planOf({
+        db,
+        read: kernel.invoke(runsList, { threadIds: ['a', 'b'], states: ['failed', 'cancelled'], perThread: 1 }),
+        like: /FROM runs WHERE .*thread_id.*ORDER BY updated_at DESC/su,
+      })
+      assert.include(plan, 'SEARCH runs USING INDEX runs_state (state=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })
 
 // 2026-12-24: every server start read all 9,800 finished runs that record no project to find six: 6.5 s with nothing else running.

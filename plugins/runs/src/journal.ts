@@ -491,15 +491,22 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   const amongRuns = (among: Among) => (among === undefined ? sql`1 = 1` : sql`r.run_id IN (SELECT value FROM json_each(${JSON.stringify(among)}))`)
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
     // Known threads each seek their own newest runs on the thread index; ranking every run of the table is for a list that names none.
-    const seeks = filter.perThread !== undefined && (filter.threadId !== undefined || filter.threadIds !== undefined)
+    // Nearly every run ends `completed`, so a list that leaves those out starts from the few others instead.
+    const few = filter.perThread !== undefined && filter.states !== undefined && !filter.states.includes('completed')
+    const seeks = !few && filter.perThread !== undefined && (filter.threadId !== undefined || filter.threadIds !== undefined)
     const threads = filter.threadId === undefined ? (filter.threadIds ?? []) : [filter.threadId]
+    // A thread's open runs are found among the open runs of the home (a few dozen), never among all the runs the thread
+    // kept: `state` lies behind two large columns, so each of those costs a walk through both. The `+` keeps the thread off its index.
+    const threadColumn = sql.literal(
+      few || (filter.states !== undefined && filter.states.every(state => unsettledStates.includes(state))) ? '+thread_id' : 'thread_id',
+    )
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
       ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
       ...(filter.kinds === undefined ? [] : [sql.in('kind', filter.kinds)]),
-      ...(seeks || filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
-      ...(filter.threadIds === undefined || (seeks && filter.threadId === undefined) ? [] : [sql.in('thread_id', filter.threadIds)]),
+      ...(seeks || filter.threadId === undefined ? [] : [sql`${threadColumn} = ${filter.threadId}`]),
+      ...(filter.threadIds === undefined || (seeks && filter.threadId === undefined) ? [] : [sql`${threadColumn} IN ${sql.in(filter.threadIds)}`]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
       ...(filter.runIds === undefined ? [] : [sql.in('run_id', filter.runIds)]),
       ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
