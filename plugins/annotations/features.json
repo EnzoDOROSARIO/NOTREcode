@@ -96,9 +96,9 @@
     {
       "id": "annotate",
       "title": "Select text in a thread and Annotate it; marks, pins and the composer's chip",
-      "summary": "Selecting text in any message, a person's as an agent's, shows an Annotate button above it (44 px once a touch selection settles), and the quote keeps that message's id; a viewer, who only reads, is offered none; it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment.",
+      "summary": "Selecting text in any message, a person's as an agent's, shows an Annotate button above it (44 px once a touch selection settles), and the quote keeps that message's id; a viewer, who only reads, is offered none; it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment. Annotate appears from the selection alone and an annotation shows at the press, before the server answers: its pin is dashed while it saves, and one that could not be saved loses its underline and offers Retry, which never makes a second one. A sent message takes its annotations out of the composer in the same step as its words and pictures, also into a running turn or the queue, and a refused send puts them all back.",
       "surfaces": ["web"],
-      "operations": ["annotations.add", "annotations.reveal"],
+      "operations": ["annotations.add", "annotations.reveal", "messages.send", "agent.steer"],
       "settings": [],
       "proof": [
         {
@@ -145,27 +145,7 @@
           "kind": "screenshot",
           "desktop": "plugins/annotations/artifacts/annotations/05-sent-quote-desktop.png",
           "phone": "plugins/annotations/artifacts/annotations/05-sent-quote-phone.png"
-        }
-      ]
-    },
-    {
-      "id": "slow-server",
-      "title": "Annotating and sending do not wait for a slow server",
-      "summary": "Annotate appears from the selection alone and an annotation shows at the press, before the server answers: its pin is dashed while it saves, and one that could not be saved loses its underline and offers Retry, which never makes a second one. A sent message takes its annotations out of the composer in the same step as its words and pictures, also into a running turn or the queue, and a refused send puts them all back.",
-      "surfaces": ["web"],
-      "operations": ["annotations.add", "messages.send", "agent.steer"],
-      "settings": [],
-      "evidence": {
-        "web": {
-          "scenes": [],
-          "screenshots": [
-            "plugins/annotations/artifacts/annotations/07-saving-desktop.webp",
-            "plugins/annotations/artifacts/annotations/07-saving-phone.webp"
-          ],
-          "recordings": []
-        }
-      },
-      "proof": [
+        },
         {
           "kind": "system",
           "file": "plugins/annotations/test/annotations.system.test.ts",
