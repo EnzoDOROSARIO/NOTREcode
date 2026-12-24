@@ -7,7 +7,7 @@ import { Clock, Duration, Effect, Stream } from 'effect'
  */
 
 /** A supervisor that was killed, or whose mark could not be written, moves nothing: the table is read this often anyway. */
-export const readAnyway = Duration.seconds(30)
+const readAnyway = Duration.seconds(30)
 
 /**
  * One element each time the table has to be read: at the first look, when the mark moved, when `anyway` passed, and at
