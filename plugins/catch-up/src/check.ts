@@ -41,6 +41,8 @@ interface Reading {
 interface LastCheck {
   readonly at: number
   readonly facts: ReadonlyArray<Fact>
+  /** The key prefixes this caller has never had an answer for: their first answer is where they stand, not a change. */
+  readonly unheard: ReadonlyArray<string>
 }
 
 const PeerWords = Schema.Struct({ message: Schema.String })
@@ -287,11 +289,20 @@ const unanswered = (reading: Reading) => [
   ...new Map([...reading.unknown, ...reading.older].map(({ source, reason }) => [`${source} ${reason}`, { source, reason }] as const)).values(),
 ]
 
-const stateOf = (check: { readonly last: LastCheck | undefined; readonly changes: number; readonly unknown: number }): InstallationCheck['state'] => {
+/** What is still without a first answer: a silent machine list becomes, once it answers, the machines that are silent. */
+const stillUnheard = (last: LastCheck | undefined, unknown: Reading['unknown']): ReadonlyArray<string> => {
+  const silent = [...new Set(unknown.map(entry => entry.keys))]
+  if (last === undefined) return silent
+
+  return last.unheard.flatMap(keys => (silent.some(now => keys.startsWith(now)) ? [keys] : silent.filter(now => now.startsWith(keys))))
+}
+
+/** `uncompared` counts what could not be read, is older than this check, or answered for the first time. */
+const stateOf = (check: { readonly last: LastCheck | undefined; readonly changes: number; readonly uncompared: number }): InstallationCheck['state'] => {
   if (check.last === undefined) return 'first'
   if (check.changes > 0) return 'changed'
 
-  return check.unknown > 0 ? 'incomplete' : 'unchanged'
+  return check.uncompared > 0 ? 'incomplete' : 'unchanged'
 }
 
 /**
@@ -316,17 +327,27 @@ export const makeInstallationCheck = Effect.gen(function* () {
     yield* Ref.update(seen, before => {
       const next = new Map(before)
       next.delete(caller)
-      next.set(caller, { at, facts: [...reading.facts, ...kept] })
+      next.set(caller, { at, facts: [...reading.facts, ...kept], unheard: stillUnheard(last, reading.unknown) })
       return new Map([...next].slice(-callersKept))
     })
-    const changes = last === undefined ? [] : changesOf(last.facts, reading.facts, silent)
+    const known = new Set(last?.facts.map(fact => fact.key))
+    // A source that was silent until now has nothing to compare with: it is listed as it stands, never as changes.
+    const firstHeard = reading.facts.filter(fact => !known.has(fact.key) && last?.unheard.some(keys => fact.key.startsWith(keys)) === true)
+    const changes =
+      last === undefined
+        ? []
+        : changesOf(
+            last.facts,
+            reading.facts.filter(fact => !firstHeard.includes(fact)),
+            silent,
+          )
 
     return {
-      state: stateOf({ last, changes: changes.length, unknown: reading.unknown.length + reading.older.length }),
+      state: stateOf({ last, changes: changes.length, uncompared: reading.unknown.length + reading.older.length + firstHeard.length }),
       since: last?.at ?? null,
       changes,
       unknown: unanswered(reading),
-      now: last === undefined || input.full === true ? listed(reading.facts) : [],
+      now: listed(last === undefined || input.full === true ? reading.facts : firstHeard),
     } satisfies InstallationCheck
   })
 })

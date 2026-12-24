@@ -126,7 +126,7 @@ the product's behavior.
 
 ## Left to do after the 2026-12-24 tools
 
-- [ ] Time `notre catch-up installation` on the live server, read only, once the line is live; over 2 s, make it faster, or it will not be used ^ccwrs6cf
+- [ ] `notre catch-up installation` under 2 s on the live server. Measured 2026-12-24 after landing: 1.7 to 3.4 s, 12.6 s once just after a restart (cause unknown); the check waits its full second because the asks alone take 5 to 13 s. Waits for the asks read to get faster; its landing starts the next timing ^ccwrs6cf
 - [ ] On 2026-12-31 (three working days after 2026-12-24; later if the line lands later), count again per day, before and after: raw SQL reads and repeated status calls, and who still does them. Before, for the lead thread over 17–23 December: 1,267 shell calls that read the database (817 naming `runs`, 462 `messages`; one call can count in both). A tool nobody uses gets its cause found (its name, its description, not listed), never a second tool ^923pvr2h
 - [ ] Record the CLI output of `landing.main`, the only new read without a recording ^p00pydyc
 - [ ] `plugins/delegation/test/isolated-workspaces.test.ts` "a failed workspace names the workspace error" passes its 10 s limit on the fleet host emi, with this line (10.1 s) and without it (10.0 s): find what the first case of the file waits for ^dkwynz9r

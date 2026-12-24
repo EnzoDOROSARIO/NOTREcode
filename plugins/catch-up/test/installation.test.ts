@@ -205,6 +205,33 @@ describe('catchUp.installation', () => {
       assert.strictEqual(yield* Ref.get(askReads), 2)
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('a source that was silent in the first check is listed as it stands when it answers, never as changes', () =>
+    Effect.gen(function* () {
+      const { askGate, session, check } = yield* setup
+      const answers = yield* Deferred.make<void>()
+      yield* Ref.set(askGate, Deferred.await(answers))
+      const late = Effect.gen(function* () {
+        const checking = yield* check().pipe(alice, Effect.forkChild)
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('1 second')
+        return yield* Fiber.join(checking)
+      })
+      assert.strictEqual((yield* late).state, 'first')
+      assert.deepStrictEqual((yield* late).now, [])
+
+      yield* Deferred.succeed(answers, undefined)
+      yield* Ref.set(session, 0)
+      const heard = yield* check().pipe(alice)
+      assert.deepStrictEqual(heard.changes, [{ source: 'accounts', text: 'claude-a: quota spent', before: 'claude-a: session 60% left, week 80% left' }])
+      assert.deepStrictEqual(heard.now, [
+        { source: 'asks', text: 'Undecided: waits for the owner’s decision' },
+        { source: 'asks', text: 'Untouched: nobody started it' },
+      ])
+      const after = yield* check().pipe(alice)
+      assert.deepStrictEqual([after.state, after.changes, after.now], ['unchanged', [], []])
+    }).pipe(Effect.provide(database)),
+  )
 })
 
 describe('installation facts', () => {

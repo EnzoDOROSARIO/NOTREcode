@@ -59,7 +59,7 @@ export const catchUpRecap = defineOperation({
 const Lines = Schema.Struct({ source: Schema.String, text: Schema.String })
 
 export const InstallationCheck = Schema.Struct({
-  /** `first` has nothing to compare with; `unchanged` only when every source answered and none differs. */
+  /** `first` has nothing to compare with; `unchanged` only when every source answered, could be compared and none differs. */
   state: Schema.Literals(['first', 'changed', 'unchanged', 'incomplete']),
   /** When the caller last checked, in ms; null on the first check since the server started. */
   since: Schema.NullOr(Schema.Number),
@@ -67,7 +67,7 @@ export const InstallationCheck = Schema.Struct({
   changes: Schema.Array(Schema.Struct({ ...Lines.fields, before: Schema.NullOr(Schema.String) })),
   /** What could not be read now, and why: unknown, never unchanged. A source still being read says how old the answer shown is. */
   unknown: Schema.Array(Schema.Struct({ source: Schema.String, reason: Schema.String })),
-  /** Everything as it stands: on the first check and with `full`, else empty. */
+  /** Everything as it stands on the first check and with `full`; else only the sources that answer this caller for the first time. */
   now: Schema.Array(Lines),
 })
 export type InstallationCheck = typeof InstallationCheck.Type

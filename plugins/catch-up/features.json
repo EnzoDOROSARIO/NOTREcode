@@ -62,6 +62,11 @@
         {
           "kind": "unit",
           "file": "plugins/catch-up/test/installation.test.ts",
+          "test": "a source that was silent in the first check is listed as it stands when it answers, never as changes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/installation.test.ts",
           "test": "a source slower than every check still answers: its read goes on, is shared, and is shown with its age"
         },
         {
