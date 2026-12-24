@@ -172,7 +172,7 @@ const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
     Effect.map(versionOf),
     Effect.orElseSucceed(() => null),
   )
-  const reading = yield* refusalReading(deps, { events, version })
+  const reading = yield* refusalReader(deps).read({ events, version })
 
   return LandingQueueFiles.queueEntries({ queue, events }).map(entry => ({ ...entry, attention: reading.attention.get(entry.bookmark) ?? null }))
 })
@@ -622,6 +622,12 @@ interface HistoryAnswer {
   readonly landed: ReadonlyArray<string>
 }
 
+/** An answer and what git had said when it was built. */
+interface KeptAnswer {
+  readonly answer: HistoryAnswer
+  readonly facts: RefusalFacts
+}
+
 const versionOf = (info: FileSystem.File.Info): string =>
   `${String(
     Option.getOrElse(
@@ -650,36 +656,24 @@ interface RefusalReading {
   readonly attention: ReadonlyMap<string, LandingAttention>
   /** The refused lines main@origin already holds under other commits, the answer `landing.history` gives beside its rows. */
   readonly landed: ReadonlyArray<string>
+  /** What git had said when this was decided. */
+  readonly facts: RefusalFacts
 }
 
 /**
- * The refusal rule's answer for one ledger, cached until the ledger moves: the two facts only git can give (main already
- * holds the line, origin lost its branch) cost one listing of refs, and the panel redraws every few seconds, so a redraw
- * pays no spawn at all. A ledger that cannot be stat'ed (a null version) is read again, never cached.
+ * The refusal rule's answer for one ledger. The two facts only git can give (main already holds the line, origin lost
+ * its branch) are the last known ones: no read waits for git, and a check goes on behind it when the ledger moved.
  */
 const makeRefusalReading = (deps: LandingDeps) => {
-  let current: { readonly version: string; readonly bookmarks: string; readonly facts: RefusalFacts } | undefined
-  const askGit = makeRefusalFacts(deps.spawner)
+  const git = makeRefusalFacts(deps.spawner)
 
-  /** Both git answers for every refused line at once, never one run per row. */
-  const factsOf = Effect.fn('fleet refusal facts')(function* (input: {
-    readonly version: string | null
-    readonly bookmarks: ReadonlyArray<string>
-    readonly repo: string | undefined
-  }) {
-    if (input.repo === undefined || input.bookmarks.length === 0) return { landed: new Set<string>(), gone: new Set<string>() }
-    const key = input.bookmarks.join('\t')
-    if (input.version !== null && current !== undefined && current.version === input.version && current.bookmarks === key) return current.facts
-    const facts = yield* askGit({ repo: input.repo, bookmarks: input.bookmarks, base: yield* baseOf(deps) })
-    if (input.version !== null) current = { version: input.version, bookmarks: key, facts }
-
-    return facts
-  })
-
-  return Effect.fn('fleet refusal reading')(function* (input: { readonly events: ReadonlyArray<FleetEvent>; readonly version: string | null }) {
+  const read = Effect.fn('fleet refusal reading')(function* (input: { readonly events: ReadonlyArray<FleetEvent>; readonly version: string | null }) {
     const fleet = yield* fleetOf(deps)
     const bookmarks = Refusals.refusalBookmarks(input.events)
-    const facts = yield* factsOf({ version: input.version, bookmarks, repo: fleet.repo })
+    const facts =
+      fleet.repo === undefined || bookmarks.length === 0
+        ? git.known()
+        : yield* git.read({ repo: fleet.repo, bookmarks, base: yield* baseOf(deps), version: input.version })
     const attention = Refusals.refusalAttention({
       events: input.events,
       landed: facts.landed,
@@ -688,25 +682,27 @@ const makeRefusalReading = (deps: LandingDeps) => {
       staysFor: fleet.refusedStaysFor ?? refusedStaysForDefault,
     })
 
-    return { attention, landed: [...facts.landed] } satisfies RefusalReading
+    return { attention, landed: bookmarks.filter(name => facts.landed.has(name)), facts } satisfies RefusalReading
   })
+
+  return { read, known: git.known }
 }
 
 /**
- * One reading per deps generation: `landing.queue` and `landing.history` answer from the same cache, and a reloaded
+ * One reading per deps generation: `landing.queue` and `landing.history` answer from the same facts, and a reloaded
  * copy of the plugin (`notre serve`) reaches the one the boot copy made, so a redraw never spawns git twice.
  */
 const refusalReadings = processState({
-  key: '@notrecode/integration-queue/landing#refusalReadings',
+  key: '@notrecode/integration-queue/landing#refusalReaders',
   make: () => new WeakMap<LandingDeps, ReturnType<typeof makeRefusalReading>>(),
 })
 
-const refusalReading = (deps: LandingDeps, input: { readonly events: ReadonlyArray<FleetEvent>; readonly version: string | null }) => {
-  const known = refusalReadings.get(deps)
-  const reader = known ?? makeRefusalReading(deps)
-  if (known === undefined) refusalReadings.set(deps, reader)
+const refusalReader = (deps: LandingDeps) => {
+  const made = refusalReadings.get(deps)
+  const reader = made ?? makeRefusalReading(deps)
+  if (made === undefined) refusalReadings.set(deps, reader)
 
-  return reader(input)
+  return reader
 }
 
 /**
@@ -738,7 +734,7 @@ const ledgerNow = (
  * per ledger version (mtime, size, inode, or the mirror's own) serve them all; the next append is a new version.
  */
 const makeHistoryReader = (deps: LandingDeps) => {
-  let current: { readonly version: string; readonly events: ReadonlyArray<FleetEvent>; readonly answers: Map<string, HistoryAnswer> } | undefined
+  let current: { readonly version: string; readonly events: ReadonlyArray<FleetEvent>; readonly answers: Map<string, KeptAnswer> } | undefined
 
   return (input: { readonly limit?: number | undefined; readonly bookmark?: string | undefined }) =>
     Effect.gen(function* () {
@@ -747,18 +743,19 @@ const makeHistoryReader = (deps: LandingDeps) => {
       if (reads.version === null) {
         current = undefined
 
-        return yield* historyAnswer({ deps, fleet, events: reads.events, version: reads.version, input })
+        return (yield* historyAnswer({ deps, fleet, events: reads.events, version: reads.version, input })).answer
       }
       if (current?.version !== reads.version) current = { version: reads.version, events: reads.events, answers: new Map() }
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: a concurrent read may swap `current` for a newer version while this answer is computed
       const cache = current
       const key = `${String(input.limit ?? 20)}\t${input.bookmark ?? ''}`
       const known = cache.answers.get(key)
-      if (known !== undefined) return known
-      const answer = yield* historyAnswer({ deps, fleet, events: cache.events, version: cache.version, input })
-      cache.answers.set(key, answer)
+      // Built before the check behind it ended: the ledger did not move, what git says about its refusals did.
+      if (known !== undefined && known.facts === refusalReader(deps).known()) return known.answer
+      const made = yield* historyAnswer({ deps, fleet, events: cache.events, version: cache.version, input })
+      cache.answers.set(key, made)
 
-      return answer
+      return made.answer
     })
 }
 
@@ -770,11 +767,11 @@ const historyAnswer = Effect.fn(function* (options: {
   readonly input: { readonly limit?: number | undefined; readonly bookmark?: string | undefined }
 }) {
   const page = LandingQueueFiles.historyRows({ events: options.events, limit: options.input.limit ?? 20, bookmark: options.input.bookmark })
-  const reading = yield* refusalReading(options.deps, { events: options.events, version: options.version })
+  const reading = yield* refusalReader(options.deps).read({ events: options.events, version: options.version })
   const rows = page.rows.map(row => ({ ...row, attention: reading.attention.get(row.bookmark) ?? null }))
   const answer: HistoryAnswer = { rows, total: page.total, landed: reading.landed }
 
-  return answer
+  return { answer, facts: reading.facts }
 })
 
 const statsLimitDefault = 120

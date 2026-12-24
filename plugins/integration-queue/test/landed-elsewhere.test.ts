@@ -3,7 +3,8 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { makeRefusalFacts, placeOfChange } from '../src/landed-elsewhere.ts'
+import { makeRefusalFacts, placeOfChange, type RefusalFactsRequest } from '../src/landed-elsewhere.ts'
+import { always, answeredPrograms } from './answered-programs.ts'
 
 /** main@origin holds `one` and `two`; each line forks from base and is pushed under its own origin ref. */
 const scratch = Effect.gen(function* () {
@@ -66,52 +67,129 @@ const countedSpawner = Effect.gen(function* () {
   return { spawner, startedSince: () => started.splice(0) }
 })
 
+/** Asks, and answers what git said once the check behind the read ended. */
+const checked = Effect.fnUntraced(function* (facts: ReturnType<typeof makeRefusalFacts>, input: RefusalFactsRequest) {
+  yield* facts.read(input)
+  yield* facts.settled
+
+  return facts.known()
+})
+
 describe('refusal facts', () => {
   it.live(
-    'a refused line is on main by patch-id or by its titles; a new commit and a missing ref are not, and git is asked again only when a ref moved',
+    'a refused line is on main by patch-id or by its titles; a new commit and a missing ref are not, and one found on main is never judged again',
     () =>
       Effect.gen(function* () {
         const { spawner, startedSince } = yield* countedSpawner
-        const { repo, move, samePatch } = yield* scratch
-        const factsOf = makeRefusalFacts(spawner)
+        const { repo, move, samePatch, open } = yield* scratch
+        const facts = makeRefusalFacts(spawner)
         const bookmarks = ['l-same-patch', 'l-same-title', 'l-open', 'l-never-pushed']
 
-        const first = yield* factsOf({ repo, bookmarks })
+        const first = yield* checked(facts, { repo, bookmarks, version: '1' })
         assert.deepStrictEqual([...first.landed].toSorted(), ['l-same-patch', 'l-same-title'])
         assert.deepStrictEqual([...first.gone], ['l-never-pushed'])
         assert.deepStrictEqual(startedSince(), ['jj', 'git', 'bash'])
 
-        // A new refusal with no branch changes the answer and costs the one listing.
-        const second = yield* factsOf({ repo, bookmarks: [...bookmarks, 'l-lost-its-branch'] })
+        // The same ledger costs nothing; a new refusal with no branch costs the one listing.
+        assert.strictEqual(yield* facts.read({ repo, bookmarks, version: '1' }), first)
+        assert.deepStrictEqual(startedSince(), [])
+        const second = yield* checked(facts, { repo, bookmarks: [...bookmarks, 'l-lost-its-branch'], version: '2' })
         assert.deepStrictEqual([...second.landed].toSorted(), ['l-same-patch', 'l-same-title'])
         assert.deepStrictEqual([...second.gone], ['l-never-pushed', 'l-lost-its-branch'])
         assert.deepStrictEqual(startedSince(), ['git'])
 
+        // A verdict belongs to the commit, whichever branch stands there.
         yield* move('l-open', samePatch)
-        const moved = yield* factsOf({ repo, bookmarks })
+        const moved = yield* checked(facts, { repo, bookmarks, version: '3' })
         assert.deepStrictEqual([...moved.landed].toSorted(), ['l-open', 'l-same-patch', 'l-same-title'])
+        assert.deepStrictEqual(startedSince(), ['git'])
+
+        yield* move('l-same-patch', open)
+        const pushedAgain = yield* checked(facts, { repo, bookmarks, version: '4' })
+        assert.deepStrictEqual([...pushedAgain.landed].toSorted(), ['l-open', 'l-same-title'], 'new work under a landed name is judged')
         assert.deepStrictEqual(startedSince(), ['git', 'bash'])
 
-        const onAnother = yield* factsOf({ repo, bookmarks: ['l-same-title'], base: 'l-same-title' })
+        const onAnother = yield* checked(facts, { repo, bookmarks: ['l-same-title'], base: 'l-same-title', version: '5' })
         assert.deepStrictEqual([...onAnother.landed], ['l-same-title'], 'the branch the queue lands on is asked, not main')
+        assert.deepStrictEqual(startedSince(), ['git', 'bash'])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
 
+  it.live('a check cut half-way keeps what it found, and only what is still open is asked again once main moved', () =>
+    Effect.gen(function* () {
+      let main = 'm1'
+      let cut = true
+      const asked: Array<ReadonlyArray<string>> = []
+      const spawner = yield* answeredPrograms({
+        jj: always({ stdout: '/store\n' }),
+        git: () => Effect.sync(() => ({ stdout: `${main} main\naaa l-a\nbbb l-b\n` })),
+        bash: ({ args }) =>
+          Effect.sync(() => {
+            const names = args.slice(5)
+            asked.push(names)
+            if (cut) return { code: 143, stdout: 'held aaa l-a\n' }
+
+            return { stdout: names.map(name => `${main === 'm2' ? 'held' : 'open'} ${name === 'l-a' ? 'aaa' : 'bbb'} ${name}\n`).join('') }
+          }),
+      })
+      const facts = makeRefusalFacts(spawner)
+      const landedAt = (version: string) => Effect.map(checked(facts, { repo: '/repo', bookmarks: ['l-a', 'l-b'], version }), known => [...known.landed])
+
+      assert.deepStrictEqual(yield* landedAt('1'), ['l-a'])
+      cut = false
+      assert.deepStrictEqual(yield* landedAt('2'), ['l-a'])
+      assert.deepStrictEqual(yield* landedAt('3'), ['l-a'])
+      assert.deepStrictEqual(asked.splice(0), [['l-a', 'l-b'], ['l-b']], 'main did not move, so the last check asked nothing')
+      main = 'm2'
+      assert.deepStrictEqual(yield* landedAt('4'), ['l-a', 'l-b'])
+      assert.deepStrictEqual(asked, [['l-b']])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('while main is still being compared, the first read already knows which branches are gone, and later reads do not wait', () =>
+    Effect.gen(function* () {
+      const spawner = yield* answeredPrograms({
+        jj: always({ stdout: '/store\n' }),
+        git: always({ stdout: 'm1 main\naaa l-a\n' }),
+        bash: () => Effect.never,
+      })
+      const facts = makeRefusalFacts(spawner)
+      const request = { repo: '/repo', bookmarks: ['l-a', 'l-gone'], version: '1' }
+      const first = yield* facts.read(request)
+      assert.deepStrictEqual([[...first.landed], [...first.gone]], [[], ['l-gone']])
+      assert.strictEqual(yield* facts.read({ ...request, version: '2' }), first)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a listing git could not give leaves the last answer', () =>
+    Effect.gen(function* () {
+      let broken = false
+      const spawner = yield* answeredPrograms({
+        jj: always({ stdout: '/store\n' }),
+        git: () => Effect.sync(() => (broken ? { code: 128, stderr: 'fatal: no store' } : { stdout: 'm1 main\naaa l-a\n' })),
+        bash: always({ stdout: 'held aaa l-a\n' }),
+      })
+      const facts = makeRefusalFacts(spawner)
+      const bookmarks = ['l-a', 'l-gone']
+      const before = yield* checked(facts, { repo: '/repo', bookmarks, version: '1' })
+      assert.deepStrictEqual([[...before.landed], [...before.gone]], [['l-a'], ['l-gone']])
+      broken = true
+      assert.strictEqual(yield* checked(facts, { repo: '/repo', bookmarks, version: '2' }), before)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live(
-    'lines whose branches are all gone cost one listing, and a repo git cannot answer for says nothing',
+    'lines whose branches are all gone cost one listing',
     () =>
       Effect.gen(function* () {
         const { spawner, startedSince } = yield* countedSpawner
         const { repo } = yield* scratch
         const bookmarks = Array.from({ length: 300 }, (_, index) => `l-gone-${String(index)}`)
-        const facts = yield* makeRefusalFacts(spawner)({ repo, bookmarks })
+        const facts = yield* checked(makeRefusalFacts(spawner), { repo, bookmarks, version: '1' })
         assert.strictEqual(facts.gone.size, 300)
         assert.strictEqual(facts.landed.size, 0)
         assert.deepStrictEqual(startedSince(), ['jj', 'git'])
-
-        const unknown = yield* makeRefusalFacts(spawner)({ repo: '/', bookmarks })
-        assert.deepStrictEqual([unknown.landed.size, unknown.gone.size], [0, 0])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
