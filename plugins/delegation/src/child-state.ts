@@ -31,21 +31,14 @@ const waitWords = (input: { readonly run: ChildRun | undefined; readonly placed:
   return placed.backgroundJobs > 1 ? `${placed.backgroundJobs} background jobs` : backgroundWords
 }
 
-const startingWords = 'Its turn to start'
-
 /**
  * A subagent's state is its thread's current one (`threads.placementFacts`, what the counts and the thread rows read), not
  * the outcome of the turn it was first delegated with: a message, a wake or a trigger starts a newer turn on the same
  * thread (owner 2026-12-23: a child working again read finished). The delegated run speaks only while it still goes, for
  * its outcome once the thread is idle, and for a thread the facts do not hold (archived). A child its batch has not started
- * yet (`starting`) has no run either, and waits; only a child whose batch is over and has no run is gone.
+ * yet has no run either, and its thread's facts say it waits (`thread-facts.ts`); one whose batch is over and has no run is gone.
  */
-const childState = (input: {
-  readonly run: Option.Option<ChildRun>
-  readonly placed: Placed | undefined
-  readonly starting: boolean
-  readonly now: number
-}): Reading => {
+const childState = (input: { readonly run: Option.Option<ChildRun>; readonly placed: Placed | undefined; readonly now: number }): Reading => {
   const run = Option.getOrUndefined(input.run)
   const placed = input.placed
   const runLive = run !== undefined && !RunStates.isTerminal(run.state)
@@ -60,7 +53,6 @@ const childState = (input: {
       laterFailed: false,
     }
   }
-  if (run === undefined && input.starting) return { state: 'running', waitingOn: startingWords, finishedAt: null, laterFailed: false }
   const outcome = run === undefined ? 'failed' : run.state === 'completed' ? 'finished' : 'failed'
   // Only a turn is superseded by a later turn: a workflow's or a swarm task's run holds its own turns.
   const later = run !== undefined && placed !== undefined && ThreadSections.isTurnKind(run.kind) && (placed.startedAt ?? 0) > run.createdAt

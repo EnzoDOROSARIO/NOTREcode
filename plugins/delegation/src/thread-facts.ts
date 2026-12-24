@@ -16,12 +16,30 @@ const mirrored = (facts: ThreadFacts, row: TurnChild | undefined): ThreadFacts =
   return { ...facts, state: row.state === 'failed' ? 'failed' : facts.state, startedAt: row.startedAt, endedAt }
 }
 
+const startingWords = 'Its turn to start'
+
+/**
+ * A subagent its batch has not started yet waits for its turn: it has no run, so its thread read idle, and the list
+ * counted it as finished (seen 2026-12-24, "2 finished" beside "2 waiting"). `starting` names those threads.
+ */
+const awaitingStart = <F extends Pick<ThreadFacts, 'thread' | 'state' | 'wake' | 'startedAt'>>(facts: F, starting: ReadonlySet<string>): F =>
+  facts.state === 'idle' && facts.startedAt === null && starting.has(facts.thread)
+    ? { ...facts, state: 'waiting', wake: { on: startingWords, at: null } }
+    : facts
+
+interface Source {
+  /** A parent's CLI subagents. */
+  readonly subagentsOf: (parent: string) => Effect.Effect<ReadonlyArray<TurnChild>, unknown, Kernel>
+  /** The threads of batches still being started, as of each read. */
+  readonly starting: ReadonlySet<string>
+}
+
 /**
  * The thread list row's subagent facts (`threads.facts`): the children each thread delegated to, read in one grouped
  * count for the whole page (`agent.children` per row would read every child's run and messages too), and for a thread
  * that mirrors a CLI subagent, that subagent's state. `subagentsOf` reads a parent's CLI subagents, one read per parent.
  */
-const contribution = (input: { readonly subagentsOf: (parent: string) => Effect.Effect<ReadonlyArray<TurnChild>, unknown, Kernel> }) =>
+const contribution = (input: Pick<Source, 'subagentsOf'>) =>
   whenLoaded(
     contribute(threadsFacts).finalize({
       name: 'delegation-subagents',
@@ -47,17 +65,31 @@ const contribution = (input: { readonly subagentsOf: (parent: string) => Effect.
   )
 
 /**
+ * The rows of subagents not started yet (`threads.facts`). It runs after the agent loop filled the state its runs give:
+ * before it, every thread still reads idle, and one that works already would keep the words of a wait.
+ */
+const startingRows = (input: Pick<Source, 'starting'>) =>
+  whenLoaded(
+    contribute(threadsFacts).finalize({
+      name: 'delegation-starting',
+      band: 'resilience',
+      map: output => Effect.succeed(input.starting.size === 0 ? output : { facts: output.facts.map(facts => awaitingStart(facts, input.starting)) }),
+    }),
+  )
+
+/**
  * The same mirrored state for the counts (`threads.placementFacts`), so a working CLI subagent is counted where its row is
  * drawn. A CLI subagent works only while its parent does, so only the parents working or waiting now are read; a read of a
  * few named threads (`threads`) skips it, as those callers read the subagents themselves.
  */
-const placements = (input: { readonly subagentsOf: (parent: string) => Effect.Effect<ReadonlyArray<TurnChild>, unknown, Kernel> }) =>
+const placements = (input: Source) =>
   whenLoaded(
     contribute(threadsPlacementFacts).finalize({
       name: 'delegation-subagents',
       band: 'resilience',
-      map: (output, asked) =>
+      map: (read, asked) =>
         Effect.gen(function* () {
+          const output = input.starting.size === 0 ? read : { facts: read.facts.map(facts => awaitingStart(facts, input.starting)) }
           if (asked.threads !== undefined) return output
           const busy = new Set(output.facts.flatMap(facts => (facts.state === 'working' || facts.state === 'waiting' ? [facts.thread] : [])))
           const parents = new Set(
@@ -82,5 +114,6 @@ const placements = (input: { readonly subagentsOf: (parent: string) => Effect.Ef
 export class SubagentFacts {
   static readonly mirrored = mirrored
   static readonly contribution = contribution
+  static readonly startingRows = startingRows
   static readonly placements = placements
 }

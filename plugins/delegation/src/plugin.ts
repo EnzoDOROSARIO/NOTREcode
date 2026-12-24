@@ -263,8 +263,6 @@ const workspaceCreatesAtOnce = 4
 interface DelegateBatch {
   readonly threads: Array<string>
   readonly workspaces: Array<string>
-  /** The run ids its rows name, written before the runs exist. */
-  readonly announced: Array<string>
   readonly started: Array<Child>
   trigger: { readonly id: string; readonly parentId: string; readonly each: boolean } | undefined
 }
@@ -399,7 +397,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const loadBelow = options.loadBelow
       const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
-      /** The run ids of batches still being started: their rows are written before their runs exist, seconds before for a staggered one. */
+      /** The threads of batches still being started: each is made before its run exists, seconds before for a staggered one. */
       const starting = new Set<string>()
       const injectSettled = options.injectSettled ?? false
       const handbackAdvice = options.handbackAdvice ?? 'decide'
@@ -592,7 +590,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         )
 
       const delegate = (input: typeof agentDelegate.input.Type) => {
-        const made: DelegateBatch = { threads: [], workspaces: [], announced: [], started: [], trigger: undefined }
+        const made: DelegateBatch = { threads: [], workspaces: [], started: [], trigger: undefined }
         return Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
@@ -707,6 +705,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             }
             const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
             made.threads.push(child.id)
+            starting.add(child.id)
             created.push({ task, child, title })
           }
           // A checkout is mostly filesystem latency, not throughput: the batch's workspaces are created side by side, a few
@@ -753,8 +752,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               : post
             // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
             const runId = WallClock.randomId()
-            made.announced.push(runId)
-            starting.add(runId)
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at, parent_run)
               VALUES (${child.id}, ${parentId}, ${runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at}, ${parentRun})`.pipe(
               Effect.mapError(storage('record delegation')),
@@ -836,7 +833,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.onError(cause => undoBatch({ made, keepStarted: Cause.hasInterruptsOnly(cause) })),
           Effect.ensuring(
             Effect.sync(() => {
-              for (const runId of made.announced) starting.delete(runId)
+              for (const thread of made.threads) starting.delete(thread)
             }),
           ),
           Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }),
@@ -1169,7 +1166,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               ChildState.of({
                 run: Option.fromUndefinedOr(watched.get(row.run_id)),
                 placed: placements.get(row.child_thread),
-                starting: starting.has(row.run_id),
                 now,
               }),
             ]),
@@ -1366,7 +1362,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const reading = ChildState.of({
             run,
             placed: input.placements.get(input.row.child_thread),
-            starting: starting.has(input.row.run_id),
             now: yield* Clock.currentTimeMillis,
           })
           const state = reading.state
@@ -1728,7 +1723,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const states = rows.map(row => {
             const known = knownOf(row)
             const run = known === null ? Option.fromUndefinedOr(runs.get(row.run_id)) : Option.none<RunSummary>()
-            return { row, run, known, reading: ChildState.of({ run, placed: placements.get(row.child_thread), starting: starting.has(row.run_id), now }) }
+            return { row, run, known, reading: ChildState.of({ run, placed: placements.get(row.child_thread), now }) }
           })
           const isActive = (state: (typeof states)[number]) => state.known === null && state.reading.state === 'running'
           const endedAt = (state: (typeof states)[number]) => state.known?.finishedAt ?? state.reading.finishedAt ?? 0
@@ -2448,7 +2443,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }),
         }),
         SubagentFacts.contribution({ subagentsOf: mirroredSubagents }),
-        SubagentFacts.placements({ subagentsOf: mirroredSubagents }),
+        SubagentFacts.startingRows({ starting }),
+        SubagentFacts.placements({ subagentsOf: mirroredSubagents, starting }),
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
         contributeUi({
           plugin: 'delegation',

@@ -10,6 +10,7 @@ import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersList, triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
@@ -227,7 +228,7 @@ beforeAll(() => Effect.runPromise(Effect.flatMap(scratchHome, home => session({ 
 describe('a batch of children is staggered on their model responses', () => {
   // Owner 2026-12-24: the list above the composer read "2 failed · 1 running" while a batch was still starting.
   it.effect(
-    'a child whose turn to start has not come reads waiting, not failed',
+    'a child whose turn to start has not come reads waiting, not failed or finished',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome
@@ -250,6 +251,18 @@ describe('a batch of children is staggered on their model responses', () => {
               pears: ['waiting', 'Its turn to start'],
               plums: ['waiting', 'Its turn to start'],
             })
+            // The thread list and its counts read the threads, not the batch: they drew these two as "2 finished".
+            const threads = (yield* kernel.invoke(agentChildren, { threadId: parent })).map(child => child.threadId)
+            const list = kernel.invoke(threadsFacts, { threads })
+            const counted = kernel.invoke(threadsPlacementFacts, {})
+            for (const { facts } of [yield* list, yield* counted]) {
+              const states = facts.filter(each => each.parent === parent).map(each => [each.state, each.wake?.on])
+              assert.sameDeepMembers(states, [
+                ['working', undefined],
+                ['waiting', 'Its turn to start'],
+                ['waiting', 'Its turn to start'],
+              ])
+            }
             yield* stepUntil(Ref.get(starts), times => times.length === 3, inFlight)
             yield* Fiber.join(fiber)
             assert.notInclude(
