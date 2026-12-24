@@ -36,9 +36,11 @@ thread scope passes it.
    close a cycle (`a → b → a`, or longer) is refused: each turn end wakes the subscriber, so a cycle never stops.
 2. One background fiber follows `runs.watch` from a stored cursor (also across restarts) and, on the `Lifecycle` event of
    an `agent.turn` run in a terminal state, calls `runs.get` and `messages.list` for the target.
-3. Per subscribed thread, one notice is claimed in `thread_turn_notices` keyed by `(run_id, subscriber_thread)`, so a
-   replay after a restart, or a second process on the same installation, never sends it twice. A muted edge is still a
-   subscriber: its notice is claimed and posted, and `deliver` returns before `agent.run`, so nothing starts a turn to
+3. Per subscribed thread, one notice is recorded in `thread_turn_notices` keyed by `(run_id, subscriber_thread)`, so a
+   replay after a restart, or a second process on the same installation, never sends it twice. It is done only once it is
+   posted and its reader woken (`done_at`): a server that stops in between finishes it when it starts again, with steps
+   that are safe to repeat (`messages.send` with `once`, and `agent.run`, which joins a running turn or finds nothing new). A muted edge is still a
+   subscriber: its notice is recorded and posted, and `finish` returns before `agent.run`, so nothing starts a turn to
    read it.
 4. The notice is a `messages.send` of a `Text` part plus the typed `Extension` part `thread-notify.turn`
    (`{ runId, target, subscriber, status }`), authored by the `thread-notify` automation, followed by `agent.run` on the

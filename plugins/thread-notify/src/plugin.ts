@@ -8,6 +8,7 @@ import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
@@ -23,7 +24,7 @@ import {
   threadsSubscriptions,
   threadsUnsubscribe,
 } from './contracts.ts'
-import { makeWatchStore, type WatchRecord } from './store.ts'
+import { makeWatchStore, type Notice, type WatchRecord } from './store.ts'
 import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, unsubscribeCommand } from './ui-metadata.ts'
 import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
@@ -82,12 +83,23 @@ const migrations: ReadonlyArray<Migration> = [
       sql => sql`ALTER TABLE thread_turn_watches ADD COLUMN events TEXT NOT NULL DEFAULT 'turn,question,goal'`,
     ),
   },
+  {
+    /** A notice stays open until it is posted and its reader woken. Those recorded before were not tracked: they count as done. */
+    id: '004-thread-notify-unfinished',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE thread_turn_notices ADD COLUMN notice TEXT`
+      yield* sql`ALTER TABLE thread_turn_notices ADD COLUMN done_at INTEGER`
+      yield* sql`UPDATE thread_turn_notices SET done_at = claimed_at`
+      yield* sql`CREATE INDEX thread_turn_notices_open ON thread_turn_notices (claimed_at) WHERE done_at IS NULL`
+    }),
+  },
 ]
 
 /** A turn's messages are read newest first, bounded: the answer this turn posted is in the last few. */
 const answerScanLimit = 30
 
-/** Notice claims older than this are pruned at boot: the table is an idempotency key, not a history. */
+/** Notices older than this are pruned at boot: the table is an idempotency key, not a history. */
 const noticeRetentionMillis = 30 * 24 * 3_600_000
 
 /** What a failure says in a log line, without leaking the whole cause into one sentence. */
@@ -131,6 +143,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const store = makeWatchStore(sql)
       const handle = yield* KernelHandle
+      // A short command beside a server leaves the interrupted notices to it.
+      const recovers = (yield* HostLifetime).recoverRuns !== false
 
       yield* store
         .pruneNotices((yield* Clock.currentTimeMillis) - noticeRetentionMillis)
@@ -372,54 +386,38 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         })
 
       /**
-       * Post the one notice a subscriber gets for one event (`key`: a run id, a question call, a goal revision), then wake
-       * its thread so the creator reads it — unless the subscription is muted, which records the turn and wakes nobody.
+       * Post one recorded notice, then wake its thread so the creator reads it — unless the subscription is muted, which
+       * records the turn and wakes nobody. Every step is safe to repeat, since a process can stop between any two: the
+       * message is stored once per notice, and `agent.run` joins a running turn or finds nothing left to read.
        */
-      const deliver = (
-        kernel: KernelShape,
-        input: {
-          readonly key: string
-          readonly target: string
-          readonly subscriber: string
-          readonly text: string
-          readonly kind: string
-          readonly wake: boolean
-          readonly data: Record<string, string>
-        },
-      ) =>
+      const finish = (kernel: KernelShape, notice: Notice) =>
         Effect.gen(function* () {
-          const claimed = yield* store.claimNotice({
-            runId: input.key,
-            subscriber: input.subscriber,
-            target: input.target,
-            at: yield* Clock.currentTimeMillis,
-          })
-          if (!claimed) return
+          const done = (messageId: string | null) => Effect.flatMap(Clock.currentTimeMillis, at => store.noticeDone({ notice, messageId, at }))
           const subscriberThread = yield* kernel
-            .invoke(threadsGet, { thread: input.subscriber })
+            .invoke(threadsGet, { thread: notice.subscriber })
             .pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
-          if (subscriberThread === null || subscriberThread.archivedAt !== null) return
+          if (subscriberThread === null || subscriberThread.archivedAt !== null) return yield* done(null)
           const message = yield* kernel
             .invoke(messagesSend, {
-              thread: input.subscriber,
+              thread: notice.subscriber,
               parts: [
-                { _tag: 'Text', text: input.text },
-                { _tag: 'Extension', kind: input.kind, data: { ...input.data } },
+                { _tag: 'Text', text: notice.text },
+                { _tag: 'Extension', kind: notice.kind, data: { ...notice.data } },
               ],
+              once: `thread-notify:${notice.key}`,
             })
             .pipe(
-              withInvocation(notifierInvocation(input.subscriber, input.key)),
+              withInvocation(notifierInvocation(notice.subscriber, notice.key)),
               Effect.catchTag('ThreadArchived', () => Effect.succeed(null)),
               Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)),
             )
-          if (message === null) return
-          yield* store.noticeSent({ runId: input.key, subscriber: input.subscriber, messageId: message.id })
-          if (!input.wake) {
-            yield* Effect.logDebug(`the muted subscription recorded the turn end of ${input.target} without waking ${input.subscriber}`)
-            return
+          if (message === null) return yield* done(null)
+          if (!notice.wake) {
+            yield* Effect.logDebug(`the muted subscription recorded the turn end of ${notice.target} without waking ${notice.subscriber}`)
+            return yield* done(message.id)
           }
-          yield* kernel.invoke(agentRun, { threadId: input.subscriber }).pipe(
-            withInvocation(notifierInvocation(input.subscriber, input.key)),
+          yield* kernel.invoke(agentRun, { threadId: notice.subscriber }).pipe(
+            withInvocation(notifierInvocation(notice.subscriber, notice.key)),
             Effect.catchTag('ThreadArchived', error => Effect.logDebug(`the notice was posted but the creator thread was archived: ${failureMessage(error)}`)),
             Effect.catchTag('ThreadNotFound', error => Effect.logDebug(`the notice was posted but the creator thread is gone: ${failureMessage(error)}`)),
             Effect.catchTag('NothingToRun', error =>
@@ -433,10 +431,32 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             ),
             // A notice wakes only a thread that names what it runs on: one with no route keeps the notice unread for a person.
             Effect.catchTag('TurnRouteMissing', error =>
-              Effect.logInfo(`the notice was posted but ${input.subscriber} has no model or agent to wake on; ${error.hint}`),
+              Effect.logInfo(`the notice was posted but ${notice.subscriber} has no model or agent to wake on; ${error.hint}`),
             ),
           )
+          yield* done(message.id)
         })
+
+      /** The one notice a subscriber gets for one event (`key`: a run id, a question call, a goal revision). */
+      const deliver = (kernel: KernelShape, notice: Notice) =>
+        Effect.gen(function* () {
+          const open = yield* store.openNotice({ notice, at: yield* Clock.currentTimeMillis })
+          if (open !== null) yield* finish(kernel, open)
+        })
+
+      /** What an earlier process recorded and did not finish: a question or a goal's stop is told by no replayed run. */
+      const finishLeft = (kernel: KernelShape) =>
+        Effect.gen(function* () {
+          const left = yield* store.unfinishedNotices
+          yield* Effect.forEach(
+            left,
+            notice =>
+              finish(kernel, notice).pipe(
+                Effect.catchCause(cause => Effect.logWarning(`the unfinished notice for thread ${notice.subscriber} failed: ${Cause.pretty(cause)}`)),
+              ),
+            { discard: true },
+          )
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the unfinished notices were not read: ${Cause.pretty(cause)}`)))
 
       const reportRun = (kernel: KernelShape, runId: string) =>
         Effect.gen(function* () {
@@ -581,10 +601,11 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
 
       /**
        * The run-settle observer: one `runs.watch` subscription for the process, resumed from the stored cursor so a
-       * restart catches up on turns that ended meanwhile; the claim table makes a replay (or a second process) send one.
+       * restart catches up on turns that ended meanwhile; the notice table makes a replay (or a second process) send one.
        */
       const followSettles = Effect.gen(function* () {
         const kernel = yield* handle.ready
+        if (recovers) yield* finishLeft(kernel)
         const cursor = yield* store.cursor
         yield* kernel.stream(runsWatch, cursor === undefined ? { fromNow: true } : { after: cursor }).pipe(
           Stream.filter(event => event.event._tag === 'Lifecycle'),

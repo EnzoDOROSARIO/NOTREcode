@@ -481,3 +481,7 @@ absence, denial and malformed-boundary tests; no mocks, use real implementations
 ## Lead decisions
 
 - (user, 2026-11-27) Runs anywhere (golden rule 6): the core of this feature must run on Cloudflare Workers / Durable Objects. No direct filesystem or process dependency. Storage, blobs, delivery and scheduling go through the existing pluggable contracts (effect/sql, the artifact store, the relay), and any CLI or OS integration (Taildrop, desktop notifications, keychains) is an optional adapter plugin, never a requirement of the core.
+
+## Open items
+
+- [x] A thread is still woken when the server stops in the middle of a turn-end notice: the notice stays open until it is posted and its reader woken, and the next start finishes the open ones (`plugins/thread-notify/test/restart.test.ts`) ^wk7tn4qe state:built owner:agent #internal

@@ -21,6 +21,21 @@ const decodeWatches = Schema.decodeUnknownEffect(Schema.Array(WatchRow))
 const MuteRow = Schema.Struct({ muted: Schema.Int })
 const decodeMutes = Schema.decodeUnknownEffect(Schema.Array(MuteRow))
 
+/** One notice as it was decided, kept until it is posted and its reader woken, so a stop in between loses nothing. */
+const Notice = Schema.Struct({
+  key: Schema.String,
+  target: Schema.String,
+  subscriber: Schema.String,
+  text: Schema.String,
+  kind: Schema.String,
+  wake: Schema.Boolean,
+  data: Schema.Record(Schema.String, Schema.String),
+})
+export type Notice = typeof Notice.Type
+const NoticeJson = Schema.fromJsonString(Notice)
+const encodeNotice = Schema.encodeEffect(NoticeJson)
+const decodeNotices = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ notice: NoticeJson })))
+
 /** One recorded subscription as a reader sees it: the thread at the other end, whether it wakes, and where it came from. */
 export interface WatchRecord {
   readonly thread: string
@@ -86,17 +101,18 @@ export interface WatchStore {
   }) => Effect.Effect<{ readonly changed: boolean; readonly muted: boolean }, ThreadNotifyStorageFailed>
   /** Remove one edge; false when there was none. */
   readonly unsubscribe: (input: { readonly subscriber: string; readonly target: string }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
-  /** Claim the one notice one subscriber gets for one turn: false when another process already claimed it. */
-  readonly claimNotice: (input: {
-    readonly runId: string
-    readonly subscriber: string
-    readonly target: string
+  /**
+   * Record the one notice a subscriber gets for one event, and answer what is still to do: the notice as first recorded
+   * while it is unfinished (a stopped process left it, or another one is at it), null once it was delivered.
+   */
+  readonly openNotice: (input: { readonly notice: Notice; readonly at: number }) => Effect.Effect<Notice | null, ThreadNotifyStorageFailed>
+  /** Notices recorded and never finished, oldest first. */
+  readonly unfinishedNotices: Effect.Effect<ReadonlyArray<Notice>, ThreadNotifyStorageFailed>
+  /** The notice was posted and its reader woken, or there is nobody left to tell (`messageId` null). */
+  readonly noticeDone: (input: {
+    readonly notice: Notice
+    readonly messageId: string | null
     readonly at: number
-  }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
-  readonly noticeSent: (input: {
-    readonly runId: string
-    readonly subscriber: string
-    readonly messageId: string
   }) => Effect.Effect<void, ThreadNotifyStorageFailed>
   /** Drop notice claims older than `before`: the table is bookkeeping, not history. */
   readonly pruneNotices: (before: number) => Effect.Effect<void, ThreadNotifyStorageFailed>
@@ -178,22 +194,24 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
       Effect.map(rows => rows.length > 0),
       Effect.mapError(failure('remove a turn-end subscription')),
     ),
-  claimNotice: input =>
-    Effect.flatMap(
-      sql`INSERT INTO thread_turn_notices (run_id, subscriber_thread, target_thread, claimed_at)
-          VALUES (${input.runId}, ${input.subscriber}, ${input.target}, ${input.at})
-          ON CONFLICT (run_id, subscriber_thread) DO NOTHING
-          RETURNING subscriber_thread`,
-      decodeInserted,
-    ).pipe(
-      Effect.map(rows => rows.length > 0),
-      Effect.mapError(failure('claim a turn-end notice')),
-    ),
-  noticeSent: input =>
-    sql`UPDATE thread_turn_notices SET message_id = ${input.messageId} WHERE run_id = ${input.runId} AND subscriber_thread = ${input.subscriber}`.pipe(
-      Effect.asVoid,
-      Effect.mapError(failure('record the sent notice')),
-    ),
+  openNotice: ({ notice, at }) =>
+    Effect.gen(function* () {
+      yield* sql`INSERT INTO thread_turn_notices (run_id, subscriber_thread, target_thread, claimed_at, notice)
+          VALUES (${notice.key}, ${notice.subscriber}, ${notice.target}, ${at}, ${yield* encodeNotice(notice)})
+          ON CONFLICT (run_id, subscriber_thread) DO NOTHING`
+      const open = yield* sql`SELECT notice FROM thread_turn_notices
+          WHERE run_id = ${notice.key} AND subscriber_thread = ${notice.subscriber} AND done_at IS NULL`.pipe(Effect.flatMap(decodeNotices))
+
+      return open[0]?.notice ?? null
+    }).pipe(Effect.mapError(failure('record a notice'))),
+  unfinishedNotices: sql`SELECT notice FROM thread_turn_notices WHERE done_at IS NULL ORDER BY claimed_at`.pipe(
+    Effect.flatMap(decodeNotices),
+    Effect.map(rows => rows.map(row => row.notice)),
+    Effect.mapError(failure('read unfinished notices')),
+  ),
+  noticeDone: ({ notice, messageId, at }) =>
+    sql`UPDATE thread_turn_notices SET message_id = ${messageId}, done_at = ${at}
+        WHERE run_id = ${notice.key} AND subscriber_thread = ${notice.subscriber}`.pipe(Effect.asVoid, Effect.mapError(failure('record the sent notice'))),
   // Read first: a DELETE takes the write lock even when it removes nothing, which stalls a boot behind another writer.
   pruneNotices: before =>
     sql`SELECT 1 FROM thread_turn_notices WHERE claimed_at < ${before} LIMIT 1`.pipe(

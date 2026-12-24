@@ -370,3 +370,7 @@ logged each start's argv, stdin and stdout, and each mode's Claude session trans
    off Claude Code's claude.ai connectors for notrecode turns. ⚠ The switch that does it is not verified, so nothing
    is built. The gap is the connectors, not the warm session itself. ⚠ That both modes cost the same without connectors
    is expected but not measured (no connector-free login was run).
+
+## Open items
+
+- [x] A warm session with an open permission request is not closed as idle or to make room, so its keeper no longer leaves while a request waits; done by `49f4494bb229` with its own tests (`plugins/agent-runtimes/test/keeper-closing.system.test.ts`) ^kp7asw3d state:built owner:agent #internal
