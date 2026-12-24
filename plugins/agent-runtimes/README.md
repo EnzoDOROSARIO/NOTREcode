@@ -100,6 +100,13 @@ which it takes on a new session only, so a changed level opens one. A level the 
 does, by the levels `agent.external.models` lists for it, else by the protocol's own `efforts`: none for a Vibe or OpenCode
 model nobody lists levels for.
 
+The level is the first one set: the effort `agent.run { reasoningEffort }` names for the turn, then the `effort` of the
+route (the turn's, else the thread's), the thread's own `agent-loop.reasoningEffort`, the saved agent's `reasoningEffort`,
+then that setting for the project and the installation only for a turn with no route at all. A route whose `effort` is
+`null` names none, so the next one applies. With none set, the CLI keeps its own default. A follow-up after a spent plan
+repeats only the effort the caller named (`agent.run { reasoningEffort }`, or the `effort` of a route the call stated that
+is not the thread's stored route), so the thread's stored route, setting and saved agent are read again when it runs.
+
 Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser login, which drops
 `MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
 login and environment. An API-key login needs `cli`: `notre config set agent-runtimes.auth cli` (or

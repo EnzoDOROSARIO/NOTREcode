@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- the protocol table and the two model-id helpers are boundary exports callers import together; a namespace class would only wrap them. */
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import type { ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
@@ -650,6 +651,13 @@ export const cliModel = (agent: string, model: string): Option.Option<string> =>
   const rest = model.startsWith(own) ? model.slice(own.length) : model
   return nativeModelAgents.has(agent) && rest.includes('/') ? Option.none() : Option.some(rest)
 }
+
+/**
+ * Whether a runtime's CLI really takes `model`: `cliModel` accepts it and, on OpenCode (which takes any `provider/model`
+ * pair), its namespace is not another built-in CLI's id.
+ */
+export const cliTakesModel = (agent: string, model: string): boolean =>
+  Option.isSome(cliModel(agent, model)) && (agent !== opencodeAgentId || !nativeModelAgents.has(model.split('/', 1)[0] ?? ''))
 
 /**
  * Claude Code's `--mcp-config` (a JSON string is accepted beside a file) and its allow rule for that server's tools: a

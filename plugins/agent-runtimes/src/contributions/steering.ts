@@ -1,4 +1,5 @@
 import { AgentLoopFailure, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '@notrecode/agent-loop/contracts'
+import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -7,6 +8,7 @@ import { messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
 import { ExternalThreadHistory } from '../history.ts'
+import { cliTakesModel } from '../protocols.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
@@ -62,13 +64,6 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const turn = sources.decodeTurnInput(detail.input)
         if (turn._tag === 'None') return yield* next(input)
         const threadId = turn.value.threadId
-        /** The turn that answers the steering message: it keeps the explicit model the journaled turn was asked for. */
-        const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type => ({
-          threadId: thread,
-          agent: sources.definition.id,
-          ...(model === undefined ? {} : { model }),
-          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-        })
         if (activeStates.some(state => state === detail.state)) {
           // The row names the turn when its CLI can still read it: another server holds that CLI, or this one has yet to
           // attach it (a turn's first seconds, or minutes after it moved here). The server driving the turn then steers
@@ -106,6 +101,34 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
             delivered: 'queued' as const,
           }
         }
+        const saved = yield* ThreadSettings.savedAgentFor(threadId, sources.definition.id)
+        const savedProfile = Option.getOrUndefined(Option.map(saved, entry => entry.profile))
+        const savedModel = Option.getOrUndefined(Option.map(saved, entry => entry.model))
+        const switched = savedProfile !== undefined && savedProfile !== turn.value.profile
+        let chosen = switched ? savedModel : turn.value.model
+        if (switched && savedModel === undefined) {
+          const overrides = yield* ThreadSettings.overrides(threadId)
+          const route = Option.getOrUndefined(Option.map(overrides.route, entry => entry.model))
+          const threadModel = Option.getOrUndefined(overrides.model)
+          const routeTaken = route !== undefined && cliTakesModel(sources.definition.id, route)
+          const threadTaken = threadModel !== undefined && cliTakesModel(sources.definition.id, threadModel)
+          if (routeTaken) chosen = undefined
+          else if (threadTaken) chosen = route !== undefined ? threadModel : undefined
+          else chosen = turn.value.model
+        }
+        /**
+         * The turn that answers the steering message: on the journaled agent (or none) it keeps the explicit model the
+         * journaled turn asked for; on another saved agent it takes that agent's model. Else: a stored route this CLI
+         * takes names no model, a stored route it does not take passes the thread's model when this CLI takes it, no
+         * stored route lets the runtime read its own model setting, and otherwise the ended turn's model is kept.
+         */
+        const nextTurn = (thread: string): typeof agentRun.input.Type => ({
+          threadId: thread,
+          agent: sources.definition.id,
+          ...(savedProfile === undefined ? {} : { profile: savedProfile }),
+          ...(chosen === undefined ? {} : { model: chosen }),
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        })
         const invocation = yield* CurrentInvocation
         const message = yield* kernel
           .invoke(messagesSend, {
@@ -119,7 +142,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
               ? effect
               : Effect.provideService(effect, CurrentInvocation, { ...invocation, correlationId: input.idempotencyKey }),
           )
-        const started = yield* sources.start(nextTurn(threadId, turn.value.model))
+        const started = yield* sources.start(nextTurn(threadId))
 
         return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }
       }),

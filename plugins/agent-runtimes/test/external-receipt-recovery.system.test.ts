@@ -1,19 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@notrecode/agent-loop'
+import { agentsGet, agentRun } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWatch } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Option, Ref, Result, Schedule, Schema, Stream, type Scope } from 'effect'
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { vibeProtocol } from '../src/index.ts'
-import { leasedAs, messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
+import { leasedAs, listing, messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -37,7 +37,27 @@ const lifetime = <A, E>(
   mode: 'vibe' | 'vibe-hang' | 'vibe-finished-hang',
   plugins: NonNullable<SessionOptions['plugins']>,
   use: Effect.Effect<A, E, Kernel>,
-) => session({ ...dirs, mode, plugins }, use)
+  agentLoop?: SessionOptions['agentLoop'],
+) => session({ ...dirs, mode, plugins, ...(agentLoop === undefined ? {} : { agentLoop }) }, use)
+
+/** A saved Vibe agent at high effort, and the catalog that says its model takes that level (Vibe sends only levels a catalog lists). */
+const savedThinker = {
+  agents: [{ id: 'vibe-thinker', harness: 'vibe', model: 'vibe/thinker', reasoningEffort: 'high' as const }],
+}
+const thinkerPlugins = [listing({ thinker: ['off', 'high'] })]
+
+/** Refuses agents.get for one saved agent with a guard's denial, a failure that is not AgentNotFound. */
+const agentReadDenied = (id: string) =>
+  definePlugin({
+    id: 'fixture-agent-read-denied',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentsGet).admit({
+        name: 'read-denied',
+        guard: input => Effect.succeed(input.id === id ? Verdict.deny('the agent registry is reloading') : Verdict.allow),
+      }),
+    ]),
+  })
 
 const post = (threadId: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
@@ -60,6 +80,10 @@ const untilThreadShows = (threadId: string, needle: string) =>
 
 const outputOf = (detail: { readonly output: typeof Schema.Json.Type }) =>
   Option.getOrThrowWith(Schema.decodeUnknownOption(ExternalTurnOutput)(detail.output), () => new Error('the turn run carries no output'))
+
+/** The saved agent and effort a turn's input carried, read from the run journal the way a person checks it. */
+const TurnProbe = Schema.Struct({ profile: Schema.optionalKey(Schema.String), reasoningEffort: Schema.optionalKey(Schema.String) })
+const turnProbeOf = (input: typeof Schema.Json.Type) => Schema.decodeUnknownSync(TurnProbe)(input)
 
 const countOf = (text: string, needle: string) => text.split(needle).length - 1
 
@@ -375,6 +399,120 @@ describe('a turn whose CLI never started', () => {
     }),
   )
 
+  live('Retry of a turn of a saved agent whose CLI never started keeps its effort', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const failed = yield* session(
+        { ...dirs, mode: 'vibe', keepers: true, agentLoop: savedThinker, plugins: thinkerPlugins, runtimeOptions: { keeperAttachTimeoutMs: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'saved agent never launched' })
+          yield* post(thread.id, 'read the readme')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe-thinker', wait: true })
+
+          return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
+        }),
+      )
+      assert.strictEqual(failed.detail.state, 'failed', failed.detail.reason ?? '')
+      assert.include(failed.detail.reason ?? '', 'did not start listening')
+      assert.deepInclude(turnProbeOf(failed.detail.input), { profile: 'vibe-thinker', reasoningEffort: 'high' })
+      assert.notInclude(
+        failed.record.entries.map(entry => entry.name),
+        'external-launch',
+        'no launch was committed: the CLI never started',
+      )
+
+      const retried = yield* session(
+        { ...dirs, mode: 'vibe', keepers: true, agentLoop: savedThinker, plugins: thinkerPlugins },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId: failed.runId })
+          const done = yield* settled(summary.runId)
+
+          return { summary, done, messages: yield* messagesOf(failed.threadId) }
+        }),
+      )
+      assert.notStrictEqual(retried.summary.runId, failed.runId, 'a new run, not a re-drive of the failed one')
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assert.deepInclude(turnProbeOf(retried.done.input), { profile: 'vibe-thinker', reasoningEffort: 'high' })
+      assert.include(textOf(retried.messages), 'prompt:read the readme resume:none model:thinker thinking:high')
+    }),
+  )
+
+  live('Retry of a turn of a saved agent that was deleted runs on the CLI alone', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const failed = yield* session(
+        { ...dirs, mode: 'vibe', keepers: true, agentLoop: savedThinker, plugins: thinkerPlugins, runtimeOptions: { keeperAttachTimeoutMs: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'deleted saved agent never launched' })
+          yield* post(thread.id, 'read the readme')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe-thinker', wait: true })
+
+          return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId) }
+        }),
+      )
+      assert.strictEqual(failed.detail.state, 'failed', failed.detail.reason ?? '')
+      assert.strictEqual(turnProbeOf(failed.detail.input).profile, 'vibe-thinker')
+
+      const retried = yield* session(
+        { ...dirs, mode: 'vibe', keepers: true, plugins: thinkerPlugins },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId: failed.runId })
+          const done = yield* settled(summary.runId)
+
+          return { summary, done, messages: yield* messagesOf(failed.threadId) }
+        }),
+      )
+      assert.notStrictEqual(retried.summary.runId, failed.runId, 'a new run, not a re-drive of the failed one')
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assert.isUndefined(turnProbeOf(retried.done.input).profile, 'the deleted saved agent profile was dropped')
+      assert.isUndefined(turnProbeOf(retried.done.input).reasoningEffort)
+      assert.include(textOf(retried.messages), 'prompt:read the readme resume:none model:thinker thinking:none')
+    }),
+  )
+
+  live('Retry of a saved agent whose read fails for another reason keeps its profile', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const failed = yield* session(
+        { ...dirs, mode: 'vibe', keepers: true, agentLoop: savedThinker, plugins: thinkerPlugins, runtimeOptions: { keeperAttachTimeoutMs: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'unreadable saved agent never launched' })
+          yield* post(thread.id, 'read the readme')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe-thinker', wait: true })
+
+          return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId) }
+        }),
+      )
+      assert.strictEqual(failed.detail.state, 'failed', failed.detail.reason ?? '')
+      assert.strictEqual(turnProbeOf(failed.detail.input).profile, 'vibe-thinker')
+
+      const retried = yield* session(
+        {
+          ...dirs,
+          mode: 'vibe',
+          keepers: true,
+          agentLoop: savedThinker,
+          plugins: [...thinkerPlugins, agentReadDenied('vibe-thinker')],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+
+          return yield* kernel.invoke(runsRetry, { runId: failed.runId }).pipe(Effect.result)
+        }),
+      )
+      assert.isTrue(Result.isFailure(retried), 'the retry kept the profile and refused while agents.get failed')
+      if (Result.isFailure(retried)) {
+        assert.include(retried.failure.message, 'vibe-thinker')
+        assert.include(retried.failure.message, 'could not be read')
+      }
+    }),
+  )
+
   /**
    * qs-2026-12-11b row A: the fresh turn a failure hint prints re-sends a message an earlier turn already answered, so a
    * retry that dropped `freshSession` found nothing pending and printed "starting it again as a new run failed:" with an
@@ -501,6 +639,138 @@ describe('Retry of a turn whose delivery is uncertain', () => {
       assert.notStrictEqual(retried.summary.runId, lost.runId, 'a new run, not a re-drive that refuses on the same intent')
       assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
       assertSentOnce(textOf(retried.messages))
+    }),
+  )
+
+  live('keeps the saved agent effort and resumes the stored session', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const threadId = yield* lifetime(
+        dirs,
+        'vibe',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'saved agent then uncertain' })
+          yield* post(thread.id, 'first task')
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe-thinker', wait: true })
+          assert.strictEqual(first.state, 'completed')
+          assert.include(textOf(yield* messagesOf(thread.id)), 'prompt:first task resume:none model:thinker thinking:high')
+          yield* post(thread.id, 'read the readme')
+
+          return thread.id
+        }),
+        savedThinker,
+      )
+      const runId = WallClock.randomId()
+      yield* lifetime(
+        dirs,
+        'vibe-hang',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId, agent: 'vibe-thinker', wait: true, runId }))
+          yield* untilThreadShows(threadId, 'working')
+          yield* Fiber.interrupt(drive)
+        }),
+        savedThinker,
+      )
+      const failed = yield* lifetime(
+        dirs,
+        'vibe',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsResume, { runId })
+
+          return yield* detailOf(runId)
+        }),
+        savedThinker,
+      )
+      assert.strictEqual(failed.state, 'failed')
+      assert.include(failed.reason ?? '', 'delivery uncertain')
+
+      const retried = yield* lifetime(
+        dirs,
+        'vibe',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId })
+
+          return { summary, done: yield* settled(summary.runId), messages: yield* messagesOf(threadId) }
+        }),
+        savedThinker,
+      )
+      assert.notStrictEqual(retried.summary.runId, runId, 'a new run, not a re-drive that refuses on the same intent')
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assert.deepInclude(turnProbeOf(retried.done.input), { profile: 'vibe-thinker', reasoningEffort: 'high' })
+      assert.include(textOf(retried.messages), 'prompt:read the readme resume:vibe-sess-1 model:none thinking:none')
+    }),
+  )
+
+  live('Retry of an uncertain turn of a saved agent that was deleted runs on the CLI alone', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const threadId = yield* lifetime(
+        dirs,
+        'vibe',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'deleted saved agent then uncertain' })
+          yield* post(thread.id, 'first task')
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe-thinker', wait: true })
+          assert.strictEqual(first.state, 'completed')
+          yield* post(thread.id, 'read the readme')
+
+          return thread.id
+        }),
+        savedThinker,
+      )
+      const runId = WallClock.randomId()
+      yield* lifetime(
+        dirs,
+        'vibe-hang',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId, agent: 'vibe-thinker', wait: true, runId }))
+          yield* untilThreadShows(threadId, 'working')
+          yield* Fiber.interrupt(drive)
+        }),
+        savedThinker,
+      )
+      const failed = yield* lifetime(
+        dirs,
+        'vibe',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsResume, { runId })
+
+          return yield* detailOf(runId)
+        }),
+        savedThinker,
+      )
+      assert.strictEqual(failed.state, 'failed')
+      assert.include(failed.reason ?? '', 'delivery uncertain')
+
+      const retried = yield* lifetime(
+        dirs,
+        'vibe',
+        thinkerPlugins,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId })
+
+          return { summary, done: yield* settled(summary.runId), messages: yield* messagesOf(threadId) }
+        }),
+      )
+      assert.notStrictEqual(retried.summary.runId, runId, 'a new run, not a re-drive that refuses on the same intent')
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assert.isUndefined(turnProbeOf(retried.done.input).profile, 'the deleted saved agent profile was dropped')
+      assert.include(textOf(retried.messages), 'read the readme resume:none model:thinker thinking:none')
     }),
   )
 

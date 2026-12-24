@@ -150,10 +150,18 @@ export const ExternalTurnInput = Schema.Struct({
    */
   selectedModel: Schema.optionalKey(Schema.String),
   /**
-   * The reasoning effort this turn asks the CLI for, frozen when it was claimed: `agent.run { reasoningEffort }`, else
-   * the thread's `agent-loop.reasoningEffort`, as for a native turn. Absent leaves the CLI's own default.
+   * The reasoning effort this turn asks the CLI for, frozen when it was claimed. The first one set wins:
+   * `agent.run { reasoningEffort }`, then the route's `effort`; the thread's own `agent-loop.reasoningEffort`; the saved
+   * agent's `reasoningEffort`; then the project's and the installation's setting only when the turn has no route at all. A
+   * route with `effort: null` names none. Absent leaves the CLI's own default.
    */
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
+  /**
+   * The effort the caller named for this turn (`agent.run { reasoningEffort }`, else the `effort` of a route this call
+   * stated that is not the thread's stored route), frozen when the turn was claimed; absent when the caller named none, so
+   * a follow-up after a spent plan repeats only the caller's choice and resolves the rest again. A null effort names none.
+   */
+  callerReasoningEffort: Schema.optionalKey(ReasoningEffort),
   /** The exact subscription chosen for this turn, even if its hosting worker changes. */
   account: Schema.optionalKey(Schema.NonEmptyString),
   /**

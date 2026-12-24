@@ -75,6 +75,7 @@
       "./questions",
       "./queue",
       "./terminal-messages",
+      "./thread-settings",
       "./tool-name"
     ],
     "cli": [

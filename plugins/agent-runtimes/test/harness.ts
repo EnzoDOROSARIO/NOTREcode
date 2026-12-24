@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { beforeAll, it } from '@effect/vitest'
-import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { agentLoopPlugin, AgentLoopSettings, ThreadSettings } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -9,6 +10,7 @@ import { runsGet, runsPlugin, type RunsOptions } from '@notrecode/runs'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
+import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
@@ -18,6 +20,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { fakeProtocolCli } from '@notrecode/agent-runtime-contracts/testing'
 import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import type { CompactWindowTrial, ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
@@ -63,13 +66,16 @@ const fixtureWorkspace = (options: { readonly root: string; readonly withoutThre
     ]),
   })
 
-const agentLoop = builtin({
-  id: 'agent-loop',
-  description: 'Native agent loop operations; no model is called in these tests.',
-  enabledByDefault: true,
-  config: NoConfig,
-  plugins: () => [agentLoopPlugin()],
-})
+const agentLoop = (settings: AgentLoopSettings) =>
+  builtin({
+    id: 'agent-loop',
+    description: 'Native agent loop operations; no model is called in these tests.',
+    enabledByDefault: true,
+    config: AgentLoopSettings,
+    threadSettings: ThreadSettings.fields,
+    threadOnlySettings: ThreadSettings.threadOnlyFields,
+    plugins: () => [agentLoopPlugin(settings)],
+  })
 
 /** The run engine with a test's own options (a redrive cap, a short lease), in place of the built-in entry. */
 const runsWith = (options: RunsOptions) =>
@@ -191,6 +197,10 @@ export interface SessionOptions {
     readonly definition: ExternalAgentDefinition
     readonly protocols: ReadonlyArray<ExternalProtocol>
   }>
+  /** The agent loop's own settings (its saved agents); none by default. */
+  readonly agentLoop?: AgentLoopSettings
+  /** Loads the config built-in (`config.set`), so a thread keeps the agent and the route its turns were started on. */
+  readonly config?: boolean
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** The root of the plain chats' own directories, as the built-in registry sets it from the home; unset by default. */
@@ -317,10 +327,13 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ...(options.lifetime?.recoverRuns === undefined ? {} : { recoverRuns: options.lifetime.recoverRuns }),
     // A turn here runs on a fixture workspace root and an approval policy the case may mount, so the tooling the default
     // ships (the queue, and the `workspace` and `tools` it requires) stays out of this boot.
-    builtins: distribution => [
-      ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && runs !== undefined ? runsWith(runs) : entry)),
-      agentLoop,
-    ],
+    builtins: distribution => {
+      const base = [
+        ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && runs !== undefined ? runsWith(runs) : entry)),
+        agentLoop(options.agentLoop ?? {}),
+      ]
+      return options.config === true ? withConfigBuiltin(base) : base
+    },
     plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
   })
   const environment = Layer.mergeAll(
@@ -449,6 +462,25 @@ export const accountIn = (options: {
 
 /** Every turn leases `account`, with nothing of its own in the CLI's environment. */
 export const leasedAs = (account: string) => accountIn({ runtime: 'any', account, profileDir: '', environment: () => ({}) })
+
+/** `@notrecode/ai-accounts` behind the seam: the efforts the CLI's own list says each model takes. */
+export const listing = (models: Readonly<Record<string, ReadonlyArray<ReasoningEffort>>>) =>
+  definePlugin({
+    id: 'test-model-catalog',
+    version: '1',
+    operations: [agentExternalModels],
+    setup: Effect.succeed([
+      contribute(agentExternalModels).impl({
+        name: 'catalog',
+        run: () =>
+          Effect.succeed({
+            state: 'discovered',
+            detail: 'fixture',
+            choices: Object.entries(models).map(([id, efforts]) => ({ id, source: 'discovered' as const, accounts: ['login-1'], available: true, efforts })),
+          }),
+      }),
+    ]),
+  })
 
 /** A 1×1 PNG: 70 bytes the artifact store recognizes by their signature. */
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='

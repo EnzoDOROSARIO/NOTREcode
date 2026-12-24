@@ -198,7 +198,9 @@ const ExecutionBinding = Schema.Struct({
 export const ThreadModelRoute = Schema.Struct({
   model: ModelId.annotate({ description: 'The model id the automation runs, as `notre models list` prints it.' }),
   account: Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The account id to run as; `null` lets routing pick.' }),
-  effort: Schema.NullOr(ReasoningEffort).annotate({ description: 'Reasoning effort; `null` leaves it to the model default.' }),
+  effort: Schema.NullOr(ReasoningEffort).annotate({
+    description: "Reasoning effort; `null` leaves it to the thread's or the saved agent's own, else the model default.",
+  }),
   pickedBy: Schema.optionalKey(RoutePickedBy).annotate({
     description:
       '`person`: a person picked the account, so every later turn runs on it or waits for it. Absent: the account holds for the turn it was named for, then the thread follows account routing.',
