@@ -87,6 +87,7 @@ describe('a run that continues on its own', () => {
         Effect.provideService(DrivingSettings, {
           project: '/work/booted',
           applied: Effect.succeed('full-access'),
+          trusted: () => Effect.succeed(false),
           differs: () => Effect.map(Ref.get(readable), can => (can ? undefined : { why: 'its settings could not be read', unread: true, untrusted: false })),
         }),
       )

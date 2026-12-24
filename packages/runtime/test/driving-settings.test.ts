@@ -11,7 +11,7 @@ const resolve = (base: string, target: string) => (target.startsWith('/') ? targ
 type ProjectFile = Parameters<typeof mergeConfig>[0]['projectFile'] | undefined
 
 /** What a server booted in `project` says about `other`, whose `.notrecode/config.json` holds `file`. */
-const asked = (options: {
+const read = (options: {
   readonly file: ProjectFile
   /** What the server's own project file holds. */
   readonly booted?: ProjectFile
@@ -73,9 +73,12 @@ const asked = (options: {
       load: project => Effect.succeed(configOf(project, options.file, options.assigned?.other)),
     })
 
-    return yield* driving.differs({ project: options.same === true ? dirs.project : other })
+    const project = options.same === true ? dirs.project : other
+
+    return { differs: yield* driving.differs({ project }), trusted: yield* driving.trusted(project) }
   }).pipe(Effect.scoped, Effect.provide(platform))
 
+const asked = (options: Parameters<typeof read>[0]) => Effect.map(read(options), ({ differs }) => differs)
 const why = (options: Parameters<typeof asked>[0]) => Effect.map(asked(options), difference => difference?.why)
 
 describe('whether a process applies the settings of another project', () => {
@@ -136,6 +139,18 @@ describe('whether a process applies the settings of another project', () => {
       // A profile that only asks more often holds nothing, nor does one that says what the installation says.
       assert.isUndefined(yield* asked({ file: undefined, assigned: { booted: 'ask' } }))
       assert.isUndefined(yield* asked({ file: undefined, assigned: { other: 'full-access' } }))
+    }),
+  )
+
+  it.effect('only a project a person trusts as it is now counts as trusted, its own included', () =>
+    Effect.gen(function* () {
+      const trusted = (options: Parameters<typeof read>[0]) => Effect.map(read(options), answer => answer.trusted)
+      assert.isTrue(yield* trusted({ file: { approvals: { mode: 'ask' } } }))
+      for (const same of [true, false]) {
+        assert.isFalse(yield* trusted({ file: undefined, status: 'untrusted', same }))
+        assert.isFalse(yield* trusted({ file: undefined, status: 'changed', same }))
+        assert.isFalse(yield* trusted({ file: undefined, trustFails: true, same }))
+      }
     }),
   )
 })

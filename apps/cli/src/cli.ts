@@ -351,6 +351,14 @@ const serverRun = Command.make('run', {}, () =>
   ),
 ).pipe(described('server run'))
 
+/** Hidden too: what `notre serve` starts in the project of a run whose settings it does not apply (`./held-runs.ts`). */
+const serverDriveHeld = Command.make('drive-held', { runId: Argument.String('run-id') }, config =>
+  run(
+    () => import('./held-runs.ts'),
+    module => module.heldRuns.drive(config.runId),
+  ),
+).pipe(described('server drive-held'))
+
 /** The confirmation `--now` needs: the shared server's turns are interrupted, so it never happens unasked. */
 const serverYesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Answer the confirmation `--now` asks.'))
 const serverNowFlag = Flag.Boolean('now').pipe(
@@ -383,7 +391,7 @@ const serverUnload = Command.make('unload', { project: serverProjectArgument }, 
 const server = (generated: Generated) =>
   Command.make('server').pipe(
     described('server'),
-    generatedCommands.withGenerated(generated, 'server', [serverRun, serverStatus, serverStop, serverRestart, serverReload, serverUnload]),
+    generatedCommands.withGenerated(generated, 'server', [serverRun, serverDriveHeld, serverStatus, serverStop, serverRestart, serverReload, serverUnload]),
   )
 
 const pluginsModule = () => import('./commands/plugin-history.ts')

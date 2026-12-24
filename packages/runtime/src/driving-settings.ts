@@ -98,6 +98,11 @@ export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F
   return {
     project: options.project,
     applied,
+    trusted: project =>
+      Effect.flatMap(canonical(project), options.trust).pipe(
+        Effect.map(({ status }) => status === 'trusted'),
+        Effect.catchCause(cause => Effect.as(Effect.logDebug(`whether ${project} is trusted could not be read`, cause), false)),
+      ),
     differs: request =>
       compare(request).pipe(
         Effect.map(why => (why === undefined ? undefined : { why, unread: false, untrusted: why === untrustedWhy })),

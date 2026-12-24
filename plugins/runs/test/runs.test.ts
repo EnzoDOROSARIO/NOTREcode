@@ -846,6 +846,7 @@ describe.concurrent('runs operations', () => {
           project: null,
           untrusted: false,
           again: true,
+          queued: false,
         })
         assert.deepStrictEqual(yield* told, [1], 'the reason shows at once')
         assert.deepStrictEqual(yield* told, [], 'and is told once')
@@ -853,7 +854,7 @@ describe.concurrent('runs operations', () => {
         const levels: Array<ReadonlyArray<number>> = []
         for (let check = 1; check <= 6; check += 1) {
           yield* TestClock.adjust('5 minutes')
-          const due = yield* journal.takeDueHolds({ now: yield* Clock.currentTimeMillis, limit: 10 })
+          const due = yield* journal.takeDueHolds({ now: yield* Clock.currentTimeMillis, limit: 10, only: undefined })
           assert.strictEqual(due.length, 1)
           levels.push(yield* told)
         }

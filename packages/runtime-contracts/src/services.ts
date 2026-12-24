@@ -419,6 +419,8 @@ export class DrivingSettings extends Context.Service<
       readonly project: string
       readonly applied?: string | null
     }) => Effect.Effect<{ readonly why: string; readonly unread: boolean; readonly untrusted: boolean } | undefined>
+    /** Whether a person trusts `project` as it is now, so a process may apply its settings unasked. It never fails: unknown is false. */
+    readonly trusted: (project: string) => Effect.Effect<boolean>
   }
 >()('notrecode/runtime/DrivingSettings') {}
 

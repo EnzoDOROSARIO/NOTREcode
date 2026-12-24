@@ -23,6 +23,7 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { checkoutCommit } from '../checkout-commit.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { clockOf, loginLinkFor, loginLinkLine, type LoginLink } from '../login-link.ts'
+import { heldRuns } from '../held-runs.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { projectPath } from '../project.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
@@ -682,7 +683,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
         mode: 'server',
         pluginLoad: 'config',
         hot,
-        plugins: [announcer, serveHandoff.drainGate(draining)],
+        plugins: [announcer, serveHandoff.drainGate(draining), yield* heldRuns.host({ home: prepared.home, draining })],
         handedOver: Ref.get(handedOver),
         server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain), hotSince },
       },

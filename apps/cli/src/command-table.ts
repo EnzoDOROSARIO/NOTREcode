@@ -250,6 +250,14 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
+    path: 'server drive-held',
+    summary: 'Drives one held run with the settings of the project it is started in; `notre serve` starts it for a trusted project with settings of its own.',
+    target: local('one held run, driven in this process to its next stop'),
+    json: 'nothing: what the run did is in its thread',
+    hidden: true,
+    repl: false,
+  },
+  {
     path: 'server status',
     summary:
       'The shared server of this home: pid, build, uptime, whether it drains, and every project it hosts with its sessions, connections, driving runs, generation and pending restart.',

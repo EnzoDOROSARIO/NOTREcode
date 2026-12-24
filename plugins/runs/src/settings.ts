@@ -25,6 +25,10 @@ export const RunsConfig = Schema.Struct({
     description:
       "This thread's turns go first in the line for a run slot (`runs.maxRunningTurns`), for a thread that others wait on, like a landing lead or a coordinator. It stops no running turn. Set per thread only (`--thread <id>`), and it counts within a second for a turn already in line. Default false.",
   }),
+  hostedRuns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
+    description:
+      'How many turns `notre serve` runs at once in processes of their own projects: a trusted project with settings of its own (approvals, sandbox, plugins) that the server does not apply gets a process that does. Default 4; 0 turns it off, and such a turn then waits for a person to start it there.',
+  }),
   stallWatchdog: Schema.optionalKey(
     Schema.Struct({
       afterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 60 }))),
@@ -107,6 +111,7 @@ export const runsOptionsOf = (config: RunsConfig) => ({
   ...(config.shareLists === undefined ? {} : { shareLists: config.shareLists }),
   ...(config.maxRedrives === undefined ? {} : { maxRedrives: config.maxRedrives }),
   ...(config.maxRunningTurns == null ? {} : { maxRunningTurns: config.maxRunningTurns }),
+  ...(config.hostedRuns === undefined ? {} : { hostedRuns: config.hostedRuns }),
   ...(config.stallWatchdog === undefined ? {} : { stallAfterMillis: (config.stallWatchdog.afterMinutes ?? 30) * 60_000 }),
   ...(config.hungCallMinutes === undefined ? {} : { hungCallAfterMillis: config.hungCallMinutes * 60_000 }),
 })

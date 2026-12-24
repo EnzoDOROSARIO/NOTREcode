@@ -11,6 +11,7 @@ import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
@@ -234,6 +235,7 @@ describe('attention inbox', () => {
         Effect.provideService(DrivingSettings, {
           project: '/work/plain',
           applied: Effect.succeed('full-access'),
+          trusted: () => Effect.succeed(false),
           differs: ({ project }) =>
             Effect.succeed(project === '/work/strict' ? { why: 'its approvals are ask (approvals.mode)', unread: false, untrusted: false } : undefined),
         }),
@@ -253,6 +255,45 @@ describe('attention inbox', () => {
       yield* kernel.invoke(runsCancel, { runId: 'strict' }).pipe(withInvocation(alice))
       yield* takeUntil(inbox.next, event => event._tag === 'Removed')
       assert.strictEqual((yield* countsInbox(kernel)).needsYou, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a run whose row another process writes at the same moment still says what it waits for', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const armed = yield* Ref.make(false)
+      // The inbox reads the thread after it looked for the run's row and before it writes one: the other process writes here.
+      const otherProcess = definePlugin({
+        id: 'other-process',
+        version: '0.0.0',
+        operations: [threadsGet],
+        setup: Effect.succeed([
+          contribute(threadsGet).around({
+            name: 'write the row first',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const [row] = yield* sql`SELECT id FROM inbox_items WHERE run_id = 'raced'`.pipe(Effect.orDie)
+                const waits = yield* sql`SELECT run_id FROM runs WHERE run_id = 'raced' AND state = 'waitingApproval'`.pipe(Effect.orDie)
+                if (row === undefined && waits.length === 1 && !(yield* Ref.getAndSet(armed, true)))
+                  yield* sql`INSERT INTO inbox_items (id, participant, participant_id, thread, run_id, kind, needs_you, title, body, status, dedupe_key, created_at, updated_at)
+                    VALUES ('other', ${JSON.stringify(aliceRef)}, 'alice', ${input.thread}, 'raced', 'finished', 0, 'Finished', 'old', 'unread', 'run:alice:raced', 1, 1)`.pipe(
+                    Effect.orDie,
+                  )
+
+                return yield* next(input)
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([...plugins(), otherProcess])
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id, runId: 'raced' })
+      const waits = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
+      assert.isTrue(yield* Ref.get(armed))
+      assert.deepInclude(waits.item, { id: 'other', needsYou: true, title: 'Approval needed: fixture.approval', body: 'approve ship' })
     }).pipe(Effect.provide(database)),
   )
 

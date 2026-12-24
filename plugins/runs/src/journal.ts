@@ -368,6 +368,8 @@ const RunRow = Schema.Struct({
   held_again_at: Schema.NullOr(Schema.Number),
   /** The AI account the run's drive last said it runs on (`RunScope.runsOn`); null: it never said. */
   account: Schema.NullOr(Schema.String),
+  /** How often it was checked again since it was held. */
+  held_tries: Schema.Number,
   /** What people were told of the hold: 0 nothing, 1 the reason in its thread, 2 also that it waits for them. */
   held_shown: Schema.Number,
   /** The hold for a person: why the run waits, and the command that runs it with its project's settings. */
@@ -1156,6 +1158,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     /**
      * Writes down why a run that did not end waits, unless another process drives it now; true when that is news. `again`:
      * the check itself failed, so the run is due for another one (`takeDueHolds`); without it the run waits for a person.
+     * `queued`: only a place is missing, so it is looked at again soon however long it waited, and no person is asked.
      */
     holdBack: (options: {
       readonly runId: string
@@ -1166,17 +1169,24 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       readonly project: string | null
       readonly untrusted: boolean
       readonly again: boolean
+      readonly queued: boolean
+      /** How long the first check waits; absent, a second. */
+      readonly afterMillis?: number
     }) =>
       query('holdBack')(
         Effect.gen(function* () {
           const at = yield* now
-          const again = options.again ? sql`CASE WHEN held_again_at > ${at} THEN held_again_at ELSE ${at + heldAgainMillis.first} END` : sql`NULL`
+          const again = options.again
+            ? sql`CASE WHEN held_again_at > ${at} THEN held_again_at ELSE ${at + (options.afterMillis ?? heldAgainMillis.first)} END`
+            : sql`NULL`
           const free = sql`run_id = ${options.runId} AND state IN ${sql.in(unsettledStates)}
               AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})`
           const news = yield* sql`UPDATE runs SET held_back = ${options.reason}, held_why = ${options.why}, held_command = ${options.command},
                 held_project = ${options.project}, held_untrusted = ${options.untrusted ? 1 : 0}, held_shown = 0
               WHERE ${free} AND held_back IS NOT ${options.reason} RETURNING run_id`
-          yield* sql`UPDATE runs SET held_again_at = ${again} WHERE ${free}`
+          yield* options.queued
+            ? sql`UPDATE runs SET held_again_at = ${at + heldAgainMillis.first}, held_tries = 0 WHERE ${free}`
+            : sql`UPDATE runs SET held_again_at = ${again} WHERE ${free}`
 
           return news.length > 0
         }),
@@ -1198,17 +1208,14 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
     /**
      * The held runs whose hold people do not know yet, or not that it now waits for them; each is given to one caller.
-     * `runId`: one run, at once. `before`: any run last written by then, for a command that wrote its run down as held until
-     * its own claim and ended first.
      */
-    takeHoldsToShow: (options: { readonly owner: string } & ({ readonly runId: string } | { readonly before: number })) =>
+    takeHoldsToShow: (options: { readonly owner: string; readonly runId: string }) =>
       query('takeHoldsToShow')(
         Effect.gen(function* () {
           const at = yield* now
           const level = sql`CASE WHEN held_again_at IS NULL OR held_tries >= ${heldTriesBeforePerson} THEN 2 ELSE 1 END`
-          const which = 'runId' in options ? sql`run_id = ${options.runId}` : sql`updated_at <= ${options.before}`
           return yield* decodeRuns(
-            yield* sql`UPDATE runs SET held_shown = ${level} WHERE held_back IS NOT NULL AND held_shown < ${level} AND ${which}
+            yield* sql`UPDATE runs SET held_shown = ${level} WHERE held_back IS NOT NULL AND held_shown < ${level} AND run_id = ${options.runId}
               AND state IN ${sql.in(unsettledStates)} AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})
               RETURNING ${runColumns}`,
           )

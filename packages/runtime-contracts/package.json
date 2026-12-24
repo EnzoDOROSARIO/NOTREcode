@@ -30,6 +30,7 @@
     "./git-remote": "./src/git-remote.ts",
     "./guests": "./src/guests.ts",
     "./health": "./src/health.ts",
+    "./held-runs": "./src/held-runs.ts",
     "./http-streams": "./src/http-streams.ts",
     "./page-frame": "./src/page-frame.ts",
     "./person-only": "./src/person-only.ts",

@@ -787,12 +787,21 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             }
             const item: AttentionItem = waitingOn === undefined ? row : { ...row, waitingOn }
             const write: Effect.Effect<InboxChange | undefined, InboxStorageFailure> =
-              prior === undefined ? store.insert({ item, dedupeKey: `run:${item.participant.id}:${run.runId}` }) : store.update(item)
+              prior === undefined
+                ? store.insert({ item, dedupeKey: `run:${item.participant.id}:${run.runId}` }).pipe(
+                    Effect.filterOrFail(
+                      change => change !== undefined,
+                      () => new InboxStorageFailure({ message: 'another process recorded this run’s row first', hint: 'It is read again by itself.' }),
+                    ),
+                  )
+                : store.update(item)
             return Effect.flatMap(write, change =>
               change === undefined ? Effect.void : Effect.andThen(publish(change), deliverOwn(change.item, recipient.notify, route)),
             )
           })
-        }).pipe(withWrites, logFailure('could not update a run’s attention row'))
+          // Another process on this home (`notre server drive-held`) can write the same run's row between our read and our
+          // write. Read again once: the row then follows the run as it is, instead of keeping what the other one saw.
+        }).pipe(Effect.retry({ times: 1 }), withWrites, logFailure('could not update a run’s attention row'))
 
       /**
        * What a call on a run answers. A run that asks inside its own drive (`pendingApproval.live`) tells `runs.asked`

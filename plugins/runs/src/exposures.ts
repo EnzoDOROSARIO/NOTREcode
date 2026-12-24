@@ -376,6 +376,10 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'queue seam: a queue that owns runs it started resumes one stranded run, respecting a live lease; never a command',
   },
 
+  { _tag: 'Internal', operation: 'runs.hostHeld', reason: 'host seam: `notre serve` starts a held run in a process of its own project' },
+
+  { _tag: 'Internal', operation: 'runs.takeHeld', reason: 'host seam: the process started for one held run drives it; people use runs.resume' },
+
   { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
 
   {

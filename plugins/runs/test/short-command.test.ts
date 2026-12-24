@@ -11,6 +11,7 @@ import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/serv
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
 import { awaitTimer, runKind } from '../src/authoring.ts'
 import {
   runsApprove,
@@ -68,6 +69,7 @@ const approvalsIn = (project: string) => (project === strictProject ? 'ask' : 'f
 const drivingIn = (booted: string): typeof DrivingSettings.Service => ({
   project: booted,
   applied: Effect.succeed(approvalsIn(booted)),
+  trusted: () => Effect.succeed(true),
   differs: ({ project, applied }) =>
     Effect.succeed(
       project === brokenProject
@@ -972,6 +974,191 @@ describe('a command a person watches, beside a live server', () => {
       yield* reaches(live.kernel, 'completed')
       assert.deepInclude(yield* claimsOf(live.sql), { epoch: 2, redrives: 1 })
       assert.strictEqual((yield* fileLines(file)).length, 2, 'the line the command wrote is not written again')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /** A host that answers `runs.hostHeld` with a process of `project`, and which runs it was asked for. */
+  const hostStarting = (options: { readonly db: string; readonly project: string }) =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<{ readonly runId: string; readonly project: string; readonly limit: number }>>([])
+      const scope = yield* Effect.scope
+      const context = yield* Effect.context<Effect.Services<ReturnType<typeof process>>>()
+      const plugin = definePlugin({
+        id: 'fixture-host',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsHostHeld).around({
+            name: 'process',
+            wrap: () => input =>
+              Effect.gen(function* () {
+                const before = yield* Ref.getAndUpdate(asked, all => [...all, input])
+                if (before.length === 0)
+                  yield* Effect.gen(function* () {
+                    const own = yield* process({ db: options.db, lifetime: foreground, project: options.project })
+                    yield* own.kernel.invoke(runsTakeHeld, { runId: input.runId })
+                  }).pipe(Effect.provideContext(context), Effect.forkIn(scope))
+
+                return { outcome: 'started' as const }
+              }),
+          }),
+        ]),
+      })
+
+      return { plugin, asked: Ref.get(asked) }
+    })
+
+  it.live('a turn of a trusted stricter project runs by itself, in a process of that project', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const host = yield* hostStarting({ db, project: strictProject })
+      const live = yield* process({ db, lifetime: server, plugins: [host.plugin], runs: { hostedRuns: 2 } })
+      const started = yield* live.kernel
+        .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
+        .pipe(from(strictProject), Effect.exit)
+      assert.isDefined(started)
+      yield* reaches(live.kernel, 'completed')
+      assert.deepStrictEqual((yield* host.asked)[0], { runId: 'run-1', project: strictProject, limit: 2 })
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 1, redrives: 0 })
+      assert.isUndefined((yield* live.kernel.invoke(runsGet, { runId: 'run-1' })).held)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  for (const [name, trusted, hostedRuns] of [
+    ['nobody trusts', false, 4],
+    ['the installation keeps for a person (hostedRuns 0)', true, 0],
+  ] as const)
+    it.live(`a turn of a stricter project ${name} starts no process and waits for a person`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const host = yield* hostStarting({ db, project: strictProject })
+        const live = yield* process({
+          db,
+          lifetime: server,
+          plugins: [host.plugin],
+          runs: { hostedRuns },
+          driving: { ...drivingIn(plainProject), trusted: () => Effect.succeed(trusted) },
+        })
+        yield* live.kernel
+          .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
+          .pipe(from(strictProject), Effect.exit)
+        const waiting = yield* live.kernel.invoke(runsGet, { runId: 'run-1' })
+        assert.deepInclude(waiting.held ?? {}, { needsYou: true })
+        assert.deepStrictEqual(yield* host.asked, [])
+        assert.isFalse(yield* fileExists(file))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+  for (const trusted of [true, false])
+    it.live(
+      `a run a command of a stricter project wrote down before it ended ${trusted ? 'is started there by the server' : 'asks a person when nobody trusts the project'}`,
+      () =>
+        Effect.gen(function* () {
+          const { db, file } = yield* scratch
+          const host = yield* hostStarting({ db, project: strictProject })
+          const live = yield* process({
+            db,
+            lifetime: server,
+            plugins: [host.plugin],
+            runs: { timerPollInterval: '20 millis' },
+            driving: { ...drivingIn(plainProject), trusted: () => Effect.succeed(trusted) },
+          })
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const command = yield* process({ db, lifetime: shortCommand, project: strictProject, runs: { lease: 50 } })
+              yield* command.kernel
+                .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1', deferDrive: true })
+                .pipe(from(strictProject))
+            }),
+          )
+          if (trusted) {
+            yield* reaches(live.kernel, 'completed')
+            assert.strictEqual((yield* fileLines(file)).length, 1)
+            return
+          }
+          const held = yield* live.kernel.invoke(runsGet, { runId: 'run-1' }).pipe(
+            Effect.map(run => run.held),
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: hold => hold !== undefined }),
+            Effect.timeout('8 seconds'),
+          )
+          assert.strictEqual(held?.needsYou, true)
+          assert.deepStrictEqual(yield* host.asked, [])
+          assert.isFalse(yield* fileExists(file))
+        }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+  it.live('a run that no started process takes is told as held after a few checks', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const idle = definePlugin({
+        id: 'fixture-idle-host',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(runsHostHeld).around({ name: 'process', wrap: () => () => Effect.succeed({ outcome: 'started' as const }) })]),
+      })
+      const live = yield* process({ db, lifetime: server, plugins: [idle] })
+      yield* live.kernel
+        .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
+        .pipe(from(strictProject), Effect.exit)
+      const sql = yield* live.sql
+      const shown = Effect.map(sql<{ readonly held_shown: number }>`SELECT held_shown FROM runs WHERE run_id = 'run-1'`, rows => rows[0]?.held_shown)
+      assert.strictEqual(yield* shown, 0, 'a process needs a moment to boot')
+
+      // Two checks went by; the next one is due within a second.
+      yield* sql`UPDATE runs SET held_tries = 2 WHERE run_id = 'run-1'`
+      yield* shown.pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: level => level === 1 }), Effect.timeout('8 seconds'))
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run that waits for a free place is looked at again within seconds however long it waited, and asks no person', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const asked = yield* Ref.make(0)
+      const full = definePlugin({
+        id: 'fixture-full-host',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsHostHeld).around({
+            name: 'process',
+            wrap: () => () =>
+              Effect.as(
+                Ref.update(asked, count => count + 1),
+                { outcome: 'busy' as const },
+              ),
+          }),
+        ]),
+      })
+      const live = yield* process({ db, lifetime: server, plugins: [full] })
+      yield* live.kernel
+        .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
+        .pipe(from(strictProject), Effect.exit, Effect.forkScoped)
+      const askedTimes = (times: number) =>
+        Ref.get(asked).pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: count => count >= times }), Effect.timeout('8 seconds'))
+      yield* askedTimes(1)
+
+      // As after many checks: a failed check would now be made again in minutes, and a person asked.
+      const sql = yield* live.sql
+      yield* sql`UPDATE runs SET held_tries = 9 WHERE run_id = 'run-1'`
+      yield* askedTimes((yield* Ref.get(asked)) + 3)
+      const run = yield* live.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(run.state, 'queued')
+      assert.strictEqual(run.held?.needsYou, false)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a process started in the wrong project drives nothing', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const host = yield* hostStarting({ db, project: plainProject })
+      const live = yield* process({ db, lifetime: server, plugins: [host.plugin] })
+      yield* live.kernel
+        .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
+        .pipe(from(strictProject), Effect.exit)
+      const waiting = yield* live.kernel
+        .invoke(runsGet, { runId: 'run-1' })
+        .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => run.held?.needsYou === true }), Effect.timeout('8 seconds'))
+      assert.strictEqual(waiting.state, 'queued')
+      assert.isFalse(yield* fileExists(file))
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 0 })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

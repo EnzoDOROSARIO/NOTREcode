@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
 import {
   type ProjectRuntimeInfo,
   SharedServerRefused,
@@ -48,8 +49,8 @@ export interface SharedServerHost {
   readonly afterGrace: <R>(end: Effect.Effect<void, never, R>) => Effect.Effect<void, never, R>
 }
 
-/** The operations `notre` and the router expose: everything but the runs plugin's internal trio (plan §2.3). */
-const internalOperations = new Set(['runs.recover', 'runs.drive', 'runs.body'])
+/** The operations `notre` and the router expose: everything but the runs plugin's internal ones (plan §2.3). */
+const internalOperations = new Set(['runs.recover', 'runs.drive', 'runs.body', runsHostHeld.id, runsTakeHeld.id])
 
 /**
  * Ends the runs a closed terminal started. The agent loop owns the operation, and a daemon booted without that plugin has
