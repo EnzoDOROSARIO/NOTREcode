@@ -689,6 +689,7 @@ export const builtinContributors: Contributors = {
   "workspaces.stackLand": ["mcp"],
   "workspaces.startDefault": ["mcp"],
   "workspaces.startThread": ["mcp"],
+  "workstream.asks.built": ["mcp"],
   "workstream.asks.capture": ["mcp"],
   "workstream.asks.close": ["mcp"],
   "workstream.asks.decide": ["mcp"],

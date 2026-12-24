@@ -809,6 +809,24 @@ export const workstreamAsksDecide = defineOperation({
   error: WorkstreamFailure,
 })
 
+/**
+ * The work an ask names is finished and waits to land: the one stage an agent writes itself, because nothing else shows it
+ * before a commit names the ask. It is a claim until a commit does (`claimed`), so it never counts as landed.
+ */
+export const workstreamAsksBuilt = defineOperation({
+  id: 'workstream.asks.built',
+  kind: 'mutation',
+  description:
+    "Mark an ask as built: the work it names is finished and checked, and waits to be committed or landed. Moves an `open`, `answered` or `decided` ask to `built`, so the thread's Workstream banner and the board stop showing it in progress; it never counts as landed, which only a landed commit proves. Refuses a duplicate (mark the canonical ask), an ask whose question the person has not decided, and one already landed, closed or declined. Previews unless `apply: true`; `workstream.restore` takes it back. Runs only when the work the ask names is finished, before the agent reports it.",
+  input: Schema.Struct({
+    root: Root,
+    id: WorkId.annotate({ description: 'The ask id: the `^id` at the end of its line in a work file.' }),
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the change; without it, nothing changes.' })),
+  }),
+  output: Schema.Struct({ applied: Schema.Boolean, ask: AskView }),
+  error: WorkstreamFailure,
+})
+
 /** One changed field of one work item or ask: who, when, old → new, and whether an operation recorded it or a commit shows it. */
 export const HistoryEntry = Schema.Struct({
   /** `op:<n>` for a change an operation recorded, `<commit>:<n>` for one read from a trunk commit. */
@@ -1006,6 +1024,7 @@ export const operations = [
   workstreamAsksStale,
   workstreamAsksList,
   workstreamAsksDecide,
+  workstreamAsksBuilt,
   workstreamAsksClose,
   workstreamItemsMove,
   workstreamAsksMerge,
