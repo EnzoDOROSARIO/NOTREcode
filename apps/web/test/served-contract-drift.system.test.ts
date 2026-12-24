@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ViewManifests } from '../src/view-manifest.ts'
-import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notrecode/web-testing'
+import { buildWeb, platform, runNotre, startOwnedServe } from '@notrecode/web-testing'
 
 /**
  * The owner ran `notre-update` then `notre serve`: a newer server took over under his open page, and besides the reload bar
@@ -13,6 +13,9 @@ import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notre
  * The newer build is a real `vite build` of this tree, served from source with `NOTRECODE_WEB_DIST`. The older page is that
  * build with the `threads.watch` input's field description edited (a contract change, so a different fingerprint) and its
  * manifest saying another shell, which is what the build before an upgrade looks like to the server after it.
+ *
+ * The home turns `web.reloadOnUpdate` off: on, its default, the page reloads by itself once it has been quiet long enough,
+ * so a slow takeover would reload it before the person could (`served-view-swap.system.test.ts` proves that default).
  */
 
 const cliEntry = `${import.meta.dirname}/../../cli/src/main.ts`
@@ -83,7 +86,8 @@ describe('web: a page older than the server it reconnects to', () => {
           const served = path.join(scratch, 'served')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.copy(older, served)
-          yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(setupLeft({}), null, 2)}\n`)
+          const config = { plugins: { builtin: { web: { config: { setupOpens: 'never', reloadOnUpdate: false } } } } }
+          yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
           const serve = yield* startOwnedServe({
             bundle: cliEntry,
             home,
@@ -118,8 +122,10 @@ describe('web: a page older than the server it reconnects to', () => {
           })
           assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
 
-          const bar = page.locator('#connection-notice[data-status="update"]')
-          yield* seen(bar, 'the reload bar')
+          // Both servers run this tree, so the older page's contract is refused from its first load and the bar may already
+          // offer the update; "Reload to continue" is its wording once the page came back from the takeover.
+          const bar = page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' })
+          yield* seen(bar, 'the reload bar after the takeover')
           // The watches were refused on the reconnect, before the bar's manifest check: two frames let a refusal draw.
           yield* Effect.promise(() => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))))
           const shown = yield* Effect.promise(() => page.locator('body').innerText())
