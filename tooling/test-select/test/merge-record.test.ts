@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { durationsLine, holdDurations } from '../hold-durations.ts'
+import { MergeReads } from '../merge-reads.ts'
 import { mergeRecord, mergeResults } from '../merge-record.ts'
 
 /**
@@ -41,6 +42,50 @@ describe('merge-record', () => {
       from: { projects: { unit: { files: { 'a.test.ts': { duration: 9 }, 'b.test.ts': { duration: 40 } } } } },
     })
     expect(merged.projects['unit']?.files).toStrictEqual({ 'a.test.ts': { duration: 100 }, 'b.test.ts': { duration: 40 } })
+  })
+})
+
+/** 2026-12-24: a gate folded a new file's modules and not its reads, so an edit of a data file only it and a known file read left it out. */
+describe('merge-record, what a taken file read', () => {
+  const trace = (read: string) => ({ read: [read], listed: [], probed: [] })
+
+  it('goes with its row, and the traces the map has stay', () => {
+    const into = { version: 1 as const, files: { 'a.test.ts': trace('old.txt') } }
+    const merged = MergeReads.merge({
+      into,
+      from: { 'a.test.ts': trace('new.txt'), 'b.test.ts': trace('b.txt') },
+      taken: ['unit:b.test.ts', 'system:a.test.ts'],
+    })
+    expect(merged).toStrictEqual({ version: 1, files: { 'a.test.ts': trace('old.txt'), 'b.test.ts': trace('b.txt') } })
+  })
+
+  it('is complete only for a file that passed and started nothing out of sight', () => {
+    const own = (file: string, outOfSight: { readonly spawned?: boolean; readonly addons?: boolean }) => ({
+      file,
+      ...trace('x.txt'),
+      spawned: false,
+      addons: false,
+      ...outOfSight,
+    })
+    const reads = MergeReads.own({
+      traces: [
+        own('ok.test.ts', {}),
+        own('red.test.ts', {}),
+        own('child.test.ts', { spawned: true }),
+        own('bundler.test.ts', { addons: true }),
+        { file: 'old.test.ts', ...trace('x.txt') },
+        { ...own('walker.test.ts', {}), listed: ['docs'], walked: ['docs'] },
+      ],
+      failed: new Set(['red.test.ts']),
+    })
+    expect(
+      Object.entries(reads)
+        .filter(([, { complete }]) => complete)
+        .map(([file]) => file),
+    ).toStrictEqual(['ok.test.ts', 'walker.test.ts'])
+    expect(reads['red.test.ts']?.read).toStrictEqual(['x.txt'])
+    // The result cache reads a trace without `walked` as one that walked every folder it listed.
+    expect(reads['walker.test.ts']).toStrictEqual({ read: ['x.txt'], listed: ['docs'], walked: ['docs'], probed: [], complete: true })
   })
 })
 

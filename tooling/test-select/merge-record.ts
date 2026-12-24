@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Option, Order, Path, Record, Runtime, Schema, Stdio } from 'effect'
 import { durationsLine, Results } from './hold-durations.ts'
+import { MergeReads } from './merge-reads.ts'
 
 /**
  * `node tooling/test-select/merge-record.ts --into <map dir> --from <record dir>`: fold the unit rows a partial run
@@ -11,6 +12,9 @@ import { durationsLine, Results } from './hold-durations.ts'
  * Only the rows the map lacks are taken: a gate runs main plus one line, and a line that is refused would otherwise
  * rewrite the rows of files main still has. A file the map knows keeps its row until main-check's full run replaces the
  * map. Durations (`results.json`) are folded the same way, so the budget prices the new file instead of guessing.
+ *
+ * What a taken file read goes with its row (`reads.json`): the selector runs a file on every gate while only its modules
+ * are known. `--reads <folder>` names the traces a run left per file; without it they are in `--from`'s `reads.json`.
  *
  * `--newer` is the other direction, for main-check installing a fresh map over the lander's: `--into` is the fresh map,
  * `--from` the lander's, and only the rows the gates recorded after the fresh run started are kept (Vitest stamps each
@@ -98,7 +102,7 @@ class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { messag
   override readonly [Runtime.errorExitCode] = 2
 }
 
-const usage = 'node tooling/test-select/merge-record.ts --into <map dir> --from <record dir> [--newer]'
+const usage = 'node tooling/test-select/merge-record.ts --into <map dir> --from <record dir> [--reads <trace folder>] [--newer]'
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -124,6 +128,28 @@ const program = Effect.gen(function* () {
     if (Array.isReadonlyArrayNonEmpty(merged.taken))
       yield* fs.writeFileString(mapResults, JSON.stringify(mergeResults({ into: was.value, from: ran.value, only: newer ? merged.taken : undefined })))
     if (newer) yield* Console.log(durationsLine({ before: ran.value, now: was.value }))
+  }
+  const mapReads = path.join(into.value, 'reads.json')
+  const known = yield* read(MergeReads.decode, mapReads)
+  if (Option.isSome(known) && Array.isReadonlyArrayNonEmpty(merged.taken)) {
+    const folder = value('--reads')
+    const failed = new Set(
+      Option.match(ran, {
+        onNone: () => [],
+        onSome: ({ projects }) => Object.entries(projects['unit']?.files ?? {}).flatMap(([file, row]) => (row.failed === true ? [file] : [])),
+      }),
+    )
+    const traces = Option.isNone(folder)
+      ? Option.match(yield* read(MergeReads.decode, path.join(from.value, 'reads.json')), { onNone: () => ({}), onSome: ({ files }) => files })
+      : MergeReads.own({
+          traces: (yield* Effect.forEach(
+            yield* fs.readDirectory(folder.value).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])),
+            name => read(MergeReads.decodeOwn, path.join(folder.value, name)),
+            { concurrency: 32 },
+          )).flatMap(Option.toArray),
+          failed,
+        })
+    yield* fs.writeFileString(mapReads, JSON.stringify(MergeReads.merge({ into: known.value, from: traces, taken: merged.taken })))
   }
   yield* Console.log(
     `merge-record: ${String(merged.taken.length)} unit file row(s) the map lacked${Array.isReadonlyArrayNonEmpty(merged.taken) ? `: ${merged.taken.slice(0, 5).join(', ')}` : ''}`,

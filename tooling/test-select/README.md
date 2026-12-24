@@ -317,8 +317,9 @@ file is cut the same way, the touched files and the tree guards first, then the 
 the change (`Full.why`), and `Selected.bounded` keeps the reason `Full` would have named. The lander passes both (`LAND_TEST_WALL`, `LANDER_SHARD_HOSTS`).
 
 After each gate the lander folds the rows its run recorded for unit files the map lacks into the map
-(`node tooling/test-select/merge-record.ts --into <map> --from <record dir>`): a test file added since main-check's last
-full run stops running as unrecorded after its first gate. Rows the map has stay main-check's.
+(`node tooling/test-select/merge-record.ts --into <map> --from <record dir> --reads <trace folder>`), with what each file
+read: a test file added since main-check's last full run stops running as unrecorded after its first gate. A file whose
+modules are known and whose reads are not still counts as unrecorded. Rows the map has stay main-check's.
 
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
 checkout, and `NOTRECODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be

@@ -121,6 +121,8 @@ interface Traces {
   readonly unplaced: ReadonlySet<string>
   /** The unit files whose trace names everything they read (`FileTrace.complete`). */
   readonly complete: ReadonlySet<string>
+  /** Every unit file with a trace. */
+  readonly files: ReadonlySet<string>
 }
 
 const traceFile = 'reads.json'
@@ -155,7 +157,7 @@ const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Typ
     }
   }
   const complete = new Set(files.flatMap(([file, trace]) => (trace.complete === true ? [file] : [])))
-  return { read, listed, probed, unplaced, complete }
+  return { read, listed, probed, unplaced, complete, files: new Set(files.map(([file]) => file)) }
 }
 
 /** The traces of the texts given: a merged `reads.json`, or the per-file traces of an unmerged run; `none` when none decodes. */
@@ -805,6 +807,17 @@ const addedRootManifest = (path: string, changes: ReadonlyArray<Change>) =>
 
 /** The trace counts only beside a record: without one, nothing says which unit files exist to read anything. */
 const traceable = (traces: Option.Option<Traces>, records: Option.Option<RecordedFiles>) => (Option.isSome(records) ? traces : Option.none<Traces>())
+
+/**
+ * The rows whose reads are known too. A row without a trace names what the file loads and says nothing of the data it
+ * reads, so an edit of that data would leave the file out: it counts as unrecorded, and runs. The gate that first runs a
+ * new test records both (`tooling/test-select/merge-record.ts`).
+ */
+const withReads = (input: { readonly records: Recorded; readonly traces: Option.Option<Traces> }): Recorded =>
+  Option.match(input.traces, {
+    onNone: () => input.records,
+    onSome: ({ files }) => new Map([...input.records].filter(([file]) => files.has(file))),
+  })
 
 /**
  * The folders that surely existed at the base: those holding a recorded module, a unit test file or a modified or
@@ -1524,7 +1537,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
   because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
-  const reached = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
+  const reached = selectedBy({ records: withReads({ records: records.value.files, traces: traced }), changed: changes, universe, cwd: root, readers: reasons })
   // A selected file that spells a string the change moved is run before its neighbours, and never dropped by its imports.
   const edits = yield* Effect.forEach(
     changes.filter(change => decides(change) && !testFile(change.path)),

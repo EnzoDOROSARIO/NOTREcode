@@ -46,6 +46,9 @@ const traces = {
     'a.test.ts': { read: ['linked/notes.txt'], listed: ['lib', 'linked'], probed: [] },
     'b.test.ts': { read: [], listed: [], probed: ['conf/b.json'] },
     'e.test.ts': { read: [], listed: ['.'], probed: [] },
+    'lib.test.ts': { read: [], listed: [], probed: [] },
+    'pkg/p.test.ts': { read: [], listed: [], probed: [] },
+    'uses-pkg.test.ts': { read: [], listed: [], probed: [] },
   },
 }
 
@@ -94,6 +97,23 @@ describe('read traces', () => {
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
+  )
+
+  it.live(
+    'runs a file whose modules are recorded and whose reads are not: nothing says it leaves the edited data alone',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { 'b.test.ts': _, ...others } = traces.files
+        const reads = path.join(fixture.root, 'node_modules/.vitest/reads.json')
+        yield* fixture.next
+        yield* fixture.write('data.txt', 'four\n')
+        yield* fs.writeFileString(reads, JSON.stringify({ ...traces, files: others }))
+        const answer = yield* explained().pipe(Effect.ensuring(Effect.orDie(fs.writeFileString(reads, JSON.stringify(traces)))))
+        expect(answer).toMatchObject({ _tag: 'Selected', files: ['b.test.ts', 'data.test.ts'], unrecorded: ['b.test.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 
   it.live(

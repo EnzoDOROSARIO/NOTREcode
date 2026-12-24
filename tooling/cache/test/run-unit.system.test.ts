@@ -496,8 +496,11 @@ describe('unit verdicts', () => {
           yield* fs.symlink('docs', path.join(gate.root, 'linked'))
           assert.deepStrictEqual(yield* missing(context), ['links.test.ts', ...unseen].sort(), 'a link pointed elsewhere')
           yield* gate.write('data/notes.txt', '')
+          // The gate folds what both of its runs read into the lander's map.
+          yield* gate.write('node_modules/.vitest/reads/earlier.test.ts.json', '{}')
           const red = yield* runVitest({ context, filters: ['reads.test.ts', 'plain.test.ts'] })
           assert.deepStrictEqual([red.failed, red.hits, red.ran, red.stored], [['reads.test.ts'], 1, 1, 0], 'the fault itself is caught')
+          assert.isTrue(yield* fs.exists(path.join(gate.root, 'node_modules/.vitest/reads/earlier.test.ts.json')), "an earlier run's trace stays")
         }),
       ).pipe(Effect.provide(layer)),
     // Two real Vitest runs and ten tree reads.

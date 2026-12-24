@@ -1680,9 +1680,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"
   restore_checkout "a step"
   # 2026-12-13: a unit file the map lacks ran on every gate until main-check refreshed the map (201 on a Dec 8 map). The
-  # rows this gate's run recorded for such files are folded into the map; rows it already has stay main-check's.
+  # rows this gate's run recorded for such files are folded into the map, with what each file read; rows it already has
+  # stay main-check's.
   [ -f tooling/test-select/merge-record.ts ] && [ -d "$MAPDIR" ] \
-    && { timeout 60 node tooling/test-select/merge-record.ts --into "$LANDER_TEST_MAP" --from "$MAPDIR" >"$G/merge-record.log" 2>&1 || true; }
+    && { timeout 60 node tooling/test-select/merge-record.ts --into "$LANDER_TEST_MAP" --from "$MAPDIR" --reads node_modules/.vitest/reads >"$G/merge-record.log" 2>&1 || true; }
   # Triage first: a flake the rerun excuses rewrites that step's rc to 0, and only then can the derived repair tell a
   # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
   # fmt repair and refused the line at fmt).

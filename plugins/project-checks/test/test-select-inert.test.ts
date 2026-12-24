@@ -123,7 +123,14 @@ const webRecord = JSON.stringify({
   },
 })
 
-const webTrace = JSON.stringify({ version: 1, files: { 'apps/web/test/home.test.ts': { read: ['apps/web/fixtures/seed.json'], listed: [], probed: [] } } })
+/** Both files are traced: one without a trace would run for any change, since nobody knows what it reads. */
+const webTrace = JSON.stringify({
+  version: 1,
+  files: {
+    'apps/web/test/home.test.ts': { read: ['apps/web/fixtures/seed.json'], listed: [], probed: [] },
+    'apps/web/test/other.test.ts': { read: [], listed: [], probed: [] },
+  },
+})
 
 const dataAnswer = (change: { readonly status: string; readonly path: string }) =>
   Effect.gen(function* () {

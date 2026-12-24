@@ -227,7 +227,11 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
 
       const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'cache-unit-' })
       const verdictFile = path.join(scratch, 'verdicts.json')
-      yield* fs.remove(path.join(cwd, readsFolder), { recursive: true, force: true })
+      // Only the traces this run writes again: a gate folds those of its earlier run into the lander's map.
+      yield* Effect.forEach(missFiles, file => fs.remove(path.join(cwd, readsFolder, `${file.replaceAll('/', '__')}.json`), { force: true }), {
+        concurrency: 32,
+        discard: true,
+      })
       // The child inherits this process's own variables, so those are hidden too, whatever environment the caller named.
       const inherited = Object.keys({ ...(yield* (yield* Host).env), ...environment })
       const hidden = Object.fromEntries(inherited.flatMap(name => (harnessOnly(name) ? [[name, undefined]] : [])))

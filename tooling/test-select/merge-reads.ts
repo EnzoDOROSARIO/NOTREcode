@@ -1,0 +1,41 @@
+import { Record, Schema } from 'effect'
+
+const TraceFields = {
+  read: Schema.Array(Schema.String),
+  listed: Schema.Array(Schema.String),
+  walked: Schema.optionalKey(Schema.Array(Schema.String)),
+  probed: Schema.Array(Schema.String),
+}
+const ReadsFile = Schema.Struct({
+  version: Schema.Literal(1),
+  files: Schema.Record(Schema.String, Schema.Struct({ ...TraceFields, complete: Schema.optionalKey(Schema.Boolean) })),
+})
+type ReadsFile = typeof ReadsFile.Type
+/** One file's trace as its run wrote it (`tooling/vitest/trace-reads.ts`). */
+const OwnTrace = Schema.Struct({
+  file: Schema.String,
+  ...TraceFields,
+  spawned: Schema.optionalKey(Schema.Boolean),
+  addons: Schema.optionalKey(Schema.Boolean),
+})
+
+/** What the unit files of a run read, folded into the map beside their rows (`merge-record.ts`). */
+export class MergeReads {
+  static readonly decode = Schema.decodeUnknownOption(Schema.fromJsonString(ReadsFile))
+  static readonly decodeOwn = Schema.decodeUnknownOption(Schema.fromJsonString(OwnTrace))
+
+  /** `into` with the traces of the taken unit rows; `from` is the newer one for those, whatever `into` says of them. */
+  static readonly merge = (input: { readonly into: ReadsFile; readonly from: ReadsFile['files']; readonly taken: ReadonlyArray<string> }): ReadsFile => ({
+    ...input.into,
+    files: { ...input.into.files, ...Record.filter(input.from, (_, file) => input.taken.includes(`unit:${file}`)) },
+  })
+
+  /** The per-file traces of a run, in `reads.json`'s form; a failed file may have stopped before a read it would have made. */
+  static readonly own = (input: { readonly traces: ReadonlyArray<typeof OwnTrace.Type>; readonly failed: ReadonlySet<string> }): ReadsFile['files'] =>
+    Object.fromEntries(
+      input.traces.map(({ file, spawned, addons, ...trace }) => [
+        file,
+        { ...trace, complete: spawned === false && addons === false && !input.failed.has(file) },
+      ]),
+    )
+}
