@@ -1,6 +1,7 @@
 # What one count of the thread list costs
 
-The server counts the threads of the sidebar again after each change of any run. Each count asked the database for the
+The server counts the threads of the sidebar again once runs have been quiet for a quarter of a second after a change,
+and never twice at the same time for one viewer. Each count asked the database for the
 newest run of every thread, twice (any run, and the agent's own turns), although one run had changed. The runs plugin now
 remembers each thread's newest run and reads again only the threads whose runs were written since the last ask, by this
 process or another.

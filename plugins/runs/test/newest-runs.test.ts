@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type Journal, makeJournal, migrations } from '../src/journal.ts'
@@ -66,6 +66,38 @@ describe('the newest run of each thread', () => {
         assert.deepStrictEqual(yield* newest(journal, ['a', 'b']), ['a-2', 'b-1'])
       }),
     ),
+  )
+
+  it.effect('follows a finished run another server changes over its own connection', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const server = Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        return { journal: yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void }), sql: yield* SqlClient.SqlClient }
+      })
+      // Built apart, so each server has its own database connection, as two processes on one home have.
+      const open = Effect.flatMap(Layer.build(Layer.fresh(SqlitePlatform.node({ filename: db }))), context => Effect.provideContext(server, context))
+      const here = yield* open
+      const there = yield* open
+      yield* startRun(there.journal, 'a-1', 'a')
+      yield* finish(there.sql, 'a-1', 0)
+      yield* startRun(there.journal, 'b-1', 'b')
+      yield* finish(there.sql, 'b-1', 0)
+      yield* TestClock.adjust('5 minutes')
+      const states = Effect.map(here.journal.listRunSummaries({ threadIds: ['a', 'b'], perThread: 1, limit: 10 }), rows =>
+        rows.map(row => [row.run_id, row.snapshot.value]),
+      )
+      assert.deepStrictEqual(yield* states, [
+        ['a-1', 'completed'],
+        ['b-1', 'completed'],
+      ])
+      yield* TestClock.adjust('5 minutes')
+      yield* there.sql`UPDATE runs SET state = 'failed', snapshot = json_set(snapshot, '$.value', 'failed'), updated_at = 600000 WHERE run_id = 'b-1'`
+      assert.deepStrictEqual(yield* states, [
+        ['b-1', 'failed'],
+        ['a-1', 'completed'],
+      ])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.effect('keeps each kind apart from the newest of any kind', () =>
