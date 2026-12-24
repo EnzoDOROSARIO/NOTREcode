@@ -1,10 +1,12 @@
 $ notre config search port
 KEY                                       VALUE                  SOURCE
-agent-runtimes.mcpGatewayTransport        (plugin default)       default
-  With mcpGateway: how a Claude Code turn reaches it. `stdio` spawns `notre mcp
-  serve` beside each session; `http` hands the session the running serve's own
-  `/mcp`, so no process per session, and falls back to stdio when no serve
-  recorded an address. Codex and OpenCode stay on stdio. Default stdio.
+agent-runtimes.mcpGatewayTransport        http                   default
+  With mcpGateway: how a Claude Code turn reaches it. `http` lets the session
+  use the running server, with no process of its own, and keeps its tools while
+  that server restarts; a turn with no running server uses `stdio`. `stdio`
+  starts `notre mcp serve` beside each session, about 50 MB more for each.
+  Applies to sessions started afterwards. Codex and OpenCode always use `stdio`.
+  Default http.
 chat-bridge.transport                     gateway                default
   How this server hears the platform: `gateway` holds Discord’s Gateway
   connection itself, or on Slack receives the Request URL’s events; `relay`
@@ -71,7 +73,8 @@ agent-runtimes.claudePruneTools           true                   default
 agent-runtimes.claudeWakeIdleMs           (plugin default)       default
   With claudeSessions: how long the run started by a background task’s report
   waits for a Claude Code that prints nothing and starts no turn for it. The run
-  then completes with no answer and the session stays warm. A turn Claude Code
+  then completes with no answer and the session stays warm. Once a message sent
+  to the run is answered, it waits only a few seconds more. A turn Claude Code
   did start is always waited for. Default 10 min.
 ai-accounts.dshCredentials                true                   default
   Resolve a `secret:NAME` nothing else holds from the keys DSH already uses,
@@ -201,5 +204,5 @@ thread-notify.enabled                     true                   default
 threads.settleAfterHours                  6                      default
   Hours without a write before a thread counts as settled: the thread list draws
   it under Done, and `threads.housekeeping` reports it. Default 6.
-57 settings found
+58 settings found
 
