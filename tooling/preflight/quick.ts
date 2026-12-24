@@ -17,7 +17,8 @@ import { NearbyTests } from './nearby.ts'
  * red `features` needs them: the lander repairs an operation the feature map does not list yet, and nothing else in it.
  *
  * `--small` is what `node --run test:remote -- preflight` runs on a fleet host before a line is queued: the same static
- * steps, and at most ten unit files (`nearby.ts`) instead of the source-rule tests. The gate runs both in full.
+ * steps, at most ten unit files (`nearby.ts`) instead of the source-rule tests, and the operation tables when the change
+ * can move them. The gate runs all of it in full.
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
@@ -47,6 +48,18 @@ const ruleTests = treeGuards.filter(file => !slowGuards.has(file) && file !== tr
 const oxfmtReads = /\.(?:[cm]?[jt]sx?|jsonc?|md|ya?ml|css|html|toml)$/u
 const oxfmtTrees = /^(?:(?:packages|plugins|apps|verification|poc|tooling|plans|deploy)\/|README\.md$|AGENTS\.md$)/u
 
+/**
+ * The operation tables the SDK and the CLI ship. The lander regenerates an outdated one only when nothing else is red, and
+ * tests that read a table can fail with it: entry 3723 of 2026-12-24 met two gates with both files outdated.
+ */
+const operationTables: LintStep = {
+  name: 'generated',
+  command: ['node', 'tooling/regen/main.ts', '--check', '--only', 'packages/sdk', '--only', 'cli-exposed'],
+}
+
+/** How long the related tests take a gate (`related-time.ts`): advice printed with the verdict, never a red. */
+const relatedTime = (base: string): LintStep => ({ name: 'related', command: ['node', 'tooling/preflight/related-time.ts', '--base', base] })
+
 /** The steps for one change. `rules` replaces the vitest run of the rule tests with a command that reports the same way. */
 const quickSteps = (input: {
   readonly changed: ReadonlyArray<string>
@@ -55,6 +68,8 @@ const quickSteps = (input: {
   readonly rules?: ReadonlyArray<string> | undefined
   /** `--small`: these unit files instead of the rule tests; none is no test step. */
   readonly nearby?: ReadonlyArray<string> | undefined
+  /** `--small`: the revision the related tests are read against. */
+  readonly base?: string | undefined
 }): ReadonlyArray<LintStep> => {
   const plan = GateSteps.plan(input)
   const reached = (name: string) => plan.steps.some(step => step === name)
@@ -87,6 +102,8 @@ const quickSteps = (input: {
   return [
     // Longest first: they decide when the run ends.
     ...(reached('typecheck') ? step('typecheck') : []),
+    ...(input.nearby !== undefined && reached('regen') ? [operationTables] : []),
+    ...(input.base !== undefined && reached('typecheck') ? [relatedTime(input.base)] : []),
     ...(input.nearby === undefined ? [rules] : nearby),
     ...lint,
     ...(reached('features') ? step('features') : []),
@@ -141,6 +158,14 @@ const treeRulesOf = (outcome: StepOutcome) => {
   return { reds: report?.reds ?? [], judged: outcome.code !== 2 && (outcome.code !== 0 || (report?.rulesRun ?? 0) > 0) }
 }
 
+/** The outdated tables by name, with the command that rewrites them. A check that could not run names no file and stays red. */
+const generatedRed = (outcome: StepOutcome | undefined) => {
+  const files = /^stale: ([^;\n]+)/mu.exec(plain(`${outcome?.stdout ?? ''}\n${outcome?.stderr ?? ''}`))?.[1]
+  return files === undefined
+    ? 'generated: the check of the operation tables could not run, see its output above'
+    : `generated: ${files} outdated; run \`node --run regen\` and commit what it wrote`
+}
+
 /** What a red step says for itself. The tree rules print one JSON line for programs, so it is spelled out here. */
 const outputOf = (outcome: StepOutcome) => {
   const { reds } = outcome.name === 'tree-rules' ? treeRulesOf(outcome) : { reds: [] }
@@ -169,7 +194,7 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
   const judged = tree === undefined ? { reds: [], judged: true } : treeRulesOf(tree)
   const onlyLate = ran.timedOut.length > 0 && ran.failed.length === 0 && ran.tests > 0
   const outcomes = input.outcomes.map(outcome => {
-    if (outcome.name === 'tree-rules' && !judged.judged) return { ...outcome, code: 0 }
+    if (outcome.name === 'related' || (outcome.name === 'tree-rules' && !judged.judged)) return { ...outcome, code: 0 }
     if (outcome.name === 'tests' && nearby.tests === 0) return { ...outcome, code: outcome.code || 1 }
     if (outcome.name !== 'rules') return outcome
     if (ran.tests === 0 && outcome.code === 0) return { ...outcome, code: 1 }
@@ -184,6 +209,7 @@ const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; reado
     const own = [...nearby.failed, ...nearby.timedOut.map(test => `${test} (out of time)`)]
     if (name === 'tests' && own.length > 0) return own.map(test => `tests: ${test}`)
     if (name === 'tests' && nearby.tests === 0) return ['tests: no test ran']
+    if (name === operationTables.name) return [generatedRed(input.outcomes.find(outcome => outcome.name === name))]
     if (name !== 'rules') return [name]
     if (ran.failed.length > 0) return ran.failed.map(test => `rules: ${test}`)
     return [ran.tests === 0 ? 'rules: no test ran' : 'rules']
@@ -208,8 +234,9 @@ const late = (verdict: typeof Verdict.Type) => (verdict.unchecked.length === 0 ?
 
 /** What this check leaves to the gate, so a green verdict never reads as proof of it: the generators that did not run, and the slow tests. */
 const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
-  const missing = ['regen', 'map'].filter(name => !steps.some(step => step.name === name))
-  if (!steps.some(step => step.name === 'rules'))
+  const ran = (name: string) => steps.some(step => step.name === name)
+  const missing = ['regen', 'map'].filter(name => !ran(name)).map(name => (name === 'regen' && ran(operationTables.name) ? 'the other generated files' : name))
+  if (!ran('rules'))
     return [
       `not checked: every other test, the source-rule tests${missing.length === 0 ? '' : `, ${missing.join(', ')}`}; the landing gate runs its whole selection`,
     ]
@@ -217,6 +244,16 @@ const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
     ...(missing.length === 0 ? [] : [`not checked: ${missing.join(', ')} (generated files); the landing gate checks and repairs them`]),
     `not checked: ${slowGuards.size} slow tests (${[...slowGuards].map(file => file.split('/').at(-1)?.replace('.test.ts', '')).join(', ')}); the landing gate runs them`,
   ]
+}
+
+/** What the related tests take, for the end of the output. A step that said nothing says that. */
+const relatedLines = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<string> => {
+  const step = outcomes.find(outcome => outcome.name === 'related')
+  if (step === undefined) return []
+  const said = plain(step.stdout)
+    .split('\n')
+    .filter(line => line !== '')
+  return said.length === 0 ? ['related tests: unknown, their time could not be worked out'] : said
 }
 
 /** The step a red line names: `rules: <test>` is the rules step. */
@@ -229,7 +266,20 @@ const stepOf = (red: string) => red.split(':')[0] ?? red
  */
 const ownReds = (input: { readonly line: ReadonlyArray<string>; readonly main: ReadonlyArray<string> }) => input.line.filter(red => !input.main.includes(red))
 
-export const QuickPreflight = { steps: quickSteps, generatorsFor, verdictOf, testsRun, exitCode, late, uncovered, outputOf, stepOf, ownReds, schema: Verdict }
+export const QuickPreflight = {
+  steps: quickSteps,
+  generatorsFor,
+  verdictOf,
+  testsRun,
+  exitCode,
+  late,
+  uncovered,
+  relatedLines,
+  outputOf,
+  stepOf,
+  ownReds,
+  schema: Verdict,
+}
 
 class QuickPreflightRed extends Schema.TaggedError<QuickPreflightRed>()('QuickPreflightRed', { message: Schema.String, code: Schema.Int }) {
   override readonly [Runtime.errorExitCode] = this.code
@@ -281,7 +331,7 @@ const program = Effect.gen(function* () {
   // With no change list the plan is every step, whole: what `--only` picks from.
   const planned = quickSteps(
     only === undefined
-      ? { changed, deleted, oxlintMoved, rules: rules?.split(' '), nearby: near?.run }
+      ? { changed, deleted, oxlintMoved, rules: rules?.split(' '), nearby: near?.run, base: small ? base : undefined }
       : { changed: [], deleted: [], rules: rules?.split(' ') },
   )
   const steps = only === undefined ? planned : planned.filter(step => only.includes(step.name))
@@ -304,6 +354,7 @@ const program = Effect.gen(function* () {
     for (const outcome of outcomes) if (outcome.code !== 0) yield* fs.writeFileString(`${path.resolve(file)}.${outcome.name}.log`, plain(outputOf(outcome)))
   }
   if (only === undefined) for (const line of uncovered(verdict.steps)) yield* Console.error(line)
+  for (const line of relatedLines(outcomes)) yield* Console.error(line)
   const repaired = verdict.repaired.length === 0 ? '' : `; the lander repairs ${verdict.repaired.join(', ')}`
   const scope = `${changed.length} changed files, ${verdict.rules.tests} ${small ? 'tests' : 'rule tests'} in ${verdict.rules.files} files, ${(verdict.millis / 1000).toFixed(1)} s`
   if (verdict.green) return yield* Console.error(`preflight: green (${scope})${repaired}`)

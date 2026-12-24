@@ -8,7 +8,9 @@ on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_A
 does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` is the small check
 for a line whose handover needs one ([when](../../AGENTS.md#before-you-push-or-open-a-pull-request)), one run on one host's queue ([below](#a-run-that-outlives-its-caller)) and never on this machine: the typecheck, the lint of the changed
 files and at most ten unit files, the ones the change touches, then the ones beside it (`tooling/preflight/nearby.ts`; the output names
-the ones it leaves out). The landing gate runs its whole selection whatever this check says. Green writes
+the ones it leaves out). It is red when an operation table the change can move (`packages/sdk`, `cli-exposed`) is outdated, naming the
+file and `node --run regen`. Its last lines say how many recorded seconds the related tests take and how long that is on each lander the
+host knows; for a line too long for one, which areas of the change bring the most. That is advice, never a red. The landing gate runs its whole selection whatever this check says. Green writes
 `.notrecode/preflight/<merged tree>.json` (keyed by `@` merged onto main@origin), the stamp `notre landing enqueue` asks for (`LANDQ_PREFLIGHT_STAMP=0` skips that check:
 the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
 `preflight --full`, only by name, runs `node --run preflight` (every static landing check at once, each red step named, the steps the

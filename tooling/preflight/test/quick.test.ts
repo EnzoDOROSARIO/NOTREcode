@@ -43,7 +43,7 @@ describe('the quick preflight', () => {
   it('runs the unit files it is given instead of the rule tests, and names their reds, one out of time too', () => {
     const steps = (nearby: ReadonlyArray<string>) => QuickPreflight.steps({ changed: ['plugins/x/src/a.ts'], deleted: [], nearby })
     const small = steps(['plugins/x/test/a.test.ts'])
-    assert.include(small.find(step => step.name === 'tests')?.command, 'plugins/x/test/a.test.ts')
+    assert.include(small.find(step => step.name === 'tests')?.command ?? [], 'plugins/x/test/a.test.ts')
     for (const step of ['typecheck', 'fmt'])
       assert.include(
         small.map(each => each.name),
@@ -130,6 +130,39 @@ describe('the quick preflight', () => {
     const verdict = QuickPreflight.verdictOf({ outcomes: [outcome('rules', 0, passed), outcome('regen', 1), outcome('fmt', 1)], millis: 5 })
     assert.isTrue(verdict.green)
     assert.sameMembers([...verdict.repaired], ['regen', 'fmt'])
+  })
+
+  it('checks the operation tables in the small check, when the change can move them', () => {
+    const small = (changed: ReadonlyArray<string>) => QuickPreflight.steps({ changed, deleted: [], nearby: [] })
+    const command = small(['plugins/runs/src/count-by-kind.ts']).find(step => step.name === 'generated')?.command ?? []
+    for (const part of ['--check', 'packages/sdk', 'cli-exposed']) assert.include(command, part)
+    for (const changed of ['plans/README.md', 'plugins/runs/test/undo-steps.test.ts'])
+      assert.notInclude(
+        small([changed]).map(step => step.name),
+        'generated',
+      )
+    assert.notInclude(names(['plugins/runs/src/count-by-kind.ts']), 'generated')
+  })
+
+  it('is red for an outdated operation table, and names the file and the command', () => {
+    const judged = (stderr: string) => QuickPreflight.verdictOf({ outcomes: [{ ...outcome('generated', 1), stderr }], millis: 5 })
+    const files = 'packages/sdk/src/generated/operations.ts, apps/cli/src/exposed/builtin-operations.gen.ts'
+    const stale = judged(`stale: ${files}\nRun node --run regen in this tree\n`)
+    assert.isFalse(stale.green)
+    assert.deepStrictEqual(stale.reds, [`generated: ${files} outdated; run \`node --run regen\` and commit what it wrote`])
+    assert.match(judged('could not check: packages/sdk\n').reds.join(), /could not run/u)
+    assert.match(QuickPreflight.uncovered([outcome('tests'), outcome('generated')]).join('\n'), /tests, the other generated files, map; the landing gate/u)
+  })
+
+  it('says how long the related tests take a gate, and is never red for it', () => {
+    const at = (changed: string) => QuickPreflight.steps({ changed: [changed], deleted: [], nearby: [], base: 'HEAD^' }).map(step => step.name)
+    assert.include(at('plugins/runs/src/count-by-kind.ts'), 'related')
+    assert.notInclude(at('plans/README.md'), 'related')
+    const crashed = [outcome('fmt'), outcome('related', 1)]
+    assert.isTrue(QuickPreflight.verdictOf({ outcomes: crashed, millis: 5 }).green)
+    assert.match(QuickPreflight.relatedLines(crashed).join(), /^related tests: unknown/u)
+    assert.deepStrictEqual(QuickPreflight.relatedLines([{ ...outcome('related'), stdout: 'related tests: 3 files\n' }]), ['related tests: 3 files'])
+    assert.deepStrictEqual(QuickPreflight.relatedLines([outcome('fmt')]), [])
   })
 
   it('says what it leaves to the gate: the slow tests, and the generated files unless both generators ran', () => {

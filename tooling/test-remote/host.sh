@@ -467,7 +467,12 @@ run_one() { # ID LANE WORKERS, in its own session
     command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" ${compiled:+"--fsModuleCachePath=$compiled"} --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
     [[ $project = typecheck ]] && command=(node tooling/typecheck/main.ts --all --allow-local)
     # The snapshot is one commit on main, so its parent is what the change is read against.
-    [[ $project = precheck ]] && command=(node tooling/preflight/quick.ts --small --base 'HEAD^' --concurrency "$workers")
+    if [[ $project = precheck ]]; then
+      command=(node tooling/preflight/quick.ts --small --base 'HEAD^' --concurrency "$workers")
+      # A host that is a lander has the recorded test map and the speed of the landers; without them their line says unknown.
+      local lander=${LANDER_CONFIG:-$HOME/.config/notrecode/lander.conf}
+      command=(env "NOTRECODE_TEST_MAP=$(sed -n 's/^LANDER_TEST_MAP=//p' "$lander" 2>/dev/null)" "SHARD_HOSTS_FILE=$(sed -n 's/^LANDER_SHARD_HOSTS=//p' "$lander" 2>/dev/null)" "${command[@]}")
+    fi
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local -a limited; limited=()
     [[ -s $dir/limit ]] && limited=(bash "$0" _limited "$(cat "$dir/limit")")
