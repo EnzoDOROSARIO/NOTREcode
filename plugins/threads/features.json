@@ -133,6 +133,21 @@
           "kind": "scene",
           "file": "plugins/threads/test/thread-list.effect.test.ts",
           "test": "scene: a row an agent started wears its square face, glyph on its tone, instead of the maker mark; Who started it off brings the mark back"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/lead-running.system.test.ts",
+          "test": "is under Running with the subagent nested in it, and back under Earlier once the subagent ended"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/lead-running/running-desktop.webp",
+          "phone": "plugins/threads/artifacts/lead-running/running-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/lead-running/ended-desktop.webp",
+          "phone": "plugins/threads/artifacts/lead-running/ended-phone.webp"
         }
       ]
     },
