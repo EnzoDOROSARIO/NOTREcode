@@ -563,7 +563,7 @@ export const StartBarNoDeps = StartBarDef.make({
             .attr('data-tip', 'Not a repository: the thread works in the folder')
             .attr('data-tip-side', 'top')
             .class(classes(styles.chip, styles.quiet))
-            .children(h.span.class(iconMasks.branch).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
+            .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
         : Combobox(h, {
             key: 'start-where',
             props: {
@@ -602,7 +602,7 @@ export const StartBarNoDeps = StartBarDef.make({
                   .attr('data-tip-side', 'top')
                   .class(styles.chip)
                   .children(
-                    h.span.class(iconMasks.branch).attr('aria-hidden', 'true'),
+                    h.span.class(props.mode === 'workspace' ? iconMasks.folderPlus : iconMasks.folder).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(whereLabel),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                   ),

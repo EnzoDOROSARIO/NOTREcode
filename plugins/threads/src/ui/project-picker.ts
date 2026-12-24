@@ -428,7 +428,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
     // Only the new-thread page clones: the dialog is the page's, and a thread that exists never moves.
     const clone =
       mode === 'choose' && !forThread
-        ? [{ value: cloneValue, label: 'Clone a repository…', detail: '', icon: iconMasks.branch, section: 'Browse', suffix: '' }]
+        ? [{ value: cloneValue, label: 'Clone a repository…', detail: '', icon: iconMasks.download, section: 'Browse', suffix: '' }]
         : []
     return [
       ...none,
@@ -439,7 +439,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
         label: 'Browse folders…',
         // Add mode's popup is a path field over the recent projects: Browse is one more way in, not a section.
         detail: mode === 'add' ? '' : '~',
-        icon: mode === 'add' ? iconMasks.folder : iconMasks.search,
+        icon: iconMasks.folder,
         section: mode === 'add' ? '' : 'Browse',
         suffix: '',
       },
@@ -447,7 +447,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
     ]
   }
   if (mode === 'choose' && !forThread && isCloneAddress(query))
-    return [{ value: cloneValue, label: `Clone ${query}`, detail: '', icon: iconMasks.branch, section: 'Clone a repository', suffix: '' }]
+    return [{ value: cloneValue, label: `Clone ${query}`, detail: '', icon: iconMasks.download, section: 'Clone a repository', suffix: '' }]
   if (isTypedPath(query) && browse !== null) {
     // The open folder's own row keeps the value of the row that opened it: the highlight stays on it, so Enter, Enter
     // opens a folder and then takes it.

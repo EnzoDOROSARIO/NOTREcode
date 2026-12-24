@@ -228,6 +228,25 @@ One line set ([icons.ts](../../packages/web-plugin/src/icons.ts), `@notrecode/we
 `fg-subtle`). Icon box is the same width in every row; 8 px to the label. No emoji in the interface. A category that
 needs color gets a status dot, not a colored icon.
 
+One icon, one meaning. The version control icons are easy to mix up, so each has its place:
+
+| Icon         | Means                                              |
+| ------------ | -------------------------------------------------- |
+| `branch`     | A branch (Branches, the Branch map)                |
+| `fork`       | Fork: a second thread that goes its own way        |
+| `commit`     | One commit, or a count of them                     |
+| `diff`       | Changed files and what changed in them             |
+| `review`     | Reading changes and answering them                 |
+| `graph`      | The version control graph, and Rebase              |
+| `merge`      | What lands, and landing it into the base           |
+| `code`       | Source code in the code viewer                     |
+| `columns`    | Things side by side (Best of, Compare with parent) |
+| `folder`     | Working in the project's folder                    |
+| `folderPlus` | Add a project folder, or a new workspace           |
+| `download`   | Clone a repository, and any other download         |
+
+`node --run tree:check` fails when a file draws `branch` in a place that is not listed as a branch.
+
 ## Components
 
 The primitives live in [`packages/web-plugin/src/parts.ts`](../../packages/web-plugin/src/parts.ts) and render on the gallery page (`/?gallery`). Each has these

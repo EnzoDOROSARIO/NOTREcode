@@ -4,7 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
-import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -755,7 +755,7 @@ const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
   if (model.error !== '') return []
   return h.div.attr('id', 'workspaces-empty').children(
     PanelParts.empty(h, {
-      icon: panelIcons.branch,
+      icon: iconMasks.folder,
       title: 'No thread workspace yet',
       text: 'The command palette’s “Workspaces: Create” makes one for a thread; from a terminal, notre workspaces create does the same.',
     }),
@@ -778,7 +778,7 @@ const boardView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
         : [],
       visible.length === 0
         ? PanelParts.empty(h, {
-            icon: panelIcons.branch,
+            icon: iconMasks.folder,
             title: `No workspace is ${filterName.toLowerCase()}`,
             action: { label: 'Show all', onPress: WorkspacesMessage.PickedFilter({ state: '' }) },
             marker: 'data-workspaces-filter-empty',

@@ -6,6 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
 import { reviewsThreadDiff } from '../thread-diff.ts'
 import { diffColors } from './diff-colors.ts'
@@ -69,9 +70,6 @@ export class Load extends Command.Service<Load>()('diff-stat/Load', { args: {}, 
 }
 
 const styles = {
-  fileIcon: css.class({
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M9 10h6'/%3E%3Cpath d='M12 13V7'/%3E%3Cpath d='M9 17h6'/%3E%3C/svg%3E")`,
-  }),
   numbers: css.class({ fontVariantNumeric: 'tabular-nums' }),
   added: diffColors.added,
   removed: diffColors.removed,
@@ -110,7 +108,7 @@ export const DiffStatNoDeps = Def.make({
         .attr('data-tip-side', 'bottom')
         .class(headerChip.chip)
         .on('click', Message.Retried())
-        .children(h.span.class(headerChip.icon, styles.fileIcon).attr('aria-hidden', 'true'), 'Changes unavailable')
+        .children(h.span.class(headerChip.icon, iconMasks.diff).attr('aria-hidden', 'true'), 'Changes unavailable')
     const stat = model.stat
     if (stat === null || stat.files === 0) return h.span.attr('data-diff-stat', model.loaded ? 'none' : 'loading').attr('hidden', '')
     const floor = stat.truncated ? 'at least ' : ''
@@ -127,7 +125,7 @@ export const DiffStatNoDeps = Def.make({
       .class(headerChip.outlined)
       .on('click', Message.Pressed())
       .children(
-        h.span.class(headerChip.icon, styles.fileIcon).attr('aria-hidden', 'true'),
+        // No file icon, as GitHub's +/− count: the Changes button beside it carries that one.
         h.span.class(styles.numbers).children(
           // The counts read in the diff's own tones: what was added green, what was removed red.
           h.span.class(styles.added).attr('data-part', 'diff-added').children(`+${stat.additions}`),

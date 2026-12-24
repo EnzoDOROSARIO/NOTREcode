@@ -54,6 +54,12 @@ const iconlessCommands = (text: string): ReadonlyArray<string> =>
 const web = /^(?:apps\/web|packages\/(?:web-plugin|runtime)|plugins\/[^/]+)\/src\//u
 const plugin = /^plugins\//u
 
+/**
+ * A place that draws the branch glyph: an entry's `icon`, a mask drawn by hand, or a row of a glyph table (`fork:
+ * 'branch',` alone on its line).
+ */
+const branchGlyph = /\bicon: 'branch'|iconMasks\.branch\b|^\s+\w+: 'branch',$/gmu
+
 /** The glyphs a source declares, writes and draws. A generated table declares entries, and draws nothing itself. */
 export const glyphs = treeRule({
   id: 'glyphs',
@@ -65,8 +71,9 @@ export const glyphs = treeRule({
       iconless: written ? iconlessCommands(text) : [],
       names: written && web.test(path) ? [...text.matchAll(/\bicon: '([^']+)'/gu)].map(match => match[1] ?? '') : [],
       sideColumn: written && web.test(path) ? [...text.matchAll(/icon: '(?:sidebar|panel)'|iconMasks\.(?:sidebar|panel)\b|glyph\('sidebar'\)/gu)].length : 0,
+      branch: written && web.test(path) ? [...text.matchAll(branchGlyph)].length : 0,
     }
-    return fact.entries.length + fact.iconless.length + fact.names.length + fact.sideColumn === 0 ? undefined : fact
+    return fact.entries.length + fact.iconless.length + fact.names.length + fact.sideColumn + fact.branch === 0 ? undefined : fact
   },
 })
 

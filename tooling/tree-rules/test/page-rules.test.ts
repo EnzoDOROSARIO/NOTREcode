@@ -70,7 +70,20 @@ describe('glyphs', () => {
       iconless: ['status'],
       names: ['kanban', 'sidebar'],
       sideColumn: 1,
+      branch: 0,
     })
+  })
+
+  it('counts the branch glyph where an entry, a drawn mask or a glyph table names it, and not the word as a value', () => {
+    const text = `const card = { _tag: 'ContextCard', id: 'changes', icon: 'branch' }
+      h.span.class(iconMasks.branch)
+      const glyphs = {
+        fork: 'branch',
+      }
+      const lanes = ['branch', 'file']
+      const rebase = { what: 'branch' }`
+    assert.strictEqual(glyphs.scan({ path: 'plugins/x/src/ui/view.ts', text })?.branch, 3)
+    assert.isUndefined(glyphs.scan({ path: 'plugins/x/src/ui/lanes.ts', text: `const lanes = ['branch', 'file']` }))
   })
 
   it('reads the masks’ names from their literal, and answers nothing when a spread hides some', () => {

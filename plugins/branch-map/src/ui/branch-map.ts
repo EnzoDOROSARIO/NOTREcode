@@ -14,7 +14,8 @@ import { Link } from '@notrecode/web-plugin/link'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
-import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelDrawn } from '@notrecode/web-plugin/panel-drawn'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
@@ -1119,7 +1120,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
               .children(`Unknown: ${unknown.map(source => sourceWords[source.source]).join(', ')}. ${unknown[0]?.message ?? ''}`),
         model.snapshot !== null && branches.length === 0
           ? PanelParts.empty(h, {
-              icon: panelIcons.branch,
+              icon: iconMasks.branch,
               title: 'No branches off main',
               text: `Nothing in this repository is ahead of ${model.snapshot.trunk} in the last ${model.snapshot.windowDays} days: start a thread in a workspace and its branch shows here.`,
               marker: 'data-branch-map-empty',
@@ -1127,7 +1128,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
           : [],
         model.snapshot !== null && !model.parked && branches.length > 0 && branches.every(branch => !liveStates.has(branch.state))
           ? PanelParts.empty(h, {
-              icon: panelIcons.branch,
+              icon: iconMasks.branch,
               title: 'Nothing live off main',
               action: { label: `Show ${parkedCount(model)} parked`, onPress: BranchMapMessage.ToggledParked() },
               marker: 'data-branch-map-quiet',

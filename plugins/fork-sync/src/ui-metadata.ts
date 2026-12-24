@@ -11,7 +11,7 @@ export const forkSettingsSection = {
   title: 'Fork',
   group: 'harness',
   category: 'general',
-  icon: 'branch',
+  icon: 'refresh',
   keywords: 'fork upstream sync update changelog release remote origin',
   description: 'How this NOTREcode checkout compares with upstream, and syncing it.',
   rank: 5,

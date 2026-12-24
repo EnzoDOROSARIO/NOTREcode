@@ -470,7 +470,7 @@ const verbOf = (tool: PaletteTool) => ToolCatalog.verb(tool.operation)
 const actionGlyphs: Readonly<Record<string, string>> = {
   archive: 'archive',
   unarchive: 'refresh',
-  fork: 'branch',
+  fork: 'fork',
   rename: 'pencil',
   export: 'download',
   import: 'download',
@@ -491,13 +491,13 @@ const actionGlyphs: Readonly<Record<string, string>> = {
   interrupt: 'stop',
   approve: 'check',
   reject: 'close',
-  diff: 'graph',
+  diff: 'diff',
   land: 'merge',
-  rebase: 'branch',
+  rebase: 'graph',
   commit: 'check',
   push: 'arrowRight',
   preview: 'eye',
-  review: 'eye',
+  review: 'review',
 }
 
 /**

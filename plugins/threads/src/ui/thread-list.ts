@@ -3098,7 +3098,7 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
     more: { value: 'more', label: 'More', icon: 'dots' } satisfies RowMenuEntry,
     moreEntries: [
       ...(archived ? [] : [{ value: 'unread', label: 'Mark unread', icon: 'mail', key: 'U' } satisfies RowMenuEntry]),
-      { value: 'fork', label: 'Fork', icon: 'branch' },
+      { value: 'fork', label: 'Fork', icon: 'fork' },
       ...(archived ? [] : [{ value: 'archive', label: 'Archive', icon: 'archive' } satisfies RowMenuEntry]),
     ] satisfies ReadonlyArray<RowMenuEntry>,
   }

@@ -2183,7 +2183,7 @@ const cardChips = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, row: Bo
   return [
     ...(statusWord(row) === '' ? [] : kindChip(h, row)),
     ...count({ marker: 'data-work-threads', count: row.threads.length, one: 'thread', icon: iconMasks.chat }),
-    ...count({ marker: 'data-work-commits', count: row.commits.length, one: 'commit', icon: iconMasks.branch }),
+    ...count({ marker: 'data-work-commits', count: row.commits.length, one: 'commit', icon: iconMasks.commit }),
     row.queue === null
       ? []
       : h.span
@@ -3105,7 +3105,7 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                       .class(`${styles.eventRow} ${styles.eventButton}`)
                       .on('click', WorkMessage.ClickedCopy({ text: commit.id, what: 'commit id' }))
                       .children(
-                        glyphOf(iconMasks.branch),
+                        glyphOf(iconMasks.commit),
                         h.span.class(styles.eventText).children(
                           h.span.class(styles.mono).children(commit.id.slice(0, 8)),
                           ' ',
@@ -3148,7 +3148,7 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                       .attr('data-tip', `From ${entry.commit.id.slice(0, 8)}: ${entry.commit.title}`)
                       .attr('aria-label', `from commit ${entry.commit.id.slice(0, 8)}`)
                       .class(styles.eventFrom)
-                      .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.branch} ${styles.eventFromGlyph}`)),
+                      .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.commit} ${styles.eventFromGlyph}`)),
                 ageView(entry.at),
               ]
               return h.li

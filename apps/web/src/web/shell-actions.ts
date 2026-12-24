@@ -1450,7 +1450,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             },
             {
               label: 'Work in a new workspace',
-              icon: 'branch',
+              icon: 'folderPlus',
               keywords: 'worktree workspace isolated where new thread',
               input: { mode: 'workspace' as const },
               onQuery: true,

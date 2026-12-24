@@ -7,7 +7,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -674,7 +675,7 @@ export const QueueNoDeps = QueueDef.make({
                   .attr('data-queue-empty', '')
                   .children(
                     PanelParts.empty(h, {
-                      icon: panelIcons.branch,
+                      icon: iconMasks.merge,
                       title: 'Nothing queued',
                       text: 'The command palette’s “Landing: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from a terminal, notre landing enqueue --thread <thread> does the same.',
                     }),

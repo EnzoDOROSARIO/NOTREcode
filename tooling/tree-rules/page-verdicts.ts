@@ -43,6 +43,28 @@ const sideColumnControls = new Map(
   }),
 )
 
+/** The places that draw the branch glyph, per file: each names a branch. */
+const branchPlaces = new Map(
+  Object.entries({
+    // The Branch map: its panel and its card.
+    'plugins/branch-map/src/ui-metadata.ts': 2,
+    // The Branch map's two empty states.
+    'plugins/branch-map/src/ui/branch-map.ts': 2,
+    // The Branch line of the Changes card.
+    'plugins/workspace/src/ui-metadata.ts': 1,
+    // The slash command /tree (Branches).
+    'plugins/threads/src/portable.ts': 1,
+    // The icon names `git` and `branch` a NOTREui card may write.
+    'plugins/notreui/src/ui/components/content-rich.ts': 2,
+  }),
+)
+
+/** The files that draw one glyph more or less often than listed. */
+const miscounted = (drawn: ReadonlyMap<string, number>, listed: ReadonlyMap<string, number>, say: (drawn: number, listed: number) => string) =>
+  [...new Set([...drawn.keys(), ...listed.keys()])]
+    .filter(file => (drawn.get(file) ?? 0) !== (listed.get(file) ?? 0))
+    .map(file => at(file, say(drawn.get(file) ?? 0, listed.get(file) ?? 0)))
+
 /** The panels the default rail shows side by side. */
 const rail = ['usage', 'deliverables', 'vcs-history', 'compositions', 'integration-queue', 'backlog.board', 'traces']
 
@@ -67,7 +89,6 @@ const glyphFindings = (tree: TreeReading): ReadonlyArray<Finding> => {
   const entries = facts.flatMap(([file, fact]) => fact.entries.map(entry => ({ file, ...entry })))
   const iconOf = (key: string) => entries.find(entry => entry.icon !== undefined && `${entry.tag} ${entry.id}` === key)?.icon
   const railIcons = rail.map(id => iconOf(`PanelKind ${id}`))
-  const drawn = new Map(facts.map(([file, fact]) => [file, fact.sideColumn]))
 
   return [
     ...entries
@@ -82,14 +103,20 @@ const glyphFindings = (tree: TreeReading): ReadonlyArray<Finding> => {
     ...facts.flatMap(([file, fact]) => fact.iconless.map(slash => at(file, `the slash command /${slash} names no icon of its own`))),
     // Owner 2026-12-19: See all questions, Split right and Status bar items drew the side column's square, which says "open
     // the side column" and nothing else.
-    ...[...new Set([...drawn.keys(), ...sideColumnControls.keys()])]
-      .filter(file => (drawn.get(file) ?? 0) !== (sideColumnControls.get(file) ?? 0))
-      .map(file =>
-        at(
-          file,
-          `draws the side column's glyph ${drawn.get(file) ?? 0} time(s), expected ${sideColumnControls.get(file) ?? 0}: give a new control a glyph of its own, or list it in tooling/tree-rules/page-verdicts.ts if it opens a side column`,
-        ),
-      ),
+    ...miscounted(
+      new Map(facts.map(([file, fact]) => [file, fact.sideColumn])),
+      sideColumnControls,
+      (drawn, listed) =>
+        `draws the side column's glyph ${drawn} time(s), expected ${listed}: give a new control a glyph of its own, or list it in tooling/tree-rules/page-verdicts.ts if it opens a side column`,
+    ),
+    // The Changes card, the code viewer, commits and Clone all drew the branch glyph for lack of a better one, so two cards
+    // under each other looked the same (br4nch7c).
+    ...miscounted(
+      new Map(facts.map(([file, fact]) => [file, fact.branch])),
+      branchPlaces,
+      (drawn, listed) =>
+        `draws the branch glyph ${drawn} time(s), expected ${listed}: pick the glyph that says what the place is (apps/web/DESIGN.md, Iconography), or list it in tooling/tree-rules/page-verdicts.ts if it names a branch or branches off`,
+    ),
     ...entries
       .filter(({ tag, icon }) => tag === 'PanelKind' && (icon === undefined || genericIcons.has(icon)))
       .map(({ file, id, icon }) =>

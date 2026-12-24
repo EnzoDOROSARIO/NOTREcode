@@ -999,7 +999,7 @@ const categoryIcons = {
   ui: 'palette',
   agents: 'bot',
   collaboration: 'users',
-  vcs: 'branch',
+  vcs: 'graph',
   remote: 'globe',
   observability: 'activity',
   security: 'shield',

@@ -7,6 +7,7 @@ import { Link, type LinkIntent } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { type OpenableView, PagePanels } from '@notrecode/web-plugin/page-panels'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelIcons } from '@notrecode/web-plugin/panel'
 import { viewToneClassOf } from '@notrecode/web-plugin/view-tint'
 import { grabHandle } from '@notrecode/web-plugin/grip'
@@ -302,7 +303,7 @@ const startEntries = (views: ReadonlyArray<View>): ReadonlyArray<Start> => [
     key: 'project',
     title: 'New project',
     description: 'Clone a repository to work in.',
-    icon: panelIcons.branch,
+    icon: iconMasks.download,
   },
 ]
 

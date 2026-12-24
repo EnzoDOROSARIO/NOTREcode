@@ -16,7 +16,7 @@ import { ThreadId, islandParams } from '@notrecode/web-plugin/island-params'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { CodeView, type CodeEvent, defaultHighlightMax, readHighlightMax } from '@notrecode/web-plugin/code-view'
@@ -1904,7 +1904,7 @@ export const ReviewNoDeps = ReviewDef.make({
         .class(panelClasses.page)
         .children(
           PanelParts.empty(h, {
-            icon: panelIcons.branch,
+            icon: iconMasks.diff,
             title: 'No workspace yet',
             text: (diff.note ?? 'This thread has no change set yet.').replaceAll('`', ''),
             marker: 'data-review-empty',

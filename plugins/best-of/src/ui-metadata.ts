@@ -17,7 +17,7 @@ export const bestOfPanel = {
   title: 'Best of',
   category: 'work',
   description: 'One task run in several workspaces, compared to keep the best.',
-  icon: 'branch',
+  icon: 'columns',
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/best-of/ui/best-of' },
 } satisfies UiContribution

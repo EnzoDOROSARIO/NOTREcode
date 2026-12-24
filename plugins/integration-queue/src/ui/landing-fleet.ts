@@ -659,7 +659,7 @@ const glyphOf = (state: LandingStatus): readonly [string, string] => {
     case 'host-failed':
       return [panelIcons.box, styles.iconWarning]
     default:
-      return [panelIcons.branch, styles.iconNeutral]
+      return [iconMasks.merge, styles.iconNeutral]
   }
 }
 
@@ -1923,7 +1923,7 @@ export const LandingFleetNoDeps = Def.make({
               ? PanelParts.loading(h, { label: 'Reading the landing queue', marker: 'data-fleet-loading' })
               : sections.length === 0
                 ? PanelParts.empty(h, {
-                    icon: panelIcons.branch,
+                    icon: iconMasks.merge,
                     marker: 'data-fleet-empty',
                     title: 'The queue is empty',
                     text: 'Nothing is queued to land yet.',

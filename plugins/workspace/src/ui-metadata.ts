@@ -202,7 +202,7 @@ export const changesCard = {
   plugin: 'workspace',
   id: 'changes',
   title: 'Changes',
-  icon: 'branch',
+  icon: 'diff',
   rank: 700,
   query: { operation: 'workspaces.changes', input: { thread: '{threadId}' } },
   has: { field: 'workspace' },
@@ -218,11 +218,11 @@ export const changesCard = {
     {
       label: 'To land',
       value: ['{ahead|plural:revision|revisions} into {base}'],
-      icon: 'merge',
+      icon: 'commit',
       when: { field: 'ahead' },
       open: { command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: '{threadId}' } } },
     },
-    { label: 'To land', value: ['Up to date with {base}'], icon: 'merge', when: { field: 'ahead', equals: 0 } },
+    { label: 'To land', value: ['Up to date with {base}'], icon: 'commit', when: { field: 'ahead', equals: 0 } },
     {
       label: 'Files',
       value: ['{files|plural:file|files} changed'],
@@ -238,7 +238,7 @@ export const changesCard = {
     {
       id: 'review',
       title: 'Review',
-      icon: 'diff',
+      icon: 'review',
       command: 'page.panel.open',
       input: { kind: 'review', params: { threadId: '{threadId}' } },
       when: { field: 'files' },
@@ -249,7 +249,7 @@ export const changesCard = {
     {
       id: 'graph',
       title: 'VCS graph',
-      icon: 'branch',
+      icon: 'graph',
       command: 'page.panel.open',
       input: { kind: 'vcs-history', params: { threadId: '{threadId}' } },
       places: false,

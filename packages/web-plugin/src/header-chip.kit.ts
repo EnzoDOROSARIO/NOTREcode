@@ -43,7 +43,7 @@ export const headerChipKit: KitEntry = {
               .attr('type', 'button')
               .class(headerChip.outlined)
               .on('click', act('Pressed +12 −3'))
-              .children(h.span.class(headerChip.icon, iconMasks.branch).attr('aria-hidden', 'true'), '+12 −3'),
+              .children(h.span.class(headerChip.icon, iconMasks.diff).attr('aria-hidden', 'true'), '+12 −3'),
             h.button
               .attr('type', 'button')
               .attr('aria-expanded', 'false')

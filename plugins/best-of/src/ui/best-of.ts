@@ -6,7 +6,8 @@ import { threadsList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
@@ -587,7 +588,7 @@ export const BestOfNoDeps = BestOfDef.make({
             model.error === ''
             ? h.div.attr('id', 'best-of-empty').children(
                 PanelParts.empty(h, {
-                  icon: panelIcons.branch,
+                  icon: iconMasks.columns,
                   title: 'No fan-out yet',
                   text: 'Run one task in several workspaces from a terminal with notre best-of start, or ask the agent to, and the batch lands here.',
                 }),

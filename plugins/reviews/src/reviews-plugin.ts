@@ -775,7 +775,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               slash: 'diffs',
               title: 'Changes',
               description: "Review this thread's changes",
-              icon: 'branch',
+              icon: 'diff',
               section: 'commands',
               run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'review' } },
               needsThread: true,

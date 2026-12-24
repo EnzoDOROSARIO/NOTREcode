@@ -12,7 +12,7 @@ import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
-import { panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { CodeSource, SourceSide, vcsResolveSource, vcsSourceTrust } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect, Match, Option, Schema, Stream } from 'effect'
@@ -1626,7 +1626,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       return h.section
         .attrs(root)
         .class(styles.panel)
-        .children(PanelParts.empty(h, { icon: panelIcons.branch, title: 'Nothing to show yet', text: model.refused, marker: 'data-code-viewer-empty' }))
+        .children(PanelParts.empty(h, { icon: iconMasks.code, title: 'Nothing to show yet', text: model.refused, marker: 'data-code-viewer-empty' }))
     if (model.error !== '') return failureView(h, model)
     const resolved = model.resolved
     if (resolved === null || model.loading)
