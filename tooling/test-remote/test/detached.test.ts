@@ -311,7 +311,7 @@ const parts = {
   landing: 3,
   urgent: 3,
   hosts: 9,
-  moves: 6,
+  moves: 7,
   silent: 4,
   memory: 6,
   heavy: 3,

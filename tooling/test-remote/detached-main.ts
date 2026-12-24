@@ -255,7 +255,8 @@ interface Moves {
   readonly put: (
     host: HostStatus,
     part: Part,
-    moved?: boolean,
+    /** The rank it had on the host that gave it back, which may be newer than the one it was sent with. */
+    movedAs?: string,
   ) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 }
 
@@ -591,7 +592,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   )
   /** Sends a part to a host, for the command that made the run and for a later one that moves it. */
   const putter = (sent: Sent, replaced: ReadonlyArray<string>) =>
-    Effect.fn('detached put')(function* (host: HostStatus, part: Part, moved = false) {
+    Effect.fn('detached put')(function* (host: HostStatus, part: Part, movedAs?: string) {
+      const moved = movedAs !== undefined
       const worker = parsed.workers.find(candidate => candidate.workerId === host.workerId)
       if (worker === undefined) return
       // Only what the host lacks travels: everything since the base, or since the newest main it has.
@@ -627,7 +629,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           sent.recording,
           sent.request,
           sent.line,
-          sent.rank,
+          movedAs ?? sent.rank,
           // It had a place when it was sent, so a move never loses it one.
           moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
           // How long, not since when: the hosts' clocks differ.
@@ -836,18 +838,19 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         const here = hosts.find(host => host.workerId === part.workerId)
         if (freer === undefined || here === undefined) continue
         const moved = yield* Effect.gen(function* () {
-          if ((yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim() !== 'released') return undefined
+          const [released, rank = '-'] = (yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim().split(' ')
+          if (released !== 'released') return undefined
           yield* Console.error(
             here.behindGate >= behindGateSeconds
               ? `[remote] a landing gate has kept this run waiting on ${part.workerId} for ${String(Math.round(here.behindGate / 60))} minutes: it goes to ${freer.workerId}`
               : `[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`,
           )
 
-          return yield* moves.put(freer, part, true).pipe(
+          return yield* moves.put(freer, part, rank).pipe(
             Effect.as(freer.workerId),
             // Back where it was: a place at the end of a queue is still a place.
             Effect.catchTag(['DetachedFailure', 'PlatformError'], failure =>
-              Console.error(failure.message).pipe(Effect.andThen(moves.put(here, part, true)), Effect.as(here.workerId)),
+              Console.error(failure.message).pipe(Effect.andThen(moves.put(here, part, rank)), Effect.as(here.workerId)),
             ),
           )
         }).pipe(Effect.uninterruptible)

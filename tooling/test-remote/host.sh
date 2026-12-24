@@ -6,7 +6,7 @@
 #   raise ID landing|urgent           a run that still waits here takes this rank
 #   replace ID BY                     ends a run that still waits, because BY is a newer version of it
 #   started ID SECONDS                its state as soon as it no longer waits, or after SECONDS
-#   release ID ATTEMPT                gives a run that still waits back to its client, which sends it to a freer host
+#   release ID ATTEMPT                gives a run that still waits back to its client, which sends it to a freer host: `released RANK` or `kept`
 #   wait ID SECONDS [live SHOWN]      the run's state, and its results once it ended; `live` prints its output as it comes,
 #                                     less the SHOWN lines an earlier wait printed
 #   log ID LINES PATTERN              the last lines the run wrote so far, only those matching PATTERN (base64url, or -)
@@ -812,7 +812,11 @@ case $verb in
     valid_id "$1"; dir=$runs/$1
     if [[ $(cat "$dir/attempt" 2>/dev/null) = "${2:-}" && $(state_of "$1") = waiting ]] && take "$1" released; then
       # Stopped between the look and the rename: it has an answer, which stays.
-      case $(cat "$dir/released") in waiting | queued) rm -rf -- "${runs:?}/$1"; echo released; exit 0;; esac
+      # Its rank is the one it has here: `raise` may have given it one after it was sent.
+      case $(cat "$dir/released") in waiting | queued)
+        rank_of "$1"; case $got in 0) got=landing;; 1) got=urgent;; *) got=-;; esac
+        rm -rf -- "${runs:?}/$1"; echo "released $got"; exit 0;;
+      esac
       mv -- "$dir/released" "$dir/state"
     fi
     echo kept;;

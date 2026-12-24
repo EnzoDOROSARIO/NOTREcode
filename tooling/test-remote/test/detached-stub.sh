@@ -16,6 +16,8 @@ check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL
 until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; done; return 1; }
 # The process that serves a host's queue has ended: the next submit starts one with its own switches.
 drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; }
+# The newest host script on a, asked as the client asks it.
+on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
 finish() {
   touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"
   drained a; drained b
@@ -427,14 +429,15 @@ sent() { for run in "$T"/a/d/runs/*/state; do [ -e "$run" ] && return 0; done; r
 began=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
 (remote run unit t/one.test.ts >"$T/moved"; echo $? >"$T/moved.rc") & moving=$!
 for _ in $(seq 1 400); do sent && break; sleep 0.05; done; sent; waited=$?
+raised=$(on_a raise "$(ls "$T/a/d/runs")" urgent)
 rm "$T/off-b"; wait $moving
 check "a run that waits goes to a host that would start it sooner, once" '[ $waited = 0 ] && [ "$(cat "$T/moved.rc")" = 0 ] && grep -q "^Green: 1 files" "$T/moved" && [ "$(ran one.test)" = 1 ] && grep -q "a is still busy: this run goes to b" "$T/err"'
 moved=$(ls "$T/b/d/runs"); order=$(cat "$T/b/d/runs/$moved/order"); came=$(awk '$1 == "submitted" {print $2}' "$T/b/d/runs/$moved/events")
 # Both stub hosts read one clock, so its place is a time between the command and the move.
 check "it keeps the place its first host gave it" '[ "$began" -le "$order" ] && [ "$order" -lt "$came" ]'
+check "and the rank it was given while it waited there" '[ "$raised" = raised ] && [ -e "$T/b/d/runs/$moved/urgent" ]'
 check "and the host it left keeps nothing of it" '! sent && [ "$(ls "$T/b/d/runs" | wc -l | tr -d " ")" = 1 ]'
 rm "$T/env-a"; hosts a=a; drained a
-on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
 echo '// HOLD release' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 held=$(on_a release "$id" "$(cat "$T/a/d/runs/$id/attempt")"); started=$(on_a started "$id" 0); touch "$T/go"; out=$(remote wait "$id" 20); rc=$?; rm "$T/go"
 check "a run that has started is not given back, and ends where it is" '[ "$held" = kept ] && [ "$started" = running ] && [ $rc = 0 ]'
@@ -560,7 +563,6 @@ fi
 
 if want live; then
 hosts a=a; echo '// TALKS HOLD live' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
-on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
 on_a wait "$id" 20 live 0 >"$T/live" & reading=$!
 for _ in $(seq 1 200); do grep -q '^@@live and more$' "$T/live" && break; sleep 0.05; done
 check "the output arrives while the run still runs" 'grep -q "^@@live first words$" "$T/live" && [ "$(cat "$T/a/d/runs/$id/state")" = running ] && ! grep -q "^state " "$T/live"'

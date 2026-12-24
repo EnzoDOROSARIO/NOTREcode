@@ -113,7 +113,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   `submit` and `run` with `--main-red` put one command among them, for the fix of a test that is red on main.
 - **Then runs named urgent**, with `--urgent` on `submit` or `run`, in the order they were sent; they count as waiting like any
   other. The flag is for a run that whoever leads the work named: nothing checks that, and `ls --all` shows each one with its
-  workspace. Sending the same words again with either flag moves up the run that still waits.
+  workspace. Sending the same words again with either flag moves up the run that still waits. A run that moves to another host keeps
+  the rank it has by then.
 - **The version on main serves every host's queue**, whoever submits. A command from a workspace whose `host.sh` is main's writes
   its name to the host's `newest` file; every start takes that one, and a process of another version gives its place to it with no
   run lost. So an older workspace does not bring an older order back, and an edited `host.sh` serves no shared queue before it

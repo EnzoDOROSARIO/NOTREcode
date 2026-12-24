@@ -304,7 +304,7 @@ stale; a lockfile change. Each must turn red or force a run.
 
 - [ ] One real split run over m1 and cachyos after the lost-helper commits land; so far only simulated hosts proved them. ^h7spk2rn
 - [ ] Land the new gate estimate (`e9e20474`) and the rule that a host under 10 GB free gets no share (`f434982b`) once one real gate had a helper finish files ^h7est4mt
-- [ ] Install `job-runner.sh` and `disk.sh` from landed main on cachyos, then m1, with no gate or shard running; keep a `.bak` ^h7jrn6sd
+- [x] Install `job-runner.sh` and `disk.sh` from landed main on cachyos, then m1, with no gate or shard running; keep a `.bak` (done 2026-12-24 16:30) ^h7jrn6sd
 - [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip; measure first (ask m8tzce7y) ^h7frn8qd
 - [ ] Once typechecks are counted apart on emi, compare the p90 wait of a few real hours there with the replay (340 s before, 119 to 153 s expected) and write it in the table ^t4pk7wrd
 - [ ] A run whose host got another worker name since it was sent (`cachyos` and `cachyos-x8664-alex` are both in use) is never moved and says nothing: find the host by its address, or say so (`settle`, `detached-main.ts`) ^k8nm3hst
@@ -312,6 +312,7 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] `fj ls` shows a job whose process is gone as it was last written: on 2026-12-24 `014644-drain-static-31155` on cachyos had an empty `rc` and no process, and still counted as a job. Show such a job as ended (`job-runner.sh`, `ls`), with a check in `job-runner-stub.sh` ^d3adj8bs
 - [ ] One look of the fleet queue runs `ps -A` for each young run, two or three times (`spare_mb`, `host.sh`): about 0.1 s of processor time each on cachyos (measured 2026-12-24 by the thread that made a look read the kept runs once). Read the processes once a look, and measure `drain` before and after ^p5spare2
 - [ ] Short runs first in the fleet queue, agreed 2026-12-24 (`next_run`, `host.sh`): short means up to 60 s (240 today, which is 80 of 81 waiting runs), and a longer run that has waited 60 minutes (5 today) goes before them; landing gates and urgent runs stay first. After the waits note is on main. Take the queue snapshot before and after, and set it back if runs over 60 s wait more than 15 minutes longer on a host ^sh6rtf5t
+- [x] A waiting run raised on its host (`host.sh raise`) lost that rank when its command moved it to another host: `put` in `detached-main.ts` sent the rank of the words it was started with. On 2026-12-24 both raised runs that moved from cachyos to m1 waited there unmarked. `release` now answers the rank the run has there, and the move sends it ^r4nkm0v3
 - [ ] A job that starts just before a landing gate goes on beside it: on 2026-12-24 four ran beside gate 3578 on cachyos for its first 2.5 minutes. Measure what that costs the gate first, then let the queue start nothing long while a gate is about to begin (`host.sh`, `job-runner.sh`) ^g8nst4rt
 
 [bz]: https://bazel.build/remote/caching
