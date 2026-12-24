@@ -328,7 +328,8 @@ describe('a child whose turn hit a limit is started again by a new message', () 
                   Effect.flatMap(Effect.fiberId, fiber => {
                     passes.push(fiber)
                     const after = passes.filter(pass => !before.has(pass)).length
-                    return before.size > 0 && after >= 10 ? Deferred.succeed(sweptOn, undefined) : Deferred.succeed(sweeping, undefined)
+                    // About eight passes: the replaced generation may still finish the one it had started.
+                    return before.size > 0 && after >= 40 ? Deferred.succeed(sweptOn, undefined) : Deferred.succeed(sweeping, undefined)
                   }),
                   next(input),
                 ),
