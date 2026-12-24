@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { TurnSummary } from '@notrecode/threads/contracts'
-import { railCountsOf, railMarksOf } from '@notrecode/threads/web/rail-marks'
 import { PlaceCard, TurnRail, WatchTurns } from '@notrecode/threads/web/turn-rail-component'
 import { RailTurns } from '@notrecode/threads/web/rail-buckets'
 
@@ -23,6 +23,7 @@ const turn = (id: string, index: number, summary: Partial<TurnSummary> = {}): Tu
   state: 'answered',
   failed: false,
   question: false,
+  work: null,
   ...summary,
 })
 
@@ -32,8 +33,9 @@ const railOf = (scope: 'all' | 'edits' | 'errors' | 'questions' | 'users') => ({
   threadId: 't1',
   panel: 'p1',
   turnScope: scope,
-  marks: railMarksOf({ turns, scope, failedLatest: false }),
-  counts: railCountsOf(turns),
+  turns,
+  failedLatest: false,
+  rowSuffix: '',
 })
 
 describe('the turn rail', () => {
@@ -59,6 +61,38 @@ describe('the turn rail', () => {
       s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', messageId: 'a', seq: 1 })
       // Each mark says which day it falls on, and the rail draws a rule where the day changes.
       s.expect(Locator.attr('data-turn-day', RailTurns.dayKey(turns[0]?.at ?? 0))).toExist()
+    }),
+  )
+
+  it.effect('a card says how long the agent worked on its own, what it did and its last words, not only that a call failed', () =>
+    Effect.gen(function* () {
+      const night = turn('n', 1, { failed: true, state: 'edited', preview: 'I start with the mails' })
+      const work = { id: 'end', seq: 9, until: night.at + 10 * 3_600_000, messages: 300, failures: 5, edits: 30, last: 'The night is done' }
+      const cardOf = function* (scope: 'all' | 'users', failedLatest: boolean) {
+        const s = yield* HtmlScene.make(TurnRail, { ...railOf(scope), turns: [{ ...night, work }], failedLatest })
+        s.expectMount(WatchTurns({}))
+        s.expectMount(PlaceCard({}))
+
+        return s.expect(Locator.inside(Locator.attr('data-turn-seq', '1'), Locator.attr('data-part', 'turn-card')))
+      }
+      // The first mark of the thread also names its day, in the machine's language.
+      // The message and its answer first, then the work: how long, from when to when, what it did.
+      const after = String.raw`\D*\d+\D*Ask nI start with the mails`
+      const did = String.raw`\d+:\d\d.* – \d+:\d\d.*30 file edits · 5 failed tool callsThe night is done$`
+      ;(yield* cardOf('all', false)).toHaveText(new RegExp(`^User message${after}Agent worked 10 hours${did}`, 'u'))
+      ;(yield* cardOf('all', true)).toHaveText(new RegExp(`^User message${after}Error after 10 hours${did}`, 'u'))
+      ;(yield* cardOf('users', false)).toHaveText(/^User message\D*\d+\D*Ask n$/u)
+    }),
+  )
+
+  it.effect('the filter’s last row opens the list of the person’s messages', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TurnRail, railOf('all'))
+      s.expectMount(WatchTurns({}))
+      s.expectMount(PlaceCard({}))
+      s.click(Locator.attr('data-part', 'turn-scopes'))
+      s.expect(Locator.attr('data-part', 'turn-messages')).toHaveText(/^Your messages…/u)
+      s.childEmit(Menu, 'turn-scopes', MenuEvents.Picked({ value: 'messages' })).emitted({ _tag: 'OpenedMessages' })
     }),
   )
 
@@ -91,13 +125,13 @@ describe('the turn rail', () => {
     Effect.gen(function* () {
       // Forty turns across two days, one every half hour: over the rail's forty marks, so the finest slot that fits is a day.
       const many = Array.from({ length: 60 }, (_, index) => turn(`t${String(index)}`, index, { at: Date.UTC(2026, 11, 21, 9) + index * 20 * 60_000 }))
-      const marks = railMarksOf({ turns: many, scope: 'all', failedLatest: false })
-      assertAtMost(marks.length, 40)
-      const s = yield* HtmlScene.make(TurnRail, { threadId: 't1', panel: 'p1', turnScope: 'all', marks, counts: railCountsOf(many) })
+      assertAtMost(RailTurns.groupsOf(many).length, 40)
+      // A second panel of the same thread names its rows apart, and its marks point at its own.
+      const s = yield* HtmlScene.make(TurnRail, { ...railOf('all'), turns: many, rowSuffix: '--p2' })
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
       // One mark for the thread's first slot, named with its first turn, and its card counts what it holds.
-      s.expect(Locator.inside(Locator.attr('data-turn-mark', 'msg-t0'), Locator.attr('data-part', 'turn-card'))).toHaveText(/turns[\s\S]*Ask t0/u)
+      s.expect(Locator.inside(Locator.attr('data-turn-mark', 'msg-t0--p2'), Locator.attr('data-part', 'turn-card'))).toHaveText(/turns[\s\S]*Ask t0/u)
     }),
   )
 })

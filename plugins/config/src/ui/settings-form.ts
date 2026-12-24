@@ -776,7 +776,13 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.fontSize', label: 'Font size', unit: 'px', preview: 'font-size' },
     ],
   },
-  { title: 'Transcript', keys: [{ key: 'web.toolCalls', label: 'Finished turns' }] },
+  {
+    title: 'Transcript',
+    keys: [
+      { key: 'web.toolCalls', label: 'Finished turns' },
+      { key: 'web.threadMarks', label: 'Marks beside a thread' },
+    ],
+  },
   {
     title: 'Layout',
     keys: [

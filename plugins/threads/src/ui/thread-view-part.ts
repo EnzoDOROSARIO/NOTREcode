@@ -311,6 +311,9 @@ const SteerMode = Schema.Literals(['next-step', 'now'])
 /** The revision of the shared composer draft a send claims (`drafts.claim`), so two presses of it post one message. */
 const DraftClaim = Schema.Struct({ draftId: Schema.String, seq: Schema.Number, text: Schema.String })
 
+/** `web.threadMarks`: the marks beside a thread, the Your messages button above the message box, or both; null is the marks. */
+const ThreadMarks = Schema.NullOr(Schema.Literals(['rail', 'list', 'both']))
+
 /** Another person's input since this page last sent: a message they posted, or an edit of the shared draft. */
 const OthersInput = Schema.Struct({ participant: Schema.String, kind: Schema.Literals(['sent', 'edited']), at: Schema.Number })
 
@@ -516,6 +519,8 @@ export const ThreadViewModel = Schema.Struct({
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. */
+  threadMarks: ThreadMarks,
   /** Cmd/Ctrl is held over the composer: its seat previews steering instead of queueing. */
   modifierHeld: Schema.Boolean,
   /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
@@ -680,6 +685,8 @@ export const ThreadViewModel = Schema.Struct({
   turnsFor: Schema.String,
   /** The turns read on its way (`LoadTurns`' `asked`), `''` when none: one at a time, and only its answer is taken. */
   turnsReading: Schema.String,
+  /** The last read of the turns failed: with none held, the Messages list says so instead of naming an empty thread. */
+  turnsMissed: Schema.Boolean,
   /**
    * The seq the messages after the loaded window are read from (`messages.list` `asc`), once a press on the rail's oldest
    * turns showed a page that is not the newest (`Back to the newest message` reads the newest page again); null while the
@@ -836,7 +843,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
-  /** The whole thread's turns (`threads.turns`), one light row each: what the rail draws. */
+  /** The whole thread's turns (`threads.turns`), one light row each: what the rail and the Messages list draw. */
   ReceivedTurns: {
     threadId: Schema.String,
     asked: Schema.String,
@@ -860,7 +867,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   },
   /** The newest page, read again: `Back to the newest message` while the window sits on an older page. */
   ReceivedTail: { threadId: Schema.String, opened: Schema.Number, messages: Schema.Array(ThreadMessageSchema), next: Schema.NullOr(Schema.Number) },
-  /** A turn pressed on the rail: its row scrolled to and washed, or the page around it read first. */
+  /** A turn pressed on the rail or in the Messages list: its row scrolled to and washed, or the page around it read first. */
   OpenedTurn: { messageId: Schema.String, seq: Schema.Number },
   /** `Back to the newest message` while an older page is loaded: the newest page is read again. */
   ReturnedToNewest: {},
@@ -937,12 +944,13 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   QueuedMore: { text: Schema.optionalKey(Schema.String) },
   /** That press was not queued: its words and files come back to the composer, the send in flight untouched. */
   QueuedMoreFailed: { message: Schema.String, text: Schema.String, files: Schema.Array(Pending) },
-  /** `web.toolCalls`, `web.busyEnter`, `web.fontSize` and `web.forceStopAfter` now, and after every settings change from any client. */
+  /** The `web.*` settings the view follows (`preferences`) now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
     busyEnter: Schema.Literals(['queue', 'steer']),
     fontSize: Schema.Number,
     forceStopAfterMillis: Schema.Number,
+    threadMarks: ThreadMarks,
   },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
@@ -4101,6 +4109,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         busyEnter: message.busyEnter,
         fontSize: message.fontSize,
         forceStopAfterMillis: message.forceStopAfterMillis,
+        threadMarks: message.threadMarks,
       }),
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
     OpenedQueuedImages: (message): ThreadViewStep => {
@@ -4252,16 +4261,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // ReceivedNames replaces each answered profile whole: a new hash loads its picture, a removed one leaves the initials.
       return model.replay || ids.length === 0 ? only(model) : { model, commands: [ResolveNames.make({ ids })] }
     },
-    // The whole thread's turns, for the rail: one light row each, however few of them the page holds.
+    // The whole thread's turns, for the rail and the Messages list: one light row each, however few of them the page holds.
     ReceivedTurns: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.asked !== model.turnsReading) return only(model)
       const { from, turns } = message
       const held = turns === null ? model.turns : [...model.turns.filter(turn => turn.seq < from), ...turns]
-      return withTurns(only({ ...model, turnsReading: '', turns: held }))
+      return withTurns(only({ ...model, turnsReading: '', turnsMissed: turns === null, turns: held }))
     },
     /**
-     * A turn pressed on the rail: the row scrolled to and washed when the page holds it, else the messages around it read
-     * first (`LoadAround`), one read however far back the turn sits.
+     * A turn pressed on the rail or in the Messages list: the row scrolled to and washed when the page holds it, else the
+     * messages around it read first (`LoadAround`), one read however far back the turn sits.
      */
     OpenedTurn: (message): ThreadViewStep =>
       model.threadId === '' || model.replay
@@ -4934,6 +4943,7 @@ const preferencesOf = (values: {
   readonly busyEnter: SettingValue
   readonly fontSize: SettingValue
   readonly forceStopAfter?: SettingValue
+  readonly threadMarks?: SettingValue
 }) =>
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
@@ -4946,17 +4956,23 @@ const preferencesOf = (values: {
       typeof values.forceStopAfter === 'number' && Number.isInteger(values.forceStopAfter) && values.forceStopAfter >= 1 && values.forceStopAfter <= 600
         ? values.forceStopAfter * 1_000
         : defaultForceStopAfterMillis,
+    threadMarks: values.threadMarks === 'rail' || values.threadMarks === 'list' || values.threadMarks === 'both' ? values.threadMarks : null,
   })
 
 /**
  * The web settings the view follows, now and after each change: `web.toolCalls` (folded or open), `web.busyEnter` (what
- * Enter does while a turn runs), `web.fontSize` (the conversation's text size) and `web.forceStopAfter` (when Stop becomes
- * Force stop). A page without the config plugin keeps the defaults.
+ * Enter does while a turn runs), `web.fontSize` (the conversation's text size), `web.forceStopAfter` (when Stop becomes
+ * Force stop) and `web.threadMarks` (the marks beside the thread, the Your messages button, or both). A page without the config
+ * plugin keeps the defaults.
  */
 const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = pageSettings
   .of()
-  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize', 'web.forceStopAfter'])
-  .pipe(Stream.map(([toolCalls, busyEnter, fontSize, forceStopAfter]) => preferencesOf({ toolCalls, busyEnter, fontSize, forceStopAfter })))
+  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize', 'web.forceStopAfter', 'web.threadMarks'])
+  .pipe(
+    Stream.map(([toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks]) =>
+      preferencesOf({ toolCalls, busyEnter, fontSize, forceStopAfter, threadMarks }),
+    ),
+  )
 
 /** The delay between two markers while a replay plays at 1x. */
 const replayTickMillis = 800
@@ -5144,6 +5160,7 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
+  threadMarks: null,
   modifierHeld: false,
   forceStopAfterMillis: defaultForceStopAfterMillis,
   stopping: null,
@@ -5193,6 +5210,7 @@ const emptyModel: ThreadViewModel = {
   turns: [],
   turnsFor: '',
   turnsReading: '',
+  turnsMissed: false,
   later: null,
   landing: false,
   latest: 0,

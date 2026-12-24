@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import type { Component } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { ThreadBandView } from '@notrecode/runtime-contracts/thread-bands'
 import { Effect } from 'effect'
 import { lineViews } from '../src/ui/line-views.ts'
@@ -21,11 +23,7 @@ const live = band('processes.processes', 'live', '1 process running')
 const failed = band('checks.checks', 'failed', 'Checks failed')
 
 /** Each case is its own thread: the page keeps what a thread's bands said last. */
-const scene = (
-  threadId: string,
-  views: ReadonlyArray<ThreadBandView>,
-  props: { away?: boolean; fresh?: number; own?: boolean; going?: string; working?: string; open?: boolean } = {},
-) => {
+const scene = (threadId: string, views: ReadonlyArray<ThreadBandView>, props: Partial<Component.Props<typeof ThreadEdge>> = {}) => {
   lineViews.of(threadId).publish(views)
   return HtmlScene.make(ThreadEdge, {
     threadId,
@@ -38,6 +36,8 @@ const scene = (
     bottomId: 'bottom',
     urgentId: 'urgent',
     controls: 'status',
+    messages: null,
+    back: null,
     ...props,
   })
 }
@@ -48,9 +48,9 @@ describe("the composer's edge", () => {
       const s = yield* scene('e-new', [quiet, live], { fresh: 2, working: 'Working' })
 
       s.expect(edge).toHaveAttribute('data-away', '')
-      s.expect(Locator.attr('id', 'bottom')).toHaveText('2 new')
+      s.expect(Locator.attr('id', 'bottom')).toHaveText('2 new since you scrolled up')
       s.expect(urgent).toBeAbsent()
-      s.click(HtmlLocator.role('button', { name: '2 new: back to the newest message' })).emitted(ThreadEdgeEvents.Returned())
+      s.click(HtmlLocator.role('button', { name: '2 new since you scrolled up: back to the newest message' })).emitted(ThreadEdgeEvents.Returned())
     }),
   )
 
@@ -109,6 +109,39 @@ describe("the composer's edge", () => {
       s.expect(Locator.attr('id', 'bottom')).toBeAbsent()
       s.expect(urgent).toHaveText('Checks failed')
       s.expect(said('new')).toHaveText('')
+    }),
+  )
+
+  it.effect('Your messages stands there only where it is asked for, and Back names in its hint the message it returns to', () =>
+    Effect.gen(function* () {
+      const messages = Locator.attr('data-part', 'messages-open')
+      const back = Locator.attr('data-part', 'jump-back')
+      const s = yield* scene('e-jumps', [], { away: false })
+      s.expect(messages).toBeAbsent()
+      s.expect(back).toBeAbsent()
+
+      const at = new Date(2026, 10, 20, 9, 41).getTime()
+      s.props(current => ({ ...current, messages: { id: 'open', open: true, count: 14 }, back: { at, now: at + 60_000 } }))
+      s.expect(messages).toHaveAttribute('aria-expanded', 'true')
+      s.expect(messages).toHaveText('Your messages14')
+      s.click(messages).emitted(ThreadEdgeEvents.PressedMessages())
+      s.expect(back).toHaveText('Back to where you were')
+      s.expect(back).toHaveAttribute('data-tip', `The message of ${TextKit.time({ at })}`)
+      s.click(back).emitted(ThreadEdgeEvents.PressedBack())
+      s.props(current => ({ ...current, back: { at, now: at + 86_400_000 } }))
+      s.expect(back).toHaveAttribute('data-tip', `The message of yesterday, ${TextKit.time({ at })}`)
+    }),
+  )
+
+  it.effect('the count says since when beside one other button, and only how many beside two', () =>
+    Effect.gen(function* () {
+      const bottom = Locator.attr('id', 'bottom')
+      const messages = { id: 'open', open: false, count: 14 }
+      const s = yield* scene('e-full', [], { fresh: 160, messages })
+      s.expect(bottom).toHaveText('160 new since you scrolled up')
+      s.props(current => ({ ...current, back: { at: 0, now: 0 } }))
+      s.expect(bottom).toHaveText('160 new')
+      s.expect(bottom).toHaveAttribute('aria-label', '160 new since you scrolled up: back to the newest message')
     }),
   )
 })

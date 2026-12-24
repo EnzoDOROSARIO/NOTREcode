@@ -151,6 +151,9 @@ export class TextKit {
     return `${day}, ${time}`
   }
 
+  /** The time alone, as `clock` writes today's, where the day stands beside it: `21:40`. */
+  static readonly time = (options: { readonly at: number }): string => hourMinute().format(options.at)
+
   /** The whole date and the time to the second, in the reader's locale: a row clock's tooltip. */
   static readonly fullDate = (options: { readonly at: number }): string => dateTimeFull().format(options.at)
 

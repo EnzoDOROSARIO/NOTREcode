@@ -375,14 +375,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '-1px',
     count: 1,
   },
-  // The gutter over the composer is exactly the 28 px edge buttons it holds, and the spacing scale has no such step.
-  {
-    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
-    recipe: 'styles.composerColumn',
-    property: 'paddingTop',
-    value: '28px',
-    count: 1,
-  },
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
   {
@@ -773,6 +765,36 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   {
     file: '../../plugins/code-viewer/src/ui/viewer.ts',
     recipe: 'styles.snippet.phone',
+    property: 'WebkitLineClamp',
+    value: '2',
+    count: 1,
+  },
+  // The Messages list: the row the keys are on has the card tones' hairline bar, the list keeps the height it was measured
+  // at while the search narrows it, and a phone's title clamps at two lines with Safari's prefixed box.
+  {
+    file: '../../plugins/threads/src/ui/message-list-component.ts',
+    recipe: 'styles.list.&[data-by-keys] [aria-selected="true"]',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/message-list-component.ts',
+    recipe: 'styles.list.&[data-narrowed]',
+    property: 'height',
+    value: 'var(--messages-height)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/message-list-component.ts',
+    recipe: 'styles.title.phone',
+    property: 'WebkitBoxOrient',
+    value: 'vertical',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/message-list-component.ts',
+    recipe: 'styles.title.phone',
     property: 'WebkitLineClamp',
     value: '2',
     count: 1,

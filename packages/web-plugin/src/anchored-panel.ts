@@ -35,6 +35,20 @@ export const anchoredPanel = {
       $raw: { paddingBottom: 'env(safe-area-inset-bottom)' },
     },
   }),
+  /** The bar on top of a phone's sheet, for a panel tall enough to be pushed away; a wide page draws none. */
+  handle: css.class({
+    display: 'none',
+    phone: {
+      display: 'block',
+      flex: 'none',
+      alignSelf: 'center',
+      width: '36px',
+      height: '4px',
+      marginTop: 1,
+      borderRadius: 'full',
+      backgroundColor: 'border-strong',
+    },
+  }),
   header: css.class({
     display: 'flex',
     alignItems: 'center',

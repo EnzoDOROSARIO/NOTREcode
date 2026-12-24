@@ -754,6 +754,7 @@ describe('thread view turns', () => {
     state: 'answered',
     failed: false,
     question: false,
+    work: null,
   })
   const arrives = (model: ThreadViewModel, seq: number) => ThreadViewPart.update(model, received({ _tag: 'Delta', message: message(seq), cursor: seq }))
   const asks = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'LoadTurns').map(argsOf)
@@ -784,6 +785,9 @@ describe('thread view turns', () => {
     const read = answers(arrives(threadViewInitial('t1', 'Fix login'), 1).model, 0, [turn(1)])
     const failed = answers(arrives(read.model, 2).model, 1, null)
     assert.deepStrictEqual(failed.model.turns, [turn(1)])
+    // The Messages list tells a failed read from an empty thread by this, until a read answers.
+    const again = answers(arrives(failed.model, 3).model, 1, [turn(1)])
+    assert.deepStrictEqual([read.model.turnsMissed, failed.model.turnsMissed, again.model.turnsMissed], [false, true, false])
     assert.deepStrictEqual(asks(arrives(failed.model, 3)), [{ threadId: 't1', asked: 't1:3:1', from: 1 }], 'the next message asks again')
 
     // The thread opened again while the last mount's partial read was on its way: those rows are not the whole list.
@@ -1220,6 +1224,18 @@ describe('the bounded first page', () => {
     assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm7', wash: true })
   })
 
+  // The Messages list's row for a long stretch of work lands on its last message, which may be a call or a card: no row of its own.
+  it('a jump to a message the timeline draws no row of lands on the newest drawn one before it', () => {
+    const silent = (seq: number): ThreadMessage => ({
+      ...message(seq),
+      parts: [{ _tag: 'ToolCall', callId: `c${String(seq)}`, tool: 'fs.read', input: { path: 'shop/page.ts' } }],
+    })
+    const model = openedOnPage(41)
+    const here = { ...model, messages: model.messages.map(item => (item.seq === 130 ? silent(130) : item)) }
+    const near = send(here, { _tag: 'OpenedTurn', messageId: 'm130', seq: 130 })
+    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true })
+  })
+
   it('an earlier page asked in another thread never touches the tab it was left for', () => {
     const a = openedOnPage(41)
     // The person asks A for its history, then retargets the tab to B before the answer lands.
@@ -1430,6 +1446,7 @@ describe('thread view "Since you left" line', () => {
       state: 'answered' as const,
       failed: false,
       question: false,
+      work: null,
     })
     const known = { ...open, turns: [turn(40, 'alice'), turn(300, 'alice'), turn(900, 'bea')] }
     const asked = send(known, ThreadViewMessage.RevealedOwn({ root: 'thread-scroll' }))

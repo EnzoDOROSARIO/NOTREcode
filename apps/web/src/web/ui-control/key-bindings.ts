@@ -14,7 +14,7 @@ interface PlainBinding {
 }
 
 /**
- * `?` opens the shortcut sheet. `G N` and `G S` are sequences -- `shell/key-sequence.ts` reads the two keys one after
+ * `?` opens the shortcut sheet. `G N`, `G S` and `G M` are sequences -- `shell/key-sequence.ts` reads the two keys one after
  * the other and sends the joined name the shell looks up here, so a sequence is a binding like any other.
  */
 const bindings: ReadonlyArray<PlainBinding> = [
@@ -28,6 +28,7 @@ const bindings: ReadonlyArray<PlainBinding> = [
   // Go to: two keys in turn, not a chord (`shell/key-sequence.ts` folds them and sends `G N`).
   { keys: 'G N', command: pageCommandId('thread.new') },
   { keys: 'G S', command: pageCommandId('settings.open') },
+  { keys: 'G M', command: pageCommandId('thread.messages') },
   // Linear's `/` searches; Slack's and VS Code's Alt+↑/↓ step through conversations (a queued message keeps them).
   { keys: '/', command: pageCommandId('threads.search.focus') },
   { keys: 'Alt+ArrowUp', command: pageCommandId('thread.previous') },

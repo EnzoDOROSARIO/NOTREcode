@@ -55,6 +55,7 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       // Two keys in turn (`shell/key-sequence.ts`), both of them page commands like every other key.
       { keys: ['G', 'N'], sequence: true, action: 'Start a new thread', commands: ['page.thread.new'] },
       { keys: ['G', 'S'], sequence: true, action: 'Open Settings', commands: ['page.settings.open'] },
+      { keys: ['G', 'M'], sequence: true, action: 'Open the list of your messages', commands: ['page.thread.messages'] },
     ],
   },
   {

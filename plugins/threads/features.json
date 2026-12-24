@@ -675,6 +675,30 @@
           "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
         }
       ]
+    },
+    {
+      "id": "message-list",
+      "title": "A list of the person's messages beside the turn rail",
+      "summary": "G then M, the palette or the rail's filter opens what the person wrote over the whole thread, newest first and by day, with a line for work of half an hour or more, a search field and Back after a jump. web.threadMarks shows the rail, a Your messages button or both; left alone it is the rail, on a phone too; a mark's card says how long the agent worked and its last words.",
+      "surfaces": ["web"],
+      "operations": ["threads.turns"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/message-rows.test.ts",
+          "test": "shows a night of agents’ work as its own row, on the day it ended"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/message-list.system.test.ts",
+          "test": "lists the person’s messages newest first over the whole thread, goes to one with the keys or a finger, and comes back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/message-list/desktop-02-list.webp",
+          "phone": "plugins/threads/artifacts/message-list/phone-02-list.webp"
+        }
+      ]
     }
   ]
 }

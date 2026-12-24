@@ -1,4 +1,5 @@
-import type { TurnState, TurnSummary } from '../contracts.ts'
+import type { TurnSummary } from '../contracts.ts'
+import { LongWork } from './long-work.ts'
 
 /**
  * The rail's marks are time groups, not one mark per turn (owner, 2026-12-22: a thread of hundreds of turns drew a column
@@ -26,6 +27,15 @@ export interface RailGroup {
   /** Some turn of the group edited files: the mark is darker, as a changed turn always was. */
   readonly changed: boolean
   readonly failed: boolean
+  /** The turn of the group whose agent worked longest on its own, when that was half an hour or more (`LongWork.of`). */
+  readonly worked: TurnSummary | null
+}
+
+/** The one of the two whose agent worked longer; null while neither went on for long. */
+const longer = (held: TurnSummary | null, turn: TurnSummary): TurnSummary | null => {
+  const work = LongWork.of(turn)
+  if (work === null) return held
+  return held === null || work.until - turn.at > (held.work?.until ?? held.at) - held.at ? turn : held
 }
 
 const minute = 60_000
@@ -65,9 +75,6 @@ const marksIn = (turns: ReadonlyArray<TurnSummary>, size: number): number => {
 /** The finest slot that keeps these turns within `most` marks. */
 const slotFor = (turns: ReadonlyArray<TurnSummary>, most: number): number => slots.find(size => marksIn(turns, size) <= most) ?? coarsest
 
-/** What a turn did, in the rail's words: a failure outranks a question, which outranks the tools the answer called. */
-const kinds = { answered: 'Answered', edited: 'Edited files', commands: 'Ran commands', tools: 'Used tools' } satisfies Record<TurnState, string>
-
 const grouped = (turns: ReadonlyArray<TurnSummary>, size: number): ReadonlyArray<RailGroup> => {
   const groups: Array<{ -readonly [K in keyof RailGroup]: RailGroup[K] }> = []
   for (const turn of turns) {
@@ -78,14 +85,24 @@ const grouped = (turns: ReadonlyArray<TurnSummary>, size: number): ReadonlyArray
       last.to = turn.at
       last.changed = last.changed || turn.state === 'edited'
       last.failed = last.failed || turn.failed
+      last.worked = longer(last.worked, turn)
       continue
     }
-    groups.push({ key: slot, day: RailTurns.dayKey(turn.at), first: turn, turns: 1, to: turn.at, changed: turn.state === 'edited', failed: turn.failed })
+    groups.push({
+      key: slot,
+      day: RailTurns.dayKey(turn.at),
+      first: turn,
+      turns: 1,
+      to: turn.at,
+      changed: turn.state === 'edited',
+      failed: turn.failed,
+      worked: longer(null, turn),
+    })
   }
   return groups
 }
 
-/** The rail's pure logic: how its turns become marks, and the words a mark's kind is drawn with. */
+/** The rail's pure logic: how its turns become marks. */
 export class RailTurns {
   /** How many marks the rail draws at most: what a column carries before its marks are smaller than a pointer. */
   static readonly marks = 40
@@ -96,11 +113,6 @@ export class RailTurns {
     const month = String(date.getMonth() + 1).padStart(2, '0')
     const day = String(date.getDate()).padStart(2, '0')
     return `${String(date.getFullYear())}-${month}-${day}`
-  }
-
-  static kindOf(turn: { readonly state: TurnState; readonly failed: boolean; readonly question: boolean }): string {
-    if (turn.failed) return 'Error'
-    return turn.question ? 'Asked a question' : kinds[turn.state]
   }
 
   /**
@@ -119,6 +131,7 @@ export class RailTurns {
         to: turn.at,
         changed: turn.state === 'edited',
         failed: turn.failed,
+        worked: longer(null, turn),
       }))
     return grouped(turns, slotFor(turns, most))
   }

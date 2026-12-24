@@ -139,6 +139,23 @@ describe('web: the turn rail over the whole thread', () => {
             assert.isAtLeast(rail.marks, 2, 'the rail drew its time groups')
             assert.isAtLeast(rail.days.length, 2, `the rail spans the thread's two days (drew ${rail.days.join(', ')})`)
 
+            // A mark of several turns names the time it covers inside its card, two days and two times included.
+            if (viewport.name === 'desktop') {
+              const mark = page.locator('[data-part="turn-rail"] [data-turn-seq="1"]')
+              yield* Effect.promise(() => mark.hover())
+              const card = mark.locator('[data-part="turn-card"]')
+              yield* Effect.promise(() => card.waitFor({ state: 'visible' }))
+              assert.match(yield* Effect.promise(() => card.innerText()), /\d+ turns · .*\d+:\d\d.*–.*\d+:\d\d/u)
+              const out = yield* Effect.promise(() =>
+                card.evaluate(box => {
+                  const right = box.getBoundingClientRect().right
+                  return [...box.querySelectorAll('span')].filter(each => each.getBoundingClientRect().right > right).map(each => each.textContent)
+                }),
+              )
+              assert.deepStrictEqual(out, [], 'the card holds its own words')
+              yield* paths.shoot(page, 'turn-rail/range-card-desktop.png')
+            }
+
             // A press on the oldest group: the page reads the messages around it and lands on the turn.
             yield* Effect.promise(() => page.locator('[data-part="turn-rail"] [data-turn-seq="1"]').click())
             yield* seeVisible(page, '#messages [data-turn="user"]:has-text("Question 1:")', 20_000)

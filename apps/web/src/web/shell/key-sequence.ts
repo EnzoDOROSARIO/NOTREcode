@@ -1,7 +1,7 @@
 /**
- * Two-key "go to" sequences (`VISION.md` §10.24): `G` then `N` starts a thread, `G` then `S` opens Settings. A sequence
- * is not a chord: the keys are pressed one after the other, and the second one runs a page command exactly like a bound
- * key does (`ui-control/commands.ts` holds the two rows, so a driver, a replay and a test reach the same update).
+ * Two-key "go to" sequences (`VISION.md` §10.24): `G` then `N` starts a thread, `G` then `S` opens Settings, `G` then `M` the
+ * thread's Messages list. A sequence is not a chord: the keys are pressed one after the other, and the second one runs a page command exactly like a bound
+ * key does (`ui-control/commands.ts` holds the rows, so a driver, a replay and a test reach the same update).
  *
  * The fold is pure and the window between the two keys is the events' own `timeStamp`, so no timer runs in the page and
  * a test drives numbers instead of waiting. It lives in the entry chunk beside the key listeners it feeds.
@@ -25,7 +25,7 @@ export const sequenceIdle: SequenceState = { prefix: '', at: 0 }
 export const sequenceWindowMs = 1500
 
 /** The second keys, by their uppercase name: each is a row of the sheet's "Go to" group. */
-export const sequenceKeys: ReadonlyArray<string> = ['N', 'S']
+export const sequenceKeys: ReadonlyArray<string> = ['N', 'S', 'M']
 
 /** What one press leaves: the state to keep, and the sequence it completed (undefined for every press that completes none). */
 export interface SequenceResult {

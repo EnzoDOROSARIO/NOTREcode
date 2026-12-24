@@ -312,7 +312,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             },
           ]
     const pageEntries = [
-      ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'list', disabled: false }] : []),
+      ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'activity', disabled: false }] : []),
       ...folder,
       ...quota,
       ...context,

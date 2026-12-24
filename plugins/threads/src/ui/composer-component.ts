@@ -125,7 +125,7 @@ const styles = {
     minWidth: 0,
     // About seven lines, then it scrolls (owner 2026-12-17: the old 40 % cap left one message in sight); a phone keeps
     // 30 % of its height. A drag of the card's top edge sets the least height, from which the field still grows, and a
-    // ceiling for a draft it cuts off (`composer-height.ts`), on a desktop only.
+    // ceiling for a draft it cuts off (`composer-resize.ts`), on a desktop only.
     minHeight: 'var(--notre-composer-height, 44px)',
     maxHeight: 'var(--notre-composer-ceiling, max(var(--notre-composer-height, 0px), calc(7lh + 16px)))',
     phone: { maxHeight: '30dvh', minHeight: '36px', paddingTop: 1 },

@@ -3,9 +3,8 @@ import type { Html } from '@effect/ui/html'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
-import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
 import type { TurnSummary } from '@notrecode/threads/contracts'
-import { RailTurns } from './rail-buckets.ts'
+import { turnKind } from './turn-kind.ts'
 import { Clock, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -37,6 +36,7 @@ import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import type { TurnsRead } from './message-rows.ts'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
 import {
@@ -58,6 +58,7 @@ const StartBar = pagePart('StartBar', () => import('@notrecode/threads/web/start
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
 const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
 const TurnRail = pagePart('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
+const MessageList = pagePart('MessageList', () => import('@notrecode/threads/web/message-list-component').then(module => module.MessageList))
 const QueueThreadPicker = pagePart('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
 // The buttons on the composer's edge, with what reads the bands: drawn only for a reader back in the messages.
 const ThreadEdge = pagePart('ThreadEdge', () => import('./thread-edge.ts').then(module => module.ThreadEdge))
@@ -180,6 +181,10 @@ export const ThreadPanelModel = Schema.Struct({
   /** The newest message there was when the reader left it, 0 when none was loaded: what came later is "2 new". */
   leftSeq: Schema.Number,
   turnScope: TurnScope,
+  /** The Messages list: open or not, and when it was last opened (ms since the epoch; 0: never, so nothing loads it). */
+  messages: Schema.Struct({ open: Schema.Boolean, at: Schema.Number }),
+  /** Where the reader was before the first jump from that list, for Back; null at the newest message, which has its own arrow. */
+  returnTo: Schema.NullOr(Schema.Struct({ messageId: Schema.String, seq: Schema.Number })),
   /**
    * The conversation column's width in px, from its handle (DSH's width handle); `null` is the default 768 px. Each
    * panel keeps its own, and a new panel starts from the last one chosen (`localStorage`).
@@ -221,6 +226,12 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   PickedTurnScope: { panel: Schema.String, scope: TurnScope },
   ReadTurnScope: { scope: TurnScope },
   SavedTurnScope: {},
+  /** The Messages list opens or closes; without `open`, the other way round. */
+  ToggledMessages: { open: Schema.optionalKey(Schema.Boolean) },
+  /** A row of the list: that message scrolled to, read around first when the page has not loaded it. */
+  JumpedToMessage: { messageId: Schema.String, seq: Schema.Number },
+  /** Back: to where the reader was before the first jump. */
+  ReturnedFromJump: {},
   /** The timeline scrolled, or glided, to where a mark or the bottom button asked for. */
   ScrolledToTurn: {},
   /** Where a scroll in this panel's current thread rested, or that it left the newest message or came back (`FollowTail`). */
@@ -566,6 +577,15 @@ const saveTurnScope = Command.make('SaveTurnScope', { args: { panel: Schema.Stri
   }),
 )
 
+const closedMessages = { open: false, at: 0 }
+
+/** Where the reader is, as a jump names it; null at the newest message, or while the row at the top is no loaded message. */
+const readerAt = (model: ThreadPanelModel): ThreadPanelModel['returnTo'] => {
+  if (isFollowing(model.reading)) return null
+  const message = model.threadView.messages.find(each => each.id === model.reading?.messageId)
+  return message === undefined ? null : { messageId: message.id, seq: message.seq }
+}
+
 const init = (): ThreadPanelStep => {
   const opened = ThreadViewPart.init()
   return {
@@ -576,6 +596,8 @@ const init = (): ThreadPanelStep => {
       reading: null,
       leftSeq: 0,
       turnScope: 'all',
+      messages: closedMessages,
+      returnTo: null,
       queue: 0,
       dropping: false,
       columnWidth: readColumnWidth(),
@@ -619,7 +641,8 @@ const approvalFollowed = (view: ThreadPanelModel['threadView'], before: RunContr
 }
 
 const threadViewStepped = (model: ThreadPanelModel, step: ThreadViewStep): ThreadPanelStep => {
-  const next = { ...model, threadView: step.model, reading: model.threadView.threadId === step.model.threadId ? model.reading : null }
+  const stays = model.threadView.threadId === step.model.threadId
+  const next = { ...model, threadView: step.model, ...(stays ? {} : { reading: null, messages: closedMessages, returnTo: null }) }
   return { model: step.out === undefined ? next : onThreadViewOut(next, step.out), commands: wrapped(step.commands, fromThreadView) }
 }
 
@@ -656,6 +679,21 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       commands: [saveTurnScope.make({ panel: message.panel, scope: message.scope })],
     }),
     ReadTurnScope: (message): ThreadPanelStep => ({ model: model.turnScope === message.scope ? model : { ...model, turnScope: message.scope }, commands: [] }),
+    ToggledMessages: (message): ThreadPanelStep => {
+      const open = (message.open ?? !model.messages.open) && model.threadView.turns.length > 0
+      if (open === model.messages.open) return { model, commands: [] }
+      return { model: { ...model, messages: { open, at: open ? WallClock.currentTimeMillis() : model.messages.at } }, commands: [] }
+    },
+    // The thread view lands on that message, reading the ones around it when the page has not loaded it. Back goes to
+    // where the reader was before the first of several jumps, as Slack's and VS Code's do.
+    JumpedToMessage: (message): ThreadPanelStep => {
+      const left = { ...model, messages: { ...model.messages, open: false }, returnTo: model.returnTo ?? readerAt(model) }
+      return threadViewStepped(left, ThreadViewPart.update(left.threadView, ThreadViewMessage.OpenedTurn({ messageId: message.messageId, seq: message.seq })))
+    },
+    ReturnedFromJump: (): ThreadPanelStep =>
+      model.returnTo === null
+        ? { model, commands: [] }
+        : threadViewStepped({ ...model, returnTo: null }, ThreadViewPart.update(model.threadView, ThreadViewMessage.OpenedTurn(model.returnTo))),
     ScrolledToTurn: (): ThreadPanelStep => ({ model, commands: [] }),
     SavedTurnScope: (): ThreadPanelStep => ({ model, commands: [] }),
     Scrolled: (message): ThreadPanelStep => {
@@ -724,7 +762,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     // Back to the newest message: the press moves the reader at once, whatever the server does. After a jump back the
     // newest page is not loaded any more, so it is read again (`LoadTail`) and the box opens on it when it lands.
     PressedBottom: (): ThreadPanelStep => {
-      const step = threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReturnedToNewest()))
+      const step = threadViewStepped({ ...model, returnTo: null }, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReturnedToNewest()))
       return { ...step, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') }), ...step.commands] }
     },
     JumpedToComposer: (): ThreadPanelStep => ({ model, commands: [FocusDraft.make({ elementId: scopedId('message-draft') })] }),
@@ -846,6 +884,8 @@ export const showThread = (
     runControl: RunControlPart.init(thread.runId),
     reading: null,
     leftSeq: 0,
+    messages: closedMessages,
+    returnTo: null,
     queue: 0,
     dropping: false,
     titleDraft: null,
@@ -934,6 +974,9 @@ const styles = {
     flexDirection: 'column',
     minWidth: 0,
     minHeight: 0,
+  }),
+  /** What the marks take of the conversation while they show (`web.threadMarks`). */
+  gutter: css.class({
     // The turn rail's gutter: 40 px at the pane's right edge, so a mark never sits on a bubble, a meta line or the
     // composer's own controls (a narrow pane hides the rail and keeps the width).
     paddingInlineEnd: '40px',
@@ -1244,15 +1287,15 @@ const styles = {
     position: 'relative',
     flex: 'none',
     order: 1,
-    // The gutter the buttons on its top edge sit in (`thread-edge.ts`), kept whether they are drawn or not.
     display: 'flex',
     flexDirection: 'column',
-    $raw: { paddingTop: '28px', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
-    // The anchor the phone's turn arrows sit on (`rail`): the composer's top moves with the draft and the dock.
-    // The rail's marks end above the composer, so it takes their 44 px gutter back (`conversation`): its busy row needs them.
-    phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px', paddingTop: 4, paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
-    '[data-thread-empty="true"] &': { marginBottom: 'auto', paddingTop: 0, $raw: { paddingBottom: '12dvh' } },
+    $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+    // The anchor the phone's marks end on (`rail`): the composer's top moves with the draft and the dock.
+    phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
+    '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
   }),
+  /** The rail's marks end above the composer, so it takes their 44 px gutter back (`gutter`): its busy row needs them. */
+  overGutter: css.class({ phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px' } }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
   // DSH's warm ink: the folder the new computer cannot open asks for another.
@@ -1420,6 +1463,20 @@ const styles = {
       whiteSpace: 'nowrap',
     },
     phone: { minHeight: '44px' },
+  }),
+  /**
+   * What moves the reader, on the message box's top edge (`ThreadEdge`): a row of its own between the transcript and the
+   * message box, so it covers no word wherever the reader is; it keeps its height whatever is drawn in it, so nothing moves
+   * with a scroll.
+   */
+  jumps: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    height: '28px',
+    phoneLayout: { height: '32px' },
+    '[data-thread-empty="true"] &': { height: 0 },
   }),
   // The Working row and its line's items (`thread.composer.working`) as one row of the stack: the Working card draws
   // its own shared banner frame.
@@ -1602,7 +1659,8 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly panel: string
   /**
    * The bar edits a thread's title on a phone, where the strip's tab (a wide page's field) is not drawn: this page's bar
-   * shows the title the thread has, and pressing it turns it into the field.
+   * shows the title the thread has, and pressing it turns it into the field. It also decides which marks an unset
+   * `web.threadMarks` draws.
    */
   readonly phone: boolean
   /** What the bar names: the thread's listed title (`threads.watch`), so a rename reaches it; `''` on a new thread. */
@@ -1828,9 +1886,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     model.threadView.threadId === '' ? [composer, scroll] : [skip, scroll, composer]
   // The thread's turns, read once through `threads.turns` (one light row each) for its rail, and published for its own
   // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
-  // The marks are those turns grouped by time, so the rail covers the whole thread whatever page the panel has loaded.
-  const counts = railCountsOf(model.threadView.turns)
-  const marks = railMarksOf({ turns: model.threadView.turns, scope: model.turnScope, failedLatest: model.runControl.state === 'failed' })
   if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(model.threadView.turns) })
   return (
     h.div
@@ -1853,19 +1908,19 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           .attr('data-part', 'thread-stage')
           .children(
             h.div
-              .class(styles.conversation)
+              .class(classes(styles.conversation, marksOf(model).rail && styles.gutter))
               .attr('data-part', 'conversation')
               .children(
                 // Find in thread docks under the header, inside the conversation: a row of its own at 1280, a full-width
                 // row at 390, so it never covers a transcript row, a meta line or the header's own actions.
                 ThreadViewPart.view(h, model.threadView, { part: 'find', panel: inputs.panel, wrap: toThreadView }),
-                inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs, marks, counts) }),
+                inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
                 columnHandle(h, model, inputs),
                 ...ordered(
                   scrub !== null
                     ? h.div
                         .key('composer-column')
-                        .class(styles.composerColumn)
+                        .class(classes(styles.composerColumn, marksOf(model).rail && styles.overGutter))
                         .style(columnStyle(model))
                         .attr('data-replay-at', scrub.at)
                         .children(
@@ -1875,9 +1930,12 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         )
                     : h.div
                         .key('composer-column')
-                        .class(styles.composerColumn)
+                        .class(classes(styles.composerColumn, marksOf(model).rail && styles.overGutter))
                         .style(columnStyle(model))
                         .children(
+                          // Always there, its buttons inside it: one coming or going with a scroll must not shift the composer and the
+                          // meter line after it, which remounted them and blanked the line under the card (owner round 13).
+                          jumpsView(h, model, inputs),
                           h.div
                             .class(styles.dock)
                             .attr('data-part', 'composer-dock')
@@ -1986,23 +2044,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               ),
                               h.p.class(styles.statusEmpty).attr('data-part', 'status-empty').children('Nothing is running, waiting or queued.'),
                             ),
-                          model.threadView.threadId !== '' &&
-                            ThreadEdge(h, {
-                              key: `edge:${inputs.panel}:${model.threadView.threadId}`,
-                              props: {
-                                threadId: model.threadView.threadId,
-                                away: !isFollowing(model.reading),
-                                fresh: freshSince(model),
-                                own: ThreadViewPart.ownNewest(model.threadView) !== null,
-                                going: ThreadViewPart.goingWords(model.threadView),
-                                working: bottomStatus(model),
-                                open: model.status.open,
-                                bottomId: scopedId('to-bottom'),
-                                urgentId: scopedId('thread-urgent'),
-                                controls: scopedId('thread-status'),
-                              },
-                              onEmit: event => inputs.wrap(edgeMessages[event._tag]()),
-                            }),
                           inputs.region(ThreadRegions.composer, {
                             'core:request': () =>
                               requestOnComposer(model) ? h.div.class(styles.request).attr('data-part', 'thread-request').children(runCard()) : null,
@@ -2077,7 +2118,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                           .on('keydown', ({ key }) =>
                                                             key === 'Escape' && model.status.open ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined,
                                                           )
-                                                          .children(h.span.class(iconMasks.list).attr('aria-hidden', 'true')),
+                                                          .children(h.span.class(iconMasks.activity).attr('aria-hidden', 'true')),
                                                       ),
                                               },
                                               itemEvent,
@@ -2427,6 +2468,8 @@ const edgeMessages = {
   WentToOwn: () => ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.RevealedOwn({ root: scopedId('thread-scroll') }) }),
   PressedStatus: () => ThreadPanelMessage.ToggledStatus({ opener: scopedId('thread-urgent') }),
   LeftStatus: () => ThreadPanelMessage.ClosedStatus(),
+  PressedMessages: () => ThreadPanelMessage.ToggledMessages({}),
+  PressedBack: () => ThreadPanelMessage.ReturnedFromJump(),
 }
 
 const newestSeq = (messages: ThreadPanelModel['threadView']['messages']): number => messages.reduce((newest, message) => Math.max(newest, message.seq), 0)
@@ -2444,7 +2487,81 @@ export const freshSince = ({ reading, leftSeq, threadView }: ThreadPanelModel): 
  * so the composer's statistics popover and a jump list name a turn exactly as the rail does.
  */
 const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =>
-  turns.map(turn => ({ elementId: scopedId(`msg-${turn.id}`), title: turn.label, preview: turn.preview, kind: RailTurns.kindOf(turn) }))
+  turns.map(turn => ({ elementId: scopedId(`msg-${turn.id}`), title: turn.label, preview: turn.preview, kind: turnKind(turn) }))
+
+/**
+ * What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. Left
+ * alone it is the marks on every screen: the button is a choice (owner, 2026-12-24).
+ */
+const marksOf = ({ threadView: { threadMarks } }: ThreadPanelModel) => {
+  const shown = threadMarks ?? 'rail'
+  return { rail: shown !== 'list', button: shown !== 'rail' }
+}
+
+/** When the turn that holds this row began, which is the time the Messages list gives it. */
+const turnAt = (turns: ReadonlyArray<TurnSummary>, seq: number): number => (turns.findLast(turn => turn.seq <= seq) ?? turns[0])?.at ?? 0
+
+/** Whether the thread's turns are here: a long thread's first read takes seconds, and the page does not wait for it. */
+const turnsRead = ({ replay, turnsFor, turnsMissed, turnsReading }: ThreadPanelModel['threadView']): TurnsRead => {
+  if (turnsReading !== '' || (turnsFor === '' && !replay)) return 'reading'
+  return turnsMissed ? 'missed' : 'done'
+}
+
+/** Your messages, Back after a jump, and at the row's end the way to the newest message with what needs the person (`ThreadEdge`). */
+const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
+  const { at, open } = model.messages
+  const turns = model.threadView.turns
+  const marks = marksOf(model)
+  const button = marks.button && turns.length > 0
+  return h.div
+    .class(styles.jumps)
+    .attr('id', `jumps-${inputs.panel}`)
+    .attr('data-part', 'jumps')
+    .children(
+      model.threadView.threadId !== '' &&
+        ThreadEdge(h, {
+          key: `edge:${inputs.panel}:${model.threadView.threadId}`,
+          props: {
+            threadId: model.threadView.threadId,
+            away: !isFollowing(model.reading),
+            fresh: freshSince(model),
+            // On a phone Back takes its place after a jump: the row has no room for both.
+            own: ThreadViewPart.ownNewest(model.threadView) !== null && !(inputs.phone && model.returnTo !== null),
+            going: ThreadViewPart.goingWords(model.threadView),
+            working: bottomStatus(model),
+            open: model.status.open,
+            bottomId: scopedId('to-bottom'),
+            urgentId: scopedId('thread-urgent'),
+            controls: scopedId('thread-status'),
+            messages: button ? { id: `messages-open-${inputs.panel}`, open, count: turns.length } : null,
+            back: model.returnTo === null ? null : { at: turnAt(turns, model.returnTo.seq), now: at },
+          },
+          onEmit: event => inputs.wrap(edgeMessages[event._tag]()),
+        }),
+      at > 0 &&
+        MessageList(h, {
+          key: `messages:${inputs.panel}`,
+          props: {
+            open,
+            panel: inputs.panel,
+            button,
+            at,
+            // Made into rows only for a list on screen: a long thread draws on every stream event.
+            turns: open ? turns : [],
+            read: turnsRead(model.threadView),
+            failedLatest: model.runControl.state === 'failed',
+            seq: readerAt(model)?.seq ?? null,
+            callsHidden: model.turnScope === 'users',
+            offersCalls: !marks.rail && !inputs.phone,
+          },
+          onEmit: event => {
+            if (event._tag === 'Closed') return inputs.wrap(ThreadPanelMessage.ToggledMessages({ open: false }))
+            if (event._tag === 'Jumped') return inputs.wrap(ThreadPanelMessage.JumpedToMessage({ messageId: event.messageId, seq: event.seq }))
+            return inputs.wrap(ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.hidden ? 'users' : 'all' }))
+          },
+        }),
+    )
+}
 
 /** The message box is drawn: the thread's machine answers and the person may write to the thread. */
 const hasComposer = ({ threadView }: ThreadPanelModel): boolean =>
@@ -2465,14 +2582,8 @@ const requestOnComposer = (model: ThreadPanelModel): boolean =>
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
 
-const railView = <M, RS>(
-  h: Html.H<M>,
-  model: ThreadPanelModel,
-  inputs: ThreadPanelInputs<M, RS>,
-  marks: ReadonlyArray<RailMark>,
-  counts: ReadonlyArray<{ readonly scope: TurnScope; readonly count: number }>,
-) => {
-  if (model.threadView.turns.length === 0) return null
+const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
+  if (!marksOf(model).rail || model.threadView.turns.length === 0) return null
   return (
     h.div
       .key(`rail:${inputs.panel}`)
@@ -2482,13 +2593,19 @@ const railView = <M, RS>(
       .children(
         TurnRail(h, {
           key: `rail:${inputs.panel}`,
-          props: { threadId: model.threadView.threadId, panel: inputs.panel, turnScope: model.turnScope, marks, counts },
-          onEmit: event =>
-            inputs.wrap(
-              event._tag === 'Pressed'
-                ? ThreadPanelMessage.PressedTurn({ messageId: event.messageId, seq: event.seq })
-                : ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }),
-            ),
+          props: {
+            threadId: model.threadView.threadId,
+            panel: inputs.panel,
+            turnScope: model.turnScope,
+            turns: model.threadView.turns,
+            failedLatest: model.runControl.state === 'failed',
+            rowSuffix: scopedId(''),
+          },
+          onEmit: event => {
+            if (event._tag === 'Pressed') return inputs.wrap(ThreadPanelMessage.PressedTurn({ messageId: event.messageId, seq: event.seq }))
+            if (event._tag === 'OpenedMessages') return inputs.wrap(ThreadPanelMessage.ToggledMessages({ open: true }))
+            return inputs.wrap(ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }))
+          },
         }),
       )
   )

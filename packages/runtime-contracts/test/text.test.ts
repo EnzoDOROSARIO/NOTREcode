@@ -154,6 +154,7 @@ describe('TextKit', () => {
     })
     try {
       assert.strictEqual(TextKit.clock({ at, now: at + 5 * minute }), expected.today)
+      assert.strictEqual(TextKit.time({ at }), expected.today)
       assert.strictEqual(TextKit.clock({ at, now: at + day }), expected.yesterday)
       assert.strictEqual(TextKit.clock({ at, now: at + 30 * day }), expected.thisYear)
       assert.strictEqual(TextKit.clock({ at, now: at + 400 * day }), expected.before)

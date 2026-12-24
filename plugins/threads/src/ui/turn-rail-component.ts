@@ -11,7 +11,8 @@ import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { RailMark } from './rail-marks.ts'
+import { TurnSummary } from '../contracts.ts'
+import { railCountsOf, railMarksOf } from './rail-marks.ts'
 
 /**
  * DSH's minimap as an Effect UI component (owner round 3, r3-img14), covering the whole thread (owner, 2026-12-22): the
@@ -28,14 +29,21 @@ const TurnRailProps = Schema.Struct({
   threadId: Schema.String,
   panel: Schema.String,
   turnScope: TurnScope,
-  marks: Schema.Array(RailMark),
-  counts: Schema.Array(Schema.Struct({ scope: TurnScope, count: Schema.Number })),
+  /** The thread's turns, oldest first: the marks are made here, so the page's first load carries none of that. */
+  turns: Schema.Array(TurnSummary),
+  /** The run that answers the newest one failed, which the turns read cannot know. */
+  failedLatest: Schema.Boolean,
+  /** What the panel adds to its rows' ids: this part draws again on its own, outside the panel's `withIdScope`. */
+  rowSuffix: Schema.String,
 })
+
+const marksOf = ({ failedLatest, rowSuffix, turnScope, turns }: typeof TurnRailProps.Type) => railMarksOf({ turns, scope: turnScope, failedLatest, rowSuffix })
 
 const TurnRailMessage = UiSchema.TaggedEnum({
   Pressed: { messageId: Schema.String, seq: Schema.Number },
   Scrolled: { current: Schema.String },
   ScopePicked: { scope: TurnScope },
+  MessagesPicked: {},
   MenuToggled: {},
   MenuClosed: {},
   Stepped: { delta: Schema.Number },
@@ -43,7 +51,12 @@ const TurnRailMessage = UiSchema.TaggedEnum({
   RegistryChanged: { version: Schema.Number },
 })
 
-const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { messageId: Schema.String, seq: Schema.Number }, ScopePicked: { scope: TurnScope } })
+const TurnRailEvents = UiSchema.TaggedEnum({
+  Pressed: { messageId: Schema.String, seq: Schema.Number },
+  ScopePicked: { scope: TurnScope },
+  /** The filter's last row: the person's messages as a list (`message-list-component.ts`). */
+  OpenedMessages: {},
+})
 
 /**
  * The mark in view, and the rail's keyboard: the last mark whose turn's row has passed the middle of the transcript,
@@ -87,6 +100,9 @@ export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HT
   ),
 )
 
+/** The row that opens the Messages list. */
+const messagesChoice = { value: 'messages', label: 'Your messages…', disabled: false }
+
 const styles = {
   rail: css.class({
     display: 'flex',
@@ -120,6 +136,7 @@ const styles = {
     '&[aria-disabled="true"]': { color: 'fg-muted', cursor: 'default' },
     phone: { minHeight: '44px' },
   }),
+  menuRule: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   menuPopup: css.class({
     minWidth: '168px',
     padding: 0.5,
@@ -245,7 +262,24 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'sm',
   }),
-  cardWhen: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
+  cardWhen: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
+  /** The time a mark of several turns covers: a line of its own that wraps, since two days and two times outgrow the card. */
+  cardRange: css.class({ flex: '1 0 100%', minWidth: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  /** What the agent did on its own afterwards, under a line: the person's message and its answer read first. */
+  cardWork: css.class({
+    display: 'grid',
+    gap: 0.5,
+    marginTop: 0.5,
+    paddingTop: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  cardWorked: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 1 }),
+  cardSaid: css.class({ color: 'fg', fontWeight: 'medium' }),
   cardTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'semibold', fontSize: 'md' }),
   // Two lines of the answer, as DSH's card shows.
   cardPreview: css.class({ maxHeight: '2lh', overflow: 'hidden', color: 'fg-muted', fontSize: 'sm' }),
@@ -293,10 +327,11 @@ export const TurnRail = TurnRailDef.make({
     Pressed: ($, { messageId, seq }) => $.emit(TurnRailEvents.Pressed({ messageId, seq })),
     Scrolled: ($, { current }) => $.evolve({ current }),
     ScopePicked: ($, { scope }) => $.evolve({ menu: false }).emit(TurnRailEvents.ScopePicked({ scope })),
+    MessagesPicked: $ => $.evolve({ menu: false }).emit(TurnRailEvents.OpenedMessages()),
     MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
     MenuClosed: $ => $.evolve({ menu: false }),
     Stepped: ($, { delta }) => {
-      const marks = $.props.marks
+      const marks = marksOf($.props)
       const at = marks.findIndex(mark => mark.elementId === $.model.current)
       // From the mark in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
       const next = at === -1 ? (delta < 0 ? marks.at(-1) : marks[0]) : marks[at + delta]
@@ -305,10 +340,11 @@ export const TurnRail = TurnRailDef.make({
   },
   view: (h, model) => {
     const scope = h.props.turnScope
-    const marks = h.props.marks
+    const marks = marksOf(h.props)
+    const counts = railCountsOf(h.props.turns)
     const menuId = `turn-scopes-${h.props.panel}`
     const triggerId = `turn-scopes-trigger-${h.props.panel}`
-    const countOf = (value: TurnScope) => h.props.counts.find(each => each.scope === value)?.count ?? 0
+    const countOf = (value: TurnScope) => counts.find(each => each.scope === value)?.count ?? 0
     const choices = TurnScope.literals.map(value => ({
       value,
       label: turnScopeLabels[value],
@@ -340,9 +376,10 @@ export const TurnRail = TurnRailDef.make({
         ),
         Menu(h, {
           key: 'turn-scopes',
-          props: { open: model.menu, id: menuId, triggerId, side: 'bottom', align: 'end', items: choices },
+          props: { open: model.menu, id: menuId, triggerId, side: 'bottom', align: 'end', items: [...choices, messagesChoice] },
           onEmit: {
             Picked: ({ value }) => {
+              if (value === messagesChoice.value) return TurnRailMessage.MessagesPicked()
               const picked = choices.find(choice => choice.value === value)
               return picked === undefined ? undefined : TurnRailMessage.ScopePicked({ scope: picked.value })
             },
@@ -376,6 +413,15 @@ export const TurnRail = TurnRailDef.make({
                         h.span.class(styles.count).children(String(choice.count)),
                       ),
                   ),
+                  h.div.class(styles.menuRule).attr('role', 'separator'),
+                  menu
+                    .item({ element: h.div, value: messagesChoice.value })
+                    .class(styles.menuItem)
+                    .attr('data-part', 'turn-messages')
+                    .children(
+                      h.span.children(h.span.class(styles.check).attr('aria-hidden', 'true'), messagesChoice.label),
+                      h.span.class(styles.count).attr('aria-hidden', 'true').children('G M'),
+                    ),
                 ),
             ),
         }),
@@ -423,7 +469,8 @@ export const TurnRail = TurnRailDef.make({
                       .attr('aria-hidden', 'true')
                       .children(
                         h.span.class(styles.cardHead).children(
-                          h.span.children(scope === 'users' ? 'User message' : mark.kind),
+                          // Long work of its own has a part of the card below: its head stays the person's message.
+                          h.span.children(scope === 'users' || mark.work?.own === true ? 'User message' : mark.kind),
                           ...slotItems(h, {
                             slot: 'timeline.rail.meta',
                             params: { threadId: h.props.threadId, at: String(mark.at) },
@@ -444,7 +491,7 @@ export const TurnRail = TurnRailDef.make({
                             ? [
                                 h.span
                                   .key('turns')
-                                  .class(styles.cardWhen)
+                                  .class(styles.cardRange)
                                   .children(
                                     `${String(mark.turns)} turns · ${TextKit.clock({ at: mark.at, now: model.now })}–${TextKit.clock({ at: mark.to, now: model.now })}`,
                                   ),
@@ -453,6 +500,21 @@ export const TurnRail = TurnRailDef.make({
                         ),
                         h.span.class(styles.cardTitle).children(mark.title),
                         ...(scope === 'users' || mark.preview === '' ? [] : [h.span.class(styles.cardPreview).children(mark.preview)]),
+                        ...(scope === 'users' || mark.work === null
+                          ? []
+                          : [
+                              h.span
+                                .key('work')
+                                .class(styles.cardWork)
+                                .attr('data-part', 'turn-work')
+                                .children(
+                                  h.span
+                                    .class(styles.cardWorked)
+                                    .children(h.span.class(styles.cardSaid).children(mark.work.said), h.span.children(mark.work.hours)),
+                                  h.span.children(mark.work.counts),
+                                  ...(mark.work.last === '' ? [] : [h.span.class(styles.cardPreview).children(mark.work.last)]),
+                                ),
+                            ]),
                       ),
                   ),
               ]

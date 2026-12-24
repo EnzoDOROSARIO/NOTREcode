@@ -276,6 +276,14 @@ const panelShowingThread = (model: ShellModel, threadId: string): string | undef
 const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>, panel = call.model.currentPanel): ReadonlyArray<ShellMessage> =>
   messages.map(message => call.m.GotThreadsMessage({ key: panel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
 
+/** A message for the focused thread's own panel, or why there is none. */
+const toThreadPanel = (call: ActionCall, message: (panel: string) => ThreadPanelMessage): ReadonlyArray<ShellMessage> | string => {
+  const thread = currentThread(call.model)
+  if (typeof thread === 'string') return thread
+  const panel = call.model.currentPanel
+  return [call.m.GotThreadsMessage({ key: panel, message: message(panel) })]
+}
+
 /** A scrubber event for the focused thread's open replay, or why there is none. */
 const replayTo = (call: ActionCall, event: typeof ScrubberEvents.Type): ReadonlyArray<ShellMessage> | string => {
   const thread = currentThread(call.model)
@@ -1917,7 +1925,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         : [
             {
               label: 'Show or hide Status',
-              icon: 'list',
+              icon: 'activity',
               keywords: 'status goal automations reminders queue queued messages working background bands',
               input: {},
               onQuery: true,
@@ -2075,12 +2083,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Shows only user messages or scopes the focused thread’s turn rail to questions, errors or file edits. Choose all to reset.',
     input: Schema.Struct({ scope: TurnScope }),
     webmcpLocal: true,
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      const panel = call.model.currentPanel
-      return [call.m.GotThreadsMessage({ key: panel, message: ThreadPanelMessage.PickedTurnScope({ panel, scope: call.input.scope }) })]
-    },
+    run: call => toThreadPanel(call, panel => ThreadPanelMessage.PickedTurnScope({ panel, scope: call.input.scope })),
     palette: query =>
       query.threadId === ''
         ? []
@@ -2092,6 +2095,43 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             input: { scope },
             onQuery: true,
           })),
+  }),
+  action({
+    name: 'thread.messages',
+    affects: [WebPaths.items(WebItems.messages)],
+    when: WebWhen.listed(WebItems.messages),
+    title: 'Open the list of your messages',
+    description: 'Opens the focused thread’s Messages list: every message the person wrote, newest first. `open: false` closes it; none switches.',
+    input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
+    webmcpLocal: true,
+    run: call => toThreadPanel(call, () => ThreadPanelMessage.ToggledMessages(call.input)),
+    palette: query =>
+      query.threadId === '' ? [] : [{ label: 'Go to one of your messages…', icon: 'list', keywords: 'turns jump history prompt sent', input: { open: true } }],
+  }),
+  action({
+    name: 'thread.messages.jump',
+    affects: [WebPaths.items(WebItems.messages), 'thread.scroll'],
+    when: WebWhen.listed(WebItems.messages),
+    paletteless: 'the rows of the Messages list run it',
+    title: 'Go to a message of the thread',
+    description: 'Moves the focused thread to a message (`messageId` and `seq` from `threads.turns`). page.thread.messages.back returns.',
+    input: Schema.Struct({ messageId: Schema.String.check(Schema.isNonEmpty()), seq: Schema.Int }),
+    webmcpLocal: true,
+    run: call => toThreadPanel(call, () => ThreadPanelMessage.JumpedToMessage(call.input)),
+  }),
+  action({
+    name: 'thread.messages.back',
+    affects: [WebPaths.items(WebItems.messages), 'thread.scroll'],
+    when: WebWhen.shows(WebItems.messages, 'back'),
+    title: 'Back to where you were',
+    description: 'Undoes the focused thread’s jump to a message.',
+    input: Schema.Struct({}),
+    webmcpLocal: true,
+    run: call => toThreadPanel(call, () => ThreadPanelMessage.ReturnedFromJump()),
+    palette: query =>
+      query.threadId === ''
+        ? []
+        : [{ label: 'Back to where you were in this thread', icon: 'arrowLeft', keywords: 'return jump messages', input: {}, onQuery: true }],
   }),
   action({
     name: 'thread.width',

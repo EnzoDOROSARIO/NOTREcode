@@ -45,6 +45,9 @@ interface WebThreadTab {
   /** The conversation column's width the reader chose (`page.thread.width`); `null` is the default. */
   readonly columnWidth: number | null
   readonly turnScope: TurnScope
+  /** The Messages list (`page.thread.messages`), and the place Back returns to after a jump from it. */
+  readonly messages: { readonly open: boolean }
+  readonly returnTo: { readonly messageId: string } | null
   /** Its Status, open over the end of the messages (`page.thread.status`). */
   readonly status: { readonly open: boolean }
   readonly threadView: {
@@ -109,6 +112,8 @@ export class WebItems {
   /** The conversation column's width: one selected row, its px or `default` (`page.thread.width`). */
   static readonly column = 'column'
   static readonly turnScope = 'turnScope'
+  /** The thread's Messages list: `list`, selected while it is open, and `back` while a jump can be undone. */
+  static readonly messages = 'messages'
   /** The page dialog's open question: one row named by its id (what page.dialog.answer and .choose take). */
   static readonly dialog = 'dialog'
   /** The open question's answers, by choice id, then `cancel`. */
@@ -201,7 +206,7 @@ const marked = (list: string, id: string, selected: boolean): UiListItem => ({ i
 
 /**
  * What the focused thread tab shows of the shell's own, as rows: the attached files, the running turn, the open tool rows,
- * the earlier page, the column's width and the turn filter. A plugin's rows come from its list provider.
+ * the earlier page, the column's width, the turn filter and the Messages list. A plugin's rows come from its list provider.
  */
 const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> => {
   if (tab === undefined) return []
@@ -220,7 +225,13 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
     // The column's width: one row named by its px, `default` until the handle moved.
     marked(WebItems.column, columnWidth === null ? 'default' : String(columnWidth), true),
-    ...(threadView.threadId === '' ? [] : rows(WebItems.turnScope, TurnScope.literals, tab.turnScope)),
+    ...(threadView.threadId === ''
+      ? []
+      : [
+          ...rows(WebItems.turnScope, TurnScope.literals, tab.turnScope),
+          marked(WebItems.messages, 'list', tab.messages.open),
+          ...(tab.returnTo === null ? [] : rows(WebItems.messages, ['back'])),
+        ]),
   ]
 }
 

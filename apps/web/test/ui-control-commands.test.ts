@@ -105,6 +105,38 @@ describe('the web command catalog', () => {
     assert.strictEqual(model.threads.p2.turnScope, 'all')
   })
 
+  it('opens the focused panel’s Messages list, jumps and comes back through typed page commands', () => {
+    const panel = ThreadPanelPart.init().model
+    const turn = { id: 'm1', seq: 1, at: 1, label: 'Fix the build', preview: '', state: 'answered' as const, failed: false, question: false, work: null }
+    const tab: typeof panel = { ...panel, threadView: { ...panel.threadView, threadId: 't1', turns: [turn] } }
+    const model = { ...bootModel(), currentPanel: 'p1', threads: { p1: tab, p2: tab } }
+    const run = (name: string, input: Readonly<Record<string, string | number | boolean>>, from: typeof tab) => {
+      const action = commands.find(each => each.name === name)
+      const result = action?.run({ m: ShellMessage, model: { ...model, threads: { ...model.threads, p1: from } }, correlationId: '', input })
+      const sent = typeof result === 'string' ? undefined : result?.[0]
+      if (sent?._tag !== 'GotThreadsMessage') return assert.fail(`${name}: expected a typed thread command`)
+      assert.strictEqual(sent.key, 'p1')
+      return ThreadPanelPart.update(from, sent.message).model
+    }
+    const rows = (p1: typeof tab) =>
+      webUiSnapshot({ ...model, threads: { ...model.threads, p1 } }, place, 1)
+        .items.filter(item => item.list === 'messages')
+        .map(item => `${item.id}:${String(item.selected)}`)
+
+    const opened = run('thread.messages', {}, tab)
+    assert.deepEqual(rows(opened), ['list:true'])
+    assert.deepEqual(rows(run('thread.messages', {}, opened)), ['list:false'])
+    assert.isTrue(run('thread.messages', { open: true }, opened).messages.open, 'open: true never closes it')
+
+    // A jump closes the list. The reader was at the newest message, which has its own arrow, so there is no way back.
+    const jumped = run('thread.messages.jump', { messageId: 'm1', seq: 1 }, opened)
+    assert.deepEqual(rows(jumped), ['list:false'])
+    const away = { ...jumped, returnTo: { messageId: 'm9', seq: 9 } }
+    assert.deepEqual(rows(away), ['list:false', 'back:undefined'])
+    assert.isNull(run('thread.messages.back', {}, away).returnTo)
+    assert.isFalse(model.threads.p2.messages.open, 'the other panel keeps its own')
+  })
+
   it('names the state paths a command changes', () => {
     assert.deepEqual(byId.get(WebCommands.id('composer.type'))?.affects, ['composer.length'])
     assert.deepEqual(byId.get(WebCommands.id('thread.new'))?.affects, ['place', 'items.tabs'])
@@ -252,6 +284,9 @@ describe('the web command catalog', () => {
       'thread.image.step',
       'thread.mark',
       'thread.mention',
+      'thread.messages',
+      'thread.messages.back',
+      'thread.messages.jump',
       'thread.new',
       // Alt+↓ / Alt+↑ and / (keyboard plan S3): they show a thread or the list's search, and change nothing.
       'thread.next',
