@@ -1,7 +1,7 @@
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Result, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext } from '../cache/cache.ts'
-import { readTree, type Tree } from '../cache/inputs.ts'
+import { git, readTree, type Tree } from '../cache/inputs.ts'
 import { gateTask, openCache, passFor, recordPass } from './cache.ts'
 import { exitCodes } from './jj.ts'
 import type { LandSelection } from './selection.ts'
@@ -800,18 +800,24 @@ const heavyPlan = (input: {
   }
 }
 
-/** `heavyPlan` for this checkout: a system file the stack deleted is no file to run. */
+/**
+ * `heavyPlan` for this checkout: a system file the stack deleted is no file to run, and none that is left either. The
+ * count asks git for the names of the tracked system files alone: a system file git does not track yet is in
+ * `changedFiles`, and the content ids `readTree` gives cost a status walk and a `git add` of every changed file.
+ */
 const heavyPlanFor = Effect.fn('heavy plan for')(function* (input: GatesInput) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   if (input.selection.heavy !== 'remote') return heavyPlan({ heavy: input.selection.heavy, files: [], known: undefined })
-  const changed = yield* Effect.filter(input.changedFiles.filter(isSystemFile), file => fs.exists(path.join(input.cwd, file)))
-  const tree = yield* treeAt(input.cwd)
+  const edited = input.changedFiles.filter(isSystemFile)
+  const changed = yield* Effect.filter(edited, file => fs.exists(path.join(input.cwd, file)))
+  const gone = new Set(edited.filter(file => !changed.includes(file)))
+  const tracked = yield* git({ cwd: input.cwd, args: ['ls-files', '-z', '--', '*.system.test.ts'] }).pipe(Effect.option)
 
   return heavyPlan({
     heavy: input.selection.heavy,
     files: [...input.files.map(file => path.normalize(file)), ...changed],
-    known: Option.getOrUndefined(Option.map(tree, files => [...files.keys()])),
+    known: Option.getOrUndefined(Option.map(tracked, text => text.split('\0').filter(file => !gone.has(file)))),
   })
 })
 

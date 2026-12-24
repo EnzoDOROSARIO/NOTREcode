@@ -195,6 +195,7 @@ describe('gates', () => {
         'tooling/land/test/land-select.system.test.ts',
         'tooling/land/test/land.system.test.ts',
       ])
+      assert.match(plan.note, /[1-9]\d* system file\(s\) are left to the system run on main/u, 'the checkout was not listed')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
