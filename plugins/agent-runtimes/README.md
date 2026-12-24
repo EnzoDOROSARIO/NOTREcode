@@ -267,7 +267,8 @@ A claude that ends by itself before the result line of its turn (a crash, an out
 same run, on the same account: the new claude gets the messages it had not answered, or is asked to go on when its
 session already holds them. A second such end fails the run, and one somebody asked for (Stop, Kill) is never resumed.
 The run of a background task's report waits for the turn claude started, however long a tool stays silent; when claude
-starts none, it completes with no answer after `claudeWakeIdleMs` (default 10 min).
+starts none, it completes with no answer after `claudeWakeIdleMs` (default 10 min). A message sent into that wait is
+answered at once, and the run then completes within seconds unless claude starts its turn for the report after all.
 Before the session is resumed, the keeper ends the commands the dead claude left running, and the new claude is told that
 its last tool call may already have run. A steer still on its way goes to the new claude, with its pictures. The run fails
 instead of resuming when warm sessions were turned off meanwhile, and the run of a report gives way to a newer message.

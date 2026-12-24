@@ -53,6 +53,8 @@ const stderrLines = 20
 
 /** How long a wake turn waits for the CLI to start its own turn, with no new line from it, before it settles without an answer. */
 const defaultWakeIdleMs = 10 * 60_000
+/** How long a wake turn that answered a message waits for the CLI's own turn: a report held behind that answer starts at once. */
+const answeredWakeIdleMs = 5_000
 
 const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
 
@@ -355,6 +357,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
     ended: () => [...ended],
     held: () => [...held],
     working: () => working,
+    /** Whether messages joined this turn, each has its answer, and no steer is still posting one. */
+    answeredSteers: () => tracked.size > 0 && reserving === 0 && [...tracked.values()].every(entry => Deferred.isDoneUnsafe(entry.applied)),
+    /** The turn leaves its session: a steer from here on is refused, and goes out as the next turn. */
+    leave: () => {
+      closed = true
+    },
     /** The CLI is gone: no steer joins from here on, and one still posting is waited for, so the resumed CLI gets it too. */
     close: Effect.suspend(() => {
       closed = true
@@ -1223,14 +1231,21 @@ export const runExternalProcess = <E>(
            * left the thread "Working" for as long as the session lived: after `wakeIdleMs` without a line but keep-alives, the
            * wake settles quietly and the session stays up. A turn the CLI did start is waited for, however long its tool stays silent:
            * leaving it failed the run and left its answer unread (run wake-session-20c976df2534c5e3-1861, 2026-12-22).
+           * A message steered into the wait is answered without that turn, so the wake then leaves after `answeredWakeIdleMs`.
            */
           const idleWake = Effect.gen(function* () {
+            const idleMs = session?.wakeIdleMs ?? defaultWakeIdleMs
+            const stepMs = Math.min(idleMs, answeredWakeIdleMs)
             let seenAt = saidSeq
+            let quietMs = 0
             while (true) {
-              yield* Effect.sleep(Duration.millis(session?.wakeIdleMs ?? defaultWakeIdleMs))
-              if (saidSeq === seenAt && tracker?.working() !== true) break
+              yield* Effect.sleep(Duration.millis(stepMs))
+              quietMs = saidSeq === seenAt ? quietMs + stepMs : 0
               seenAt = saidSeq
+              if (quietMs === 0 || tracker?.working() === true) continue
+              if (quietMs >= idleMs || tracker?.answeredSteers() === true) break
             }
+            tracker?.leave()
             leftQuietly = true
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)

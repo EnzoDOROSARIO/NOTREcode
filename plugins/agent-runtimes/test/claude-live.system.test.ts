@@ -2646,6 +2646,36 @@ describe('warm sessions with a process killed', () => {
       assert.lengthOf(outcome.starts, 1, 'the session stays warm')
     }),
   )
+  // The report's own turn never starts here, so only the message can end the wait: far shorter than `wakeIdleMs`.
+  for (const way of ['steered into the wake run', 'queued on the thread'] as const)
+    live(`a message ${way} while the CLI has no turn of its own is answered at once, and once`, () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const outcome = yield* wakeUnder(
+          { wakeIdleMs: 60_000, environment: files => ({ FAKE_WARM_REPORT_GATE: files.report, FAKE_WARM_INPUTS: files.inputs }) },
+          ({ threadId, wakeId, files }) =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* Effect.sync(() => ClaudeSessions.turnOf(wakeId)).pipe(
+                Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each !== undefined }),
+                Effect.timeout('10 seconds'),
+              )
+              const before = (yield* spawnsOf(files.inputs)).length
+              if (way === 'queued on the thread') yield* kernel.invoke(agentQueueAdd, { threadId, text: 'while it waits' })
+              else yield* kernel.invoke(agentSteer, { runId: wakeId, text: 'while it waits', mode: 'next-step' })
+              yield* messagesOf(threadId).pipe(
+                Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: messages => textOf(messages).includes('echo: while it waits') }),
+                Effect.timeout('10 seconds'),
+              )
+              assert.lengthOf(yield* spawnsOf(files.inputs), before + 1, 'the CLI read the message once')
+              assert.isFalse(yield* fs.exists(files.report), 'the report still waits')
+            }),
+        )
+        assert.strictEqual(outcome.run.state, 'completed', outcome.run.reason ?? '')
+        assert.strictEqual(times(outcome.said, 'echo: while it waits'), 1, 'its answer was posted once')
+        assert.lengthOf(outcome.starts, 1, 'the session stays warm')
+      }),
+    )
 
   // Run wake-session-20c976df2534c5e3-1861, 2026-12-22: 10 quiet minutes in one tool call failed it, its CLI still working.
   live('a wake run whose CLI is silent in the middle of its own turn waits for it, and posts its answer', () =>

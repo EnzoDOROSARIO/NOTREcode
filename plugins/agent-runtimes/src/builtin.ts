@@ -76,7 +76,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeWakeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
-      'With claudeSessions: how long the run started by a background task’s report waits for a Claude Code that prints nothing and starts no turn for it. The run then completes with no answer and the session stays warm. A turn Claude Code did start is always waited for. Default 10 min.',
+      'With claudeSessions: how long the run started by a background task’s report waits for a Claude Code that prints nothing and starts no turn for it. The run then completes with no answer and the session stays warm. Once a message sent to the run is answered, it waits only a few seconds more. A turn Claude Code did start is always waited for. Default 10 min.',
   }),
   claudeUnansweredMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
