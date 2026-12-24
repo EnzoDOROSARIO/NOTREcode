@@ -21,6 +21,13 @@ export const adapters: ReadonlyArray<string> = [
   // The same adapter lists and prunes the cache directories of earlier builds, before the first chunk loads: no Effect
   // service runs that early in a CLI start.
   "packages/host/src/compile-cache.ts: from 'node:fs",
+  // `surviveConnectReset`: the sockets of Node's own `fetch` and `WebSocket`, which only this channel hands out before their first write.
+  "packages/host/src/connect-reset.ts: from 'node:diagnostics_channel",
+  // Its test's child holds itself between a connection's `connect` and its first write until a server in another thread reset it.
+  "packages/host/test/fixtures/connect-reset-child.ts: from 'node:diagnostics_channel",
+  "packages/host/test/fixtures/connect-reset-child.ts: from 'node:worker_threads",
+  "packages/host/test/fixtures/connect-reset-server.ts: from 'node:net",
+  "packages/host/test/fixtures/connect-reset-server.ts: from 'node:worker_threads",
   // `FileStamp`: Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; a content memo needs both in nanoseconds.
   "packages/host/src/file-stamp.ts: from 'node:fs/promises",
   // `capHeapGrowth`: V8's heap flags of a running process; no Effect service reaches the engine's heap policy.
@@ -392,6 +399,8 @@ export const processReaders: ReadonlyArray<string> = [
 export const hostAdapters: ReadonlyArray<string> = [
   // `enableCompileCache`: the runtime's own V8 compile cache, and the build directories it prunes.
   'packages/host/src/compile-cache.ts',
+  // `surviveConnectReset`: the sockets of Node's own HTTP client, before their first write.
+  'packages/host/src/connect-reset.ts',
   // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
   'packages/host/src/file-stamp.ts',
   // `capHeapGrowth`: V8's heap flags of a running process.

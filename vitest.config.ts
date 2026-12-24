@@ -43,6 +43,7 @@ const shared = {
   // first, so nothing of the file has begun when it waits (`tooling/vitest/yield-to-gate.ts`).
   setupFiles: [
     ...((process.env['NOTRECODE_YIELD_TO_GATE'] ?? '') === '' ? [] : ['./tooling/vitest/yield-to-gate.ts']),
+    './tooling/vitest/connect-reset.ts',
     './tooling/vitest/reset-url.ts',
     './tooling/vitest/database-template.ts',
     ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),
