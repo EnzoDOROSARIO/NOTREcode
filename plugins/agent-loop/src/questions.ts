@@ -1622,7 +1622,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return answered
     })
 
-  /** The question a subagent asked, as the agent it waits on reads it: refused unless the caller is that agent. */
+  /**
+   * The question a subagent asked, as the agent it waits on reads it: refused unless the caller is that agent. A CLI agent
+   * (Claude Code, Codex) calls through notrecode's MCP server, so its turn arrives as `mcp`; the server takes the thread
+   * from the owner's own credential, so a client outside that thread's turn has another thread or none.
+   */
   const heldForCaller = (raw: string) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
@@ -1637,7 +1641,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
           message: `question ${question.id} already waits on the person`,
           hint: 'Only the person answers it now; continue with what it does not block.',
         })
-      if (invocation.participant.kind !== 'agent' || invocation.scope.thread !== held.threadId || humanBehind(invocation.participant) !== question.recipient)
+      const { kind } = invocation.participant
+      const agentTurn = kind === 'agent' || kind === 'mcp'
+      if (!agentTurn || invocation.scope.thread !== held.threadId || humanBehind(invocation.participant) !== question.recipient)
         return yield* new QuestionRefused({
           message: `question ${question.id} waits on the agent of thread ${held.threadId}, acting for ${question.recipient}, that delegated the asking thread`,
           hint: 'Answer or pass it up from that thread’s turn.',

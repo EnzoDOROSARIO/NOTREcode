@@ -322,6 +322,11 @@
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/questions-routing.test.ts",
+          "test": "a parent agent run by a CLI answers and passes up through the MCP server; every other MCP caller is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-routing.test.ts",
           "test": "applies the recommended option as the answer; a question without one still expires"
         },
         {

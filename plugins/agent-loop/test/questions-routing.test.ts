@@ -8,13 +8,18 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { makeInboxPlugin } from '@notrecode/inbox'
+import { makeHttpApp, mcpPlugin } from '@notrecode/mcp'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
+import { approvalsPlugin } from '@notrecode/tools-core'
+import { layerStaticTokens } from '@notrecode/transport'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
+import { HttpEffect } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { agentRun } from '../src/contracts.ts'
 import {
@@ -32,6 +37,7 @@ import {
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
 import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
+import { forwardedCallerHeader } from '../../mcp/src/forward.ts'
 
 /**
  * Where a question goes and how several meet: questions waiting in one thread share one inbox row and one form in ask
@@ -97,7 +103,7 @@ const agentIn = (thread: string, runId: string, id = 'agent:coder'): Invocation 
   agent(id, { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
 const withQuestions = <A, E>(
-  options: QuestionsOptions & { readonly wake?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
+  options: QuestionsOptions & { readonly wake?: boolean; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
   body: (
     kernel: KernelShape,
     wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
@@ -110,12 +116,14 @@ const withQuestions = <A, E>(
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
 
 const questionsKernel = (
-  options: QuestionsOptions & { readonly wake?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
+  options: QuestionsOptions & { readonly wake?: boolean; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
   wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
 ) => {
-  const { wake, judge, ...settings } = options
+  const { wake, mcp, judge, ...settings } = options
   return makeKernelWithBus([
-    exposureBase,
+    // The MCP endpoint lists the tools the mcp plugin's catalog holds; without that plugin it lists none. Under any
+    // mode but full access that plugin asks the person before every change an MCP caller makes, a parent's turn included.
+    ...(mcp === true ? [mcpPlugin(), approvalsPlugin({ defaultMode: 'full-access' })] : [exposureBase]),
     uiHostPlugin(),
     threadsPlugin,
     runsPlugin(),
@@ -123,7 +131,7 @@ const questionsKernel = (
     definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
     ...(wake === false ? [] : [wakesPlugin(wakes)]),
     ...(judge === undefined ? [] : [mootJudge(judge)]),
-  ])
+  ]).pipe(Effect.provide(layerEnvSecrets()))
 }
 
 const createThread = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
@@ -164,6 +172,74 @@ const questionRows = (kernel: KernelShape) =>
     withInvocation(alice),
     Effect.map(listed => listed.items.filter(item => item.notification?.kind === 'questions.asked' && (item.resolvedAt ?? null) === null)),
   )
+
+const aliceToken = 'test-token-alice'
+const bobToken = 'test-token-bob'
+const CallReply = Schema.fromJsonString(
+  Schema.Struct({
+    result: Schema.Struct({
+      content: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+      isError: Schema.optionalKey(Schema.Boolean),
+    }),
+  }),
+)
+
+/**
+ * The server's own `/mcp` endpoint, called as the CLI of a turn calls it (Claude Code, Codex): the owner's token, and the
+ * claim naming the turn's thread. `thread: null` is a client outside any turn; no `thread` sends no claim at all.
+ */
+const mcpEndpoint = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const app = yield* makeHttpApp({
+      kernel,
+      onBehalfOf: alice.participant,
+      path: '/mcp',
+      include: ['questions.answerSubagent', 'questions.escalate'],
+    }).pipe(
+      Effect.provide(
+        layerStaticTokens(
+          new Map([
+            [aliceToken, { participant: alice.participant, scope: {}, owner: true }],
+            [bobToken, { participant: human('bob').participant, scope: {}, owner: true }],
+          ]),
+        ),
+      ),
+    )
+    const handler = HttpEffect.toWebHandler(app)
+
+    return (from: { readonly token?: string; readonly thread?: string | null }, tool: string, args: Record<string, Schema.Json>) =>
+      Effect.promise(async () => {
+        const post = (body: Record<string, Schema.Json>, session?: string) =>
+          handler(
+            new Request('http://notrecode.local/mcp', {
+              method: 'POST',
+              headers: {
+                authorization: `Bearer ${from.token ?? aliceToken}`,
+                accept: 'application/json, text/event-stream',
+                'content-type': 'application/json',
+                ...(from.thread === undefined
+                  ? {}
+                  : { [forwardedCallerHeader]: encodeURIComponent(JSON.stringify({ scope: from.thread === null ? {} : { thread: from.thread } })) }),
+                ...(session === undefined ? {} : { 'mcp-session-id': session }),
+              },
+              body: JSON.stringify({ jsonrpc: '2.0', ...body }),
+            }),
+          )
+        const opened = await post({
+          id: 1,
+          method: 'initialize',
+          params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude-code', version: '0' } },
+        })
+        await opened.text()
+        const session = opened.headers.get('mcp-session-id') ?? ''
+        await (await post({ method: 'notifications/initialized' }, session)).text()
+        const body = await (await post({ id: 2, method: 'tools/call', params: { name: tool, arguments: args } }, session)).text()
+        const data = body.split('\n').findLast(line => line.startsWith('data:'))
+        const { result } = Schema.decodeUnknownSync(CallReply)(data === undefined ? body : data.slice('data:'.length))
+
+        return { refused: result.isError === true, text: result.content.map(part => part.text ?? '').join('') }
+      })
+  })
 
 describe('questions waiting together', () => {
   it.live('two asks in one thread share one inbox row and one form, in the order they were asked', () =>
@@ -309,6 +385,63 @@ describe.concurrent("a subagent's question goes to its parent agent first", () =
         const outcome = yield* Fiber.join(asking)
         assert.deepStrictEqual(outcome.selected, ['us-east'])
         assert.isUndefined(outcome.answers[0]?.via, 'the person answered it')
+      }),
+    ),
+  )
+
+  it.live('a parent agent run by a CLI answers and passes up through the MCP server; every other MCP caller is refused', () =>
+    withQuestions({ pollMillis: 10, mcp: true }, kernel =>
+      Effect.gen(function* () {
+        const mcp = yield* mcpEndpoint(kernel)
+        const top = yield* createThread(kernel, 'Plan')
+        const child = yield* delegated(kernel, top.id, 'Write the docs')
+        const stranger = yield* createThread(kernel, 'Elsewhere')
+        const ask = (question: string, runId: string) =>
+          kernel
+            .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'Formal' }, { label: 'Casual' }] }] })
+            .pipe(withInvocation(agentIn(child.id, runId, 'agent:writer')), Effect.forkScoped)
+        const asking = yield* ask('Which tone?', 'run-tone')
+        const [tone] = yield* storedQuestions(kernel, 1)
+        yield* ask('Which title?', 'run-title')
+        const [, title] = yield* storedQuestions(kernel, 2)
+
+        const outsiders = {
+          'the agent of another thread': { thread: stranger.id },
+          'the subagent that asked': { thread: child.id },
+          'a client outside any turn': { thread: null },
+          'the token with no turn behind it': {},
+          'a turn acting for someone else': { thread: top.id, token: bobToken },
+        }
+        yield* Effect.forEach(
+          Object.entries(outsiders),
+          ([who, from]) =>
+            Effect.gen(function* () {
+              const answer = yield* mcp(from, 'questions.answerSubagent', { id: tone?.id ?? '', selected: ['Formal'] })
+              assert.isTrue(answer.refused, `${who} does not answer`)
+              assert.include(answer.text, 'waits on the agent of thread', who)
+              const passed = yield* mcp(from, 'questions.escalate', { id: title?.id ?? '', reason: 'not mine' })
+              assert.isTrue(passed.refused, `${who} does not pass it up`)
+              assert.include(passed.text, 'waits on the agent of thread', who)
+            }),
+          { discard: true },
+        )
+
+        const answered = yield* mcp({ thread: top.id }, 'questions.answerSubagent', { id: tone?.id ?? '', selected: ['Formal'] })
+        const raised = yield* mcp({ thread: top.id }, 'questions.escalate', { id: title?.id ?? '', reason: 'a product decision' })
+        assert.deepStrictEqual(
+          [answered, raised].filter(reply => reply.refused),
+          [],
+          'the parent’s own turn is let through',
+        )
+        assert.deepNestedInclude(yield* kernel.invoke(questionsGet, { id: tone?.id ?? '' }).pipe(withInvocation(alice)), {
+          status: 'answered',
+          'answer.via': 'parent',
+          'answer.by': 'mcp:claude-code',
+        })
+        assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Formal'])
+        const up = yield* kernel.invoke(questionsGet, { id: title?.id ?? '' }).pipe(withInvocation(alice))
+        assert.isUndefined(up.heldBy, 'the person is asked now')
+        assert.deepNestedInclude(up, { status: 'open', 'escalation.by': 'mcp:claude-code', 'escalation.reason': 'a product decision' })
       }),
     ),
   )
