@@ -9,8 +9,8 @@ import { KeyboardList } from './keyboard-list.ts'
  * the focus to its trigger when it closes, and answers the shortcut keys its rows show (P Unpin thread, E Done, H
  * Snooze). The kit owns placement, the arrow keys, Home/End, typeahead, Enter and Escape; this adds what a menu opened
  * from an island's own state (not by a `MenuTrigger`) missed: a focus that lands once the popover is in the top layer,
- * the trigger's focus back on close, and a shortcut key that runs its row's action instead of only highlighting the
- * first row with that initial.
+ * the trigger's focus back on close, a shortcut key that runs its row's action instead of only highlighting the first row
+ * with that initial, and a finger's press outside that only closes the menu.
  *
  * A trigger that loses its `data-menu-active` as the menu closes is found again by the `triggerId` the menu already
  * names, or the `anchor` id of a detached menu, so no caller needs a `data-final-focus` mark. A submenu is left to the
@@ -27,6 +27,36 @@ const popoverOpen = (element: HTMLElement): boolean => {
   } catch {
     return true
   }
+}
+
+/**
+ * A finger's press outside an open menu closes it and does nothing else. The kit closes on that press's click and lets
+ * the click go on, so the row under the finger opened too: a finger covers what it presses, and a phone's menu lies over
+ * the rows. The click is ended after the kit has heard it. A mouse keeps its press: it shows what it points at.
+ */
+const endTouchOutside = (view: Window, triggerOf: () => HTMLElement | null, signal: AbortSignal) => {
+  let outside = false
+  const isOutside = (target: EventTarget | null) =>
+    target instanceof Element && target.closest('[data-menu-popup]') === null && triggerOf()?.contains(target) !== true
+  view.addEventListener(
+    'pointerdown',
+    event => {
+      outside = event.pointerType === 'touch' && event.isPrimary && isOutside(event.target)
+    },
+    { capture: true, signal },
+  )
+  view.addEventListener(
+    'click',
+    event => {
+      if (!outside) return
+      outside = false
+      if (!isOutside(event.target)) return
+      event.preventDefault()
+      // The kit listens on the document, which the click reaches next: a listener added now runs after the kit's.
+      view.document.addEventListener('click', last => last.stopPropagation(), { capture: true, once: true })
+    },
+    { capture: true, signal },
+  )
 }
 
 /**
@@ -120,8 +150,12 @@ const MenuKeyboard = Mount.makeStream(
             if (view !== null) view.addEventListener('keydown', onKeyDown, true)
             else document.addEventListener('keydown', onKeyDown, true)
             node.setAttribute('data-menu-keys', 'ready')
+            const presses = new AbortController()
+            const triggerOf = () => (current.triggerId === null ? null : document.getElementById(current.triggerId))
+            if (view !== null) endTouchOutside(view, triggerOf, presses.signal)
             schedule(() => focusPopup(60))
             return () => {
+              presses.abort()
               cancelFrame()
               node.removeAttribute('data-menu-keys')
               if (view !== null) view.removeEventListener('keydown', onKeyDown, true)
