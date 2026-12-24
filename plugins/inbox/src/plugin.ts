@@ -1563,17 +1563,16 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         contribute(inboxChanges).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input =>
+          run: () =>
             Stream.unwrap(
               Effect.gen(function* () {
                 const subscription = yield* live.bus.subscribe(inboxTopic)
                 const participant = recipientKey((yield* filterFor({})).participant)
-                const ofKind = (kind: string | undefined) => input.kind === undefined || kind === undefined || kind === input.kind
 
-                // A lag may have dropped a change of this reader's: it signals too, so nothing waits on a missed one.
+                // A lag may have dropped a change of this reader's: it signals too, naming no kind, so nothing waits on a missed one.
                 return subscription.pipe(
-                  Stream.filter(delivery => delivery._tag === 'Lagged' || (delivery.value.participant === participant && ofKind(delivery.value.kind))),
-                  Stream.as({}),
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.participant === participant),
+                  Stream.map(delivery => (delivery._tag === 'Lagged' || delivery.value.kind === undefined ? {} : { kind: delivery.value.kind })),
                 )
               }),
             ),

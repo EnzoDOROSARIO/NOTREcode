@@ -105,27 +105,46 @@ describe('queryAnswers without a watch', () => {
 /**
  * The server-clients and access-requests badges re-read on every `inbox.watch` event, whatever its kind (scratch
  * recording, 2026-12-20: 13 `inbox.list` and 13 `web.accessRequests` in 5 min, one per inbox burst). A badge's
- * `watchInput` narrows the watch it follows, so another kind's notices never move it.
+ * `watchOnly` narrows the events it reads on, so another kind's notices never move it. The narrowing is the page's: sent as
+ * the watch's input, each badge opened a subscription of its own (budget run, 2026-12-24: 3 `inbox.changes` on a cold load).
  */
-describe('queryAnswers with a watch input', () => {
-  it.effect('follows the watch with the declared input', () =>
+describe('queryAnswers narrowed to some of a watch’s events', () => {
+  const kind = 'server-clients.new'
+  const readsAfter = (event: Schema.Json) =>
     Effect.gen(function* () {
       const reads = yield* Ref.make(0)
       const followed = yield* Ref.make<ReadonlyArray<unknown>>([])
+      const events = yield* Queue.unbounded<Schema.Json>()
       const client = KernelClient.of({
         ...countingClient(reads),
-        stream: (_operation, input) => Stream.fromEffect(Ref.update(followed, inputs => [...inputs, input])).pipe(Stream.drain),
+        stream: (operation, input) =>
+          Stream.fromQueue(events).pipe(
+            Stream.mapEffect(sent => Schema.decodeUnknownEffect(operation.output)(sent).pipe(Effect.orDie)),
+            Stream.onStart(Ref.update(followed, inputs => [...inputs, input])),
+          ),
       })
-      const answering = yield* queryAnswers({ operation: 'query-answers.read', watch: 'inbox.watch', watchInput: { kind: 'server-clients.new' } }).pipe(
+      const answering = yield* queryAnswers({ operation: 'query-answers.read', watch: 'inbox.changes', watchOnly: { kind }, watchSnapshot: false }).pipe(
         Stream.runDrain,
         Effect.provideService(KernelClient, client),
         Effect.forkChild,
       )
       yield* TestClock.adjust('1 second')
+      yield* Queue.offer(events, event)
+      yield* TestClock.adjust('1 second')
       yield* Fiber.interrupt(answering)
-      assert.deepStrictEqual(yield* Ref.get(followed), [{ kind: 'server-clients.new' }])
+      assert.deepStrictEqual(yield* Ref.get(followed), [{}], 'the watch is asked for like every other badge asks for it, so they share it')
+
+      return yield* Ref.get(reads)
+    })
+
+  it.effect('reads again on an event of its kind, and on one that names no kind', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* readsAfter({ kind }), 2)
+      assert.strictEqual(yield* readsAfter({}), 2)
     }),
   )
+
+  it.effect('reads nothing on an event of another kind', () => Effect.map(readsAfter({ kind: 'web.access-request' }), reads => assert.strictEqual(reads, 1)))
 })
 
 /**

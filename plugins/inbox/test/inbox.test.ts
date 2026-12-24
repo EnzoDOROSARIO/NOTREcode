@@ -729,26 +729,19 @@ describe('attention inbox', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('inbox.changes with a kind signals only changes to its reader’s rows of that kind', () =>
+  it.live('inbox.changes names the kind of the changed row and nothing else of it', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus(plugins())
       const sent = { participant: aliceRef, title: 'Build done', body: 'passing' }
-      const listen = (kind: string) =>
-        Effect.gen(function* () {
-          const signals = yield* Queue.unbounded<object>()
-          yield* kernel.stream(inboxChanges, { kind }).pipe(
-            Stream.provideService(CurrentInvocation, alice),
-            Stream.runForEach(signal => Queue.offer(signals, signal)),
-            Effect.forkScoped,
-          )
-
-          return signals
-        })
+      const signals = yield* Queue.unbounded<object>()
+      yield* kernel.stream(inboxChanges, {}).pipe(
+        Stream.provideService(CurrentInvocation, alice),
+        Stream.runForEach(signal => Queue.offer(signals, signal)),
+        Effect.forkScoped,
+      )
       const { kind } = yield* notify(kernel, sent)
-      const own = yield* listen(kind)
-      const other = yield* listen('web.access-request')
-      yield* notify(kernel, sent).pipe(Effect.andThen(Queue.poll(own)), Effect.repeat({ until: Option.isSome }))
-      assert.isTrue(Option.isNone(yield* Queue.poll(other)), 'another kind’s notice moves no badge of this kind')
+      const signal = yield* notify(kernel, sent).pipe(Effect.andThen(Queue.poll(signals)), Effect.repeat({ until: Option.isSome }))
+      assert.deepStrictEqual(Option.getOrUndefined(signal), { kind })
     }).pipe(Effect.provide(database)),
   )
 

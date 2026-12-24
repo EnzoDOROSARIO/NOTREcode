@@ -272,8 +272,8 @@ export type PanelPlacement = typeof PanelPlacement.Type
  * The count a panel kind shows on its rail item and its tab (DSH's Inbox pill): how many things wait in that view. The
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
- * the `watch` subscription (called with `watchInput`, default `{}`, so a badge counting one kind of row follows only that
- * kind's changes), or every 5 min while the page is visible when the kind names none. The watch opens before the first
+ * the `watch` subscription, or only on those whose fields equal `watchOnly` (a badge counting one kind of row follows
+ * that kind's changes; an event that does not name the field counts), or every 5 min while the page is visible when the kind names none. The watch opens before the first
  * read, and its first event is taken for the snapshot that read answers: `watchSnapshot: false` names a watch that sends
  * none (one that streams only what changes from now), so any event before that read answers reads again. Zero
  * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
@@ -290,7 +290,7 @@ export const PanelBadge = Schema.Struct({
   input: Schema.optionalKey(JsonObject),
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
-  watchInput: Schema.optionalKey(JsonObject),
+  watchOnly: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   watchSnapshot: Schema.optionalKey(Schema.Boolean),
   tone: Schema.optionalKey(PanelBadgeTone),
   otherwise: Schema.optionalKey(Schema.Struct({ field: FieldPath, tone: PanelBadgeTone })),

@@ -33,7 +33,7 @@ export const clientsPanel = {
     input: { kind: 'server-clients.new', limit: 100 },
     field: 'items',
     watch: 'inbox.changes',
-    watchInput: { kind: 'server-clients.new' },
+    watchOnly: { kind: 'server-clients.new' },
     tone: 'accent',
   },
   source: { _tag: 'Island', module: '@notrecode/server-clients/ui/clients-panel' },

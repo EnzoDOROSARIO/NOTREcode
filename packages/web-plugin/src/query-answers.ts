@@ -1,12 +1,12 @@
-import type { Schema } from 'effect'
-import { Duration, Effect, Latch, Ref, Stream } from 'effect'
+import { Duration, Effect, Latch, Option, Ref, Schema, Stream } from 'effect'
 import { encodedOperation } from '@notrecode/transport/client'
 import { Connection, KernelClient } from './client.ts'
 
 /**
  * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
- * every event of its `watch` subscription after that read answered (called with `watchInput`, default `{}`) and once the
- * connection is back after a drop, and nothing else: a watched query has no timer. A query that names no watch
+ * every event of its `watch` subscription after that read answered (only those `watchOnly` names) and once the
+ * connection is back after a drop, and nothing else: a watched query has no timer. Every query following one watch asks for
+ * it with the same input, so a page opens it once however many badges narrow it. A query that names no watch
  * is read again every 5 min while the page is visible, a safety net rather than a refresh: an idle page re-reading every
  * status item every 30 s was most of its WebSocket traffic, so a value that should move sooner declares its plugin's
  * watch. A failed read (the plugin turned off, the query refused) answers `null`, so a stale value never stays; a watch
@@ -17,13 +17,22 @@ import { Connection, KernelClient } from './client.ts'
 const settle = Duration.millis(150)
 const pollEvery = Duration.minutes(5)
 
+const eventFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
+/** Whether an event is about what `only` names. One that leaves a named field out says nothing about it, so it counts. */
+const concerns = (only: Readonly<Record<string, string>>, event: Schema.Json) =>
+  Option.match(eventFields(event), {
+    onNone: () => true,
+    onSome: fields => Object.entries(only).every(([field, value]) => fields[field] === undefined || fields[field] === value),
+  })
+
 const visible = () => globalThis.document?.visibilityState !== 'hidden'
 
 export const queryAnswers = (query: {
   readonly operation: string
   readonly input?: Readonly<Record<string, Schema.Json>> | undefined
   readonly watch?: string | undefined
-  readonly watchInput?: Readonly<Record<string, Schema.Json>> | undefined
+  readonly watchOnly?: Readonly<Record<string, string>> | undefined
   readonly watchSnapshot?: boolean | undefined
 }): Stream.Stream<Schema.Json | null, never, KernelClient> =>
   Stream.unwrap(
@@ -34,6 +43,7 @@ export const queryAnswers = (query: {
       const poll = Stream.tick(pollEvery).pipe(Stream.filter(visible))
       if (query.watch === undefined) return Effect.succeed(poll.pipe(Stream.mapEffect(() => read)))
       const watch = query.watch
+      const only = query.watchOnly ?? {}
       return Effect.gen(function* () {
         // The watch opens before the mount read, so its subscribe snapshot (`watchSnapshot`, default true) is what that
         // read answers. Any other event before the answer may postdate what the read saw: it earns one read once the
@@ -41,8 +51,9 @@ export const queryAnswers = (query: {
         const snapshots = query.watchSnapshot === false ? 0 : 1
         const opened = yield* Latch.make(false)
         const mountRead = yield* Ref.make({ answered: false, early: 0 })
-        const events = client.stream(encodedOperation(watch, 'subscription'), query.watchInput ?? {}).pipe(
+        const events = client.stream(encodedOperation(watch, 'subscription'), {}).pipe(
           Stream.onStart(opened.open),
+          Stream.filter(event => concerns(only, event)),
           Stream.filterEffect(() => Ref.modify(mountRead, state => (state.answered ? [true, state] : [false, { answered: false, early: state.early + 1 }]))),
         )
         // Settled together: a watch that sends its snapshot again on a reconnect costs one read, not two.

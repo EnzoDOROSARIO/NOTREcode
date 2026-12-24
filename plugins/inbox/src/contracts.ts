@@ -426,8 +426,9 @@ export const inboxWatch = defineOperation({
 })
 
 /**
- * The page's change signal: one empty element per change to the caller's inbox, never a row. The bell, the thread rows'
- * badges and every declared count read their own small answer on it, so a closed Notifications panel costs no snapshot.
+ * The page's change signal: one element per change to the caller's inbox, naming the changed row's kind, never the row.
+ * The bell, the thread rows' badges and every declared count read their own small answer on it, so a closed Notifications
+ * panel costs no snapshot. A count of one kind skips the other kinds in the page, so all of them share one subscription.
  * Served to `ui`, the audience a page carries: an island that follows it must be allowed to call it, or the bell and
  * the row badges leave their slots on the refusal. A plain client token gains nothing, since it never follows it.
  */
@@ -436,9 +437,9 @@ export const inboxChanges = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'One empty event per change to the calling participant’s inbox, or only to its rows of `kind`: a signal to read counts again. Internal to the web views.',
-  input: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
-  output: Schema.Struct({}),
+    'One event per change to the calling participant’s inbox, with the `kind` of the changed row when it is known: a signal to read counts again. Internal to the web views.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
   error: InboxStorageFailure,
   onGenerationChange: 'restart',
 })
