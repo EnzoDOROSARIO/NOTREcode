@@ -80,6 +80,41 @@ export class ReadOnlyTools {
   }
 }
 
+/** One request that may still be waiting for a server. */
+export interface HeldRequest {
+  readonly id: RpcId
+  readonly sender: string | undefined
+  withdrawn: boolean
+}
+
+const decodeCancelled = Schema.decodeUnknownOption(Schema.Struct({ requestId: RpcId }))
+
+/**
+ * The requests a pipe holds, so that one its client cancelled while it waited is not sent to the next server: the
+ * client has given it up and may have made the call again. One a server already took is that server's to cancel.
+ */
+export class HeldRequests {
+  readonly #held = new Set<HeldRequest>()
+
+  hold(message: RpcMessage, sender?: string): HeldRequest {
+    const held = { id: message.id ?? null, sender, withdrawn: false }
+    if (message.id !== undefined) this.#held.add(held)
+    return held
+  }
+
+  release(held: HeldRequest): void {
+    this.#held.delete(held)
+  }
+
+  /** Reads one message from `sender`; one that is not a `notifications/cancelled` changes nothing. */
+  heed(message: RpcMessage, sender?: string): void {
+    if (message.method !== 'notifications/cancelled') return
+    const cancelled = decodeCancelled(message.params)
+    if (Option.isNone(cancelled)) return
+    for (const held of this.#held) if (held.id === cancelled.value.requestId && held.sender === sender) held.withdrawn = true
+  }
+}
+
 /** A tool result only the pipe can give, in the protocol's own shape so the model reads it instead of a transport error. */
 const toolNotice = (id: RpcId, text: string) =>
   JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], isError: true, resultType: 'complete' } })

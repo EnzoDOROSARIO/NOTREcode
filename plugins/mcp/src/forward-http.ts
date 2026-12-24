@@ -1,7 +1,7 @@
 import { Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { Headers, HttpClient, HttpClientRequest, type HttpClientResponse, HttpMethod, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ForwardedCaller, forwardedCallerHeader } from './forward.ts'
-import { decodeRpc, ReadOnlyTools, type RpcId, type RpcMessage, Unanswered } from './resend.ts'
+import { decodeRpc, HeldRequests, ReadOnlyTools, type RpcId, type RpcMessage, Unanswered } from './resend.ts'
 
 /**
  * The address an agent CLI's session holds for its whole life while `notre serve` comes and goes: it passes each request
@@ -142,6 +142,7 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   const ownerFile = path.join(options.home, 'secrets', 'SERVER_OWNER')
   const answersFile = path.join(options.home, 'cache', 'mcp-answers.json')
   const readOnly = new ReadOnlyTools()
+  const held = new HeldRequests()
 
   /** Where the server is now, read for every attempt: a server that came back may have moved. */
   const address = fs.readFileString(servedFile).pipe(
@@ -200,7 +201,8 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
 
   /**
    * `send`, again every 250 ms while nobody takes the connection, until `refused` gives another answer. It never cuts a
-   * request a server took, however long that one runs.
+   * request a server took, however long that one runs. `refused` is asked right before each repeat, and a client that
+   * went away ends the wait: what it gave up on is never sent afterwards.
    */
   const deliver = <A>(request: HttpServerRequest.HttpServerRequest, body: string | undefined, mayRepeat: boolean, refused: Effect.Effect<Option.Option<A>>) =>
     Effect.gen(function* () {
@@ -213,15 +215,19 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
           Effect.catch(error => (Unanswered.neverArrived(error) ? Effect.succeedNone : Effect.fail(error))),
         )
         if (Option.isSome(response)) return { _tag: 'Delivered', response: response.value } as const
+        // A request handler cannot be interrupted, except here where no server has the request.
+        yield* Effect.interruptible(Effect.sleep('250 millis'))
         const instead = yield* refused
         if (Option.isSome(instead)) return { _tag: 'Refused', instead: instead.value } as const
-        yield* Effect.sleep('250 millis')
       }
     })
 
   /** One request and its answer. A tool call gets an answer the model can read whatever happens. */
   const exchange = Effect.fn('mcp forward http exchange')(function* (request: HttpServerRequest.HttpServerRequest, body: string, message: RpcMessage) {
     const arrived = yield* Clock.currentTimeMillis
+    const sender = request.headers.authorization
+    held.heed(message, sender)
+    const waiting = held.hold(message, sender)
     const tool = message.method === 'tools/call' && message.id !== undefined ? message.id : undefined
     const limit = tool === undefined ? wait : callWait
     const until = arrived + Duration.toMillis(limit)
@@ -238,6 +244,7 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
 
     /** What a request nobody takes gets: the last server's answer when it has one, and after its wait, the retry message. */
     const refused = Effect.gen(function* () {
+      if (waiting.withdrawn) return Option.some(refusal(message.id))
       const now = yield* Clock.currentTimeMillis
       if (key !== undefined && owner && message.id !== undefined && now >= arrived + keptAfter) {
         const found = (yield* readAnswers).find(answer => answer.key === key)
@@ -294,7 +301,12 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
         Effect.catch(() => cut),
       )
     }
-    return respond(yield* attempt(true))
+    return respond(
+      yield* Effect.ensuring(
+        attempt(true),
+        Effect.sync(() => held.release(waiting)),
+      ),
+    )
   })
 
   /**

@@ -131,7 +131,8 @@ leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Str
 Two pipes stand between an agent CLI and that endpoint, and both outlive a server: `notre mcp serve` on stdio
 ([src/forward.ts](src/forward.ts)) and the address a keeper gives a Claude Code session
 ([src/forward-http.ts](src/forward-http.ts)). They share one rule ([src/resend.ts](src/resend.ts)): a request that never
-reached a server is sent to the next one; one whose answer was lost is sent again only when it changes nothing.
+reached a server is sent to the next one; one whose answer was lost is sent again only when it changes nothing; and one its client cancelled or walked
+away from while it waited is dropped, because the agent may have made the call again.
 
 ## Tool surface: what a client's context pays
 

@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { layerStaticTokens } from '@notrecode/transport'
-import { Effect, Option, Queue, Redacted, Schema, Sink, Stream } from 'effect'
+import { Deferred, Effect, Option, Queue, Redacted, Schema, Sink, Stream } from 'effect'
 import { FetchHttpClient, HttpClientRequest, HttpClientResponse, HttpEffect } from 'effect/http'
 import { serve } from '../src/cli/mcp.ts'
 import { type ForwardedCaller, forwardedCallerHeader, type ForwardPost, forwardStdio } from '../src/forward.ts'
@@ -245,6 +245,57 @@ describe('notre mcp serve forwarding to the running serve', () => {
         assert.isUndefined(answer.error, JSON.stringify(answer))
         assert.strictEqual(textOf(answer), '0')
         assert.isBelow(silentFor, 0)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a call the client cancels while the serve is away is dropped: the next serve never gets it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin, extraPlugin])
+        const post = yield* endpoint(kernel)
+        const connection = { url: 'http://notrecode.local', token: Redacted.make(ownerToken) }
+        const back = yield* Deferred.make<void>()
+        const cancelRefused = yield* Deferred.make<void>()
+        const delivered: Array<unknown> = []
+        let away = false
+        const input = yield* Queue.unbounded<string>()
+        const output = yield* Queue.unbounded<string>()
+        yield* forwardStdio({
+          connection,
+          reconnect: Effect.as(Deferred.await(back), Option.some(connection)),
+          wait: '5 seconds',
+          claim: { scope: { project: '/p' } },
+          post: request =>
+            Effect.gen(function* () {
+              const { id, method } = decodeLine(request.body)
+              if (away) {
+                if (method === 'notifications/cancelled') yield* Deferred.succeed(cancelRefused, undefined)
+                return yield* Effect.fail({ code: 'ECONNREFUSED' })
+              }
+              delivered.push(id)
+              return yield* post(request)
+            }),
+          input: Stream.fromQueue(input),
+          output: Sink.forEach((line: string) => Queue.offer(output, line)),
+        }).pipe(Effect.forkScoped)
+        const answerTo = (id: number) =>
+          Queue.take(output).pipe(
+            Effect.map(line => decodeLine(line.trimEnd())),
+            Effect.repeat({ until: line => line.id === id }),
+          )
+
+        yield* Queue.offer(input, initializeWith({}))
+        yield* answerTo(1)
+        away = true
+        yield* Queue.offer(input, call(2, 'notes.count'))
+        yield* Queue.offer(input, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } }))
+        yield* Deferred.await(cancelRefused)
+        away = false
+        yield* Deferred.succeed(back, undefined)
+        yield* Queue.offer(input, call(3, 'notes.count'))
+        assert.strictEqual(textOf(yield* answerTo(3)), '0')
+        assert.notInclude(delivered, 2)
       }),
     ).pipe(Effect.provide(services())),
   )

@@ -3,7 +3,7 @@ import type { ScopeChain } from '@notrecode/kernel/invocation'
 import { type Duration, Effect, Option, Queue, Redacted, Result, Schedule, Schema, Semaphore, type Sink, Stream } from 'effect'
 import { Sse } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
-import { decodeRpc, ReadOnlyTools, Unanswered } from './resend.ts'
+import { decodeRpc, type HeldRequest, HeldRequests, ReadOnlyTools, type RpcMessage, Unanswered } from './resend.ts'
 
 /**
  * What a forwarding `notre mcp serve` says about the client it pipes for: the scope its turn runs in and the tools it was
@@ -93,6 +93,10 @@ const messagesOf = (response: HttpClientResponse.HttpClientResponse): Stream.Str
 /** A request the serve took and never answered, which would change something twice if it were sent again. */
 class AnswerLost extends Schema.TaggedError<AnswerLost>()('AnswerLost', { hint: Schema.String }) {}
 
+/** The client cancelled the request before any serve took it: it is not sent, and nobody waits for an answer. */
+// audit-justified error-hint: internal to the forwarder, which drops it; the client that cancelled gets no answer
+class Withdrawn extends Schema.TaggedError<Withdrawn>()('Withdrawn', {}) {}
+
 class ServeSilent extends Schema.TaggedError<ServeSilent>()('ServeSilent', { waited: Schema.String, hint: Schema.String }) {}
 
 const rpcError = (id: string | number | null, message: string) => JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message } })
@@ -131,6 +135,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   let initialize: string | undefined
   let initialized: string | undefined
   const readOnly = new ReadOnlyTools()
+  const held = new HeldRequests()
 
   const awaitServe = options.reconnect.pipe(
     Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced('250 millis') }),
@@ -145,9 +150,10 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
       return Effect.succeed(found.value)
     }),
   )
-  const post = (body: string, using: string | undefined) =>
-    Effect.flatMap(connection === undefined ? awaitServe : Effect.succeed(connection), found =>
-      options.post({ connection: found, body, session: using, claim }),
+  /** Once a serve answers, unless the client cancelled `request` meanwhile. */
+  const postWhenBack = (body: string, using: string | undefined, request: HeldRequest | undefined) =>
+    Effect.flatMap(awaitServe, found =>
+      request?.withdrawn === true ? Effect.fail(new Withdrawn()) : options.post({ connection: found, body, session: using, claim }),
     )
   const mayResend = (body: string) => Option.exists(decodeRpc(body), message => readOnly.mayResend(message))
   const answerLost = new AnswerLost({ hint: 'Check whether the call took effect before asking again.' })
@@ -155,11 +161,11 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
    * A connection nobody took (the serve is restarting) is retried against wherever the serve answers next, for as long
    * as `wait` allows; one that broke after the serve took the message is retried once, and only when that is safe.
    */
-  const send = (body: string, using: string | undefined) => {
-    const again = Effect.flatMap(awaitServe, found => options.post({ connection: found, body, session: using, claim }))
-    return post(body, using).pipe(
+  const send = (body: string, using: string | undefined, request?: HeldRequest) => {
+    const again = postWhenBack(body, using, request)
+    return (connection === undefined ? again : options.post({ connection, body, session: using, claim })).pipe(
       Effect.catch(error => {
-        if (Schema.is(ServeSilent)(error)) return Effect.fail(error)
+        if (Schema.is(ServeSilent)(error) || Schema.is(Withdrawn)(error)) return Effect.fail(error)
         return Unanswered.neverArrived(error) || mayResend(body) ? again : Effect.fail(answerLost)
       }),
       Effect.catch(error => (Unanswered.neverArrived(error) ? again : Effect.fail(error))),
@@ -181,14 +187,16 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
     )
 
   /** `used` is the session this request went out on: a concurrent reopen may replace `session` before the 404 comes back. */
-  const sendOnSession = (line: string, used: string | undefined) =>
-    send(line, used).pipe(
+  const sendOnSession = (line: string, used: string | undefined, request: HeldRequest) =>
+    send(line, used, request).pipe(
       Effect.flatMap(first =>
-        first.status === 404 && used !== undefined ? reopen(used).pipe(Effect.andThen(Effect.suspend(() => send(line, session)))) : Effect.succeed(first),
+        first.status === 404 && used !== undefined
+          ? reopen(used).pipe(Effect.andThen(Effect.suspend(() => send(line, session, request))))
+          : Effect.succeed(first),
       ),
     )
 
-  const relay = (line: string) =>
+  const relay = (line: string, request: HeldRequest) =>
     Effect.gen(function* () {
       const message = Option.getOrElse(decodeRpc(line), () => ({ method: undefined, id: undefined }))
       if (message.method === 'initialize') {
@@ -196,7 +204,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
         session = undefined
       }
       if (message.method === 'notifications/initialized') initialized = line
-      const reply = yield* sendOnSession(line, session)
+      const reply = yield* sendOnSession(line, session, request)
       if (message.method === 'initialize') session = reply.headers['mcp-session-id']
       if (reply.status >= 400) {
         yield* reply.text
@@ -219,19 +227,21 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
       yield* readReply(reply)
       if (answered || message.id === undefined || message.method === undefined) return
       if (!mayResend(line)) return yield* answerLost
-      yield* sendOnSession(line, session).pipe(Effect.flatMap(readReply))
+      yield* sendOnSession(line, session, request).pipe(Effect.flatMap(readReply))
       if (!answered) yield* answerLost
     }).pipe(
-      Effect.catch(error =>
-        Option.match(decodeRpc(line), {
+      Effect.catch(error => {
+        if (Schema.is(Withdrawn)(error)) return Effect.void
+        return Option.match(decodeRpc(line), {
           onNone: () => Effect.void,
           onSome: message => {
             if (message.id === undefined) return Effect.logWarning('an MCP notification did not reach notre serve', error)
             if (message.method === 'tools/call' && Schema.is(AnswerLost)(error)) return Queue.offer(out, Unanswered.lost(message.id))
             return Queue.offer(out, rpcError(message.id, `${where()} did not answer; next: notre serve status`))
           },
-        }),
-      ),
+        })
+      }),
+      Effect.ensuring(Effect.sync(() => held.release(request))),
     )
 
   yield* Stream.fromQueue(out).pipe(
@@ -241,11 +251,16 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   )
   // Notifications, answers and the handshake keep the client's order: every later message needs the session. A request
   // other than `initialize` runs on its own, so an elicitation answer reaches the serve while the tool call that asked for
-  // it is still open.
-  const concurrent = (line: string) =>
-    Option.exists(decodeRpc(line), message => message.method !== undefined && message.method !== 'initialize' && message.id !== undefined)
+  // it is still open. So does a cancellation: waiting for a serve, it would keep the next one from being read.
+  const concurrent = (message: RpcMessage) =>
+    message.method === 'notifications/cancelled' || (message.method !== undefined && message.method !== 'initialize' && message.id !== undefined)
   yield* options.input.pipe(
     Stream.filter(line => line.trim() !== ''),
-    Stream.runForEach(line => (concurrent(line) ? Effect.asVoid(Effect.forkScoped(relay(line))) : relay(line))),
+    Stream.runForEach(line => {
+      const message = Option.getOrElse(decodeRpc(line), (): RpcMessage => ({}))
+      held.heed(message)
+      const relayed = relay(line, held.hold(message))
+      return concurrent(message) ? Effect.asVoid(Effect.forkScoped(relayed)) : relayed
+    }),
   )
 })

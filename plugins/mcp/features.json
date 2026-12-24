@@ -191,7 +191,7 @@
     {
       "id": "tools-survive-restart",
       "title": "An agent keeps its NOTREcode tools while the server restarts",
-      "summary": "A Claude Code session on the http gateway talks to an address its own keeper serves, which passes each call to whichever server runs now. A call made while none runs waits for the next one, then says that it was never sent. A call whose server died while it ran is repeated only when its tool only reads.",
+      "summary": "A Claude Code session on the http gateway (the default) talks to an address its own keeper serves, which passes each call to whichever server runs now. A call made while none runs waits for the next one, then says that it was never sent. A waiting call that its session cancels is dropped, so the next server never runs it. A call whose server died while it ran is repeated only when its tool only reads.",
       "surfaces": ["agent", "mcp"],
       "operations": [],
       "settings": ["agent-runtimes.mcpGatewayTransport"],
@@ -200,6 +200,11 @@
           "kind": "unit",
           "file": "plugins/mcp/test/forward-http.test.ts",
           "test": "a call made while no server runs waits, and the next server runs it once at its new address"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/forward-http.test.ts",
+          "test": "a waiting write its client cancels is dropped: the next server never runs it"
         },
         {
           "kind": "unit",

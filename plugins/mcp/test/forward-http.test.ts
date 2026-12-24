@@ -2,7 +2,7 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
-import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Queue, Schema, Scope, Stream } from 'effect'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Schema, Scope, Stream } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { forwardHttp, type ForwardHttpOptions } from '../src/forward-http.ts'
 import { forwardedCallerHeader } from '../src/forward.ts'
@@ -69,6 +69,9 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
     /** Two more attempts were made, so the one before the last was refused. */
     const waiting = Queue.clear(looked).pipe(Effect.andThen(Queue.take(looked)), Effect.andThen(Queue.take(looked)))
 
+    /** Nothing is held any more: a whole second passed without an attempt. */
+    const quiet = Queue.take(looked).pipe(Effect.timeoutOption('1 second'), Effect.repeat({ until: Option.isNone }))
+
     const start = (plugin: ReturnType<typeof journalPlugin>) =>
       Effect.gen(function* () {
         const scope = yield* Effect.acquireRelease(Scope.make(), each => Scope.close(each, Exit.void))
@@ -132,7 +135,7 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
       return { send, ask, call: (id: number, name: string) => Effect.map(ask(id, 'tools/call', { name, arguments: {} }), each => each.message) }
     })
 
-    return { fs, answers: path.join(home, 'cache', 'mcp-answers.json'), waiting, start, session }
+    return { fs, answers: path.join(home, 'cache', 'mcp-answers.json'), waiting, quiet, start, session }
   })
 
 const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>> | HttpClient.HttpClient | Scope.Scope>) =>
@@ -185,6 +188,24 @@ describe('the MCP address a session keeps', () => {
     ),
   )
 
+  it.live('a write that waited, was taken and lost its server is not called "never sent"', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        const running = yield* Deferred.make<void>()
+        const pending = yield* Effect.forkChild(session.call(1, 'journal.write'))
+        yield* home.waiting
+        const first = yield* home.start(journalPlugin({ read: Effect.succeed(''), write: Effect.andThen(Deferred.succeed(running, undefined), Effect.never) }))
+        yield* Deferred.await(running)
+        yield* first.stop
+        const answer = textOf(yield* Fiber.join(pending))
+        assert.include(answer, 'It may or may not have taken effect')
+        assert.notInclude(answer, 'never sent')
+      }),
+    ),
+  )
+
   it.live('a read whose server stopped under it is asked again of the next one', () =>
     run(
       Effect.gen(function* () {
@@ -199,6 +220,44 @@ describe('the MCP address a session keeps', () => {
         yield* first.stop
         yield* home.start(says('second'))
         assert.strictEqual(textOf(yield* Fiber.join(pending)), '"second"')
+      }),
+    ),
+  )
+
+  it.live('a waiting write its client cancels is dropped: the next server never runs it', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        const pending = yield* Effect.forkChild(session.call(1, 'journal.write'))
+        yield* home.waiting
+        const cancel = yield* Effect.forkChild(session.ask(2, 'notifications/cancelled', { requestId: 1 }))
+        yield* home.waiting
+        let written = 0
+        yield* home.start(journalPlugin({ read: Effect.succeed('second'), write: Effect.sync(() => `write ${++written}`) }))
+        const answer = yield* Fiber.join(pending)
+        yield* Fiber.join(cancel)
+        assert.isUndefined(answer?.result, 'a cancelled call has no result')
+        assert.strictEqual(textOf(yield* session.call(3, 'journal.read')), '"second"')
+        assert.strictEqual(written, 0)
+      }),
+    ),
+  )
+
+  it.live('a waiting write whose client went away is dropped: the next server never runs it', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        const pending = yield* Effect.forkChild(session.call(1, 'journal.write'))
+        yield* home.waiting
+        yield* Fiber.interrupt(pending)
+        // A call still held looks for the server every 250 ms, so this only ends once nothing is held.
+        yield* home.quiet
+        let written = 0
+        yield* home.start(journalPlugin({ read: Effect.succeed('second'), write: Effect.sync(() => `write ${++written}`) }))
+        assert.strictEqual(textOf(yield* session.call(2, 'journal.read')), '"second"')
+        assert.strictEqual(written, 0)
       }),
     ),
   )
