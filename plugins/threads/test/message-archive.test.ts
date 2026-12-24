@@ -6,7 +6,7 @@ import { statementPlans } from '@notrecode/storage/testing'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { messagesList, threadsArchive, threadsPurge, threadsPurgeable, threadsSearch, threadsUnarchive } from '../src/contracts.ts'
+import { messagesList, threadsArchive, threadsPurge, threadsPurgeable, threadsSearch, threadsTurns, threadsUnarchive } from '../src/contracts.ts'
 import { threadsArchiveMessages } from '../src/message-archive-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makeMessageArchive } from '../src/message-archive.ts'
@@ -59,6 +59,18 @@ const segmentPath = (file: string) =>
   })
 
 describe('threads.archiveMessages', () => {
+  it.effect('reads every turn of a thread whose older messages moved to a segment', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* archivedMonthAgo
+      yield* kernel.invoke(threadsArchiveMessages, { apply: true })
+      assert.strictEqual(yield* hotMessages(thread), 1)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsTurns, { thread })).turns.map(turn => turn.label),
+        ['alpha-cold-marker', 'beta 🧊 é', 'gamma newest'],
+      )
+    }).pipe(Effect.provide(onDisk)),
+  )
+
   it.effect('moves an archived thread’s older messages to a segment, search still finds them, and opening it restores them', () =>
     Effect.gen(function* () {
       const fixture = yield* archivedMonthAgo

@@ -228,6 +228,7 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
     ...store,
     listMessages: input => Effect.andThen(thaw(input.thread), store.listMessages(input)),
     seqAhead: input => Effect.andThen(thaw(input.thread), store.seqAhead(input)),
+    listTurns: input => Effect.andThen(thaw(input.thread), store.listTurns(input)),
     setArchived: input => (input.archivedAt === null ? Effect.andThen(thaw(input.thread), store.setArchived(input)) : store.setArchived(input)),
     messageCounts: threads =>
       Effect.gen(function* () {

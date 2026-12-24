@@ -112,13 +112,15 @@ describe('threads.turns', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'One')
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text('Answer one')] }).pipe(withInvocation(agent))
       const statements: Array<string> = []
       const recording = Tracer.make({
         span: options => {
           const span = new Tracer.NativeSpan(options)
           const attribute = span.attribute.bind(span)
           span.attribute = (key, value) => {
-            if (key === 'db.query.text' && typeof value === 'string' && value.includes('json_group_array')) statements.push(value)
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes('FROM messages') && value.includes('parts')) statements.push(value)
             attribute(key, value)
           }
           return span
@@ -126,7 +128,7 @@ describe('threads.turns', () => {
       })
       yield* turns(kernel, thread.id).pipe(Effect.provideService(Tracer.Tracer, recording))
       yield* kernel.invoke(threadsTurns, { thread: thread.id, last: 1 }).pipe(withInvocation(alice), Effect.provideService(Tracer.Tracer, recording))
-      assert.strictEqual(statements.length, 2, 'the whole read and the newest turns')
+      assert.strictEqual(statements.length, 1, 'the whole read; the newest turns are among what it kept')
       const sql = yield* SqlClient.SqlClient
       for (const statement of statements) {
         const plan = yield* sql.unsafe<{ readonly id: number; readonly parent: number; readonly detail: string }>(
@@ -145,6 +147,61 @@ describe('threads.turns', () => {
           plan.map(step => step.detail).join('\n'),
         )
       }
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-24: each page that opened a long thread read all its bodies again, 5 to 14 s with the server silent.
+  it.live('reads a message once: later reads fold only what came since, into the turn still going on', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const answers = (...parts: ReadonlyArray<MessagePart>) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agent))
+      yield* send(kernel, thread.id, 'One')
+      yield* answers(text('Answer one'))
+      yield* send(kernel, thread.id, 'Two')
+      const first = yield* turns(kernel, thread.id)
+      // Reading any of these bodies again fails: they are no JSON any more.
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`UPDATE messages SET parts = '"Text" "ToolCall" no JSON' WHERE thread_id = ${thread.id}`
+      assert.deepStrictEqual((yield* turns(kernel, thread.id)).turns, first.turns)
+
+      yield* answers(text('Answer two'), { _tag: 'ToolCall', callId: 'c1', tool: 'fs.write', input: {} })
+      yield* turns(kernel, thread.id)
+      yield* answers(text('More of it'), { _tag: 'ToolResult', callId: 'c1', output: {}, isError: true })
+      const grown = yield* turns(kernel, thread.id)
+      assert.deepStrictEqual(
+        grown.turns.map(turn => [turn.seq, turn.label, turn.preview, turn.state, turn.failed]),
+        [
+          [1, 'One', 'Answer one', 'answered', false],
+          [3, 'Two', 'Answer two', 'edited', true],
+        ],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('works a long thread out in parts, and two pages opening it at once read the same turns', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'Question 1')
+      const sql = yield* SqlClient.SqlClient
+      // One turn of 400 messages, longer than a part, then short ones up to 1,000.
+      yield* sql`WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < 1000)
+        INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+        SELECT 'm' || seq, ${thread.id}, seq,
+          json_array(json_object('_tag', 'Text', 'text', CASE WHEN seq > 400 AND seq % 10 = 1 THEN 'Question ' ELSE 'Answer ' END || seq)),
+          CASE WHEN seq > 400 AND seq % 10 = 1 THEN ${JSON.stringify({ id: 'alice', kind: 'human' })} ELSE ${JSON.stringify({ id: 'bot', kind: 'agent' })} END,
+          NULL, NULL, 'c' || seq, seq FROM n`
+      const [one, other] = yield* Effect.all([turns(kernel, thread.id), turns(kernel, thread.id)], { concurrency: 'unbounded' })
+      const expected = [
+        [1, 'Question 1', 'Answer 2'],
+        ...Array.from({ length: 60 }, (_, at) => 401 + at * 10).map(seq => [seq, `Question ${seq}`, `Answer ${seq + 1}`]),
+      ]
+      assert.deepStrictEqual(
+        one.turns.map(turn => [turn.seq, turn.label, turn.preview]),
+        expected,
+      )
+      assert.deepStrictEqual(other.turns, one.turns)
     }).pipe(Effect.provide(database)),
   )
 
