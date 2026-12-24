@@ -127,6 +127,8 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | A file an agent hands over in a thread, to download     | delivered file | attachment (that is what a message carries)   |
 | A change proposed on GitHub, waiting to be merged       | pull request   | PR, except where a phone's bar has no room    |
 | A thread that cannot change anything (a setting)        | only reads     | a mode; read-only (that is an operation)      |
+| A turn asked to stop that has not ended yet             | stopping       | cancelling, interrupting (as a label)         |
+| Ending a turn at once when it ran on past Stop          | force stop     | hard stop, kill the turn                      |
 
 ## Decision test
 
