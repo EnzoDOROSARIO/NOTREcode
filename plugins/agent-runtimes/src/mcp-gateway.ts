@@ -1,6 +1,7 @@
 import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { Host, type HostShape } from '@notrecode/host'
 import { Context, Effect, type FileSystem, Option, Schema } from 'effect'
+import { denyOutput, disableHint } from './shell-hook-deny.ts'
 
 /**
  * The MCP server each local CLI turn is handed (t3code's MCP gateway): absent by default, so a runtime nobody configured
@@ -98,23 +99,49 @@ const servedInShell = [
 ]
 
 /**
+ * How long the hook waits for a server that is running but busy, in seconds. Longer than a command waits for its turn
+ * under a spawn limit (60 s by default), and well inside the 600 s after which Claude Code and Codex stop a hook: Codex
+ * then runs the command, so the hook has to refuse it first.
+ */
+const shellHookWaitDefault = 120
+
+/** Hooks that may start the CLI at the same time: each one is a program of about 230 MB. */
+const shellHookClis = 2
+
+/**
  * The launched session's Bash hook as one `/bin/sh`, since a CLI boot per hook event cost ~0.45 s: it posts the
- * running serve's password (`servedInShell`) and the hook's stdin to that serve
- * (`http-mount.ts`), and runs `fallback` (the CLI hook, which boots) only when no serve answers. A `sh` that is bash (macOS,
- * Arch, Fedora) opens the connection itself, because every process it starts is added to each command an agent runs; any
- * other `sh`, or an address that is not plain http, posts with curl: the system's by full path (a wrapped one first on PATH
- * starts slower), without the person's `.curlrc`. An answer cut short counts as none, so a refusal is never read as a pass.
+ * running serve's password (`servedInShell`) and the hook's stdin to that serve (`http-mount.ts`). A `sh` that is bash
+ * (macOS, Arch, Fedora) opens the connection itself, because every process it starts is added to each command an agent runs;
+ * any other `sh`, or an address that is not plain http, posts with curl: the system's by full path (a wrapped one first on
+ * PATH starts slower), without the person's `.curlrc`.
+ *
+ * A serve that took the connection is waited for, up to `wait` seconds: starting the CLI beside a busy serve makes the
+ * machine and that serve slower still. The connection of a serve that dies closes, which ends the wait at once. Only then,
+ * or when nothing takes the connection, `fallback` runs (the CLI hook, which boots): `shellHookClis` at a time in the whole
+ * home, and the others keep asking for a serve while they wait for their turn.
+ *
+ * Nothing but a whole answer lets a command past: one cut short counts as none, and a wait that ran out or a CLI that
+ * failed refuses the command with the reason. A Post never starts the CLI: the slots it could give back went with the serve.
+ *
  * A Pre whose claim holds a spawn slot leaves a marker named by its tool call id; a Post without one has nothing to give
  * back and posts nothing.
  * Only an unescaped `"hook_event_name":"Post` counts as a Post: the same text inside a command arrives escaped.
  */
-const shellHookScript = (options: { readonly home: string; readonly fallback: ReadonlyArray<string> }) => {
+const shellHookScript = (options: { readonly home: string; readonly fallback: ReadonlyArray<string>; readonly wait: number }) => {
   const mark = '{ mkdir -p "$m" && : > "$m/$id"; find "$m" -type f -mmin +30 -delete; } >/dev/null 2>&1'
+  const refuse = (reason: string) => `{ [ -n "$post" ] || printf "%s\\n" ${shellQuote(denyOutput(reason))}; exit 0; }`
+  const late = refuse(
+    `The shell guard gave no answer within ${options.wait} seconds, so the command was not run. Run it again; if this goes on, restart the server: notre serve --restart`,
+  )
   return [
     `h=${shellQuote(options.home)}`,
     'm="$h/servers/shell-hook"',
     // Lengths are counted in bytes, and a serve that hangs up mid-request is a failed request, not the end of the hook.
     'LC_ALL=C; trap "" PIPE',
+    // Sets `q` to the seconds left, at least 1 (bash 3.2 reads 0 as no limit), and fails once they are used up. bash
+    // counts them itself; dash has to ask `date`.
+    'b=$SECONDS; [ -n "$BASH_VERSION" ] || b=$(date +%s)',
+    `left() { q=$SECONDS; [ -n "$BASH_VERSION" ] || q=$(date +%s); q=$((${options.wait}+b-q)); [ "$q" -gt 0 ] || { q=1; false; }; }`,
     // bash and zsh read the input themselves; dash, and Linux when the input is a socket, read nothing here and need `cat`.
     '{ in=$(</dev/stdin); } 2>/dev/null',
     '[ -n "$in" ] || in=$(cat)',
@@ -125,28 +152,50 @@ const shellHookScript = (options: { readonly home: string; readonly fallback: Re
     'id=${id%%"\\""*}',
     'case $id in *[!A-Za-z0-9_-]*) id=;; esac',
     'if [ -n "$post" ] && [ -n "$id" ]; then [ -e "$m/$id" ] || exit 0; rm -f "$m/$id"; fi',
+    'while :; do',
     ...servedInShell,
+    `left || ${late}`,
     'if [ -n "$t" ]; then',
     'a=${u#http://}; code=; body=; up=',
     'case $BASH_VERSION:$u in ?*:http://*[!0-9.a-z:-]*) ;; ?*:http://*:[0-9]*) {',
-    'up=1',
+    // Connecting has no limit of its own and may have taken a while.
+    'up=1; left',
     'printf "POST /agent-runtimes/shell-hook HTTP/1.0\\r\\nHost: %s\\r\\nContent-Type: text/plain\\r\\nContent-Length: %s\\r\\n\\r\\n%s\\n%s" "$a" "$((${#t}+${#in}+1))" "$t" "$in" >&3',
-    'n=; IFS=" " read -r -t 5 v code v <&3',
-    'while IFS= read -r -t 5 v <&3; do v=${v%?}; case $v in "") break;; [Cc]ontent-[Ll]ength:*) n=${v##*[!0-9]};; esac; done',
-    'IFS= read -r -t 5 -d "" body <&3',
-    '[ "${#body}" = "${n:-0}" ] || code=',
+    'n=; e=; IFS=" " read -r -t "$q" v code v <&3',
+    'while IFS= read -r -t "$q" v <&3; do v=${v%?}; case $v in "") e=1; break;; [Cc]ontent-[Ll]ength:*) n=${v##*[!0-9]};; esac; done',
+    'left; IFS= read -r -t "$q" -d "" body <&3',
+    // The headers must have ended: an answer cut inside them has no length yet, and would read as an empty one, a pass.
+    '[ -n "$e" ] && [ "${#body}" = "${n:-0}" ] || code=',
     '} 2>/dev/null 3<>"/dev/tcp/${a%:*}/${a##*:}";; esac',
     'if [ -z "$up" ]; then',
     'c=/usr/bin/curl; [ -x "$c" ] || c=curl',
-    'out=$(printf "%s\\n%s" "$t" "$in" | "$c" -q -s --max-time 5 --data-binary @- -w "%{http_code}" "$u/agent-runtimes/shell-hook")',
-    'code=${out#"${out%???}"}',
-    'body=${out%???}',
+    // `-i` prints the headers too: curl calls an answer cut inside them a success, so their end is looked for here as well.
+    'out=$(printf "%s\\n%s" "$t" "$in" | "$c" -q -s -i -H Expect: --connect-timeout 5 --max-time "$q" --data-binary @- -w "%{http_code}" "$u/agent-runtimes/shell-hook") || out=000',
+    'code=${out#"${out%???}"}; out=${out%???}',
+    'e=$(printf "\\r\\n\\r\\n."); e=${e%.}',
+    'case $out in *"$e"*) body=${out#*"$e"};; *) code=;; esac',
     'fi',
     'if [ "$code" = 200 ]; then [ -n "$body" ] && printf "%s\\n" "$body"; exit 0; fi',
     `if [ "$code" = 201 ]; then [ -n "$id" ] && ${mark}; exit 0; fi`,
     'fi',
-    `[ -z "$post" ] && [ -n "$id" ] && ${mark}`,
-    `printf "%s" "$in" | NOTRECODE_HOME="$h" ${options.fallback.map(shellQuote).join(' ')}`,
+    `left || ${late}`,
+    '[ -z "$post" ] || exit 0',
+    // A turn is a file only one shell can create, naming that shell; one whose shell is gone, or ten minutes old, is free.
+    'mkdir -p "$h/servers" 2>/dev/null',
+    `for s in ${Array.from({ length: shellHookClis }, (_, index) => index + 1).join(' ')}; do`,
+    's="$h/servers/shell-hook-cli-$s"',
+    'v=; { read -r v < "$s"; } 2>/dev/null; [ -n "$v" ] && ! kill -0 "$v" 2>/dev/null && rm -f "$s"',
+    '(set -C; echo "$$" > "$s") 2>/dev/null && break 2',
+    'done',
+    'find "$h/servers" -name "shell-hook-cli-*" -mmin +10 -delete 2>/dev/null',
+    'sleep 1',
+    'done',
+    'trap \'rm -f "$s"\' EXIT',
+    `[ -n "$id" ] && ${mark}`,
+    `out=$(printf "%s" "$in" | NOTRECODE_HOME="$h" ${options.fallback.map(shellQuote).join(' ')}) || ${refuse(
+      `No NOTREcode server is running and the shell guard could not start on its own, so the command was not run. Start the server: notre serve. ${disableHint}`,
+    )}`,
+    '[ -z "$out" ] || printf "%s\\n" "$out"',
   ].join('\n')
 }
 
@@ -163,6 +212,8 @@ export class McpGatewayServers {
     readonly host: Pick<HostShape, 'execPath' | 'script'>
     /** Also hand the CLI's own shell tool the `shell.guard` hook (`McpGatewayServer.shellHook`). */
     readonly shellHook?: boolean
+    /** Seconds that hook waits for a busy server before it refuses the command (`shellHookWaitDefault`). */
+    readonly shellHookWait?: number
     /** Where a launch trusts that hook on its own (`McpGatewayServer.shellHookTrust`); every Codex home by default. */
     readonly shellHookTrust?: 'allHomes' | 'notrecodeHomes'
     /** Hand a CLI that speaks Streamable HTTP the serve's own `/mcp` (`McpGatewayServer.overHttp`). */
@@ -187,7 +238,11 @@ export class McpGatewayServers {
     if (options.shellHook !== true) return server
     // The same line for every turn of this installation: Codex trusts a hook by the hash of its command, so a thread or run
     // id in it would ask for trust again on each turn. The guard is installation-wide and needs neither.
-    const script = shellHookScript({ home: options.home, fallback: [...notre, 'agent-runtimes', 'shell-hook'] })
+    const script = shellHookScript({
+      home: options.home,
+      fallback: [...notre, 'agent-runtimes', 'shell-hook'],
+      wait: options.shellHookWait ?? shellHookWaitDefault,
+    })
     const hook = { shellHook: `/bin/sh -c ${shellQuote(script)}`, shellHookScript: script }
     return options.shellHookTrust === 'notrecodeHomes' ? { ...server, ...hook, shellHookTrust: options.shellHookTrust } : { ...server, ...hook }
   }
@@ -195,7 +250,12 @@ export class McpGatewayServers {
   /** `for` the CLI this process runs as. */
   static of(
     home: string,
-    options: { readonly shellHook?: boolean; readonly shellHookTrust?: 'allHomes' | 'notrecodeHomes'; readonly overHttp?: boolean } = {},
+    options: {
+      readonly shellHook?: boolean
+      readonly shellHookWait?: number
+      readonly shellHookTrust?: 'allHomes' | 'notrecodeHomes'
+      readonly overHttp?: boolean
+    } = {},
   ): Effect.Effect<McpGatewayServer> {
     return Effect.map(Host, host => McpGatewayServers.for({ home, host, ...options }))
   }

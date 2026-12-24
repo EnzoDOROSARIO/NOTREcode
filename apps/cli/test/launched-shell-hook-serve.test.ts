@@ -15,7 +15,7 @@ import { processesPlugin } from '@notrecode/processes'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { shellGuard } from '@notrecode/tools-core/contracts'
 import { layerStaticTokens, makeNodeHttpServer, makeTransportApp } from '@notrecode/transport'
-import { Effect, FileSystem, Layer, Option, Path, Redacted, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Redacted, Ref, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpEffect, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -124,6 +124,76 @@ describe("a launched session's Bash hook while a notre serve runs", () => {
   )
 })
 
+/** What the CLI hook prints when it refuses. */
+const refusal = JSON.stringify({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'would move local main' },
+})
+const reasonOf = (printed: string) => Schema.decodeUnknownSync(Deny)(printed.trim()).hookSpecificOutput.permissionDecisionReason
+
+/** A scratch home whose hook script runs under `shell`, with a stand-in for the CLI hook that logs each start. */
+const scriptHome = Effect.fn(function* (shell: string, options: { readonly shellHookWait?: number } = {}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'launched-shell-hook-script-' })
+  const pid = (yield* Host).pid
+  yield* fs.makeDirectory(path.join(home, 'servers'), { recursive: true })
+  const record = (url: string, says: { readonly pid?: number; readonly password?: string } = {}) =>
+    fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ schema: 3, pid, url, password, ...says }))
+  const fallback = path.join(home, 'cli-hook.sh')
+  /** Stands in for the CLI hook (`notre agent-runtimes shell-hook`): it logs that it ran, which a boot would cost. */
+  const cliHook = (body: string) => fs.writeFileString(fallback, `#!/bin/sh\necho booted >> "$NOTRECODE_HOME/cli-hook.log"\n${body}\n`, { mode: 0o755 })
+  yield* cliHook('cat >/dev/null')
+  const command = McpGatewayServers.for({ home, host: { execPath: fallback, script: undefined }, shellHook: true, ...options }).shellHookScript ?? ''
+  // A curl first on PATH is often a wrapped, slower one: the hook leaves it alone.
+  const bin = path.join(home, 'bin')
+  yield* fs.makeDirectory(bin)
+  yield* fs.writeFileString(path.join(bin, 'curl'), '#!/bin/sh\necho used >> "$HOOK_HOME/path-curl.log"\nexit 7\n', { mode: 0o755 })
+  const hook = (event: 'PreToolUse' | 'PostToolUse', toolUseId: string, bash: string) =>
+    spawner.string(
+      ChildProcess.make(shell, ['-c', command], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOOK_HOME: home },
+        extendEnv: true,
+        stdin: {
+          stream: Stream.make(
+            new TextEncoder().encode(
+              Schema.encodeSync(ClaudeBash)({
+                session_id: 's',
+                hook_event_name: event,
+                tool_name: 'Bash',
+                tool_use_id: toolUseId,
+                tool_input: { command: bash },
+              }),
+            ),
+          ),
+          endOnDone: true,
+        },
+      }),
+    )
+  const markerFile = (toolUseId: string) => path.join(home, 'servers', 'shell-hook', toolUseId)
+  const booted = fs.readFileString(path.join(home, 'cli-hook.log')).pipe(
+    Effect.map(log => log.trim().split('\n').length),
+    Effect.orElseSucceed(() => 0),
+  )
+  /** A server at a port of its own, named in the home's record. */
+  const serve = (app: Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest>) =>
+    Effect.gen(function* () {
+      const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+      yield* server.serve(app)
+      yield* record(HttpServer.formatAddress(server.address))
+    })
+
+  return { fs, path, home, pid, record, cliHook, hook, markerFile, booted, serve }
+})
+
+/** Ends the connection after `sent`, as a serve that dies while it answers. */
+const hangUpAfter = (sent: string) =>
+  Effect.map(HttpServerRequest.HttpServerRequest, request => {
+    NodeHttpServerRequest.toIncomingMessage(request).socket.end(sent)
+
+    return HttpServerResponse.empty()
+  })
+
 describe("a launched session's Bash hook as a shell script", () => {
   // `sh` is bash on macOS and Arch, which opens the connection itself; dash (Debian, Ubuntu) cannot and posts with curl.
   it.live.each(['/bin/sh', '/bin/dash'])(
@@ -132,12 +202,9 @@ describe("a launched session's Bash hook as a shell script", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           if (!(yield* fs.exists(shell))) return
           const kernel = yield* servedKernel
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'launched-shell-hook-script-' })
-          const pid = (yield* Host).pid
+          const { path, home, record, cliHook, hook, markerFile, booted } = yield* scriptHome(shell)
           /** The hook's route as the serve that minted `taken` mounts it. */
           const mounted = (taken: string) =>
             httpMount({
@@ -153,43 +220,10 @@ describe("a launched session's Bash hook as a shell script", () => {
           const requests = yield* Ref.make(0)
           const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
           yield* server.serve(Effect.tap(route.app, () => Ref.update(requests, count => count + 1)))
-          const record = (url: string, says: { readonly pid?: number; readonly password?: string } = {}) =>
-            fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ schema: 3, pid, url, password, ...says }))
-          yield* fs.makeDirectory(path.join(home, 'servers'), { recursive: true })
           yield* fs.makeDirectory(path.join(home, 'secrets'), { recursive: true })
           yield* record(HttpServer.formatAddress(server.address))
           yield* fs.writeFileString(path.join(home, 'secrets', 'SERVER_OWNER'), `${token}\n`, { mode: 0o600 })
-          // Stands in for the CLI hook (`notre agent-runtimes shell-hook`): it records that it ran, which a boot would cost.
-          const fallback = path.join(home, 'cli-hook.sh')
-          yield* fs.writeFileString(fallback, '#!/bin/sh\ncat >/dev/null\necho booted >> "$NOTRECODE_HOME/cli-hook.log"\n', { mode: 0o755 })
-          const command = McpGatewayServers.for({ home, host: { execPath: fallback, script: undefined }, shellHook: true }).shellHookScript ?? ''
-          // A curl first on PATH is often a wrapped, slower one: the hook leaves it alone.
-          const bin = path.join(home, 'bin')
-          yield* fs.makeDirectory(bin)
-          yield* fs.writeFileString(path.join(bin, 'curl'), '#!/bin/sh\necho used >> "$HOOK_HOME/path-curl.log"\nexit 7\n', { mode: 0o755 })
-          const hook = (event: 'PreToolUse' | 'PostToolUse', toolUseId: string, bash: string) =>
-            spawner.string(
-              ChildProcess.make(shell, ['-c', command], {
-                env: { PATH: `${bin}:/usr/bin:/bin`, HOOK_HOME: home },
-                extendEnv: true,
-                stdin: {
-                  stream: Stream.make(
-                    new TextEncoder().encode(
-                      Schema.encodeSync(ClaudeBash)({
-                        session_id: 's',
-                        hook_event_name: event,
-                        tool_name: 'Bash',
-                        tool_use_id: toolUseId,
-                        tool_input: { command: bash },
-                      }),
-                    ),
-                  ),
-                  endOnDone: true,
-                },
-              }),
-            )
-          const reasonOf = (printed: string) => Schema.decodeUnknownSync(Deny)(printed.trim()).hookSpecificOutput.permissionDecisionReason
-          const marker = (toolUseId: string) => fs.exists(path.join(home, 'servers', 'shell-hook', toolUseId))
+          const marker = (toolUseId: string) => fs.exists(markerFile(toolUseId))
 
           assert.strictEqual(yield* hook('PreToolUse', 'call-1', 'sleep 30'), '')
           assert.isTrue(yield* marker('call-1'))
@@ -218,11 +252,7 @@ describe("a launched session's Bash hook as a shell script", () => {
 
           // A serve that restarts in the middle of a call hangs up before its answer, or inside it. Neither lets the command
           // past: the CLI hook is asked, and its refusal is the one printed.
-          const refusal = JSON.stringify({
-            hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'would move local main' },
-          })
-          yield* fs.writeFileString(fallback, `#!/bin/sh\ngrep -q "bookmark set main" && echo '${refusal}'\necho booted >> "$NOTRECODE_HOME/cli-hook.log"\n`)
-          const booted = Effect.map(fs.readFileString(path.join(home, 'cli-hook.log')), log => log.trim().split('\n').length)
+          yield* cliHook(`grep -q "bookmark set main" && echo '${refusal}'\nexit 0`)
           const asked = yield* Ref.make(0)
           const dying = (app: Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest>) =>
             Effect.gen(function* () {
@@ -281,6 +311,112 @@ describe("a launched session's Bash hook as a shell script", () => {
           assert.deepStrictEqual([heard.length, yield* booted], [1, 5])
           assert.include(heard[0], password)
           assert.notInclude(heard[0], token)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  // `wait` is one second here, so a serve that says nothing costs the scene that second and no more.
+  it.live.each(['/bin/sh', '/bin/dash'])(
+    'starts no CLI beside a serve that is alive and slow: its answer is waited for, and past the limit the command is refused (%s)',
+    shell =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          if (!(yield* (yield* FileSystem.FileSystem).exists(shell))) return
+          const slow = yield* scriptHome(shell)
+          const asked = yield* Deferred.make<void>()
+          const answer = yield* Deferred.make<void>()
+          yield* slow.serve(Deferred.succeed(asked, undefined).pipe(Effect.andThen(Deferred.await(answer)), Effect.as(HttpServerResponse.text(refusal))))
+          const waiting = yield* Effect.forkScoped(slow.hook('PreToolUse', 'call-1', 'jj bookmark set main -r @'))
+          yield* Deferred.await(asked)
+          yield* Deferred.succeed(answer, undefined)
+          assert.strictEqual(reasonOf(yield* Fiber.join(waiting)), 'would move local main')
+          assert.strictEqual(yield* slow.booted, 0)
+
+          const silent = yield* scriptHome(shell, { shellHookWait: 1 })
+          const ended = yield* Deferred.make<void>()
+          yield* silent.serve(Effect.as(Deferred.await(ended), HttpServerResponse.empty()))
+          assert.include(reasonOf(yield* silent.hook('PreToolUse', 'call-2', 'echo hi')), 'gave no answer within 1 seconds')
+          yield* silent.fs.makeDirectory(silent.path.dirname(silent.markerFile('call-3')))
+          yield* silent.fs.writeFileString(silent.markerFile('call-3'), '')
+          assert.strictEqual(yield* silent.hook('PostToolUse', 'call-3', 'sleep 30'), '')
+          assert.strictEqual(yield* silent.booted, 0)
+          // The server waits for its open requests when it closes.
+          yield* Deferred.succeed(ended, undefined)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live.each(['/bin/sh', '/bin/dash'])(
+    'starts the CLI once the serve is gone, at most two at a time, and none for a call that only gives its slot back (%s)',
+    shell =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          if (!(yield* (yield* FileSystem.FileSystem).exists(shell))) return
+          const gone = yield* scriptHome(shell)
+          yield* gone.record('http://127.0.0.1:1')
+          const log = gone.path.join(gone.home, 'running.log')
+          // The stand-in takes 0.3 s, as a CLI takes time to boot, so hooks that start it together are seen together.
+          yield* gone.cliHook('echo + >> "$NOTRECODE_HOME/running.log"; cat >/dev/null; sleep 0.3; echo - >> "$NOTRECODE_HOME/running.log"')
+          const calls = ['a', 'b', 'c', 'd', 'e', 'f']
+          const printed = yield* Effect.forEach(calls, id => gone.hook('PreToolUse', id, 'echo hi'), { concurrency: 'unbounded' })
+          assert.deepStrictEqual(
+            printed,
+            calls.map(() => ''),
+          )
+          assert.strictEqual(yield* gone.booted, calls.length)
+          let running = 0
+          let most = 0
+          for (const line of (yield* gone.fs.readFileString(log)).trim().split('\n')) {
+            running += line === '+' ? 1 : -1
+            most = Math.max(most, running)
+          }
+          assert.isAtMost(most, 2)
+
+          // The CLI left a marker for each call: the slot went with the process that held it.
+          assert.isTrue(yield* gone.fs.exists(gone.markerFile('a')))
+          assert.strictEqual(yield* gone.hook('PostToolUse', 'a', 'echo hi'), '')
+          assert.strictEqual(yield* gone.booted, calls.length)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live.each(['/bin/sh', '/bin/dash'])(
+    'asks the serve that came back while it waits for its turn to start the CLI (%s)',
+    shell =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          if (!(yield* (yield* FileSystem.FileSystem).exists(shell))) return
+          const back = yield* scriptHome(shell)
+          // Two hooks of this home hold both turns for the whole scene.
+          for (const turn of [1, 2]) yield* back.fs.writeFileString(back.path.join(back.home, 'servers', `shell-hook-cli-${turn}`), `${back.pid}\n`)
+          const refused = yield* Deferred.make<void>()
+          yield* back.serve(Effect.as(Deferred.succeed(refused, undefined), HttpServerResponse.empty({ status: 401 })))
+          const waiting = yield* Effect.forkScoped(back.hook('PreToolUse', 'call-1', 'jj bookmark set main -r @'))
+          yield* Deferred.await(refused)
+          yield* back.serve(Effect.succeed(HttpServerResponse.text(refusal)))
+          assert.strictEqual(reasonOf(yield* Fiber.join(waiting)), 'would move local main')
+          assert.strictEqual(yield* back.booted, 0)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live.each(['/bin/sh', '/bin/dash'])(
+    'refuses the command when the CLI fails, and never reads an answer cut inside its headers as a pass (%s)',
+    shell =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          if (!(yield* (yield* FileSystem.FileSystem).exists(shell))) return
+          const broken = yield* scriptHome(shell)
+          yield* broken.cliHook('exit 1')
+          for (const sent of ['', 'HTTP/1.1 200 OK\r\n', 'HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n']) {
+            yield* broken.serve(hangUpAfter(sent))
+            assert.include(reasonOf(yield* broken.hook('PreToolUse', 'call-1', 'echo hi')), 'could not start on its own', JSON.stringify(sent))
+          }
+          assert.strictEqual(yield* broken.booted, 3)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,

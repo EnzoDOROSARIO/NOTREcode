@@ -573,9 +573,12 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     (`verification/bench/shell-hook`). A `sh` that is bash (macOS, Arch) opens the connection itself; any other posts
     with `/usr/bin/curl`, or the `curl` on PATH without one. Claude Code starts the script from an argument list, with no
     shell around it. An answer cut short by a restart counts as no answer. A Pre that took a slot (answer 201) leaves a
-    marker under `servers/shell-hook/`; a Post with no marker exits without a request. With no serve
-    answering, or a serve too old to record a password, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
-    of its own (about 0.5–2 s).
+    marker under `servers/shell-hook/`; a Post with no marker exits without a request. A serve that took the connection is
+    waited for, up to `shellHookWaitSeconds` (120), and then the command is refused with the reason: a CLI started beside a
+    busy serve makes both slower. Only with no serve on the line (it is gone, refuses the connection or hangs up), or a
+    serve too old to record a password, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel of its own
+    (about 0.5–2 s, 230 MB): two at a time in the whole home, while the others keep looking for a serve that came back. A
+    CLI that fails refuses the command too, and a Post never starts one.
     The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
     trusts the hook's hash, so before a turn in a Codex home notrecode made a short `codex app-server` lists the hooks
     and records that trust through Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust
@@ -583,7 +586,8 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     is never written on its own (owner, 2026-12-19): its turns run with the guard off until a person trusts it with
     `notre accounts guard-hook trust <account>` or Shell guard in the account's Settings, which call this plugin's
     `agent.codex.guardHook` seam; revoke removes only notrecode's own entries. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
-    runs, and Codex runs a command when the hook process itself dies.
+    runs, Codex runs a command when the hook process itself is killed, and a claim a serve grants after the hook gave up
+    can hold its slot until the lease ends.
 12. **A Claude Code session reaches the gateway without a process of its own** (`mcpGatewayTransport: http`, the
     default since 2026-12-24; `stdio` turns it off). With `stdio` each session keeps a `notre mcp serve` forwarder alive:
     seven warm sessions then take about 1,180 MB in all against about 810 MB, 53 MB more each (three runs per mode,

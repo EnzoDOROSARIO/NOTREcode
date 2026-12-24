@@ -115,6 +115,13 @@ export const AgentRuntimesConfig = Schema.Struct({
       "With mcpGateway: run each command a Claude Code or Codex turn on this machine starts with its own shell tool past the guards notrecode's own shell tool has (the local main bookmark stays the landing queue's, the processes plugin's command limits), through a hook handed to that turn only. A command the guards refuse is refused in the CLI with the reason. Codex asks to trust a hook once: notrecode records that trust in the account's Codex config. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  shellHookWaitSeconds: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 480 }))
+    .annotate({
+      description:
+        'With shellHook: how many seconds a command waits for a busy server to check it. After that the command is refused with the reason, never run unchecked. At most 480, because Claude Code and Codex stop waiting after 600. A new value makes Codex ask to trust the hook again. Default 120.',
+      default: 120,
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(120))),
   codexHookTrust: Schema.Literals(['allHomes', 'notrecodeHomes'])
     .annotate({
       description:

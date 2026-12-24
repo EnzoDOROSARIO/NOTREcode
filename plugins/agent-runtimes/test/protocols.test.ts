@@ -994,7 +994,7 @@ describe('the shell hook a CLI turn is handed', () => {
     assert.strictEqual(McpGatewayServers.for(installation).shellHook, hookCommand)
     assert.isTrue(hookCommand.startsWith("/bin/sh -c 'h='\\''/tmp/a home/.notrecode'\\''\n"))
     assert.include(hookCommand, '/agent-runtimes/shell-hook')
-    assert.isTrue(hookCommand.endsWith('NOTRECODE_HOME="$h" /nix/node /repo/apps/cli/dist/main.mjs agent-runtimes shell-hook\''))
+    assert.include(hookCommand, 'NOTRECODE_HOME="$h" /nix/node /repo/apps/cli/dist/main.mjs agent-runtimes shell-hook)')
   })
 
   it('carries where a launch trusts it: every Codex home unless the setting narrows it to the homes notrecode made', () => {

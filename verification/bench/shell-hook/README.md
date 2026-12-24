@@ -39,6 +39,21 @@ scratch serve, one sample of each in turn, 400 pairs.
 | shell script, Pre                 | 7.1 ms | 7.1 ms | 0.06 ± 0.15 ms                 |
 | shell script, Post (no slot held) | 4.4 ms | 4.4 ms | -0.01 ± 0.08 ms                |
 
+### Ten commands at once beside a slow or dead serve
+
+Apple M1, 10 cores, load average 17 to 35, 2026-12-24, a scratch home, the CLI bundle of `9b290cf2`, one run of each case. The slow
+serve is a stand-in that answers after 6 s. "Before" waited 5 s for the serve and then started the CLI for every command.
+
+| Case                     | Script | CLIs started | At once | Peak memory | CPU    | Until the last answer |
+| ------------------------ | ------ | ------------ | ------- | ----------- | ------ | --------------------- |
+| serve answers after 6 s  | before | 10           | 10      | 2,186 MB    | 12.1 s | 8.0 s                 |
+| serve answers after 6 s  | after  | 0            | 0       | 0           | 1.5 s  | 6.1 s                 |
+| no serve                 | before | 10           | 10      | 2,200 MB    | 12.4 s | 4.2 s                 |
+| no serve                 | after  | 10           | 2       | 446 MB      | 14.0 s | 8.6 s                 |
+| serve answers right away | both   | 0            | 0       | 0           | 0.1 s  | 0.2 s                 |
+
+CPU includes the `ps` calls that take the samples. Memory is the CLI processes only.
+
 ### Before: `curl`
 
 Apple M4, Node 24.21.0, load average 3.2, a scratch serve from this workspace, 2026-12-18.

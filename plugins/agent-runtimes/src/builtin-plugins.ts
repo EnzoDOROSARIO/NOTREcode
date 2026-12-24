@@ -106,6 +106,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
           ? Effect.flatMap(
               McpGatewayServers.of(home, {
                 shellHook: config.shellHook,
+                shellHookWait: config.shellHookWaitSeconds,
                 shellHookTrust: config.codexHookTrust,
                 overHttp: config.mcpGatewayTransport === 'http',
               }),

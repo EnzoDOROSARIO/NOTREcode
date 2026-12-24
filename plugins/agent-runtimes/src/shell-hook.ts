@@ -1,5 +1,6 @@
 import { shellGuard } from '@notrecode/tools-core/contracts'
 import { Effect, Option, Schema } from 'effect'
+import { denyOutput, disableHint } from './shell-hook-deny.ts'
 
 /**
  * The fields of a Claude Code or Codex hook's stdin this hook reads. Both CLIs send `hook_event_name`, `tool_name`,
@@ -16,8 +17,6 @@ const HookInput = Schema.Struct({
 const decodeHookInput = Schema.decodeUnknownOption(Schema.fromJsonString(HookInput))
 
 const releaseEvents = new Set(['PostToolUse', 'PostToolUseFailure'])
-
-const disableHint = 'If the guard itself is broken, turn the hook off for launched sessions: notre config set agent-runtimes.shellHook false.'
 
 /** What the hook does with one stdin: ask the guard for a slot, give one back, or nothing (an event it does not watch). */
 type ShellHookStep =
@@ -41,10 +40,6 @@ const shellHookStep = (stdin: string): ShellHookStep => {
 
   return { _tag: 'Claim', command, key, cwd: input.cwd }
 }
-
-/** The PreToolUse answer both CLIs read on stdout to refuse the call, with the reason the model sees. */
-const denyOutput = (reason: string) =>
-  JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })
 
 /** A refusal and its way out as two sentences, whether or not the message already ends its own. */
 const sentences = (message: string, hint: string) => `${message.replace(/[.\s]+$/u, '')}. ${hint}`
