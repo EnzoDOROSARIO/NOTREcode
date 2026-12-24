@@ -63,6 +63,7 @@
     "./setting-keys": "./src/setting-keys.ts",
     "./settings": "./src/settings.ts",
     "./settings-category": "./src/settings-category.ts",
+    "./settled": "./src/settled.ts",
     "./shared-server": "./src/shared-server.ts",
     "./team-join": "./src/team-join.ts",
     "./slot-when": "./src/slot-when.ts",

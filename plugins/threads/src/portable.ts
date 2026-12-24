@@ -21,6 +21,7 @@ import { replayApprovals } from './replay-approvals.ts'
 import { type ThreadChange, ThreadChanges } from './thread-changes.ts'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
+import { settled } from '@notrecode/runtime-contracts/settled'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
@@ -280,8 +281,8 @@ const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Messag
 /** The participant whose marks or places moved: only their own counts change. */
 const marksTopic = EventTopic.make({ name: 'threads.marks', schema: Schema.String })
 
-/** How long `threads.countsWatch` waits for a burst of changes to end before it counts once. */
-const countsSettle = '250 millis'
+/** `threads.countsWatch` counts once a burst of changes is quiet, and at the latest 2 s after its first change: on a busy server changes never pause. */
+const countsSettle = { quiet: '250 millis', atMost: '2 seconds' } as const
 
 /** Live state of one database in this process: the bus, the write order and presence. */
 interface Live {
@@ -722,7 +723,7 @@ export const makePortableThreadsPlugin = (
                 const known = sharedCounts.get(key)
                 if (known !== undefined) return known
                 const kernel = yield* Kernel
-                const bursts = kernel.stream(threadsCountsChanges, {}).pipe(Stream.debounce(countsSettle))
+                const bursts = kernel.stream(threadsCountsChanges, {}).pipe(settled(countsSettle))
                 const counts = Stream.merge(Stream.succeed({}), bursts).pipe(
                   // A count runs for seconds: the bursts that arrive meanwhile wait as one follow-up.
                   Stream.buffer({ capacity: 1, strategy: 'sliding' }),

@@ -1,4 +1,5 @@
 import { Duration, Effect, Latch, Option, Ref, Schema, Stream } from 'effect'
+import { settled } from '@notrecode/runtime-contracts/settled'
 import { encodedOperation } from '@notrecode/transport/client'
 import { Connection, KernelClient } from './client.ts'
 
@@ -13,8 +14,8 @@ import { Connection, KernelClient } from './client.ts'
  * that ends or fails falls back to the 5 min read.
  */
 
-/** How long a burst of events (a watch's first snapshot, one row per item) settles before the query is read again. */
-const settle = Duration.millis(150)
+/** The query is read again once a burst of events (a watch's first snapshot, one row per item) is quiet, and at the latest 2 s after its first event. */
+const settle = { quiet: '150 millis', atMost: '2 seconds' } as const
 const pollEvery = Duration.minutes(5)
 
 const eventFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
@@ -58,7 +59,7 @@ export const queryAnswers = (query: {
         )
         // Settled together: a watch that sends its snapshot again on a reconnect costs one read, not two.
         const news = Stream.merge(events, Connection.returns(client)).pipe(
-          Stream.debounce(settle),
+          settled(settle),
           Stream.catch(() => Stream.unwrap(opened.open.pipe(Effect.as(poll)))),
           Stream.mapEffect(() => read),
         )

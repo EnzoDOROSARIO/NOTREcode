@@ -252,4 +252,21 @@ describe('queryAnswers at mount', () => {
       }
     }),
   )
+
+  // "Running here" follows `runs.watchLifecycle`: with twenty turns at work its events never pause for the quiet time.
+  it.effect('a watch that never pauses is read every two seconds', () =>
+    Effect.gen(function* () {
+      const m = yield* mounted({ watchSnapshot: false })
+      yield* Deferred.succeed(m.answer, undefined)
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual(yield* m.reads, 1, 'the read at mount')
+      for (let event = 0; event < 100; event++) {
+        yield* Queue.offer(m.events, { kind: 'change' })
+        yield* TestClock.adjust('100 millis')
+      }
+      yield* TestClock.adjust('1 minute')
+      yield* Fiber.interrupt(m.answering)
+      assert.strictEqual(yield* m.reads, 6, 'the read at mount, then one every 2 s for 10 s')
+    }),
+  )
 })

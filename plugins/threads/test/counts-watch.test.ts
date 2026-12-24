@@ -4,8 +4,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { Effect, Exit, Latch, Queue, Scope } from 'effect'
-import { threadsCounts, threadsMark } from '../src/facts-contracts.ts'
+import { Clock, Deferred, Effect, Exit, Fiber, Latch, Queue, Scope, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
+import { threadsCounts, threadsCountsChanges, threadsMark } from '../src/facts-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, bob, createThread, database, send, watchCounts } from './harness.ts'
 
@@ -121,6 +122,67 @@ describe('threads.countsWatch under slow counts', () => {
       const reopened = yield* watchCounts(kernel, alice)
       assert.strictEqual(reopened.first.all, 3, 'a new subscriber gets a fresh count, not the last one shared')
       assert.strictEqual(counting.callsOf(alice), 3)
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/** A change every 100 ms for 10 s, on a test clock, while each count takes `takes`: when each count started, and the most that ran at once. */
+const countsWhileChangesNeverPause = (takes: '500 millis' | '3 seconds') =>
+  Effect.gen(function* () {
+    const changes = yield* Queue.unbounded<{}>()
+    const startedAt: Array<number> = []
+    const running = { now: 0, most: 0 }
+    const opened = yield* Deferred.make<void>()
+    const plugin = definePlugin({
+      id: 'fixture-restless-changes',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(threadsCountsChanges).around({ name: 'restless', wrap: () => () => Stream.fromQueue(changes) }),
+        contribute(threadsCounts).around({
+          name: 'timed',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              startedAt.push(yield* Clock.currentTimeMillis)
+              yield* Deferred.succeed(opened, undefined)
+              running.now += 1
+              running.most = Math.max(running.most, running.now)
+              yield* Effect.sleep(takes)
+              running.now -= 1
+
+              return yield* next(input)
+            }),
+        }),
+      ]),
+    })
+    const kernel = yield* makeKernelWithBus([threadsPlugin, plugin])
+    const watching = yield* Effect.forkScoped(watchCounts(kernel, alice))
+    // The first count, asked on opening, is over before the changes start.
+    yield* Deferred.await(opened)
+    yield* TestClock.adjust('10 seconds')
+    yield* Fiber.join(watching)
+    for (let change = 0; change < 100; change++) {
+      yield* Queue.offer(changes, {})
+      yield* TestClock.adjust('100 millis')
+    }
+    yield* TestClock.adjust('1 minute')
+
+    return { startedAt, most: running.most }
+  })
+
+describe('threads.countsWatch while changes never pause', () => {
+  it.effect('counts every two seconds, one at a time', () =>
+    Effect.gen(function* () {
+      const { startedAt, most } = yield* countsWhileChangesNeverPause('500 millis')
+      assert.deepStrictEqual(startedAt, [0, 12_000, 14_000, 16_000, 18_000, 20_000])
+      assert.strictEqual(most, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a count slower than two seconds is followed by the next one, never joined by it', () =>
+    Effect.gen(function* () {
+      const { startedAt, most } = yield* countsWhileChangesNeverPause('3 seconds')
+      assert.deepStrictEqual(startedAt, [0, 12_000, 15_000, 18_000, 21_000])
+      assert.strictEqual(most, 1)
     }).pipe(Effect.provide(database)),
   )
 })
