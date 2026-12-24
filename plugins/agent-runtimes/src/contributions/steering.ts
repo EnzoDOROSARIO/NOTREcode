@@ -2,7 +2,7 @@ import { AgentLoopFailure, agentRun, agentSteer, agentSteerDeliver, NothingToRun
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsGet } from '@notrecode/runs/contracts'
+import { runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
@@ -16,7 +16,8 @@ import type { ContributionDomain, RuntimeSources } from './sources.ts'
  * the next turn, resuming the same CLI session, once this one completes, also after a restart. A turn that already ended
  * gets its new turn at once. `now` needs the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not
  * here (plans/work/claude-runtime.md D1), so on a turn this process does not hold warm it queues the message as
- * `next-step` does (`delivered: "queued"`); a warm Claude Code session's running turn reads it on its live stdin (S9),
+ * `next-step` does (`delivered: "queued"`), naming the turn when another server drives it, which then takes the message
+ * from the queue and steers it in; a warm Claude Code session's running turn reads it on its live stdin (S9),
  * also when the message was sent to another run of the thread that waits in line or ended: the answer names the turn that
  * took it.
  */
@@ -67,8 +68,22 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         })
         if (activeStates.some(state => state === detail.state)) {
+          // Another server may hold the turn's live CLI: the row names the turn, and that server steers it in. A turn
+          // still waiting in line has no driver yet.
+          const elsewhere =
+            !sources.queuesSteering &&
+            detail.state === 'running' &&
+            (yield* kernel.invoke(runsDriving, {}).pipe(
+              Effect.map(driven => !driven.runIds.includes(input.runId)),
+              Effect.orElseSucceed(() => false),
+            ))
           const queued = yield* kernel
-            .invoke(sources.queueAdd, { threadId, text: input.text, ...(input.attachments ? { attachments: input.attachments } : {}) })
+            .invoke(sources.queueAdd, {
+              threadId,
+              text: input.text,
+              ...(input.attachments ? { attachments: input.attachments } : {}),
+              ...(elsewhere ? { steers: { runId: input.runId, mode } } : {}),
+            })
             .pipe(
               Effect.mapError(
                 error =>

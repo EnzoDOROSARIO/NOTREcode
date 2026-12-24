@@ -4,7 +4,7 @@ import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
-import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
+import { runsDriving, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Stream } from 'effect'
@@ -41,6 +41,10 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * would read as a sender that is gone. A row being sent without a time is settled by a starting server only.
  *
  * The follower then sends the queue of every thread whose last turn completed while no server watched.
+ *
+ * Only the server that drives a turn can write into it. A message for a running turn that reached another server waits
+ * here naming that turn (`steers`); the driver looks for such rows, takes them in their order, ahead of the ordinary
+ * ones, and steers them in. When the turn ends first, the row is an ordinary one: it goes out as the next turn.
  *
  * A turn refused for now (`temporary`: the server handing its port over) leaves the row `queued`, first in line, with
  * the time it tries again (`retry_at`); whichever server holds the home then sends it. Its message may already be in
@@ -114,6 +118,13 @@ const migrations: ReadonlyArray<Migration> = [
     id: '008-sending-until',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN sending_until INTEGER`)),
   },
+  {
+    // A message for a turn another server drives: the run it is for, and how that turn takes it (`agent.steer` mode).
+    id: '009-steers',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all([sql`ALTER TABLE message_queue ADD COLUMN steers TEXT`, sql`ALTER TABLE message_queue ADD COLUMN steer_mode TEXT`], { discard: true }),
+    ),
+  },
 ]
 
 /** The prompt a turn's message read (its `agent.step` stamp): an answer covers the input up to it, not past it. */
@@ -174,9 +185,13 @@ interface Row {
   readonly attempts?: number
   /** The seq of its message, when a refused send had already posted it. */
   readonly posted_seq?: number | null
+  /** The running turn it is for, which another server drove when it was queued; null for an ordinary row. */
+  readonly steers?: string | null
+  readonly steer_mode?: string | null
 }
 
-const rowColumns = 'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq'
+const rowColumns =
+  'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq, steers, steer_mode'
 
 /** The person a queued message is posted as: their own drafts (annotations) join it, and the thread names them. */
 const decodeSender = Schema.decodeUnknownOption(Schema.fromJsonString(ParticipantSchema))
@@ -287,8 +302,20 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     const now = yield* Clock.currentTimeMillis
     const until = now + claimMillis
     const rows = yield* id === undefined
-      ? sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+
+    return Option.fromUndefinedOr(rows[0])
+  })
+
+  /**
+   * Takes one row for the running turn it names, the thread's first of them: the ordinary rows ahead of it wait for that
+   * turn's end, it does not. It keeps the name, so a taker that dies leaves it to whoever drives the turn then.
+   */
+  const claimSteer = Effect.fnUntraced(function* (row: Row) {
+    const now = yield* Clock.currentTimeMillis
+    const rows =
+      yield* sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${now + claimMillis}, error = NULL, held_by = NULL, retry_at = NULL WHERE id = ${row.id} AND state = 'queued' AND steers = ${row.steers ?? null} AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue AS other WHERE other.thread_id = message_queue.thread_id AND (other.state = 'sending' OR (other.state = 'queued' AND other.steers = message_queue.steers AND other.posted_seq IS NULL AND other.seq < message_queue.seq))) RETURNING ${columns}`
 
     return Option.fromUndefinedOr(rows[0])
   })
@@ -463,6 +490,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const attachments = attachmentsOf(row)
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
       const last = yield* lastTurn(row.thread_id)
+      const steers = row.steers ?? undefined
+      const target = steers ?? Option.getOrUndefined(last)?.runId
       /**
        * Posts the whole message, pictures included, then starts the turn that answers it on the thread's agent and route
        * (owner 2026-12-15: both stick to the thread). A thread a CLI runtime served keeps that runtime: its turns are
@@ -486,15 +515,22 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const started =
         row.posted_seq !== null && row.posted_seq !== undefined
           ? yield* runPosted(row, row.posted_seq, last).pipe(posted)
-          : Option.isSome(last) && (Array.isReadonlyArrayEmpty(attachments) || activeStates.includes(last.value.state))
+          : target !== undefined &&
+              (steers !== undefined || Array.isReadonlyArrayEmpty(attachments) || (Option.isSome(last) && activeStates.includes(last.value.state)))
             ? yield* kernel
-                .invoke(agentSteer, { runId: last.value.runId, text: row.text, once, ...(Array.isReadonlyArrayNonEmpty(attachments) ? { attachments } : {}) })
+                .invoke(agentSteer, {
+                  runId: target,
+                  text: row.text,
+                  once,
+                  ...(steers !== undefined && row.steer_mode === 'now' ? { mode: 'now' as const } : {}),
+                  ...(Array.isReadonlyArrayNonEmpty(attachments) ? { attachments } : {}),
+                })
                 .pipe(
                   posted,
                   Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
                   Effect.map((steered): Started | HeldBack =>
                     steered.delivered === 'queued'
-                      ? { heldBy: last.value.runId, copy: steered.queuedId }
+                      ? { heldBy: target, copy: steered.queuedId }
                       : // The running turn holds it: Send now can still have it read at once (agent.steer.deliver).
                         steered.delivered === 'next-step' && steered.messageId !== undefined
                         ? { runId: steered.runId, messageId: steered.messageId }
@@ -558,6 +594,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
    * turns), which goes. The row keeps its place as `queued`, so the turn's completion sends it like any other; it names
    * the turn that held it (`heldBy`), so the row offers Stop and send (agent.interrupt that turn, then Send now, as DSH's
    * steer interrupts the running turn), and the refusal says what happens either way.
+   *
+   * A copy that names the turn is for the server driving it: the row takes that name over and is handed to that server.
+   * When that server already took the copy, the copy is the message and the row goes.
    */
   const stillQueued = (options: {
     readonly row: Row
@@ -567,8 +606,25 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     readonly why: string
   }) =>
     Effect.gen(function* () {
-      if (options.copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${options.copy} AND thread_id = ${options.row.thread_id}`
-      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${options.heldBy}, sending_until = NULL WHERE id = ${options.row.id} AND state = 'sending' AND sending_until = ${options.claimed.until}`
+      const { row, claimed, copy } = options
+      const handed = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [dropped] =
+            copy === undefined
+              ? []
+              : yield* sql<Row>`DELETE FROM message_queue WHERE id = ${copy} AND thread_id = ${row.thread_id} AND state = 'queued' RETURNING ${columns}`
+          if (copy !== undefined && dropped === undefined) {
+            yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until}`
+
+            return true
+          }
+          const steers = dropped?.steers ?? null
+          yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${steers === null ? options.heldBy : null}, steers = ${steers}, steer_mode = ${row.steer_mode ?? dropped?.steer_mode ?? null}, sending_until = NULL WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until}`
+
+          return steers !== null
+        }),
+      )
+      if (handed) return { runId: options.heldBy }
 
       return yield* new QueueFailure({
         message: `${options.why}; the message stays queued in its place`,
@@ -632,6 +688,35 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           yielded.delete(row.id)
           yield* sendNext(row.thread_id)
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`a queued message was refused again: ${Cause.pretty(cause)}`))),
+      { discard: true },
+    )
+  })
+
+  /**
+   * Steers the rows that name a turn this server drives into it. The runs plugin is asked again after the claim: a turn
+   * that ended or moved to another server in between gets its row back, for its next driver or as the next turn.
+   */
+  const takeSteers = Effect.gen(function* () {
+    const waiting = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE state = 'queued' AND steers IS NOT NULL AND posted_seq IS NULL ORDER BY seq`
+    if (Array.isReadonlyArrayEmpty(waiting)) return
+    const kernel = yield* Kernel
+    const driven = Effect.map(kernel.invoke(runsDriving, {}), found => new Set(found.runIds))
+    const mine = yield* driven
+    const take = (row: Row) =>
+      Effect.gen(function* () {
+        const claimed = yield* claimSteer(row)
+        if (Option.isNone(claimed)) return
+        if ((yield* driven).has(row.steers ?? '')) yield* send(claimed.value)
+        else
+          yield* sql`UPDATE message_queue SET state = 'queued', sending_until = NULL WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.value.sending_until ?? 0}`
+      }).pipe(
+        Effect.catchCause(cause => Effect.logWarning(`a message for a running turn was not steered into it: ${Cause.pretty(cause)}`)),
+        // The turn may have ended while the row was held, and its end then sent nothing.
+        Effect.andThen(sendAfter(row.thread_id, undefined)),
+      )
+    yield* Effect.forEach(
+      waiting.filter(row => mine.has(row.steers ?? '')),
+      take,
       { discard: true },
     )
   })
@@ -702,7 +787,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             })
           if (busy) {
             const [updated] =
-              yield* sql<Row>`UPDATE message_queue SET thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL, retry_at = NULL, sending_until = NULL, attempts = 0, posted_seq = NULL WHERE id = ${id} AND state != 'sending' RETURNING ${columns}`
+              yield* sql<Row>`UPDATE message_queue SET thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL, sending_until = NULL, attempts = 0, posted_seq = NULL WHERE id = ${id} AND state != 'sending' RETURNING ${columns}`
 
             return updated === undefined ? { kind: 'missing' as const, row: null } : { kind: 'queued' as const, row: updated }
           }
@@ -793,6 +878,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not settle what the last server left: ${Cause.pretty(cause)}`)),
     )
     const retrying = recoverLapsed.pipe(
+      Effect.andThen(takeSteers),
       Effect.andThen(retryDue),
       Effect.provideService(Kernel, kernel),
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not read its retries: ${Cause.pretty(cause)}`)),
@@ -823,6 +909,14 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             const attachments = input.attachments ?? []
             if (input.text.trim() === '' && Array.isReadonlyArrayEmpty(attachments))
               return yield* new QueueFailure({ message: 'the message is empty', hint: 'Type a message or attach a picture or file, then queue it.' })
+            if (input.steers !== undefined) {
+              const named = yield* (yield* Kernel).invoke(runsGet, { runId: input.steers.runId })
+              if (named.threadId !== input.threadId)
+                return yield* new QueueFailure({
+                  message: `turn ${input.steers.runId} is not a turn of this thread`,
+                  hint: 'Queue the message without a turn, or on the thread that turn runs on.',
+                })
+            }
             const attachmentsJson = Array.isReadonlyArrayEmpty(attachments) ? null : encodeAttachments(attachments)
             const caller = (yield* CurrentInvocation).participant
             const senderJson = encodeSender(caller)
@@ -833,7 +927,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   clientId === null ? [] : yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
                 const id = WallClock.randomId()
-                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson})`
+                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${input.steers?.runId ?? null}, ${input.steers?.mode ?? null})`
 
                 const row: Row = {
                   id,

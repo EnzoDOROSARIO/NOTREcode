@@ -1,13 +1,13 @@
 import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsGet, agentSteer, agentsList, isAgentProgress } from '@notrecode/agent-loop'
-import { agentQueueList } from '@notrecode/agent-loop/queue'
+import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { usageRequests, usageThread } from '@notrecode/usage/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
+import { JournalError, runsApprove, runsDriving, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { runsBody } from '@notrecode/runs/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsArchive, threadsModel } from '@notrecode/threads/contracts'
@@ -246,6 +246,47 @@ describe.concurrent('external agent runtimes', () => {
       ),
     spawns(1),
   )
+
+  for (const elsewhere of [true, false])
+    live(
+      elsewhere
+        ? 'a message for a turn another server drives is queued with the name of that turn, for its server to steer in'
+        : 'a message for a turn this server drives without a live CLI is an ordinary queued one',
+      () => {
+        const added: Array<typeof agentQueueAdd.input.Type> = []
+        const plugin = definePlugin({
+          id: 'fixture-added',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(agentQueueAdd).around({
+              name: 'fixture-added',
+              wrap: next => input => Effect.suspend(() => (added.push(input), next(input))),
+            }),
+            ...(elsewhere ? [contribute(runsDriving).around({ name: 'fixture-elsewhere', wrap: () => () => Effect.succeed({ runIds: [] }) })] : []),
+          ]),
+        })
+
+        return withSession(
+          'hang',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('work forever')
+              const { runId } = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+              // Until it runs, a turn waits in line and no server drives it.
+              yield* kernel
+                .invoke(runsGet, { runId })
+                .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => run.state === 'running' }), Effect.timeout('5 seconds'))
+              const steer = yield* kernel.invoke(agentSteer, { runId, text: 'right now', mode: 'now' })
+              assert.deepInclude(steer, { runId, delivered: 'queued' })
+              assert.deepStrictEqual(added, [{ threadId, text: 'right now', ...(elsewhere ? { steers: { runId, mode: 'now' as const } } : {}) }])
+              yield* kernel.invoke(agentInterrupt, { runId })
+            }),
+          { plugins: [plugin] },
+        )
+      },
+      spawns(1),
+    )
 
   live(
     'a claude-code turn says on agent.events that it started, so a page that did not send it shows it running',

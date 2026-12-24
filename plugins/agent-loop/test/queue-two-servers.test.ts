@@ -3,13 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsList } from '@notrecode/runs'
+import { runsDriving, runsList } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Schedule, type Scope } from 'effect'
+import { Deferred, Effect, Ref, Schedule, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentRun } from '../src/index.ts'
+import { agentRun, agentSteer } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueSend } from '../src/queue-contracts.ts'
-import { scratch, session, settled } from './harness.ts'
+import { fixtureTools, gatedTurn, scratch, session, settled } from './harness.ts'
 
 /**
  * The message queue with two servers on one home (2026-12-24: a server that started while another was sending put the
@@ -242,6 +242,271 @@ describe('the message queue with two servers on one home', () => {
           )
           const posts = (yield* messagesOf(threadId)).filter(text => text === 'human:mail')
           assert.lengthOf(posts, 1)
+        }),
+      )
+    }),
+  )
+})
+
+/** What this server answers when asked which turns it drives; without one, the runs plugin answers for it. */
+const drives = (answer: Effect.Effect<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'fixture-drives',
+    version: '1.0.0',
+    setup: Effect.succeed([contribute(runsDriving).around({ name: 'fixture-drives', wrap: () => () => Effect.map(answer, runIds => ({ runIds })) })]),
+  })
+
+/** An external runtime on a server that does not hold the turn's CLI: a steer goes to the queue, naming the turn. */
+const queuesSteers = definePlugin({
+  id: 'fixture-queues-steers',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(agentSteer).around({
+      name: 'fixture-queues-steers',
+      wrap: () => input =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const { threadId } = (yield* Effect.orDie(kernel.invoke(runsList, { limit: 1 })))[0] ?? { threadId: null }
+          const { queued } = yield* Effect.orDie(
+            kernel.invoke(agentQueueAdd, { threadId: threadId ?? '', text: input.text, steers: { runId: input.runId, mode: 'next-step' } }),
+          )
+
+          return { runId: input.runId, queuedId: queued.id, mode: 'next-step' as const, delivered: 'queued' as const }
+        }),
+    }),
+  ]),
+})
+
+const quick = { ...gatedTurn.agentLoop, queue: { claimMillis: 60 } }
+const turns = [...gatedTurn.turns, { text: ['next turn'] }, { text: ['turn after'] }]
+
+/** A turn that runs on this server until `held.release`, on a new thread. */
+const running = (held: Gate) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'steered from elsewhere' })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+    const { runId } = yield* kernel.invoke(agentRun, { threadId: thread.id })
+    yield* Deferred.await(held.reached)
+
+    return { threadId: thread.id, runId }
+  })
+
+const queueOf = (threadId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    Effect.map(kernel.invoke(agentQueueList, { threadId }), found => found.messages.map(row => `${row.text}:${row.state}`)),
+  )
+
+const until = <A, E, R>(read: Effect.Effect<A, E, R>, good: (found: A) => boolean) =>
+  read.pipe(Effect.repeat({ schedule: often, until: good }), Effect.timeout('5 seconds'))
+const people = (found: ReadonlyArray<string>) => found.filter(text => text.startsWith('human:'))
+
+describe('a message for a turn another server drives', () => {
+  live('the driving server steers the rows naming its turn in, once and in order, ahead of the ordinary ones', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      yield* session(
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held)], turns },
+        Effect.gen(function* () {
+          const { threadId, runId } = yield* running(held)
+          yield* session(
+            { ...dirs, agentLoop: quick, plugins: [fixtureTools(held)], turns: [] },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'ordinary' })
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'one', steers: { runId } })
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'two', steers: { runId } })
+              yield* until(queueOf(threadId), found => found.length === 1)
+              assert.deepStrictEqual(yield* queueOf(threadId), ['ordinary:queued'])
+              assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:one', 'human:two'], 'posted while the turn runs')
+            }),
+          )
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+          yield* until(queueOf(threadId), found => found.length === 0)
+          assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:one', 'human:two', 'human:ordinary'])
+        }),
+      )
+    }),
+  )
+
+  live('Send now for such a turn hands the row to the driving server, and no copy stays', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      yield* session(
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held)], turns },
+        Effect.gen(function* () {
+          const { threadId, runId } = yield* running(held)
+          yield* session(
+            { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), queuesSteers], turns: [] },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const { queued } = yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail' })
+              const { sent } = yield* kernel.invoke(agentQueueSend, { threadId, id: queued.id })
+              assert.strictEqual(sent?.runId, runId)
+              yield* until(queueOf(threadId), found => found.length === 0)
+              assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:mail'])
+            }),
+          )
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+        }),
+      )
+    }),
+  )
+
+  live('a turn that ends before anyone took the row: it goes out as the next turn, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      yield* session(
+        // As a server on older code: it takes no row for its running turn.
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), drives(Effect.succeed([]))], turns },
+        Effect.gen(function* () {
+          const { threadId, runId } = yield* running(held)
+          yield* session(
+            { ...dirs, agentLoop: quick, plugins: [fixtureTools(held)], turns },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail', steers: { runId } })
+              yield* Deferred.succeed(held.release, undefined)
+              yield* settled(runId)
+              yield* until(queueOf(threadId), found => found.length === 0)
+              const found = yield* until(messagesOf(threadId), texts => texts.length > 3 && !(texts.at(-1) ?? '').startsWith('human:'))
+              assert.deepStrictEqual(people(found), ['human:first', 'human:mail'])
+              assert.isBelow(found.indexOf('agent:after the gate'), found.indexOf('human:mail'), 'the first turn had ended')
+            }),
+          )
+        }),
+      )
+    }),
+  )
+
+  live('a turn that moves to another server between the claim and the post: the row goes back, and its new driver posts it once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      const asked = yield* Ref.make(0)
+      const moved = yield* Deferred.make<void>()
+      const turn = yield* Deferred.make<string>()
+      const first = Effect.gen(function* () {
+        const count = yield* Ref.updateAndGet(asked, before => before + 1)
+        if (count === 2) yield* Deferred.succeed(moved, undefined)
+
+        return count === 1 ? [yield* Deferred.await(turn)] : []
+      })
+      const second = Effect.gen(function* () {
+        return (yield* Deferred.isDone(moved)) ? [yield* Deferred.await(turn)] : []
+      })
+      yield* session(
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), drives(first)], turns },
+        Effect.gen(function* () {
+          const { threadId, runId } = yield* running(held)
+          yield* Deferred.succeed(turn, runId)
+          yield* session(
+            { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), drives(second)], turns: [] },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail', steers: { runId } })
+              yield* until(queueOf(threadId), found => found.length === 0)
+              assert.isTrue(yield* Deferred.isDone(moved), 'the first driver asked again after its claim')
+              assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:mail'], 'posted while the turn runs')
+            }),
+          )
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+        }),
+      )
+    }),
+  )
+
+  for (const posted of [false, true])
+    live(`a taker that died ${posted ? 'after its post: the row is uncertain' : 'before its post: the driver steers the row in once'}`, () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const held = yield* gate
+        const db = yield* database
+        yield* session(
+          { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), db.plugin], turns },
+          Effect.gen(function* () {
+            const sql = yield* db.sql
+            const { threadId, runId } = yield* running(held)
+            if (posted)
+              yield* sql`UPDATE messages SET correlation_id = 'row' WHERE thread_id = ${threadId} AND seq = (SELECT MIN(seq) FROM messages WHERE thread_id = ${threadId})`
+            yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, state, sending_until, steers) VALUES ('row', ${threadId}, 'mail', 1, 1, 'sending', 1, ${runId})`
+            const rows = yield* until(queueOf(threadId), found => found[0] === undefined || found[0] === 'mail:uncertain')
+            assert.deepStrictEqual(rows, posted ? ['mail:uncertain'] : [])
+            assert.deepStrictEqual(people(yield* messagesOf(threadId)), posted ? ['human:first'] : ['human:first', 'human:mail'])
+            yield* Deferred.succeed(held.release, undefined)
+            yield* settled(runId)
+          }),
+        )
+      }),
+    )
+
+  live('a driver that dies between taking the row and its post: the row waits as `sending`, and the next driver posts it once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      const post = yield* gate
+      const db = yield* database
+      const died = yield* Deferred.make<void>()
+      const turn = yield* Deferred.make<string>()
+      const drivenWhile = (alive: boolean) =>
+        Effect.gen(function* () {
+          return (yield* Deferred.isDone(died)) === alive ? [] : [yield* Deferred.await(turn)]
+        })
+      yield* session(
+        // Its claim lasts, so nothing settles the row before this server is dead.
+        {
+          ...dirs,
+          agentLoop: { ...quick, queue: { claimMillis: 600_000 } },
+          plugins: [fixtureTools(held), holdsPost(post), db.plugin, drives(drivenWhile(true))],
+          turns,
+        },
+        Effect.gen(function* () {
+          const sql = yield* db.sql
+          const { threadId, runId } = yield* running(held)
+          yield* Deferred.succeed(turn, runId)
+          yield* session(
+            { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), drives(drivenWhile(false))], turns: [] },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail', steers: { runId } })
+              yield* Deferred.await(post.reached)
+              assert.deepStrictEqual(yield* queueOf(threadId), ['mail:sending'], 'taken is not delivered: the row is still listed')
+              assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first'])
+              // Dead: it renews nothing, so its claim passes, and the turn has another driver.
+              yield* sql`UPDATE message_queue SET sending_until = 1 WHERE thread_id = ${threadId}`
+              yield* Deferred.succeed(died, undefined)
+              yield* until(queueOf(threadId), found => found.length === 0)
+              assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:mail'], 'the next driver posted it')
+            }),
+          )
+          // Not dead after all, only stalled: its late post adds nothing.
+          yield* Deferred.succeed(post.release, undefined)
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+          assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:mail'])
+        }),
+      )
+    }),
+  )
+
+  live('a row naming a turn of another thread is refused', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { ...dirs, agentLoop: loop, turns: [{ text: ['first done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* ranOnce
+          const [run] = yield* kernel.invoke(runsList, { limit: 1 })
+          const other = yield* kernel.invoke(threadsCreate, { title: 'other' })
+          const refused = yield* Effect.flip(kernel.invoke(agentQueueAdd, { threadId: other.id, text: 'mail', steers: { runId: run?.runId ?? '' } }))
+          assert.include(refused.message, 'is not a turn of this thread')
         }),
       )
     }),

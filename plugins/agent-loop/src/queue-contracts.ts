@@ -79,6 +79,19 @@ export const agentQueueAdd = defineOperation({
           "The sender's id for this message (the composer's message uuid): a second add with the same id on the thread queues nothing and answers the first.",
       }),
     ),
+    steers: Schema.optionalKey(
+      Schema.Struct({
+        runId: Schema.String.annotate({ description: 'The running turn the message is for: a turn of the same thread.' }),
+        mode: Schema.optionalKey(
+          Schema.Literals(['next-step', 'now']).annotate({
+            description: 'When the turn reads it: at its next step (default), or now, cutting the step in flight.',
+          }),
+        ),
+      }).annotate({
+        description:
+          'The running turn this message is for, when another server drives it: that server steers the message in within seconds, ahead of the ordinary queued ones. If the turn ends first, the message is sent as the next turn.',
+      }),
+    ),
   }),
   output: Schema.Struct({ queued: QueuedMessage }),
   error: QueueFailure,
