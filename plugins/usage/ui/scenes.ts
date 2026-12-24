@@ -20,6 +20,7 @@ const threadUsage = {
   cachedInputTokens: 2_897_202_208,
   cacheWriteTokens: 103_976_176,
   outputTokens: 3_879_465,
+  tokensPerSecond: 78.4,
 }
 
 const meterFixtures = [
@@ -145,6 +146,7 @@ export default defineScenes({
               cachedInputTokens: 0,
               cacheWriteTokens: 0,
               outputTokens: 0,
+              tokensPerSecond: null,
             },
           },
         },

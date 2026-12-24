@@ -10,7 +10,7 @@ import { type SummedAs, UsageHours } from './usage-hours.ts'
 import { modelKeySql } from './usage-model-key.ts'
 import { UsageThreadSums } from './usage-thread-sums.ts'
 import { UsageTurns } from './usage-turns.ts'
-import { defaultRequestsLimit, inKeyOrder, type ImportedUsageEntry, UsageStore, type UsageTimingSums } from './usage-store.ts'
+import { defaultRequestsLimit, inKeyOrder, type ImportedUsageEntry, type UsageSpeedSums, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -164,12 +164,10 @@ const groupSums = {
   estimatedCalls: 'estimated_calls',
 } as const satisfies SummedAs
 const timingSums = {
-  timedCalls: 'timed_calls',
-  durationMs: 'duration_ms',
   ttftCalls: 'ttft_calls',
   ttftMs: 'ttft_ms',
-  decodeMs: 'decode_ms',
-  decodeTokens: 'decode_tokens',
+  outputMs: 'output_ms',
+  outputTokens: 'timed_output_tokens',
 } as const satisfies SummedAs
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
@@ -196,6 +194,7 @@ const EntryRow = Schema.Struct({
   at: Schema.Number,
   run: Schema.NullOr(Schema.String),
   cacheMisses: Schema.NullOr(CacheMissesJson),
+  outputMs: Schema.NullOr(Schema.Number),
 })
 
 const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
@@ -218,6 +217,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
     outcome: row.outcome,
     durationMs: row.durationMs,
     ttftMs: row.ttftMs,
+    ...(row.outputMs === null ? {} : { outputMs: row.outputMs }),
     reason: row.reason,
     at: row.at,
   }
@@ -227,7 +227,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
 
 const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
   cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", model_calls AS "modelCalls", cost_micros AS "costMicros", measured, purpose, outcome,
-  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at, run_id AS "run", cache_misses AS "cacheMisses"`
+  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at, run_id AS "run", cache_misses AS "cacheMisses", output_ms AS "outputMs"`
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
 
@@ -269,7 +269,7 @@ const addGroups = (left: UsageGroup, right: UsageGroup): UsageGroup => ({
 const toStoreError = (error: { readonly message: string }) =>
   new UsageStoreError({ reason: `usage store query failed: ${error.message}. Check the SQL connection, or provide memoryUsageStore instead.` })
 
-/** Splits a batch into statements under SQLite's 999-parameter default: 21 columns × 40 rows. */
+/** Splits a batch into statements under SQLite's 999-parameter default: 22 columns × 40 rows. */
 const chunkOf = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> => {
   const chunks: Array<ReadonlyArray<A>> = []
   for (let index = 0; index < items.length; index += size) chunks.push(items.slice(index, index + size))
@@ -337,6 +337,19 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
           ) ORDER BY at ASC, id ASC`,
     })
+    /**
+     * The latest turn's calls alone, from the newest back to the last one of another turn: a turn of a long thread is a few
+     * calls at the end of the thread's index, and no index knows the run.
+     */
+    const findLastTurn = (thread: string) => {
+      const agentCall = sql`thread = ${thread} AND purpose = 'agent'`
+      const newestRun = sql`(SELECT run_id FROM usage_entries WHERE ${agentCall} ORDER BY at DESC, id DESC LIMIT 1)`
+
+      return sql<UsageSpeedSums>`SELECT COALESCE(SUM(CASE WHEN output_tokens > 0 THEN output_ms END), 0) AS "outputMs",
+          COALESCE(SUM(CASE WHEN output_ms IS NOT NULL THEN output_tokens END), 0) AS "outputTokens"
+        FROM usage_entries WHERE ${agentCall} AND run_id = ${newestRun}
+          AND at >= COALESCE((SELECT at FROM usage_entries WHERE ${agentCall} AND run_id IS NOT ${newestRun} ORDER BY at DESC, id DESC LIMIT 1), 0)`
+    }
     /** The request log's filters that a query names, period and thread aside. */
     const requestFilters = (query: UsageRequestsQuery) => {
       const search = query.search?.trim().toLowerCase() ?? ''
@@ -408,10 +421,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     })
     const insertEntry = (entry: UsageEntry) =>
       sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
-          purpose, outcome, duration_ms, ttft_ms, reason, at, run_id, cache_misses)
+          purpose, outcome, duration_ms, ttft_ms, reason, at, run_id, cache_misses, output_ms)
         VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
           ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
-          ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null}, ${entry.cacheMisses === undefined ? null : encodeCacheMisses(entry.cacheMisses)})`
+          ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null}, ${entry.cacheMisses === undefined ? null : encodeCacheMisses(entry.cacheMisses)}, ${entry.outputMs ?? null})`
 
     return {
       dashboard: read => readDashboard(read).pipe(withSql, Effect.mapError(toStoreError)),
@@ -426,7 +439,12 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       timing: query =>
         UsageThreadSums.ofThread<UsageTimingSums>(timingSums, query.thread).pipe(
           withSql,
-          Effect.map(sums => sums ?? { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }),
+          Effect.map(sums => sums ?? { ttftCalls: 0, ttftMs: 0, outputMs: 0, outputTokens: 0 }),
+          Effect.mapError(toStoreError),
+        ),
+      lastTurn: query =>
+        findLastTurn(query.thread).pipe(
+          Effect.map(rows => rows[0] ?? { outputMs: 0, outputTokens: 0 }),
           Effect.mapError(toStoreError),
         ),
       turns: thread => UsageTurns.sqlTurns(thread).pipe(withSql, Effect.mapError(toStoreError)),
@@ -461,13 +479,13 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             sql`(${row.entry.provider}, ${row.entry.model}, ${row.entry.participant}, ${row.entry.thread ?? null}, ${row.entry.account}, ${row.entry.project},
               ${row.entry.inputTokens}, ${row.entry.outputTokens}, ${row.entry.cachedTokens}, ${row.entry.cacheWriteTokens}, ${row.entry.reasoningTokens},
               ${row.entry.costMicros}, ${row.entry.measured ? 1 : 0}, ${row.entry.purpose}, ${row.entry.outcome}, ${row.entry.durationMs}, ${row.entry.ttftMs},
-              ${row.entry.reason}, ${row.entry.at}, ${input.source}, ${row.sourceId})`
+              ${row.entry.reason}, ${row.entry.at}, ${input.source}, ${row.sourceId}, ${row.entry.outputMs ?? null})`
           yield* sql.withTransaction(
             Effect.forEach(
               chunkOf(fresh, 40),
               rows =>
                 sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens,
-                  reasoning_tokens, cost_micros, measured, purpose, outcome, duration_ms, ttft_ms, reason, at, source, source_id)
+                  reasoning_tokens, cost_micros, measured, purpose, outcome, duration_ms, ttft_ms, reason, at, source, source_id, output_ms)
                 VALUES ${sql.csv(rows.map(tupleOf))} ON CONFLICT DO NOTHING`,
             ),
           )

@@ -6,6 +6,7 @@ import { TestClock } from 'effect/testing'
 import { sqlUsageStore } from '../src/usage-store-sql.ts'
 import { UsageStore } from '../src/usage-store.ts'
 import { UsageThreadSums } from '../src/usage-thread-sums.ts'
+import { beforeOutputMs } from './before-output-ms.ts'
 
 const sqlite = SqliteClient.layer({ filename: ':memory:' })
 const threads = ['th-0', 'th-1', 'th-2', 'th-none']
@@ -15,9 +16,9 @@ const record = (first: number, count: number) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     sql => sql`WITH RECURSIVE n(i) AS (SELECT ${first} UNION ALL SELECT i + 1 FROM n WHERE i < ${first + count - 1})
-      INSERT INTO usage_entries (id, provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, duration_ms, at)
+      INSERT INTO usage_entries (id, provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, duration_ms, output_ms, at)
       SELECT i, 'anthropic', CASE i % 5 WHEN 0 THEN 'haiku' ELSE 'opus' END, 'agent:a', CASE i % 4 WHEN 3 THEN NULL ELSE 'th-' || CAST(i % 4 AS INTEGER) END,
-        i, i % 7, i % 11, i % 13, i % 2, i, i * 600000 FROM n`,
+        i, i % 7, i % 11, i % 13, i % 2, i, CASE i % 3 WHEN 0 THEN NULL ELSE i + 1 END, i * 600000 FROM n`,
   )
 
 /** Each thread's figures from its calls, beside what the store answers. */
@@ -29,24 +30,26 @@ const assertRight = Effect.gen(function* () {
       readonly calls: number
       readonly inputTokens: number
       readonly costMicros: number
-      readonly durationMs: number
+      readonly outputMs: number
+      readonly outputTokens: number
     }>`SELECT COUNT(*) AS "calls", COALESCE(SUM(input_tokens), 0) AS "inputTokens", COALESCE(SUM(cost_micros), 0) AS "costMicros",
-      COALESCE(SUM(duration_ms), 0) AS "durationMs" FROM usage_entries WHERE thread = ${thread}`
+      COALESCE(SUM(iif(output_tokens > 0, output_ms, 0)), 0) AS "outputMs", COALESCE(SUM(iif(output_ms IS NULL, 0, output_tokens)), 0) AS "outputTokens" FROM usage_entries WHERE thread = ${thread}`
     assert.isDefined(calls)
-    const { durationMs, ...sums } = calls
+    const { outputMs, outputTokens, ...sums } = calls
     const [group] = (yield* store.report({ groupBy: 'thread', thread })).groups
     if (calls.calls === 0) assert.isUndefined(group)
     else assert.deepInclude(group, { key: thread, ...sums })
     const timing = yield* store.timing({ thread })
-    assert.deepInclude(timing, { timedCalls: calls.calls, durationMs })
+    assert.deepInclude(timing, { outputMs, outputTokens })
   }
 })
 
-/** An installation with hours stored before the threads were added up. */
+/** An installation with 300 calls, stored before the threads were added up and before a call said how long the model wrote. */
 const withoutThreadSums = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* Effect.scoped(Layer.build(Layer.fresh(sqlUsageStore)))
-  for (const name of ['added', 'changed', 'removed']) yield* sql`DROP TRIGGER ${sql(`usage_thread_sums_${name}`)}`
+  yield* record(1, 300)
+  yield* beforeOutputMs
   for (const name of ['usage_thread_sums', 'usage_thread_sums_fill']) yield* sql`DROP TABLE ${sql(name)}`
   yield* sql`DELETE FROM _migrations WHERE id = '021_usage_thread_sums'`
 })
@@ -71,7 +74,6 @@ describe("the kept sums of a thread's calls", () => {
   it.effect('are made after the start: every answer is right before, halfway, after a stop, and with calls stored meanwhile', () =>
     Effect.gen(function* () {
       yield* withoutThreadSums
-      yield* record(1, 300)
       const context = yield* Layer.build(Layer.fresh(sqlUsageStore))
       yield* Effect.provide(assertRight, context)
       assert.strictEqual((yield* reached)[0]?.thread, '')
@@ -83,8 +85,8 @@ describe("the kept sums of a thread's calls", () => {
       // Calls in hours on both sides of the place reached, and in new hours.
       yield* Effect.flatMap(
         SqlClient.SqlClient,
-        sql => sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, duration_ms, at)
-          SELECT 'anthropic', model, 'agent:a', thread, 7, 7, 7, 7, 1, 7, at + 1 FROM usage_entries WHERE id % 9 = 0`,
+        sql => sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, duration_ms, output_ms, at)
+          SELECT 'anthropic', model, 'agent:a', thread, 7, 7, 7, 7, 1, 7, 5, at + 1 FROM usage_entries WHERE id % 9 = 0`,
       )
       yield* record(1000, 40)
       yield* Effect.provide(assertRight, context)

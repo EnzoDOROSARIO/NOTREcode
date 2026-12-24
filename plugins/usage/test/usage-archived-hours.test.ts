@@ -32,6 +32,7 @@ const call = (at: number, over: Partial<UsageEntry> = {}): UsageEntry => ({
   outcome: 'succeeded',
   durationMs: 900,
   ttftMs: 200,
+  outputMs: 700,
   reason: null,
   at,
   ...over,
@@ -118,6 +119,10 @@ describe('calls older than the archive window', () => {
     Effect.gen(function* () {
       const { directory: into } = yield* recorded
       const before = yield* views
+      assert.deepStrictEqual(before.timing, [
+        { ttftCalls: 4, ttftMs: 900, outputMs: 2800, outputTokens: 80 },
+        { ttftCalls: 1, ttftMs: 200, outputMs: 700, outputTokens: 20 },
+      ])
       assert.deepInclude(yield* archivedAndPruned(into), { deleted: 6 })
       assert.deepStrictEqual(yield* views, before)
       yield* restoreUsage({ month: '2026-10', directory: into })

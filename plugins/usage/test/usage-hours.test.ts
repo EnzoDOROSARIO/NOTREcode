@@ -3,32 +3,38 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { migrate } from '@notrecode/storage'
 import { UsageDashboards } from '../src/usage-dashboard.ts'
 import { UsageHours } from '../src/usage-hours.ts'
-import { prunableUsageSegments } from '../src/usage-archive.ts'
+import { prunableUsageSegments, usageArchiveMigrations } from '../src/usage-archive.ts'
 import { sqlUsageStore } from '../src/usage-store-sql.ts'
 import { UsageStore } from '../src/usage-store.ts'
+import { beforeOutputMs } from './before-output-ms.ts'
 
 const sqlite = SqliteClient.layer({ filename: ':memory:' })
 
 /** Six calls an hour from id `first` on, over three threads and none, two accounts and none, each with its own figures. */
-const record = (first: number, count: number) =>
+const recordCalls = (first: number, count: number, timed: boolean) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     sql => sql`WITH RECURSIVE n(i) AS (SELECT ${first} UNION ALL SELECT i + 1 FROM n WHERE i < ${first + count - 1})
       INSERT OR IGNORE INTO usage_entries (id, provider, model, participant, thread, account, input_tokens, output_tokens, cached_tokens, cache_write_tokens,
-        reasoning_tokens, model_calls, cost_micros, measured, duration_ms, ttft_ms, cache_misses, at)
+        reasoning_tokens, model_calls, cost_micros, measured, duration_ms, ttft_ms, ${sql.literal(timed ? 'output_ms, ' : '')}cache_misses, at)
       SELECT i, 'anthropic', CASE i % 5 WHEN 0 THEN 'haiku' ELSE 'opus' END, 'agent:a', CASE i % 4 WHEN 3 THEN NULL ELSE 'th-' || CAST(i % 4 AS INTEGER) END,
         CASE i % 3 WHEN 2 THEN NULL ELSE 'account-' || CAST(i % 3 AS INTEGER) END, i, i % 7, i % 11, i % 5, i % 3, 1 + i % 2, i % 13, i % 2,
-        CASE i % 6 WHEN 0 THEN NULL ELSE 100 + i END, CASE i % 6 WHEN 0 THEN NULL WHEN 1 THEN NULL ELSE i END,
+        CASE i % 6 WHEN 0 THEN NULL ELSE 100 + i END, CASE i % 6 WHEN 0 THEN NULL WHEN 1 THEN NULL ELSE i END, ${sql.literal(timed ? 'CASE i % 4 WHEN 1 THEN NULL ELSE 50 + i END,' : '')}
         CASE i % 8 WHEN 0 THEN '{"newText":3,"compaction":1,"expired":0,"rewritten":0,"firstCall":0,"switched":0,"unclassified":2}' ELSE NULL END, i * 600000 FROM n`,
   )
+
+const record = (first: number, count: number) => recordCalls(first, count, true)
+/** The same calls in a database that has no column yet for how long the model wrote. */
+const recordBefore = (first: number, count: number) => recordCalls(first, count, false)
 
 /** Both sides, written out here: the table's own amounts are what this test is about. */
 const kept = Effect.flatMap(
   SqlClient.SqlClient,
   sql => sql`SELECT at, model, thread, account, calls, model_calls, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros,
-      estimated_calls, timed_calls, duration_ms, ttft_calls, ttft_ms, decode_ms, decode_tokens, missed_new_text, missed_compaction, missed_unclassified
+      estimated_calls, timed_calls, duration_ms, ttft_calls, ttft_ms, output_ms, timed_output_tokens, missed_new_text, missed_compaction, missed_unclassified
     FROM usage_hours ORDER BY at, model, thread, account`,
 )
 const summed = Effect.flatMap(
@@ -37,8 +43,8 @@ const summed = Effect.flatMap(
       SUM(output_tokens) AS output_tokens, SUM(cached_tokens) AS cached_tokens, SUM(cache_write_tokens) AS cache_write_tokens,
       SUM(reasoning_tokens) AS reasoning_tokens, SUM(cost_micros) AS cost_micros, SUM(1 - measured) AS estimated_calls, COUNT(duration_ms) AS timed_calls,
       COALESCE(SUM(duration_ms), 0) AS duration_ms, COUNT(ttft_ms) AS ttft_calls, COALESCE(SUM(ttft_ms), 0) AS ttft_ms,
-      SUM(iif(duration_ms IS NULL OR output_tokens = 0, 0, MAX(duration_ms - COALESCE(ttft_ms, 0), 0))) AS decode_ms,
-      SUM(iif(duration_ms IS NULL, 0, output_tokens)) AS decode_tokens, SUM(iif(cache_misses IS NULL, 0, 3)) AS missed_new_text,
+      SUM(iif(output_ms IS NULL OR output_tokens = 0, 0, output_ms)) AS output_ms,
+      SUM(iif(output_ms IS NULL, 0, output_tokens)) AS timed_output_tokens, SUM(iif(cache_misses IS NULL, 0, 3)) AS missed_new_text,
       SUM(iif(cache_misses IS NULL, 0, 1)) AS missed_compaction, SUM(iif(cache_misses IS NULL, MAX(input_tokens - cached_tokens, 0), 2)) AS missed_unclassified
     FROM usage_entries GROUP BY 1, model, thread, account ORDER BY 1, model, thread, account`,
 )
@@ -52,8 +58,7 @@ const assertEqualSums = Effect.gen(function* () {
 const withoutSums = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* Effect.scoped(Layer.build(Layer.fresh(sqlUsageStore)))
-  for (const name of ['usage_hours_counted', 'usage_hours_sealed', 'usage_thread_sums_added', 'usage_thread_sums_changed', 'usage_thread_sums_removed'])
-    yield* sql`DROP TRIGGER ${sql(name)}`
+  yield* beforeOutputMs
   for (const name of ['usage_hours_at', 'usage_hours_thread_at']) yield* sql`DROP INDEX ${sql(name)}`
   yield* sql`ALTER TABLE usage_hours RENAME TO usage_archived_hours`
   yield* sql`CREATE INDEX usage_archived_hours_at ON usage_archived_hours (at)`
@@ -132,10 +137,71 @@ describe('the kept sums of each hour', () => {
     }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, sqlite))),
   )
 
+  it.effect('gain the time the model wrote on an installation that has them already: every stored sum stays, the two unread ones too', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* start
+      yield* record(1, 60)
+      for (const table of ['usage_hours', 'usage_thread_sums']) yield* sql`UPDATE ${sql(table)} SET decode_ms = 777, decode_tokens = 7`
+      const others = sql`SELECT at, thread, account, calls, output_tokens, duration_ms, ttft_ms, decode_ms, decode_tokens FROM usage_hours ORDER BY at, model, thread, account`
+      const before = yield* others
+      yield* beforeOutputMs
+      yield* sql`CREATE TRIGGER usage_hours_counted AFTER INSERT ON usage_entries BEGIN UPDATE usage_hours SET decode_ms = decode_ms + NEW.duration_ms; END`
+      yield* sql`CREATE TRIGGER usage_hours_sealed BEFORE UPDATE OF duration_ms ON usage_entries BEGIN SELECT RAISE(ABORT, 'sealed'); END`
+
+      yield* start
+      assert.deepStrictEqual(yield* others, before)
+      yield* record(61, 30)
+      yield* assertEqualSums
+      const [timed] = yield* sql<{ readonly tokens: number }>`SELECT SUM(timed_output_tokens) AS tokens FROM usage_hours`
+      assert.isAbove(timed?.tokens ?? 0, 0)
+      // A new row is written with the two old columns present, and what they held stays as it was.
+      const unread = (table: string) => sql`SELECT decode_ms, decode_tokens, COUNT(*) > 0 AS some FROM ${sql(table)} GROUP BY 1, 2 ORDER BY 1`
+      assert.deepStrictEqual(yield* unread('usage_hours'), [
+        { decode_ms: 0, decode_tokens: 0, some: 1 },
+        { decode_ms: 777, decode_tokens: 7, some: 1 },
+      ])
+      yield* sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at)
+        VALUES ('anthropic', 'opus', 'agent:a', 'th-new', 7, 7, 7, 7, 1, 1)`
+      assert.deepStrictEqual(yield* unread('usage_thread_sums'), [
+        { decode_ms: 0, decode_tokens: 0, some: 1 },
+        { decode_ms: 777, decode_tokens: 7, some: 1 },
+      ])
+    }).pipe(Effect.scoped, Effect.provide(sqlite)),
+  )
+
+  it.effect('let the build before the new columns start and write on them, and its calls have no time instead of 0', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const context = yield* start
+      yield* record(1, 30)
+      const applied = yield* migrate({ plugin: 'observability', migrations: usageArchiveMigrations.filter(({ id }) => id !== '023_usage_output_ms') })
+      assert.isEmpty(applied)
+
+      // The three statements that build writes with: a call, an hour it adds up itself, and the hours of a thread.
+      yield* recordBefore(31, 30)
+      const earlier = UsageHours.sumNames.map(name => (name === 'output_ms' ? 'decode_ms' : name === 'timed_output_tokens' ? 'decode_tokens' : name))
+      const names = earlier.join(', ')
+      const ones = earlier.map(() => '1').join(', ')
+      yield* sql.unsafe(`INSERT INTO usage_hours (at, provider, model, participant, thread, outcome, ${names})
+        VALUES (360000000, 'anthropic', 'opus', 'agent:a', 'th-earlier', 'succeeded', ${ones})`)
+      yield* sql.unsafe(`INSERT INTO usage_thread_sums (thread, ${names}) VALUES ('th-earlier', ${ones})
+        ON CONFLICT (thread) DO UPDATE SET ${earlier.map(name => `${name} = ${name} + excluded.${name}`).join(', ')}`)
+
+      const timing = (thread: string) => Effect.flatMap(UsageStore, store => store.timing({ thread })).pipe(Effect.provide(context))
+      assert.deepInclude(yield* timing('th-earlier'), { outputMs: 0, outputTokens: 0 })
+      yield* sql`DELETE FROM usage_hours WHERE thread = 'th-earlier'`
+      yield* assertEqualSums
+      const [timed] = yield* sql<{ readonly ms: number; readonly tokens: number }>`SELECT SUM(output_ms) AS ms, SUM(output_tokens) AS tokens FROM usage_entries
+        WHERE thread = 'th-1' AND output_ms IS NOT NULL AND output_tokens > 0`
+      assert.deepInclude(yield* timing('th-1'), { outputMs: timed?.ms ?? 0, outputTokens: timed?.tokens ?? 0 })
+    }).pipe(Effect.scoped, Effect.provide(sqlite)),
+  )
+
   it.effect('are made after the start, and every answer is the same before, halfway and after', () =>
     Effect.gen(function* () {
       yield* withoutSums
-      yield* record(1, 90)
+      yield* recordBefore(1, 90)
       const context = yield* start
       const hours = (yield* listed).length
       assert.strictEqual(hours, 16)
@@ -154,7 +220,7 @@ describe('the kept sums of each hour', () => {
   it.effect('count each call once when calls are stored while the hours are being made', () =>
     Effect.gen(function* () {
       yield* withoutSums
-      yield* record(1, 90)
+      yield* recordBefore(1, 90)
       const context = yield* start
       const building = yield* buildUntil(left => left.length === 8)
       // One in an hour already made, one in an hour still listed, and hours the list never held.
@@ -177,7 +243,7 @@ describe('the kept sums of each hour', () => {
     Effect.gen(function* () {
       yield* withoutSums
       const sql = yield* SqlClient.SqlClient
-      yield* record(1, 30)
+      yield* recordBefore(1, 30)
       // More calls in one hour than two steps take.
       const more = (first: number, count: number) => sql`WITH RECURSIVE n(i) AS (SELECT ${first} UNION ALL SELECT i + 1 FROM n WHERE i < ${first + count - 1})
         INSERT INTO usage_entries (id, provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at)
@@ -200,7 +266,7 @@ describe('the kept sums of each hour', () => {
     Effect.gen(function* () {
       yield* withoutSums
       const sql = yield* SqlClient.SqlClient
-      yield* record(1, 90)
+      yield* recordBefore(1, 90)
       yield* sql`INSERT INTO usage_archive_segments (file, day, first_id, last_id, rows, sha256, bytes, archived_at) VALUES ('a', '1970-01-01', 1, 90, 90, '', 1, 1)`
       yield* start
       assert.isEmpty(yield* prunableUsageSegments())
@@ -242,14 +308,14 @@ describe('the kept sums of each hour', () => {
           VALUES (${at}, 'anthropic', 'opus', 'agent:a', 'th-1', 'succeeded', ${calls}, ${zeros.map(() => 0).join(', ')})`)
       const segment = (day: string, prunedAt: number | null, lastId: number, rows: number) => sql`INSERT INTO usage_archive_segments
         (file, day, first_id, last_id, rows, sha256, bytes, archived_at, pruned_at) VALUES (${day}, ${day}, 1, ${lastId}, ${rows}, '', 1, 1, ${prunedAt})`
-      yield* record(200, 20)
+      yield* recordBefore(200, 20)
       const second = 86_400_000
       yield* hour(0, 5)
       yield* hour(second, 99)
       yield* segment('1970-01-01', 1, 199, 5)
       yield* segment('1970-01-02', null, 219, 20)
       // The delete of this day was stopped: 30 calls were archived, and 20 of them are gone.
-      yield* record(300, 10)
+      yield* recordBefore(300, 10)
       yield* hour(2 * second, 30)
       yield* segment('1970-01-03', null, 309, 30)
       yield* start

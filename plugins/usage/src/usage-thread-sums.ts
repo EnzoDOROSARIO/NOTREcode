@@ -19,6 +19,19 @@ const each = (one: (name: string) => string) => names.map(one).join(', ')
 
 const added = (row: 'NEW' | 'OLD') => `NOT EXISTS (SELECT 1 FROM usage_thread_sums_fill WHERE (${row}.thread, ${row}.at) > (thread, at))`
 
+const triggers = [
+  `CREATE TRIGGER usage_thread_sums_added AFTER INSERT ON usage_hours WHEN NEW.thread IS NOT NULL AND ${added('NEW')} BEGIN
+    UPDATE usage_thread_sums SET ${each(name => `${name} = ${name} + NEW.${name}`)} WHERE thread = NEW.thread;
+    INSERT INTO usage_thread_sums (thread, ${columns}, ${UsageHours.unreadColumns}) SELECT NEW.thread, ${each(name => `NEW.${name}`)}, ${UsageHours.unreadZeros} WHERE changes() = 0;
+  END`,
+  `CREATE TRIGGER usage_thread_sums_changed AFTER UPDATE OF ${columns} ON usage_hours WHEN NEW.thread IS NOT NULL AND ${added('NEW')} BEGIN
+    UPDATE usage_thread_sums SET ${each(name => `${name} = ${name} + NEW.${name} - OLD.${name}`)} WHERE thread = NEW.thread;
+  END`,
+  `CREATE TRIGGER usage_thread_sums_removed AFTER DELETE ON usage_hours WHEN OLD.thread IS NOT NULL AND ${added('OLD')} BEGIN
+    UPDATE usage_thread_sums SET ${each(name => `${name} = ${name} - OLD.${name}`)} WHERE thread = OLD.thread;
+  END`,
+]
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '021_usage_thread_sums',
@@ -52,19 +65,28 @@ const migrations: ReadonlyArray<Migration> = [
         ) WITHOUT ROWID`,
         'CREATE TABLE usage_thread_sums_fill (thread TEXT NOT NULL, at INTEGER NOT NULL)',
         `INSERT INTO usage_thread_sums_fill (thread, at) SELECT '', 0 WHERE EXISTS (SELECT 1 FROM usage_hours)`,
-        `CREATE TRIGGER usage_thread_sums_added AFTER INSERT ON usage_hours WHEN NEW.thread IS NOT NULL AND ${added('NEW')} BEGIN
-          UPDATE usage_thread_sums SET ${each(name => `${name} = ${name} + NEW.${name}`)} WHERE thread = NEW.thread;
-          INSERT INTO usage_thread_sums (thread, ${columns}) SELECT NEW.thread, ${each(name => `NEW.${name}`)} WHERE changes() = 0;
-        END`,
-        `CREATE TRIGGER usage_thread_sums_changed AFTER UPDATE OF ${columns} ON usage_hours WHEN NEW.thread IS NOT NULL AND ${added('NEW')} BEGIN
-          UPDATE usage_thread_sums SET ${each(name => `${name} = ${name} + NEW.${name} - OLD.${name}`)} WHERE thread = NEW.thread;
-        END`,
-        `CREATE TRIGGER usage_thread_sums_removed AFTER DELETE ON usage_hours WHEN OLD.thread IS NOT NULL AND ${added('OLD')} BEGIN
-          UPDATE usage_thread_sums SET ${each(name => `${name} = ${name} - OLD.${name}`)} WHERE thread = OLD.thread;
-        END`,
       ]
       yield* Effect.forEach(statements, statement => sql.unsafe(statement), { discard: true })
     }),
+  },
+  {
+    // How long the model wrote, tools left out, on the calls and on both of their sums, and the tokens it wrote in that time: a
+    // sum holds calls without a time too, so its `output_tokens` would make the speed too high. Columns are only added, with a
+    // constant default, so no stored row is written. The five triggers are made again to sum the new columns.
+    id: '023_usage_output_ms',
+    run: UsageHours.runStatements([
+      ...['usage_hours_counted', 'usage_hours_sealed', 'usage_thread_sums_added', 'usage_thread_sums_changed', 'usage_thread_sums_removed'].map(
+        name => `DROP TRIGGER IF EXISTS ${name}`,
+      ),
+      // Calls already stored keep null: a CLI turn's duration holds its tools, and nobody recorded how long they ran.
+      'ALTER TABLE usage_entries ADD COLUMN output_ms INTEGER',
+      ...['usage_hours', 'usage_thread_sums'].flatMap(table => [
+        `ALTER TABLE ${table} ADD COLUMN output_ms INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE ${table} ADD COLUMN timed_output_tokens INTEGER NOT NULL DEFAULT 0`,
+      ]),
+      ...UsageHours.triggers,
+      ...triggers,
+    ]),
   },
 ]
 
@@ -81,7 +103,8 @@ const buildStep = Effect.gen(function* () {
   const [last] = yield* sql<{ readonly thread: string; readonly at: number }>`SELECT thread, at FROM usage_hours
     WHERE ${after} ORDER BY thread, at LIMIT 1 OFFSET ${addedPerStep - 1}`
   const next = last === undefined ? after : sql.and([after, sql`(thread, at) <= (${last.thread}, ${last.at})`])
-  yield* sql`INSERT INTO usage_thread_sums (thread, ${sql.literal(columns)}) SELECT thread, ${sql.literal(each(name => `SUM(${name})`))}
+  yield* sql`INSERT INTO usage_thread_sums (thread, ${sql.literal(`${columns}, ${UsageHours.unreadColumns}`)})
+    SELECT thread, ${sql.literal(`${each(name => `SUM(${name})`)}, ${UsageHours.unreadZeros}`)}
     FROM usage_hours WHERE ${next} GROUP BY thread
     ON CONFLICT (thread) DO UPDATE SET ${sql.literal(each(name => `${name} = ${name} + excluded.${name}`))}`
   yield* last === undefined ? sql`DELETE FROM usage_thread_sums_fill` : sql`UPDATE usage_thread_sums_fill SET thread = ${last.thread}, at = ${last.at}`

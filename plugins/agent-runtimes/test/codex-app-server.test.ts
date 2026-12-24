@@ -102,9 +102,9 @@ describe.concurrent('codex app-server: one process per thread', () => {
       const [firstText = ''] = textsOf(first)
       const [secondText = ''] = textsOf(second)
       assert.strictEqual(pidOf(secondText), pidOf(firstText), 'the second turn must reuse the process the first started')
-      assert.deepStrictEqual(tagsOf(first), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(tagsOf(first), ['Session', 'Text', 'ToolCall', 'ToolResult', 'ToolClock', 'Usage'])
       assert.deepStrictEqual(first[0], { _tag: 'Session', sessionId: 'thr_1' })
-      assert.deepStrictEqual(first[4], {
+      assert.deepStrictEqual(first[5], {
         _tag: 'Usage',
         provider: 'codex',
         model: null,
@@ -112,6 +112,7 @@ describe.concurrent('codex app-server: one process per thread', () => {
         outputTokens: 30,
         cachedTokens: 20,
         costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
       })
       assert.strictEqual(session.threadId, 'thr_1')
     }),
@@ -121,7 +122,7 @@ describe.concurrent('codex app-server: one process per thread', () => {
     Effect.gen(function* () {
       const session = yield* serverOf({ mode: ['--fake-child-thread'] })
       const events = yield* eventsOfTurn(session, 'spawn')
-      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'ToolClock', 'Usage'])
       assert.deepStrictEqual(
         events.filter(event => event._tag === 'Session'),
         [{ _tag: 'Session', sessionId: 'thr_1' }],
@@ -237,7 +238,7 @@ describe.concurrent('codex app-server: one process per thread', () => {
       const events = yield* eventsOfTurn(session, 'listed')
       // The server only finishes the turn once it has the client's decision, and the decision is a decline. The asked
       // command's row goes out before the ask, once: its completion adds only the result.
-      assert.deepStrictEqual(tagsOf(events), ['Session', 'ToolCall', 'Text', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'ToolCall', 'ToolClock', 'Text', 'ToolResult', 'ToolClock', 'Usage'])
       assert.deepStrictEqual(events[1], { _tag: 'ToolCall', callId: 'item_1_2', tool: 'shell', input: { command: 'ls' } })
       assert.match(textsOf(events).join('\n'), /decision:decline/)
     }),
@@ -571,15 +572,43 @@ describe('codex app-server protocol', () => {
       },
     })
     assert.deepStrictEqual(eventsOf(updated(31_035, 31_035, 6_912, 106)), [
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 31_035, outputTokens: 106, cachedTokens: 6_912, costMicros: 0 },
+      {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 31_035,
+        outputTokens: 106,
+        cachedTokens: 6_912,
+        costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
+      },
     ])
     // The second turn spends its own response, not the thread's 63 268 so far.
     assert.deepStrictEqual(eventsOf(updated(63_268, 32_233, 30_848, 48)), [
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 32_233, outputTokens: 48, cachedTokens: 30_848, costMicros: 0 },
+      {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 32_233,
+        outputTokens: 48,
+        cachedTokens: 30_848,
+        costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
+      },
     ])
     // What a response wrote to the prompt cache is part of its input, and is not fresh input.
     assert.deepStrictEqual(eventsOf(updated(63_368, 100, 40, 10, 60)), [
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 10, cachedTokens: 40, cacheWriteTokens: 60, costMicros: 0 },
+      {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 100,
+        outputTokens: 10,
+        cachedTokens: 40,
+        cacheWriteTokens: 60,
+        costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
+      },
     ])
     assert.deepStrictEqual(eventsOf({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 't', status: 'completed' } } }), [])
     assert.deepStrictEqual(eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'sandbox refused the command' } } }), [

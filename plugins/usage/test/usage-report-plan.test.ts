@@ -74,6 +74,18 @@ describe('a usage report filtered by one thread', () => {
     }),
   )
 
+  // The line under the message box asks for it with every answer: a long thread has thousands of calls, its last turn a few.
+  it.effect('for the speed of the last turn, reads the calls from that turn on, never the whole thread', () =>
+    Effect.gen(function* () {
+      const [steps = []] = yield* plansOf(store => store.lastTurn({ thread: 'th-1' }))
+      const reads = steps.filter(step => step.includes('usage_entries'))
+      assert.strictEqual(reads[0], 'SEARCH usage_entries USING INDEX usage_entries_thread_at (thread=? AND at>?)', steps.join('\n'))
+      // The turn and the call before it are the first ones found from the newest call back: nothing is sorted.
+      for (const step of reads) assert.match(step, /INDEX usage_entries_thread_at \(thread=\?/u)
+      assert.isFalse(steps.some(step => step.includes('TEMP B-TREE')))
+    }),
+  )
+
   it.effect('keeps no index of the calls by run, which each recorded call would have to write', () =>
     Effect.gen(function* () {
       yield* UsageStore

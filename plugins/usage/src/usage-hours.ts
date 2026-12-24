@@ -35,10 +35,9 @@ const callAmounts = {
   duration_ms: 'COALESCE(duration_ms, 0)',
   ttft_calls: 'CASE WHEN ttft_ms IS NULL THEN 0 ELSE 1 END',
   ttft_ms: 'COALESCE(ttft_ms, 0)',
-  // The same time and tokens the memory store folds: a call's time after its first token, when it was timed and answered.
-  decode_ms: `CASE WHEN duration_ms IS NULL OR output_tokens = 0 THEN 0
-    WHEN duration_ms > COALESCE(ttft_ms, 0) THEN duration_ms - COALESCE(ttft_ms, 0) ELSE 0 END`,
-  decode_tokens: 'CASE WHEN duration_ms IS NULL THEN 0 ELSE output_tokens END',
+  // The same time and tokens the memory store folds: how long the model wrote, tools left out, and what it wrote in that time.
+  output_ms: 'CASE WHEN output_tokens > 0 THEN COALESCE(output_ms, 0) ELSE 0 END',
+  timed_output_tokens: 'CASE WHEN output_ms IS NULL THEN 0 ELSE output_tokens END',
   missed_new_text: missed('newText'),
   missed_compaction: missed('compaction'),
   missed_expired: missed('expired'),
@@ -65,6 +64,14 @@ const hourSums = (names: SummedAs) =>
     .join(', ')
 
 const sumColumns = Object.keys(callAmounts).join(', ')
+/**
+ * Two older sums of `usage_hours` and `usage_thread_sums`, whose times held the tools too. No figure is made from them, and a new
+ * row holds 0 there. They are kept because the calls of an archived hour are gone, so nothing could make them again; what must
+ * be known before they are dropped is `^dbdecms4` in `plans/work/db-space.md`.
+ */
+const unreadSums = ['decode_ms', 'decode_tokens']
+const unreadColumns = unreadSums.join(', ')
+const unreadZeros = unreadSums.map(() => '0').join(', ')
 const keyColumns = ['provider', 'model', 'participant', 'thread', 'account', 'project', 'purpose', 'outcome', 'source'] as const
 const keys = keyColumns.join(', ')
 /** The columns the sums are made of, account aside. */
@@ -81,16 +88,17 @@ const summedColumns = [
   'measured',
   'duration_ms',
   'ttft_ms',
+  'output_ms',
   'cache_misses',
 ]
 
 const hourOf = 'at - at % 3600000'
 
 /** Adds up the stored calls `where` picks, into rows for hours that have none yet. */
-const countCalls = (where: string) => `INSERT INTO usage_hours (at, ${keys}, ${sumColumns})
+const countCalls = (where: string) => `INSERT INTO usage_hours (at, ${keys}, ${sumColumns}, ${unreadColumns})
   SELECT ${hourOf}, ${keys}, ${Object.values(callAmounts)
     .map(amount => `SUM(${amount})`)
-    .join(', ')}
+    .join(', ')}, ${unreadZeros}
   FROM usage_entries WHERE ${where} GROUP BY ${hourOf}, ${keys}`
 
 /** An amount as the trigger reads it from the call being stored. */
@@ -104,8 +112,8 @@ const countNewCalls = (when: string) => `CREATE TRIGGER usage_hours_counted AFTE
       .map(([column, amount]) => `${column} = ${column} + ${ofNew(amount)}`)
       .join(', ')}
       WHERE rowid = (SELECT rowid FROM usage_hours WHERE at = NEW.at - NEW.at % 3600000 AND ${keyColumns.map(column => `${column} IS NEW.${column}`).join(' AND ')} LIMIT 1);
-    INSERT INTO usage_hours (at, ${keys}, ${sumColumns})
-      SELECT NEW.at - NEW.at % 3600000, ${keyColumns.map(column => `NEW.${column}`).join(', ')}, ${Object.values(callAmounts).map(ofNew).join(', ')} WHERE changes() = 0;
+    INSERT INTO usage_hours (at, ${keys}, ${sumColumns}, ${unreadColumns})
+      SELECT NEW.at - NEW.at % 3600000, ${keyColumns.map(column => `NEW.${column}`).join(', ')}, ${Object.values(callAmounts).map(ofNew).join(', ')}, ${unreadZeros} WHERE changes() = 0;
   END`
 
 /** The days whose calls were all deleted after they were archived, and not restored: only their hours are left. */
@@ -151,12 +159,16 @@ const usageHoursMigrations: ReadonlyArray<Migration> = [
             SELECT hour + 1, last FROM hours WHERE hour < last
           )
           SELECT hour FROM hours WHERE hour IS NOT NULL AND strftime('%Y-%m-%d', hour * 3600, 'unixepoch') NOT IN (${days})`,
-        countNewCalls(`${notArchived} AND NOT EXISTS (SELECT 1 FROM usage_hours_fill WHERE hour = NEW.at / 3600000)`),
-        `CREATE TRIGGER usage_hours_sealed BEFORE UPDATE OF ${summedColumns.join(', ')} ON usage_entries
-          BEGIN SELECT RAISE(ABORT, 'a stored call is summed in usage_hours: change both, or only its account'); END`,
       ])
     }),
   },
+]
+
+/** Both triggers name every summed column, so they are made after the last change of those (`UsageThreadSums.migrations`). */
+const triggers = [
+  countNewCalls(`${notArchived} AND NOT EXISTS (SELECT 1 FROM usage_hours_fill WHERE hour = NEW.at / 3600000)`),
+  `CREATE TRIGGER usage_hours_sealed BEFORE UPDATE OF ${summedColumns.join(', ')} ON usage_entries
+    BEGIN SELECT RAISE(ABORT, 'a stored call is summed in usage_hours: change both, or only its account'); END`,
 ]
 
 /** How many calls one step of the build adds up: about 6 ms of an Apple M4. */
@@ -188,9 +200,9 @@ const buildStep = Effect.gen(function* () {
     return false
   }
   if (next.counted > 0) {
-    // The steps of a long hour left a row each for the same names: one row takes their place.
+    // The steps of a long hour left a row each for the same names: one row takes their place, with what an earlier build kept in the unread sums.
     const [newest] = yield* sql<{ readonly row: number | null }>`SELECT MAX(rowid) AS "row" FROM usage_hours WHERE at = ${start}`
-    yield* sql.unsafe(`INSERT INTO usage_hours (at, ${keys}, ${sumColumns}) SELECT at, ${keys}, ${Object.keys(callAmounts)
+    yield* sql.unsafe(`INSERT INTO usage_hours (at, ${keys}, ${sumColumns}, ${unreadColumns}) SELECT at, ${keys}, ${[...Object.keys(callAmounts), ...unreadSums]
       .map(column => `SUM(${column})`)
       .join(', ')}
       FROM usage_hours WHERE at = ${start} GROUP BY at, ${keys}`)
@@ -300,7 +312,7 @@ const ofPrunedDay = `at - at % ${dayMs} IN (SELECT CAST(strftime('%s', day) AS I
 const unnamedHours = `SELECT hour, CAST(strftime('%s', hour) AS INTEGER) * 1000 AS at, provider, model, NULL AS participant, NULL AS thread,
     NULLIF(account, '') AS account, NULLIF(project, '') AS project, purpose, outcome, calls, model_calls, input_tokens, output_tokens,
     cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, estimated_calls, timed_calls, duration_ms, ttft_calls, ttft_ms,
-    0 AS decode_ms, 0 AS decode_tokens, 0 AS missed_new_text, 0 AS missed_compaction, 0 AS missed_expired, 0 AS missed_rewritten,
+    0 AS output_ms, 0 AS timed_output_tokens, 0 AS missed_new_text, 0 AS missed_compaction, 0 AS missed_expired, 0 AS missed_rewritten,
     0 AS missed_first_call, 0 AS missed_switched,
     CASE WHEN input_tokens > cached_tokens THEN input_tokens - cached_tokens ELSE 0 END AS missed_unclassified
   FROM usage_hourly`
@@ -441,9 +453,13 @@ const laterOf = (left: number | undefined, right: number | undefined) => (left =
 /** The kept sums of each hour, and the reads that go through them a step at a time. */
 export class UsageHours {
   static readonly sumNames: ReadonlyArray<string> = Object.keys(callAmounts)
+  static readonly unreadColumns = unreadColumns
+  static readonly unreadZeros = unreadZeros
   static readonly callSums = callSums
   static readonly hourSums = hourSums
   static readonly migrations = usageHoursMigrations
+  static readonly triggers = triggers
+  static readonly runStatements = runStatements
   static readonly recountDay = recountDay
   static readonly build = buildHours
   static readonly left = hoursLeft
