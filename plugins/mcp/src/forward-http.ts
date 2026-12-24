@@ -1,4 +1,5 @@
-import { Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
+import { Host } from '@notrecode/host'
+import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { Headers, HttpClient, HttpClientRequest, type HttpClientResponse, HttpMethod, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ForwardedCaller, forwardedCallerHeader } from './forward.ts'
 import { decodeRpc, HeldRequests, ReadOnlyTools, type RpcId, type RpcMessage, Unanswered } from './resend.ts'
@@ -33,7 +34,7 @@ const dropped = new Set([
 ])
 const passing = (headers: Headers.Headers): Headers.Headers => Headers.removeMany(headers, dropped)
 
-const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String })))
+const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String, pid: Schema.Int })))
 
 /** What a session asks first, kept for one that starts while no server answers. A page after the first is never kept. */
 const kept = new Set(['server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list'])
@@ -118,8 +119,6 @@ const respond = (answer: Answer) =>
 export interface ForwardHttpOptions {
   /** The installation's home: its `servers/served.json` names the running server, `secrets/SERVER_OWNER` holds its token. */
   readonly home: string
-  /** The `/mcp` address the CLI was launched for, used while the home records none. */
-  readonly launched: string
   /** How long a tool call waits for a server. Claude Code gives a call up after 60 s, so the answer must come before that. */
   readonly callWait?: Duration.Input
   /** How long anything else waits. Claude Code gives a connection attempt 30 s. */
@@ -134,6 +133,7 @@ export interface ForwardHttpOptions {
 export const forwardHttp = Effect.fn('mcp forward http')(function* (options: ForwardHttpOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const host = yield* Host
   const client = yield* HttpClient.HttpClient
   const callWait = Duration.fromInputUnsafe(options.callWait ?? '45 seconds')
   const wait = Duration.fromInputUnsafe(options.wait ?? '25 seconds')
@@ -144,17 +144,18 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   const readOnly = new ReadOnlyTools()
   const held = new HeldRequests()
 
-  /** Where the server is now, read for every attempt: a server that came back may have moved. */
-  const address = fs.readFileString(servedFile).pipe(
-    Effect.option,
-    Effect.map(text => {
-      const served = Option.flatMap(text, decodeServed)
-      if (Option.isNone(served) || !URL.canParse(served.value.url)) return options.launched
-      const url = new URL(served.value.url)
-      if (url.hostname === '0.0.0.0' || url.hostname === '[::]') url.hostname = '127.0.0.1'
-      return `${url.origin}/mcp`
-    }),
-  )
+  /**
+   * Where the server is now, read for every attempt: a server that came back may have moved. None while the recorded one
+   * does not run: a request carries the owner's token, and any program may listen on the port a dead server left.
+   */
+  const address = Effect.gen(function* () {
+    const served = yield* fs.readFileString(servedFile).pipe(Effect.map(decodeServed), Effect.orElseSucceed(Option.none))
+    if (Option.isNone(served) || !URL.canParse(served.value.url) || !(yield* host.isAlive(served.value.pid))) return Option.none<string>()
+    const url = new URL(served.value.url)
+    if (url.hostname === '0.0.0.0' || url.hostname === '[::]') url.hostname = '127.0.0.1'
+
+    return Option.some(`${url.origin}/mcp`)
+  })
 
   const readAnswers = fs.readFileString(answersFile).pipe(
     Effect.option,
@@ -191,7 +192,7 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   })
 
   const send = Effect.fn('mcp forward http send')(function* (request: HttpServerRequest.HttpServerRequest, body: string | undefined) {
-    const at = yield* address
+    const at = yield* Effect.fromOption(yield* address)
     const query = request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''
     const headers = passing(request.headers)
     const method = HttpMethod.isHttpMethod(request.method) ? request.method : 'GET'
@@ -212,7 +213,7 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
           Effect.flatMap(response =>
             response.status === 503 && mayRepeat ? Effect.as(Effect.ignore(response.text), Option.none()) : Effect.succeedSome(response),
           ),
-          Effect.catch(error => (Unanswered.neverArrived(error) ? Effect.succeedNone : Effect.fail(error))),
+          Effect.catch(error => (Cause.isNoSuchElementError(error) || Unanswered.neverArrived(error) ? Effect.succeedNone : Effect.fail(error))),
         )
         if (Option.isSome(response)) return { _tag: 'Delivered', response: response.value } as const
         // A request handler cannot be interrupted, except here where no server has the request.

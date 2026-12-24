@@ -132,7 +132,8 @@ Two pipes stand between an agent CLI and that endpoint, and both outlive a serve
 ([src/forward.ts](src/forward.ts)) and the address a keeper gives a Claude Code session
 ([src/forward-http.ts](src/forward-http.ts)). They share one rule ([src/resend.ts](src/resend.ts)): a request that never
 reached a server is sent to the next one; one whose answer was lost is sent again only when it changes nothing; and one its client cancelled or walked
-away from while it waited is dropped, because the agent may have made the call again.
+away from while it waited is dropped, because the agent may have made the call again. Both use a recorded server only while
+its process runs: a request carries the owner's token, and any program may listen on the port a dead server left.
 
 ## Tool surface: what a client's context pays
 

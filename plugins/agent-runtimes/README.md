@@ -566,7 +566,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     and then says that it was never sent; a session that starts then gets the last server's tool list. A call whose
     server died while it ran is sent again only when its tool is marked read-only: any other answers that its result is
     lost and that the agent should check first. A waiting call its client cancelled, or whose client went away, is dropped
-    and never reaches the next server. A keeper that cannot listen leaves the server's own address in place.
+    and never reaches the next server. Nothing is sent while the recorded server's process does not run. A keeper that cannot listen leaves the server's own address in place.
     Sessions started by an older build keep the server's address until they end.
 
 ## Tests

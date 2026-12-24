@@ -99,7 +99,7 @@ interface Ended {
  * speaks to the server over HTTP. One that cannot open it leaves the CLI the server's address, as before.
  */
 const serveMcpAddress = Effect.fn('keeper mcp address')(
-  function* (options: { readonly home: string; readonly launched: string }) {
+  function* (options: { readonly home: string }) {
     const [{ forwardHttp }, { makeNodeHttpServer }, NodeHttpClient] = yield* Effect.promise(() =>
       Promise.all([import('@notrecode/mcp/forward-http'), import('@notrecode/transport/node-server'), import('@effect/platform-node/NodeHttpClient')]),
     )
@@ -164,7 +164,7 @@ const program = Effect.gen(function* () {
       )
 
   const spawnCli = Effect.gen(function* () {
-    const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home, launched: spec.mcp })
+    const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home })
     const child = yield* spawner.spawn(
       yield* LaunchPriority.launch({
         priority: spec.launchPriority,

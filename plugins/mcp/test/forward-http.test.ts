@@ -1,5 +1,6 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Schema, Scope, Stream } from 'effect'
@@ -14,6 +15,9 @@ import { services } from './harness.ts'
  * The address a session keeps, in front of real MCP endpoints that stop and come back on another port. Every wait is on
  * a signal: a call "waits for the server" once the forwarder read the home's record again after its connection was refused.
  */
+
+/** Above every pid macOS and Linux give out. */
+const deadPid = 2 ** 30
 
 const token = 'test-token-owner'
 const guest = 'test-token-guest'
@@ -54,6 +58,7 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const host = yield* Host
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'forward-http-' })
     const served = path.join(home, 'servers', 'served.json')
     yield* fs.makeDirectory(path.dirname(served))
@@ -72,7 +77,8 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
     /** Nothing is held any more: a whole second passed without an attempt. */
     const quiet = Queue.take(looked).pipe(Effect.timeoutOption('1 second'), Effect.repeat({ until: Option.isNone }))
 
-    const start = (plugin: ReturnType<typeof journalPlugin>) =>
+    /** A server, recorded under this process's pid; `pid` names another one, as the record of a server that died does. */
+    const start = (plugin: ReturnType<typeof journalPlugin>, pid = host.pid) =>
       Effect.gen(function* () {
         const scope = yield* Effect.acquireRelease(Scope.make(), each => Scope.close(each, Exit.void))
         yield* Effect.gen(function* () {
@@ -80,7 +86,7 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
           const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
           const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: '1 millis' })
           yield* server.serve(app)
-          yield* fs.writeFileString(served, JSON.stringify({ url: HttpServer.formatAddress(server.address) }))
+          yield* fs.writeFileString(served, JSON.stringify({ url: HttpServer.formatAddress(server.address), pid }))
         }).pipe(Scope.provide(scope))
 
         return { stop: Scope.close(scope, Exit.void) }
@@ -88,7 +94,7 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
 
     /** Another session's forwarder on the same home. */
     const session = Effect.gen(function* () {
-      const app = yield* forwardHttp({ home, launched: 'http://127.0.0.1:1/mcp', keptAfter: '1 millis', ...options }).pipe(
+      const app = yield* forwardHttp({ home, keptAfter: '1 millis', ...options }).pipe(
         Effect.provideService(FileSystem.FileSystem, watched),
       )
       const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: '1 millis' })
@@ -158,6 +164,23 @@ describe('the MCP address a session keeps', () => {
         yield* home.start(journalPlugin({ read: Effect.succeed('second'), write: Effect.sync(() => `write ${++written}`) }))
         assert.strictEqual(textOf(yield* Fiber.join(pending)), '"write 1"')
         assert.strictEqual(written, 1)
+      }),
+    ),
+  )
+
+  it.live('nothing is sent to a program that listens where a dead server was', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation({ callWait: '1 second' })
+        const session = yield* home.session
+        let reached = 0
+        const heard = Effect.sync(() => `heard ${++reached}`)
+        yield* home.start(journalPlugin({ read: heard, write: heard }), deadPid)
+        const answer = yield* session.call(1, 'journal.write')
+        assert.include(textOf(answer), 'was never sent')
+        assert.strictEqual(reached, 0)
+        yield* home.start(says('alive'))
+        assert.strictEqual(textOf(yield* session.call(2, 'journal.read')), '"alive"')
       }),
     ),
   )
