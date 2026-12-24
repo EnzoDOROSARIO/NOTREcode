@@ -102,40 +102,42 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     input: { thread: threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
   },
   { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: userMessage },
-  { kind: 'call', ...at(14), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
-  { kind: 'result', ...at(15), source: 'operation', call: 'call:4', output: { runId: 'run-1', started: true, state: 'running' } },
-  { kind: 'witness', ...at(16), source: 'operation', message: 'StartedRun' },
+  // The server holds the message: the composer lets go of it before the turn starts.
+  { kind: 'witness', ...at(14), source: 'operation', message: 'PostedMessage' },
+  { kind: 'call', ...at(15), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
+  { kind: 'result', ...at(16), source: 'operation', call: 'call:4', output: { runId: 'run-1', started: true, state: 'running' } },
+  { kind: 'witness', ...at(17), source: 'operation', message: 'StartedRun' },
   // The live preview of the step, then the posted answer: both streams deliver interleaved, each on its own call.
-  { kind: 'item', ...at(17), source: 'operation', call: 'stream:2', item: delivery(1, { _tag: 'StepStarted', runId: 'run-1', threadId, step: 0 }) },
-  { kind: 'witness', ...at(18), source: 'operation', message: 'ReceivedAgentEvent' },
-  { kind: 'item', ...at(19), source: 'operation', call: 'stream:1', item: { _tag: 'Delta', message: agentMessage, cursor: 2 } },
-  { kind: 'witness', ...at(20), source: 'operation', message: 'ReceivedMessages' },
+  { kind: 'item', ...at(18), source: 'operation', call: 'stream:2', item: delivery(1, { _tag: 'StepStarted', runId: 'run-1', threadId, step: 0 }) },
+  { kind: 'witness', ...at(19), source: 'operation', message: 'ReceivedAgentEvent' },
+  { kind: 'item', ...at(20), source: 'operation', call: 'stream:1', item: { _tag: 'Delta', message: agentMessage, cursor: 2 } },
+  { kind: 'witness', ...at(21), source: 'operation', message: 'ReceivedMessages' },
   {
     kind: 'item',
-    ...at(21),
+    ...at(22),
     source: 'operation',
     call: 'stream:2',
     item: delivery(2, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'Hi ' }),
   },
-  { kind: 'witness', ...at(22), source: 'operation', message: 'ReceivedAgentEvent' },
+  { kind: 'witness', ...at(23), source: 'operation', message: 'ReceivedAgentEvent' },
   {
     kind: 'item',
-    ...at(23),
+    ...at(24),
     source: 'operation',
     call: 'stream:2',
     item: delivery(3, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'there' }),
   },
-  { kind: 'witness', ...at(24), source: 'operation', message: 'ReceivedAgentEvent' },
+  { kind: 'witness', ...at(25), source: 'operation', message: 'ReceivedAgentEvent' },
   {
     kind: 'item',
-    ...at(25),
+    ...at(26),
     source: 'operation',
     call: 'stream:2',
     item: delivery(4, { _tag: 'TurnFinished', runId: 'run-1', threadId, step: 0, stopReason: 'stop' }),
   },
-  { kind: 'witness', ...at(26), source: 'operation', message: 'ReceivedAgentEvent' },
+  { kind: 'witness', ...at(27), source: 'operation', message: 'ReceivedAgentEvent' },
   // A shell render boundary: the pilot does not play frames, so the player must report it rather than claim it.
-  { kind: 'render', ...at(27), source: 'ui', frame: 1 },
+  { kind: 'render', ...at(28), source: 'ui', frame: 1 },
 ]
 
 /**
@@ -155,15 +157,16 @@ const failure = (): ReadonlyArray<ReplayRecord> => [
     input: { thread: threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
   },
   { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: userMessage },
-  { kind: 'call', ...at(14), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
+  { kind: 'witness', ...at(14), source: 'operation', message: 'PostedMessage' },
+  { kind: 'call', ...at(15), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
   {
     kind: 'fail',
-    ...at(15),
+    ...at(16),
     source: 'operation',
     call: 'call:4',
     error: { _tag: 'AgentLoopFailure', message: 'The provider refused the request.', hint: 'Check the provider account, then retry the turn.' },
   },
-  { kind: 'witness', ...at(16), source: 'operation', message: 'SendFailed' },
+  { kind: 'witness', ...at(17), source: 'operation', message: 'SendFailed' },
 ]
 
 /** Writes one fixture through the real capture writer, so its footer and digest are the ones a session would produce. */

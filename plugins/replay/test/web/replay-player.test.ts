@@ -79,7 +79,7 @@ describe('a recorded turn plays through the real thread view', () => {
       const replay = yield* replayOf(yield* archiveOf('thread-turn.notrereplay'))
       const run = yield* played(replay)
       // Shell render boundaries are the shell's, and the pilot does not claim frame fidelity (plan 3.1.5).
-      assert.deepStrictEqual(run.unsupported, ['render:27'])
+      assert.deepStrictEqual(run.unsupported, ['render:28'])
     }),
   )
 
@@ -121,7 +121,7 @@ describe('a recorded turn plays through the real thread view', () => {
       const failure = yield* divergenceOf(played(replay))
       assert.strictEqual(failure.kind, 'mismatch')
       assert.strictEqual(failure.path, 'witness.message')
-      assert.strictEqual(failure.expected, 'StartedRun', 'the recording says the send started a run')
+      assert.strictEqual(failure.expected, 'PostedMessage', 'the recording says the server took the message')
       assert.strictEqual(failure.actual, 'SendFailed', 'the page failed the send instead: it shows the drift, never live data')
     }),
   )
@@ -134,7 +134,7 @@ describe('a recorded turn plays through the real thread view', () => {
       // The recorded AgentLoopFailure's own message and hint: a value nothing decoded would draw the generic retry line.
       assert.strictEqual(run.model.error, 'The provider refused the request. — Check the provider account, then retry the turn.')
       assert.strictEqual(run.model.draft, '', 'the message was posted before the run failed, so it is no longer a draft')
-      assert.deepStrictEqual(run.produced.at(-1), 'SendFailed')
+      assert.deepStrictEqual(run.produced.slice(-2), ['PostedMessage', 'SendFailed'], 'posted first, then the run failed')
     }),
   )
 })

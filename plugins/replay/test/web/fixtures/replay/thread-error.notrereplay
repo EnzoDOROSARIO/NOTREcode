@@ -13,7 +13,8 @@
 {"kind":"ui-input","seq":11,"offsetNanos":11000000,"source":"ui","input":{"_tag":"Submitted"}}
 {"kind":"call","seq":12,"offsetNanos":12000000,"source":"operation","call":"call:3","operation":"messages.send","input":{"thread":"t1","parts":[{"_tag":"Text","text":"Hello there"}]}}
 {"kind":"result","seq":13,"offsetNanos":13000000,"source":"operation","call":"call:3","output":{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}}
-{"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1"}}
-{"kind":"fail","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","error":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."}}
-{"kind":"witness","seq":16,"offsetNanos":16000000,"source":"operation","message":"SendFailed"}
-{"kind":"footer","status":"complete","seq":17,"digest":"87862d5d50fe1166e50d3b3980e90ce5d3447f9315e45e544b7a108e0ad566d9"}
+{"kind":"witness","seq":14,"offsetNanos":14000000,"source":"operation","message":"PostedMessage"}
+{"kind":"call","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1"}}
+{"kind":"fail","seq":16,"offsetNanos":16000000,"source":"operation","call":"call:4","error":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."}}
+{"kind":"witness","seq":17,"offsetNanos":17000000,"source":"operation","message":"SendFailed"}
+{"kind":"footer","status":"complete","seq":18,"digest":"356a2ba153240a33b2279ed4c6498b8d14b08d9f9ba75749c35837dc2aae14c8"}
