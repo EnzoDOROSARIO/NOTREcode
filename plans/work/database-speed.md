@@ -6,11 +6,11 @@ still written is in [disk-writes](disk-writes.md); the decisions are in [09-deci
 Statement times are the median on a copy of a real database (3.9 GB) on emi, with the file already in memory. Wall times are what callers waited
 on the owner's server over 24 hours; they include waiting for other work, so they are not the cost of a statement.
 
-Fixed first: finding a message by its correlation id, and the subagent list of a thread without CLI subagents.
+Fixed first: finding a message by its correlation id, the subagent list of a thread without CLI subagents, and the same list for the turns of a page.
 
 - [ ] Count statements: calls, rows, time and plan for each SQL text, cheap and off the hot path. Today SQL spans are dropped unless `includeDatabase` is on, so nobody can say which statement costs most (from bjksb58p) ^dbcnt7k2 state:open owner:agent #internal
 - [ ] Give SQLite its table statistics as upkeep (`PRAGMA optimize` with an analysis limit): ANALYZE never ran on the owner's file. On the copy it took 211 ms and the undecided sagas read went from 49 to 17 ms (from bjksb58p) ^dbstat4m state:open owner:agent #internal
-- [ ] The subagent list of a page's turns still reads the messages of those turns: 5,463 s of wall time over 13,040 calls. Measure whether asking for a CLI marker first is cheaper than a short read (from bjksb58p) ^dbturn5p state:open owner:agent #internal
+- [x] The subagent list of a page's turns read the messages of those turns: 5,463 s of wall time over 13,040 calls. The server now remembers how far a thread was looked through without a CLI subagent and reads what came since (from bjksb58p) ^dbturn5p state:done owner:agent #internal
 - [ ] Attaching to a running agent reads messages: 2,604 s of wall time over 12,181 calls (`plugins/agent-runtimes/src/keeper/client.ts`). Find what it needs from them (from bjksb58p) ^dbkeep6q state:open owner:agent #internal
 - [ ] `landing.history`, asked by the triggers, takes 3.8 s on average (1,367 calls). It reads the fleet ledger file, not a database; where the time goes is not measured (from bjksb58p) ^dbhst8r3 state:open owner:agent #internal
 - [ ] `workstream.asks.get` takes 7.3 s on average (638 calls). It reads plan files and jj, not a database; where the time goes is not measured (from bjksb58p) ^dbask9s4 state:open owner:agent #internal

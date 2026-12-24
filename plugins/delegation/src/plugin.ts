@@ -33,6 +33,7 @@ import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schema, Semaphor
 import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
+import { CliSubagentCheck } from './cli-subagent-check.ts'
 import { keepFollowing } from './follow-loop.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
@@ -1269,6 +1270,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return working.flat()
         }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
 
+      const cliSubagents = CliSubagentCheck.make()
       /**
        * The turn's messages, newest first in pages, until the pages reach back before the turn started. A turn's start
        * is usually a few dozen messages back on a long thread, so the pages start small and grow: the facts poll reads
@@ -1486,7 +1488,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           )
           // A run the journal no longer holds has no start, so its messages may sit anywhere back.
           const oldest = Math.min(...turns.map(each => Option.match(each.turn, { onNone: () => 0, onSome: run => run.createdAt })))
-          const messages = yield* turnMessages(threadId, oldest)
+          // The messages only tell the turns' CLI subagents; delegations have their own table.
+          const messages = (yield* cliSubagents.none(threadId)) ? [] : yield* turnMessages(threadId, oldest)
           const views = yield* Effect.cached(toolViews)
 
           // Newest first: a turn takes the messages back to its own start, never the older turns' ones.
@@ -1545,6 +1548,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       // every turn, and each turn's state comes from the list, never a runs.get or a delegation row's own reads.
       const mirroredSubagents = (threadId: string) =>
         Effect.gen(function* () {
+          if (yield* cliSubagents.none(threadId)) return []
           const turns = yield* recentTurnsOf(threadId)
           const oldest = turns.at(-1)
           if (oldest === undefined) return []
@@ -1723,9 +1727,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           )
           // CLI subagents: the newest messages only, never a long thread's whole transcript, and none of them when no
           // message there started one: most threads never do, and the 1,000 messages weigh 1.4 MB on average (2026-12-24).
-          const started = yield* kernel
-            .invoke(messagesList, { thread: threadId, extension: 'agent.subagent', within: 1_000, order: 'desc', limit: 1 })
-            .pipe(Effect.orElseSucceed(() => ({ messages: [] })))
+          const started = (yield* cliSubagents.none(threadId))
+            ? { messages: [] }
+            : yield* kernel
+                .invoke(messagesList, { thread: threadId, extension: 'agent.subagent', within: 1_000, order: 'desc', limit: 1 })
+                .pipe(Effect.orElseSucceed(() => ({ messages: [] })))
           const messages = started.messages.length === 0 ? [] : yield* turnMessages(threadId, 0, 2)
           const launching = CallSubagents.launchingRuns(messages).slice(0, 8)
           const cli = yield* Effect.gen(function* () {

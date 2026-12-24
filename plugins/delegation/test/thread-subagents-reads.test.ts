@@ -8,7 +8,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref } from 'effect'
-import { delegationThreadSubagents } from '../src/contracts.ts'
+import { delegationPageTurnChildren, delegationThreadSubagents } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 /** Counts the messages every `messages.list` hands out. */
@@ -24,36 +24,96 @@ const counting = (read: Ref.Ref<number>) =>
     ]),
   })
 
+/** The delegation plugin on a scratch home, with the messages its reads were handed. */
+const withDelegation = <A, E>(use: (read: Ref.Ref<number>) => Effect.Effect<A, E, Kernel>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-subagent-reads-' })
+    const read = yield* Ref.make(0)
+    const runtime = local({
+      project: null,
+      pluginLoad: 'off',
+      builtins: distribution => distribution.filter(entry => ['threads', 'runs', 'usage', 'catch-up', 'triggers'].includes(entry.id)),
+      plugins: [delegationPlugin(), counting(read)],
+    })
+    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
+
+    return yield* use(read).pipe(
+      Effect.provideService(CurrentInvocation, human('alice', { correlationId: 'test' })),
+      Effect.provide(runtime.pipe(Layer.provide(environment))),
+    )
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/** A thread holding this many plain messages. */
+const plainThread = (length: number) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'plain' })
+    yield* Effect.forEach(
+      Array.from({ length }, (_, index) => `message ${index}`),
+      value => kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: value }] }),
+      { discard: true },
+    )
+
+    return thread.id
+  })
+
 describe("a thread's subagent list", () => {
   // 2026-12-24: every change of a thread read its newest 1,000 messages again to learn it had started no CLI subagent.
   it.live(
-    'reads no message of a thread that started no CLI subagent',
+    'reads no more than the newest message of a thread that started no CLI subagent',
     () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-subagent-reads-' })
-        const read = yield* Ref.make(0)
-        const runtime = local({
-          project: null,
-          pluginLoad: 'off',
-          builtins: distribution => distribution.filter(entry => ['threads', 'runs', 'usage', 'catch-up', 'triggers'].includes(entry.id)),
-          plugins: [delegationPlugin(), counting(read)],
-        })
-        const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-        yield* Effect.gen(function* () {
+      withDelegation(read =>
+        Effect.gen(function* () {
           const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(threadsCreate, { title: 'plain' })
-          yield* Effect.forEach(
-            Array.from({ length: 20 }, (_, index) => `message ${index}`),
-            value => kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: value }] }),
-            { discard: true },
-          )
+          const threadId = yield* plainThread(20)
           yield* Ref.set(read, 0)
-          const listed = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+          const listed = yield* kernel.invoke(delegationThreadSubagents, { threadId })
           assert.strictEqual(listed.count, 0)
-          assert.strictEqual(yield* Ref.get(read), 0)
-        }).pipe(Effect.provideService(CurrentInvocation, human('alice', { correlationId: 'test' })), Effect.provide(runtime.pipe(Layer.provide(environment))))
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+          assert.isAtMost(yield* Ref.get(read), 1)
+        }),
+      ),
+    // Boots the local runtime.
+    15_000,
+  )
+})
+
+describe("a page of turns' subagents", () => {
+  // 2026-12-24: every facts poll read a thread back to the oldest turn drawn, though it had started no CLI subagent.
+  it.live(
+    'reads only the newest message while the thread started no CLI subagent, and lists one that starts later',
+    () =>
+      withDelegation(read =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* plainThread(60)
+          const page = Effect.gen(function* () {
+            yield* Ref.set(read, 0)
+            const rows = yield* kernel.invoke(delegationPageTurnChildren, { threadId, runIds: ['r-1'] })
+
+            return { names: rows.map(row => row.name), read: yield* Ref.get(read) }
+          })
+          assert.deepStrictEqual(yield* page, { names: [], read: 1 })
+          assert.deepStrictEqual(yield* page, { names: [], read: 1 }, 'the second read looks at nothing it looked at before')
+
+          yield* kernel.invokeEncoded(messagesSend.id, {
+            thread: threadId,
+            parts: [
+              { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r-1', step: 0 } },
+              { _tag: 'ToolCall', callId: 'call-1', tool: 'Agent', input: { description: 'Count the apples' } },
+              {
+                _tag: 'Extension',
+                kind: 'agent.subagent',
+                data: { parent: 'call-1', activity: { _tag: 'Started', background: false, name: 'Count the apples', task: null, model: null } },
+              },
+            ],
+          })
+          // The marker sits behind the newest message by the time the page asks again.
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'after' }] })
+          assert.deepStrictEqual((yield* page).names, ['Count the apples'])
+          assert.deepStrictEqual((yield* page).names, ['Count the apples'], 'and keeps listing it')
+        }),
+      ),
     // Boots the local runtime.
     15_000,
   )

@@ -39,11 +39,8 @@ const fixture = (reads: Ref.Ref<ReadonlyArray<'run' | 'messages'>>) =>
       }),
       contribute(messagesList).around({
         name: 'record-messages-list',
-        wrap: next => input =>
-          Effect.andThen(
-            Ref.update(reads, all => [...all, 'messages' as const]),
-            next(input),
-          ),
+        // A read of one message only asks whether the thread started a subagent; the pages are what this counts.
+        wrap: next => input => Effect.andThen(input.limit === 1 ? Effect.void : Ref.update(reads, all => [...all, 'messages' as const]), next(input)),
       }),
     ]),
   })
