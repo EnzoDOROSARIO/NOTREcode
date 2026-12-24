@@ -66,7 +66,7 @@ export const ContextReport = Schema.Struct({
   cache: Schema.NullOr(Schema.Struct({ calls: Count, inputTokens: Count, cachedTokens: Count, cacheWriteTokens: Count, hitPercent: Schema.Number })),
   /**
    * The newest step whose request did not start with the previous step's bytes, and which part moved first; null when
-   * every recorded step kept its prefix.
+   * every recorded step kept its prefix, and for a thread a CLI runtime answers, whose requests this loop does not build.
    */
   cacheBreak: Schema.NullOr(Schema.Struct({ runId: Schema.String, step: Schema.Int, seq: Schema.Int, section: CacheBreakSection })),
   /** What `context.compact` would do now: prune old large tool results, then summarize everything before the kept turns. */
@@ -90,7 +90,8 @@ export const agentContext = defineOperation({
     agent: Schema.optionalKey(Schema.String),
     model: Schema.optionalKey(ModelId),
     summary: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'true leaves the prompt text out (system empty, no messages, no tools): the counts, window, cache and compaction stay.',
+      description:
+        'true leaves the prompt text out (system empty, no messages, no tools): the counts, window, cache and compaction stay. On a thread a CLI runtime answers, only its newest messages are read for them.',
     }),
   }),
   output: ContextReport,

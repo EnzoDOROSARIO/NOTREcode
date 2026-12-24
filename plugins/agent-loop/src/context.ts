@@ -46,6 +46,13 @@ const rememberHistory = (histories: Map<string, KnownHistory>, key: string, hist
   }
 }
 
+/** Under which key `known` holds a thread for whoever reads now. */
+const historyKey = Effect.fnUntraced(function* (threadId: string) {
+  const reader = (yield* PromptRead) ? 'prompt' : JSON.stringify((yield* CurrentInvocation).participant)
+
+  return `${threadId}\u0000${reader}`
+})
+
 /** The thread's messages after `cursor`, oldest first. */
 const messagesAfter = Effect.fn('messages after')(function* (threadId: string, cursor: number | undefined) {
   const kernel = yield* Kernel
@@ -66,8 +73,7 @@ const messagesAfter = Effect.fn('messages after')(function* (threadId: string, c
  */
 export const threadMessages = Effect.fn('thread messages')(function* (threadId: string) {
   const kernel = yield* Kernel
-  const reader = (yield* PromptRead) ? 'prompt' : JSON.stringify((yield* CurrentInvocation).participant)
-  const key = `${threadId}\u0000${reader}`
+  const key = yield* historyKey(threadId)
   const histories = known.get(kernel) ?? new Map<string, KnownHistory>()
   known.set(kernel, histories)
   const held = histories.get(key)
@@ -83,6 +89,38 @@ export const threadMessages = Effect.fn('thread messages')(function* (threadId: 
   rememberHistory(histories, key, { messages })
 
   return messages.slice()
+})
+
+/**
+ * The context of a CLI runtime that answers this thread (the newest step stamp names it): the CLI holds its own
+ * conversation and compacts it, so the meter reads the prompt the CLI last sent instead of this loop's estimate of the
+ * mirrored history, which only grows and which nothing here ever compacts.
+ */
+export const cliContextOf = (messages: ReadonlyArray<Message>) => {
+  for (const message of messages.toReversed()) {
+    const step = Conversation.stepOf(message)
+    if (step !== undefined) return step.context
+  }
+  return undefined
+}
+
+const newestRows = 20
+
+/**
+ * The newest messages of a thread, oldest first, when the newest step among them is a CLI runtime's: the CLI holds and
+ * compacts its own conversation, so a figure about this thread's context needs nothing older. `undefined` when this loop
+ * answered last, or when no step is that near: then the prompt is the whole thread's.
+ */
+export const newestOfCliThread = Effect.fn('newest of cli thread')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const held = known.get(kernel)?.get(yield* historyKey(threadId))?.messages
+  // A history already read, last answered by this loop: `threadMessages` adds what landed since, for less than a page.
+  if (held !== undefined && cliContextOf(held.slice(-newestRows)) === undefined) return undefined
+  const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: newestRows })
+
+  const messages = page.messages.toReversed()
+
+  return cliContextOf(messages) === undefined ? undefined : messages
 })
 
 /**

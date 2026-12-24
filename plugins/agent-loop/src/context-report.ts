@@ -3,7 +3,7 @@ import { modelsLimits } from '@notrecode/models'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import type { Message } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
-import type { Prompt } from './context.ts'
+import { cliContextOf, type Prompt } from './context.ts'
 import type { ContextPart, ContextReport, ContextSection } from './context-contracts.ts'
 import { Conversation, prunedResult } from './history.ts'
 import { PromptPrefix } from './prompt-prefix.ts'
@@ -30,19 +30,6 @@ const cacheBreakOf = (messages: ReadonlyArray<Message>): ContextReport['cacheBre
     return { runId: step.runId, step: step.step, seq: message.seq, section: step.cacheBreak }
   }
   return null
-}
-
-/**
- * The context of a CLI runtime that answers this thread (the newest step stamp names it): the CLI holds its own
- * conversation and compacts it, so the meter reads the prompt the CLI last sent instead of this loop's estimate of the
- * mirrored history, which only grows and which nothing here ever compacts.
- */
-const cliContextOf = (messages: ReadonlyArray<Message>) => {
-  for (const message of messages.toReversed()) {
-    const step = Conversation.stepOf(message)
-    if (step !== undefined) return step.context
-  }
-  return undefined
 }
 
 /** The thread's recorded calls, when a usage plugin records them: the provider's own cache numbers, not an estimate. */
@@ -81,19 +68,20 @@ export const contextReport = Effect.fn('context report')(function* (input: {
   const window = cli?.window ?? compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
   const compactAt = cli?.compactAt ?? Math.floor(window * compaction.thresholdOf(prompt.model))
   const used = cli?.tokens ?? prompt.estimatedTokens
-  const attachments = attachmentTokens(input.messages, prompt)
-  const historyTokens = tokensOf(JSON.stringify(prompt.messages))
+  const attachments = cli === undefined ? attachmentTokens(input.messages, prompt) : 0
   const toolTokens = prompt.tools.length === 0 ? 0 : tokensOf(JSON.stringify(prompt.tools))
-  const sized: ReadonlyArray<readonly [ContextSection, number, boolean]> = [
+  const frame: ReadonlyArray<readonly [ContextSection, number, boolean]> = [
     ['system', tokensOf(prompt.systemParts.agent), true],
     ['instructions', tokensOf(prompt.systemParts.instructions.join('\n\n---\n\n')), true],
     ['memory', tokensOf(prompt.systemParts.memory ?? ''), true],
     ['mode', tokensOf(prompt.systemParts.mode ?? ''), true],
     ['threads', tokensOf(prompt.lineage ?? ''), false],
     ['tools', toolTokens, true],
-    ['history', Math.max(0, historyTokens - attachments), false],
-    ['attachments', attachments, false],
   ]
+  // A CLI's conversation is what its last prompt held beyond the rest: the mirrored history is not what it sent.
+  const historyTokens =
+    cli === undefined ? tokensOf(JSON.stringify(prompt.messages)) - attachments : cli.tokens - frame.reduce((total, [, tokens]) => total + tokens, 0)
+  const sized: typeof frame = [...frame, ['history', Math.max(0, historyTokens), false], ['attachments', attachments, false]]
   const breakdown = sized.map(([section, tokens, prefix]): ContextPart => ({ section, tokens, percent: percentOf(tokens, window), prefix }))
 
   const history = prompt.history
@@ -119,6 +107,7 @@ export const contextReport = Effect.fn('context report')(function* (input: {
   const { history: _history, systemParts: _parts, lineage: _lineage, drift: _drift, ...context } = prompt
   const report: ContextReport = {
     ...context,
+    estimatedTokens: used,
     breakdown,
     window: { size: window, used, percent: percentOf(used, window), compactAt },
     prefix: {
@@ -127,7 +116,7 @@ export const contextReport = Effect.fn('context report')(function* (input: {
       ancestors: prompt.ancestors,
     },
     cache: yield* cacheOf(input.threadId),
-    cacheBreak: cacheBreakOf(input.messages),
+    cacheBreak: cli === undefined ? cacheBreakOf(input.messages) : null,
     compaction:
       cli === undefined
         ? {

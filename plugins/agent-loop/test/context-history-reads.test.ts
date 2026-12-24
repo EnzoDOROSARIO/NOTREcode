@@ -62,3 +62,36 @@ live('agent.context reads only the messages that landed since its last read of t
     )
   }),
 )
+
+live('the figures of a thread a CLI answers read its newest messages, not its history', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const rows = yield* Ref.make(0)
+    yield* session(
+      { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'scripted/default' }, turns: [], plugins: [rowCounter(rows)] },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'cli history' })
+        yield* Effect.forEach(
+          Array.from({ length: 60 }, (_, index) => `mirrored ${index} ${'m'.repeat(4_000)}`),
+          text => kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }),
+        )
+        const step = { runId: 'cli-run', step: 1, promptThrough: 60, context: { tokens: 50_000, window: 200_000, compactAt: 167_000 } }
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Extension', kind: 'agent.step', data: step }] })
+
+        const summary = yield* kernel.invoke(agentContext, { threadId: thread.id, summary: true })
+        assert.isAtMost(yield* Ref.getAndSet(rows, 0), 20, 'one page of the newest messages')
+        assert.deepStrictEqual(summary.window, { size: 200_000, used: 50_000, percent: 25, compactAt: 167_000 })
+        assert.strictEqual(
+          summary.breakdown.reduce((total, part) => total + part.tokens, 0),
+          50_000,
+          'the sections add up to what the CLI sent',
+        )
+
+        const full = yield* kernel.invoke(agentContext, { threadId: thread.id })
+        assert.isAtLeast(yield* Ref.get(rows), 61, 'the prompt text itself is the whole thread')
+        assert.deepStrictEqual({ ...full, system: '', messages: [], tools: [] }, summary, 'both answers name the same figures')
+      }),
+    )
+  }),
+)

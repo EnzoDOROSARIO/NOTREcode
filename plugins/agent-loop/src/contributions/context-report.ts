@@ -4,7 +4,7 @@ import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 import { agentContext } from '../context-contracts.ts'
 import { contextReport } from '../context-report.ts'
-import { assemblePrompt } from '../context.ts'
+import { assemblePrompt, newestOfCliThread } from '../context.ts'
 import { AgentPresets } from '../presets.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { dependencyFailure } from './run-common.ts'
@@ -34,8 +34,10 @@ export const contextReportDomain: ContributionDomain = {
             const started = chosen === undefined && agent.model === undefined ? ((yield* ThreadSettings.startRoute) ?? settings.startRoute)?.model : undefined
             const model = yield* sources.modelFor(agent, chosen ?? started)
             const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
+            const newest = input.summary === true ? yield* newestOfCliThread(input.threadId) : undefined
             const { prompt, messages } = yield* assemblePrompt({
               threadId: input.threadId,
+              ...(newest === undefined ? {} : { messages: newest }),
               agent,
               model,
               memory: settings.memory,
