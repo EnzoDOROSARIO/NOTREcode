@@ -307,7 +307,8 @@ const parts = {
   leaves: 2,
   restart: 2,
   modules: 6,
-  order: 7,
+  order: 3,
+  places: 4,
   turns: 5,
   limit: 5,
   newer: 11,
@@ -353,6 +354,7 @@ const slow = new Set([
   'restart',
   'modules',
   'order',
+  'places',
   'limit',
   'newer',
   'landing',
@@ -370,10 +372,14 @@ const slow = new Set([
 ])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
+// Three concurrent blocks, each with its parts in turn. Concurrent blocks of three parts do not do it: vitest runs neighbouring
+// concurrent blocks together, so five parts ran at a time (its `maxConcurrency`).
 const names = Object.entries(parts)
-for (let from = 0; from < names.length; from += 3)
-  describe.concurrent(`the detached client and its host script, parts ${String(from + 1)} to ${String(Math.min(from + 3, names.length))}`, () => {
-    for (const [part, checks] of names.slice(from, from + 3)) stubPart(part, checks, slow.has(part) ? 60_000 : undefined)
+for (const row of [0, 1, 2])
+  describe.concurrent(`the detached client and its host script, row ${String(row + 1)} of 3`, () => {
+    describe('one part after the other', { concurrent: false }, () => {
+      for (const [part, checks] of names.filter((_, at) => at % 3 === row)) stubPart(part, checks, slow.has(part) ? 60_000 : undefined)
+    })
   })
 
 describe('the list of runs', () => {

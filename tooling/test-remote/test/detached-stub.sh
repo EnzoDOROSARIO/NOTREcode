@@ -309,11 +309,14 @@ check "on a disk short of room only the folder in use stays, and what the queue 
 rm -rf "$kept"; ln -s "$T/outside" "$kept"; linked=$(folder first); rm "$kept"; : >"$kept"; with first
 check "a folder that is a link or cannot be made: the run goes on as if there were none" '[ -z "$linked" ] && [ "$compiled$rc" = -0 ] && [ "$(ls "$T/outside")" = file ]'
 fi
-if want order; then
+# `order` and `places` are one subject in two parts: as one it was the longest of all and the first to be cut on a loaded host.
+if want order || want places; then
 # Each run is submitted with no process to serve it, so all three wait when the order is asked for.
 hosts a=a; mkdir -p "$T/a/d"
 # Said again before each case: a run writes the few milliseconds it really took.
 times() { printf 't/one.test.ts\t500000\nt/two.test.ts\t2000\nt/three.test.ts\t700000\n' >>"$T/a/d/durations.tsv"; }
+fi
+if want order; then
 # How often the choice of the next run goes through the runs that go on: that is every run the host keeps, once a second.
 looks() {
   { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; : >"$T/looks"
@@ -325,7 +328,9 @@ check "a second run that waits costs no second look at the ones that go on" '[ "
 check "a run of few recorded seconds overtakes a longer one that came first" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
 times; echo '// again' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
 check "but not one that waited past the bound" '[ "$(at "$long" picked)" -lt "$(at "$short" picked)" ]'
-times; echo '// third' >t/two.test.ts; first=$(queue unit t/three.test.ts); second=$(queue unit t/one.test.ts --fresh); serve
+fi
+if want places; then
+times; first=$(queue unit t/three.test.ts); second=$(queue unit t/one.test.ts); serve
 check "two long ones keep their order" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
 times; echo '// fourth' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); echo nightly-main >"$T/a/d/runs/$long/owner"; short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
 check "and the nightly run gives way however long it waited" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
