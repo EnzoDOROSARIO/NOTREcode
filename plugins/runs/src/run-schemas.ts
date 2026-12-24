@@ -133,3 +133,17 @@ export type CompensationState = typeof CompensationState.Type
 /** The machine's `id` and `version`; `runs.drive` names them, so a machine change is plan drift. */
 export const runMachineId = 'durable-run'
 export const runMachineVersion = '4'
+
+/** Where a turn that waits for a free slot (`runs.maxRunningTurns`) stands in the installation's line, and why it waits. */
+export const SlotPlace = Schema.Struct({
+  /** 1 is the next to start. */
+  at: Schema.Number,
+  of: Schema.Number,
+  /** The slots taken now, on every server of this home, a person's own turns included: a turn that waits for an approval keeps its slot. */
+  working: Schema.Number,
+  /** How many slots there are; absent when the server that answers sets no limit itself. */
+  limit: Schema.optionalKey(Schema.Number),
+  /** Its thread is marked to go first (`runs.goesFirst`). */
+  first: Schema.Boolean,
+})
+export type SlotPlace = typeof SlotPlace.Type

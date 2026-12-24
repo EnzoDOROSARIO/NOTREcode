@@ -208,6 +208,17 @@ describe('timeline', () => {
     assert.deepStrictEqual(tags(true), ['User', 'Prose', 'User', 'Prose', 'Working'], 'no footer while the run goes on, and the working line')
   })
 
+  it('a turn in line for a run slot says its place instead of Working, and works again once it runs', () => {
+    const asked = message(1, me, [{ _tag: 'Text', text: 'Write a note' }])
+    const live = { runId: 'r1', step: 0, text: '', calls: [] }
+    const place = { at: 3, of: 7, working: 1, limit: 1, first: false }
+    const inLine = 'Waiting to start: 2 ahead, 1 of 1 slot taken'
+    const last = (seed: Partial<Parameters<typeof input>[0]>) => rows(input({ messages: [asked], live, busy: true, ...seed })).at(-1)
+    assert.deepInclude(last({ inLine, place }), { _tag: 'Working', inLine, place, since: 0 })
+    assert.notProperty(last({ inLine: 'Held back until 14:00', place: null }) ?? {}, 'place', 'a turn held back has a reason and no place')
+    assert.notProperty(last({ inLine: '' }) ?? {}, 'inLine')
+  })
+
   it('a turn parked on an approval draws no Working line beside the card; a running call does (dogfood 2026-12-04 #6)', () => {
     const asked = message(1, me, [{ _tag: 'Text', text: 'Write a note' }])
     const live = { runId: 'r1', step: 1, text: '', calls: [{ callId: 'c1', operationId: 'demo.write', input: {} }] }

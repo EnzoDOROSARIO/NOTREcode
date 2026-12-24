@@ -1,11 +1,12 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '../contracts.ts'
+import { PendingApproval, PendingWait, RunEvent, runsApprove, runsGet, runsReject, runsRetry, runsSignal, runsWatch } from '../contracts.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
+import { sameSlotPlace, SlotPlace } from '../slot-place.ts'
 import type { RunControlEvents } from './run-control-component.ts'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { Decided, type RunControlCall, runControlChannels, RunControlFacts, WaitingQuestion } from '@notrecode/web-plugin/run-control'
@@ -24,6 +25,8 @@ export const RunControlModel = Schema.Struct({
   runId: Schema.String,
   state: Schema.String,
   reason: Schema.String,
+  /** A queued turn's place in the line for a slot; null once it runs, or while it waits for something else. */
+  place: Schema.NullOr(SlotPlace),
   pendingApproval: Schema.NullOr(PendingApproval),
   /** The explained wait the run rests in (a rate limit's countdown, a parked retry): the card draws its line, Retry now and Stop. */
   pendingWait: Schema.NullOr(PendingWait),
@@ -51,6 +54,8 @@ export type RunControlModel = typeof RunControlModel.Type
 
 export const RunControlMessage = UiSchema.TaggedEnum({
   ReceivedRunEvent: { event: RunEvent },
+  /** What a queued run waits for, read again while it waits: its place in the line for a run slot moves without an event. */
+  ReadQueued: { runId: Schema.String, reason: Schema.String, place: Schema.NullOr(SlotPlace) },
   Approve: {},
   /** "Allow for this thread": approves and lets the same tool run unasked in this thread's later turns (D49). */
   ApproveForThread: {},
@@ -311,6 +316,7 @@ const init = (runId: string): RunControlModel => ({
   runId,
   state: '',
   reason: '',
+  place: null,
   pendingApproval: null,
   pendingWait: null,
   answering: false,
@@ -365,6 +371,7 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         ...model,
         state: event.state,
         reason: event.reason ?? '',
+        place: event.state === 'queued' ? model.place : null,
         pendingApproval: event.pendingApproval,
         pendingWait: event.state === 'waiting' ? (event.pendingWait ?? null) : null,
         answering: event.state === 'waiting' || event.state === model.state ? model.answering : false,
@@ -396,6 +403,12 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         }
       }
       return { model: { ...read.model, decided: event.pendingApproval === null ? model.decided : null }, commands: read.commands }
+    },
+    ReadQueued: ({ place, reason, runId }): RunControlStep => {
+      if (model.state !== 'queued' || model.runId !== runId) return { model, commands: [] }
+      // The same place read again keeps its object: the timeline's rows compare it by identity.
+      const same = model.place !== null && place !== null && sameSlotPlace(model.place, place)
+      return { model: { ...model, reason, place: same ? model.place : place }, commands: [] }
     },
     ApprovalViewsChanged: (): RunControlStep => readQuestion(model),
     NamedDecider: (message): RunControlStep =>
@@ -483,6 +496,18 @@ const watchRun = (runId: string): Stream.Stream<RunControlMessage, never, Kernel
     Stream.catch(error => Stream.make(failed(error))),
   )
 
+/** Why the queued run waits, at once and then every 3 s. A read that fails keeps the last answer: the run's own stream reports a lost server. */
+const queuedReads = (runId: string): Stream.Stream<RunControlMessage, never, KernelClient> =>
+  Stream.tick('3 seconds').pipe(
+    Stream.mapEffect(() => KernelClient.use(client => client.invoke(runsGet, { runId })).pipe(Effect.option)),
+    Stream.filter(Option.isSome),
+    Stream.map(({ value }) =>
+      RunControlMessage.ReadQueued(
+        value.state === 'queued' ? { runId, reason: value.reason ?? '', place: value.place ?? null } : { runId, reason: '', place: null },
+      ),
+    ),
+  )
+
 /** One element on start (the views may have loaded before the subscription did), then one per change. */
 const approvalViewChanges: Stream.Stream<RunControlMessage> = Stream.callback<RunControlMessage>(queue =>
   Effect.acquireRelease(
@@ -504,6 +529,7 @@ const subscriptions = <M>(
     ? []
     : [
         Subscription.make(`${prefix}runs`, model.runId, runId => watchRun(runId).pipe(Stream.map(wrap))),
+        ...(model.state === 'queued' ? [Subscription.make(`${prefix}queued`, model.runId, runId => queuedReads(runId).pipe(Stream.map(wrap)))] : []),
         // Only while a wait's question is unread: the views a plugin declares can load after the run's event.
         ...(model.pendingApproval === null || model.questionReadFor === model.pendingApproval.key
           ? []

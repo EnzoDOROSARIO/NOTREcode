@@ -6,7 +6,7 @@ import { Option } from 'effect'
 import type { ChildStatus, TurnChild } from './contracts.ts'
 
 type ChildRun = Pick<RunSummary, 'kind' | 'state' | 'createdAt' | 'updatedAt' | 'pendingWait'>
-type Placed = Pick<PlacementFacts, 'state' | 'waitingOn' | 'wake' | 'backgroundJobs' | 'startedAt' | 'endedAt'>
+type Placed = Pick<PlacementFacts, 'state' | 'waitingOn' | 'inLine' | 'wake' | 'backgroundJobs' | 'startedAt' | 'endedAt'>
 
 interface Reading {
   readonly state: TurnChild['state']
@@ -19,7 +19,7 @@ interface Reading {
 
 const backgroundWords = 'Its background work still runs'
 
-/** What a parked child waits for: its run's own label first, then the person, its armed wake, its background jobs. */
+/** What a parked child waits for: its run's own label first, then the person, a free slot, its armed wake, its background jobs. */
 const waitWords = (input: { readonly run: ChildRun | undefined; readonly placed: Placed | undefined; readonly now: number }): string => {
   const label = input.run?.state === 'waiting' ? input.run.pendingWait?.reason?.label : undefined
   if (label !== undefined) return label
@@ -27,6 +27,7 @@ const waitWords = (input: { readonly run: ChildRun | undefined; readonly placed:
   if (placed === undefined) return backgroundWords
   if (placed.waitingOn === 'quota') return 'Its quota to reset'
   if (placed.waitingOn !== '') return `Your answer: ${placed.waitingOn}`
+  if (placed.inLine) return 'Its turn in line'
   if (placed.wake !== null) return placed.wake.at === null ? placed.wake.on : `Wakes ${TextKit.until({ now: input.now, at: placed.wake.at })}`
   return placed.backgroundJobs > 1 ? `${placed.backgroundJobs} background jobs` : backgroundWords
 }

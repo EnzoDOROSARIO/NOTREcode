@@ -37,7 +37,7 @@ const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | 
   // The same reading as `ThreadSections.rowStateOfRun` (what `threads.facts` makes of these states), so the counts agree;
   // spelled here because an app reaches a plugin only through the kernel (composition guard G1).
   if (event.state !== 'waiting' && event.answered === undefined) return undefined
-  return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' ? 'waiting' : 'running' }
+  return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' || event.state === 'queued' ? 'waiting' : 'running' }
 }
 
 /** A row's step and the run it came from. */

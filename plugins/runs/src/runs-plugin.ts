@@ -85,6 +85,7 @@ import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './hou
 import { makeDatabaseVacuum, makeVacuumOperations } from './database-vacuum.ts'
 import { makeRunArchive, type RunArchive } from './run-archive.ts'
 import { RunSlots, type SlotLine } from './run-slots.ts'
+import { SlotWords } from './slot-place.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
@@ -427,6 +428,9 @@ const recoveryGraceMillis = 5_000
 /** How long a turn its stopped server left `running` keeps its slot: a restart resumes it within seconds. */
 const strandedTurnMillis = 120_000
 
+/** How long a waiting turn keeps its place without its server saying so again: ten polls, so a slow one loses nothing. */
+const inLineMillis = 10_000
+
 const driversOf = (sql: SqlClient.SqlClient) => {
   const existing = driverLocks.get(sql)
   if (existing !== undefined) return existing
@@ -524,6 +528,7 @@ const makeEngine = (options: {
   readonly timerPollInterval: Duration.Input
   readonly parkedPins: ParkedPins
   readonly drivers: ProcessDrivers
+  readonly goesFirst: (threadId: string) => Effect.Effect<boolean, never, Kernel>
   readonly leaseMillis: number
   readonly heartbeatMillis: number
   /** How many restarts may redrive one run before recovery fails it instead (`maxRedrives`, default 3). */
@@ -1667,8 +1672,25 @@ const makeEngine = (options: {
     return kinds.flatMap(entry => (entry.startOperation === 'agent.run' ? [entry.kind] : []))
   })
 
-  const withSlotReason = (run: RunSummary): RunSummary =>
-    run.state !== 'running' && RunSlots.isWaiting({ line: options.drivers.slots, runId: run.runId }) ? { ...run, reason: RunSlots.waitingReason } : run
+  /** The runs, each turn that waits for a slot, on whichever server, with its place in the installation's line as its reason. */
+  const withSlotReasons = (runs: ReadonlyArray<RunSummary>) =>
+    Effect.gen(function* () {
+      if (!runs.some(run => run.state !== 'running' && !RunLifecycle.isFinal(run.state))) return runs
+      const places = RunSlots.places({
+        ...(yield* journal.line({ kinds: yield* turnKinds, strandedMillis: strandedTurnMillis })),
+        limit: options.drivers.slots.limit,
+      })
+
+      return runs.map(run => {
+        const place = places.get(run.runId)
+        return place === undefined ? run : { ...run, place, reason: SlotWords.sentence(place) }
+      })
+    })
+
+  const withSlotReason = (run: RunSummary) => Effect.map(withSlotReasons([run]), ([read]) => read ?? run)
+
+  /** Whether the run's thread is marked to go first in the line for a slot (`runs.goesFirst`, set per thread). */
+  const goesFirst = (row: RunRow): Effect.Effect<boolean, never, Kernel> => (row.thread_id === null ? Effect.succeed(false) : options.goesFirst(row.thread_id))
 
   /**
    * Drives a run that is not running yet with `use`: an agent turn under `maxRunningTurns` first waits for a slot of the
@@ -1694,15 +1716,20 @@ const makeEngine = (options: {
         line,
         runId,
         createdAt: input.row.created_at,
+        goesFirst: goesFirst(input.row).pipe(Effect.provideService(Kernel, yield* Kernel)),
         retryEvery: pollInterval,
-        reserve: Effect.gen(function* () {
+        reserve: Effect.fnUntraced(function* (turn) {
           // A server handing its port over starts nothing more: the next one finds the turn queued and drives it.
           if (options.drivers.handingOver) return 'full' as const
-          const answer = yield* journal.reserveSlot({ runId, owner, leaseMillis, limit: line.limit, kinds, strandedMillis: strandedTurnMillis })
+          const answer = yield* journal.reserveSlot({ ...turn, owner, leaseMillis, limit: line.limit, kinds, strandedMillis: strandedTurnMillis })
           if (answer._tag === 'held') epoch = answer.epoch
 
           return answer._tag
         }),
+        // A server handing over starts none of them, so its turns hold up no other server's: the next one lines them up again.
+        stand: turns =>
+          options.drivers.handingOver ? journal.leaveLine(turns.map(turn => turn.runId)) : journal.standInLine({ turns, forMillis: inLineMillis }),
+        leave: Effect.ignore(journal.leaveLine([runId])),
         // A drive claims the run under a new epoch and gives its lease up itself, so this only frees one that never drove.
         // The timer fiber may have read this lease and be asleep until it ends, while the run's settings are due to be read again.
         release: Effect.suspend(() =>
@@ -1728,7 +1755,7 @@ const makeEngine = (options: {
       if (RunSlots.isWaiting({ line, runId }) || (yield* cancelRecorded(runId))) {
         const settled = yield* settleDriverless(runId)
         if (Option.isSome(settled) && RunLifecycle.isFinal(settled.value.state)) yield* RunSlots.withdraw({ line, runId })
-        return withSlotReason(Option.getOrElse(settled, () => summary(row)))
+        return yield* withSlotReason(Option.getOrElse(settled, () => summary(row)))
       }
       return yield* inSlot({
         row,
@@ -1873,7 +1900,7 @@ const makeEngine = (options: {
       if (cancelled || !isParked(view.state)) return yield* use
       const person = yield* callerIsPerson
       // The signal is recorded, and the turn applies it once it has its slot; a person's own answer does not wait for one.
-      if (!person && RunSlots.isWaiting({ line: options.drivers.slots, runId })) return withSlotReason(summary(row))
+      if (!person && RunSlots.isWaiting({ line: options.drivers.slots, runId })) return yield* withSlotReason(summary(row))
       return yield* inSlot({ row, person, use, onGone: Effect.map(load(runId), summary) })
     })
 
@@ -2601,13 +2628,14 @@ const makeEngine = (options: {
       const activities = yield* journal.activities(runId)
 
       const detail: RunDetail = {
-        ...withSlotReason(summary(row)),
+        ...(yield* withSlotReason(summary(row))),
         input: row.input,
         output: row.output,
         pin: pinOf(row),
         redrives: row.redrives,
         activities: activities.map(entry => ({ name: entry.name, committedAt: entry.committed_at })),
       }
+
       return detail
     })
 
@@ -3148,7 +3176,7 @@ const makeEngine = (options: {
     drive,
     driveAgain,
     kick,
-    withSlotReason,
+    withSlotReasons,
     takeLeft,
     forceStop,
     answer,
@@ -3202,10 +3230,13 @@ export interface RunsOptions {
    */
   readonly maxRedrives?: number
   /**
-   * How many agent turns (runs of a kind `agent.run` starts) this process drives at once; unset is no cap. A turn over
-   * it stays `queued`, `waiting for a run slot`, and starts when a slot frees, oldest first.
+   * How many agent turns (runs of a kind `agent.run` starts) run at once in the installation; unset is no cap. A turn
+   * over it stays `queued` with its place in the installation's line, and starts when a slot frees: marked threads
+   * (`goesFirst`) first, then oldest first.
    */
   readonly maxRunningTurns?: number
+  /** Whether a thread is marked to go first in that line. The plugin's entry reads it from the thread's settings; absent, no thread is. */
+  readonly goesFirst?: (threadId: string) => Effect.Effect<boolean, never, Kernel>
   /**
    * Stall watchdog (milliseconds): a running run with no run update or progress event for this long is failed as
    * stalled, freeing its exclusive slot so the next pass is not blocked. Unset by default: no watchdog runs.
@@ -3495,6 +3526,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         timerPollInterval: options.timerPollInterval ?? '30 seconds',
         parkedPins,
         drivers,
+        goesFirst: options.goesFirst ?? (() => Effect.succeed(false)),
         leaseMillis: options.lease ?? 15_000,
         heartbeatMillis: options.heartbeat ?? 5_000,
         maxRedrives: options.maxRedrives ?? defaultMaxRedrives,
@@ -3711,7 +3743,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 perThread: input.perThread,
               })
 
-              return rows.map(row => engine.withSlotReason(summaryOf(row, viewOf(row.snapshot))))
+              return yield* engine.withSlotReasons(rows.map(row => summaryOf(row, viewOf(row.snapshot))))
             }),
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),

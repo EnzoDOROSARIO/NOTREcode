@@ -1,0 +1,135 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
+import { openSession, platform, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+/**
+ * Turns over the run cap in the real app (orchestrator 2026-12-23: a turn waiting for a slot says so in the thread, with
+ * its place, and a press on it says why). A coordinator a person started holds the only slot with a command that waits for a gate file, and the
+ * subagents it delegated to stand in line: each thread says its place where "Working" stands, at 1280 and 390 px, the
+ * status bar counts them apart from the one at work, and the line empties without a reload once the slot frees.
+ *
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why}.png`.
+ */
+
+const artifacts = `${import.meta.dirname}/../artifacts`
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const Created = Schema.Struct({ id: Schema.String })
+const Rows = Schema.Struct({ rows: Schema.Array(Schema.Struct({ name: Schema.String, openThreadId: Schema.String })) })
+const Lines = Schema.Struct({ working: Schema.optionalKey(Schema.Number), inLine: Schema.optionalKey(Schema.Number) })
+const titles = [
+  'Review the search index',
+  'Update the install guide',
+  'Look into the slow login page',
+  'Sort the open bug reports',
+  'Check the release notes',
+  'Compare the two changelogs',
+]
+
+describe('web: a turn in line says its place', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'says the place in the conversation and the header, counts apart in the status bar, and works once it has a slot',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = path.resolve(import.meta.dirname, '..')
+          const gate = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'run-slot-line-' }), 'open')
+          yield* Effect.addFinalizer(() => Effect.ignore(fs.writeFileString(gate, '')))
+          const script = JSON.stringify([
+            ...titles.map(() => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
+            {
+              match: 'Prepare the release',
+              toolCalls: [{ name: 'agent_delegate', params: { tasks: titles.map(title => ({ task: `${title}.`, agent: 'worker', title })) } }],
+            },
+            { match: 'Prepare the release', toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done` } }] },
+            ...Array.from({ length: titles.length }, () => ({ match: 'Prepare the release', text: ['The release is prepared.'] })),
+            ...titles.map(title => ({ match: `${title}\\.`, text: ['Nothing is missing.'] })),
+          ])
+          yield* fs.makeDirectory(path.join(artifacts, 'run-slot-line'), { recursive: true })
+          const { invoke, openAt, paths, pageErrors } = yield* openSession(script, { artifacts, devArgs: ['--project', project] })
+          yield* invoke('config.set', {
+            key: 'agent-loop.agents',
+            value: [
+              { id: 'default', tools: ['agent.delegate', 'shell.run'], model: 'scripted/default' },
+              { id: 'worker', tools: [], model: 'scripted/default' },
+            ],
+          })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
+          yield* invoke('config.set', { key: 'runs.maxRunningTurns', value: 1 })
+          // The count is offered hidden on the bar: a person adds it.
+          yield* invoke('config.set', { key: 'web.regions', value: { 'statusbar.items': { shown: ['runs.here'] } } })
+          const { id: lead } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Release' }))
+          yield* invoke('messages.send', { thread: lead, parts: [{ _tag: 'Text', text: 'Prepare the release' }] })
+          yield* invoke('agent.run', { threadId: lead, agent: 'default', wait: false })
+          const counted = Effect.flatMap(invoke('runs.statusLines', {}), Schema.decodeUnknownEffect(Lines))
+          const lines = yield* counted.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: read => read.inLine === titles.length }),
+            Effect.timeout('30 seconds'),
+          )
+          assert.strictEqual(lines.working, 1, 'only the turn that holds the slot is at work')
+          const { rows } = yield* Schema.decodeUnknownEffect(Rows)(yield* invoke('delegation.threadSubagents', { threadId: lead }))
+
+          const pages = yield* Effect.forEach(viewports, (viewport, index) =>
+            Effect.gen(function* () {
+              const thread = rows.find(row => row.name === titles.at(-1 - index))?.openThreadId ?? ''
+              const page = yield* openAt(viewport, `/?thread=${encodeURIComponent(thread)}`, { navigationTimeout: 90_000 })
+              yield* seeVisible(page, '#messages [data-part="in-line"]', 30_000)
+
+              return { viewport, page }
+            }),
+          )
+          for (const { viewport, page } of pages) {
+            const place = yield* Effect.promise(() => page.locator('#messages [data-part="in-line"]').innerText())
+            assert.match(place, /^Waiting to start: (next|[1-5] ahead), 1 of 1 slot taken$/u)
+            const header = page.locator('#run-state [data-slot-wait="header"]')
+            assert.strictEqual(yield* Effect.promise(() => header.getAttribute('aria-label')), place, 'a screen reader hears the sentence in the header too')
+            const short = /next/u.test(place) ? 'Next' : (/[1-5] ahead/u.exec(place)?.[0] ?? '')
+            // A phone's header has room for the ring alone.
+            assert.strictEqual(yield* Effect.promise(() => header.innerText()), viewport.touch === true ? '' : short)
+            yield* seeVisible(page, 'button[aria-label="Leave the line"]')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#message-draft').getAttribute('placeholder')),
+              'Not started: messages go after this turn',
+            )
+            if (viewport.touch !== true) yield* seeText(page, 'body', `1 at work · ${String(titles.length)} in line`)
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-part="working"], [data-part="working-items"]').count()),
+              0,
+              'nothing says it works',
+            )
+            const cut = yield* Effect.promise(() => page.locator('#messages [data-part="in-line"]').evaluate(node => node.scrollWidth > node.clientWidth))
+            assert.isFalse(cut, 'the whole place reads')
+            yield* paths.shoot(page, `run-slot-line/${viewport.name}.png`)
+            for (const variant of ['header', 'line']) {
+              const trigger = page.locator(`[data-slot-wait="${variant}"]`)
+              const box = yield* Effect.promise(() => trigger.boundingBox())
+              if (viewport.touch === true) assert.isTrue((box?.height ?? 0) >= 44 && (box?.width ?? 0) >= 44, `a finger finds the ${variant}`)
+              yield* Effect.promise(() => trigger.click())
+              yield* seeText(
+                page,
+                '[data-slot-wait="why"]',
+                'A turn takes a slot while it runs or waits for an approval. At most 1 at once here (setting: Max running turns).',
+              )
+              if (variant === 'line') yield* paths.shoot(page, `run-slot-line/${viewport.name}-why.png`)
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* seeGone(page, '[data-slot-wait="why"]')
+            }
+          }
+          yield* fs.writeFileString(gate, '')
+          for (const { page } of pages) {
+            yield* seeVisible(page, '#messages [data-turn="agent"]:has-text("Nothing is missing.")', 60_000)
+            yield* seeGone(page, '[data-part="in-line"]')
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev server and Chromium, two pages, and eight turns that run one after another.
+      180_000,
+    )
+  })
+})

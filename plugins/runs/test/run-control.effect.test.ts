@@ -253,6 +253,19 @@ describe('the run control card draws the run the thread panel publishes', () => 
   )
 })
 
+describe('a run in line for a slot', () => {
+  it('a queued run shows the place it read, and a late read does not touch a run that started', () => {
+    const place = { at: 2, of: 7, working: 1, limit: 1, first: false }
+    const read = PartMessage.ReadQueued({ runId: 'run-1', reason: 'Waiting to start: 1 ahead, 1 of 1 slot taken', place })
+    const reasonOf = (state: RunState, runId = 'run-1') => RunControlPart.update({ ...RunControlPart.init(runId), state }, read).model.reason
+    assert.strictEqual(reasonOf('queued'), 'Waiting to start: 1 ahead, 1 of 1 slot taken')
+    assert.deepStrictEqual(RunControlPart.update({ ...RunControlPart.init('run-1'), state: 'queued' }, read).model.place, place)
+    assert.isNull(RunControlPart.update({ ...RunControlPart.init('run-1'), state: 'running' }, read).model.place)
+    assert.strictEqual(reasonOf('running'), '')
+    assert.strictEqual(reasonOf('queued', 'run-2'), '')
+  })
+})
+
 describe('Retry runs the failed turn again through runs.retry', () => {
   const failedRun = { ...RunControlPart.init('run-1'), state: 'failed', reason: 'ModelError: boom' }
 

@@ -13,6 +13,7 @@ import {
   runsWatch,
   runsWatchLifecycle,
 } from './contracts.ts'
+import { SlotWords } from './slot-place.ts'
 
 /**
  * The states where a run still occupies this machine: working, queued, or waiting on a person (`waitingApproval`,
@@ -47,7 +48,7 @@ const priority = (state: string) => {
   return order === -1 ? 5 : order
 }
 
-type RunRow = Pick<RunSummary, 'runId' | 'threadId' | 'state' | 'updatedAt' | 'lastActivityAt'>
+type RunRow = Pick<RunSummary, 'runId' | 'threadId' | 'state' | 'updatedAt' | 'lastActivityAt' | 'place'>
 
 /**
  * One row per thread: what it is doing now, and how to attach to it. A run that names no thread (an automation, a
@@ -70,21 +71,26 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
   return [...bySubject.values()].map(entry => {
     const [first] = [...entry.runs].sort((left, right) => priority(left.state) - priority(right.state))
     const more = entry.runs.length > 1 ? ` (+${entry.runs.length - 1} more)` : ''
-    return `${entry.label} ${stateLine(first?.state ?? '')}${more} · ${TextKit.age({ now, at: first?.state === 'running' ? (first.lastActivityAt ?? first.updatedAt) : first?.updatedAt, style: 'detail' })} · ${entry.hint}`
+    const doing = first?.place === undefined ? stateLine(first?.state ?? '') : SlotWords.row(first.place).toLowerCase()
+    return `${entry.label} ${doing}${more} · ${TextKit.age({ now, at: first?.state === 'running' ? (first.lastActivityAt ?? first.updatedAt) : first?.updatedAt, style: 'detail' })} · ${entry.hint}`
   })
 }
 
-/** A run in one of these is at work, or next to be: every other occupied state waits on someone or something. */
-const workingStates: ReadonlyArray<string> = ['running', 'queued']
-
 /**
- * The Activity rows, and how many threads (or thread-less runs) are at work: `working` is left out at zero, so the bar's
- * item reads "{count} waiting" instead of "0 at work" (owner 2026-12-19: "18 at work" counted threads parked on an event).
+ * The Activity rows, how many threads (or thread-less runs) are at work and how many only wait in line for a slot: each is
+ * left out at zero, so the bar's item reads "{count} waiting" instead of "0 at work" (owner 2026-12-19: "18 at work"
+ * counted threads parked on an event).
  */
 const statusOf = (runs: ReadonlyArray<RunRow>, now: number) => {
-  const working = new Set(runs.filter(run => workingStates.includes(run.state)).map(run => run.threadId ?? run.runId)).size
-  const lines = runLines(runs, now)
-  return working === 0 ? { lines } : { lines, working }
+  const subject = (run: RunRow) => run.threadId ?? run.runId
+  const working = new Set(runs.filter(run => run.state === 'running').map(subject))
+  const inLine = new Set(runs.filter(run => run.place !== undefined && !working.has(subject(run))).map(subject))
+
+  return {
+    lines: runLines(runs, now),
+    ...(working.size === 0 ? {} : { working: working.size }),
+    ...(inLine.size === 0 ? {} : { inLine: inLine.size }),
+  }
 }
 
 /**

@@ -525,7 +525,7 @@ describe('a short command beside a live server', () => {
       yield* Ref.set(readable, true)
       const reason = Effect.map(live.kernel.invoke(runsGet, { runId: 'run-1' }), run => run.reason ?? '')
       yield* reason.pipe(
-        Effect.repeat({ until: text => text.includes('waiting for a run slot'), schedule: Schedule.spaced('10 millis') }),
+        Effect.repeat({ until: text => text.startsWith('Waiting to start'), schedule: Schedule.spaced('10 millis') }),
         Effect.timeout('8 seconds'),
       )
       assert.strictEqual(yield* Ref.get(drives), 0)

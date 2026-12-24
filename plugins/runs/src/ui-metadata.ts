@@ -87,7 +87,7 @@ export const elsewherePanel = {
 } satisfies RunsPanelKind
 
 /**
- * What runs on this machine, as a status item: the bar's count of threads at work (or, with none, of those parked), and the rows `notre status` prints
+ * What runs on this machine, as a status item: the bar's count of threads at work and in line for a slot (or, with none, of those parked), and the rows `notre status` prints
  * under Activity (`runs.statusLines`). Offered hidden on a bar, which already has the Runs panel one press away.
  */
 export const runsStatusItem = {
@@ -97,7 +97,7 @@ export const runsStatusItem = {
   title: 'Running here',
   // Re-read when a run starts, parks or settles, never on a timer: the rows are runs' states.
   query: { operation: 'runs.statusLines', field: 'lines', watch: 'runs.watchLifecycle', watchSnapshot: false },
-  label: ['{working} at work', '{count} waiting'],
+  label: ['{working} at work · {inLine} in line', '{working} at work', '{inLine} in line', '{count} waiting'],
   lines: 'lines',
   hiddenByDefault: true,
   command: { command: 'page.panel.open', input: { kind: 'runs' } },

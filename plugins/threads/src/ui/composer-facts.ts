@@ -27,6 +27,8 @@ export const ComposerFacts = Schema.Struct({
   subagentWorking: Schema.Boolean,
   /** The turn waits on a question it asked: the card above answers it, and nothing runs to stop or steer. */
   answerWait: Schema.Boolean,
+  /** The turn waits for a free slot: it has not started, so nothing runs to steer. */
+  inLine: Schema.Boolean,
   runId: Schema.String,
   pending: Schema.Array(Pending),
   /** Files still being read into the composer: a Send or Queue pressed now waits for them (`thread-view-part.ts` `held`). */
@@ -49,6 +51,7 @@ const emptyFacts: ComposerFacts = {
   busy: false,
   subagentWorking: false,
   answerWait: false,
+  inLine: false,
   runId: '',
   pending: [],
   preparing: 0,
@@ -67,6 +70,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.busy === right.busy &&
   left.subagentWorking === right.subagentWorking &&
   left.answerWait === right.answerWait &&
+  left.inLine === right.inLine &&
   left.runId === right.runId &&
   left.pending === right.pending &&
   left.preparing === right.preparing &&

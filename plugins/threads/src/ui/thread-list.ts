@@ -110,6 +110,7 @@ const Facts = Schema.Struct({
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
+  inLine: Schema.Boolean,
   resumesAt: Schema.NullOr(Schema.Number),
   wake: Schema.NullOr(Schema.Struct({ on: Schema.String, at: Schema.NullOr(Schema.Number) })),
   startedAt: Schema.NullOr(Schema.Number),
@@ -146,6 +147,7 @@ const Counts = Schema.Struct({
   done: Schema.Number,
   unread: Schema.Number,
   working: Schema.Number,
+  elsewhere: Schema.Array(Schema.Struct({ name: Schema.String, working: Schema.Number })),
   settleAfter: Schema.Number,
   sections: Schema.Struct({
     'needs-you': Schema.Number,
@@ -1140,7 +1142,7 @@ const agedRows = (model: SettleInput): ReadonlyArray<Facts> => {
 const unreadPlacement = (model: Pick<SettleInput, 'counts' | 'now'>, thread: Thread) => {
   const settleAfter = model.counts?.settleAfter ?? null
   if (settleAfter === null || thread.updatedAt > model.now - settleAfter) return undefined
-  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '', wake: null }
+  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '', wake: null, inLine: false }
 }
 
 /** The rows' facts as of the list's clock: a row that aged past the settle delay since its read is settled. */
@@ -4818,7 +4820,11 @@ const makeThreadList = (compact: boolean) =>
         // nobody marked, so Done + Settled + Archived reads every finished thread. A count only where the server keeps one.
         const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
           { value: 'needs-you', label: 'Needs you', count: counts === null ? null : counts.sections['needs-you'] + counts.sections.failed },
-          { value: 'working', label: 'Working', count: counts?.working ?? null },
+          {
+            value: 'working',
+            label: 'Working',
+            count: counts === null ? null : counts.elsewhere.reduce((sum, server) => sum + server.working, counts.working),
+          },
           { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
           { value: 'idle', label: 'Idle', count: null },
           { value: 'done', label: 'Done', count: null },

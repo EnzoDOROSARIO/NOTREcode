@@ -1,10 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Fiber, Option, Schema } from 'effect'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
 import { awaitApproval, RunScope, runKind } from '../src/authoring.ts'
 import { runsApprove, runsCancel, runsGet, runsRecover, runsStart } from '../src/index.ts'
+import { goesFirst } from '../src/goes-first.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -76,17 +82,39 @@ const makeGates = (...runIds: ReadonlyArray<string>) =>
 
 type Gates = Effect.Success<ReturnType<typeof makeGates>>
 
+/** The thread `lead` is marked to go first in the line (`runs.goesFirst`), as its own settings would say. */
+const leadGoesFirst = definePlugin({
+  id: 'fixture-lead-goes-first',
+  version: '1.0.0',
+  operations: [configResolve],
+  setup: Effect.succeed([
+    contribute(configResolve).impl({
+      name: 'lead',
+      run: ({ key, threadId }) => {
+        const own = key === 'runs.goesFirst' && threadId === 'lead'
+        return Effect.succeed({
+          key,
+          value: own ? true : null,
+          source: own ? ('thread' as const) : ('default' as const),
+          apply: 'live' as const,
+          threadScoped: true,
+        })
+      },
+    }),
+  ]),
+})
+
 /** One server of the installation; `maxRunningTurns` undefined is a server that knows no cap, like an older build's own count. */
 const server = (options: { readonly db: string; readonly gates: Gates; readonly maxRunningTurns?: number }) =>
   bootKernel({
     db: options.db,
-    runs: { pollInterval: '20 millis', ...(options.maxRunningTurns === undefined ? {} : { maxRunningTurns: options.maxRunningTurns }) },
-    plugins: [options.gates.plugin],
+    runs: { goesFirst, pollInterval: '20 millis', ...(options.maxRunningTurns === undefined ? {} : { maxRunningTurns: options.maxRunningTurns }) },
+    plugins: [options.gates.plugin, leadGoesFirst],
   })
 
-const startTurn = (kernel: KernelShape, runId: string, input: Input = agent, kind = turnKind) =>
+const startTurn = (kernel: KernelShape, runId: string, input: Input = agent, kind = turnKind, threadId?: string) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(runsStart, { kind, input, runId, deferDrive: true })
+    yield* kernel.invoke(runsStart, { kind, input, runId, deferDrive: true, ...(threadId === undefined ? {} : { threadId }) })
     return yield* Effect.forkChild(kernel.invoke(runsStart, { kind, input, runId }))
   })
 
@@ -101,7 +129,7 @@ const until = (kernel: KernelShape, runId: string, check: (run: Run) => boolean)
     }
   })
 
-const waitsForSlot = (run: Run) => run.reason === 'waiting for a run slot'
+const waitsForSlot = (run: Run) => run.reason?.startsWith('Waiting to start: ') === true
 /** Settled on one side or the other: a turn the cap missed answers `running` here instead of hanging the test. */
 const waitsOrRuns = (run: Run) => run.state === 'running' || waitsForSlot(run)
 
@@ -285,6 +313,109 @@ describe('the turn cap of an installation', () => {
       yield* gates.reached('left')
       yield* gates.release('left')
       yield* until(kernel, 'left', run => run.state === 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('turns waiting on two servers stand in one line, oldest first, and each server says every place', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'turn-2', 'turn-3')
+      const first = yield* server({ db, gates, maxRunningTurns: 1 })
+      const second = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(first, 'turn-1')
+      yield* gates.reached('turn-1')
+      const two = yield* startTurn(second, 'turn-2')
+      yield* until(second, 'turn-2', waitsForSlot)
+      const three = yield* startTurn(first, 'turn-3')
+      yield* until(first, 'turn-3', waitsForSlot)
+      for (const kernel of [first, second]) {
+        const reasons = yield* Effect.forEach(['turn-2', 'turn-3'], runId => Effect.map(kernel.invoke(runsGet, { runId }), run => run.reason))
+        assert.deepStrictEqual(reasons, ['Waiting to start: next, 1 of 1 slot taken', 'Waiting to start: 1 ahead, 1 of 1 slot taken'])
+      }
+
+      // The slot frees on the server where the newer turn waits: that one asks at once, and still lets the older go first.
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+      yield* gates.reached('turn-2')
+      assert.strictEqual((yield* first.invoke(runsGet, { runId: 'turn-3' })).reason, 'Waiting to start: next, 1 of 1 slot taken')
+      yield* gates.release('turn-2')
+      yield* Fiber.join(two)
+      yield* gates.reached('turn-3')
+      yield* gates.release('turn-3')
+      assert.strictEqual((yield* Fiber.join(three)).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a marked thread goes before an older turn that waits on another server', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'turn-2', 'turn-lead')
+      const first = yield* server({ db, gates, maxRunningTurns: 1 })
+      const second = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(first, 'turn-1')
+      yield* gates.reached('turn-1')
+      const two = yield* startTurn(first, 'turn-2')
+      yield* until(first, 'turn-2', waitsForSlot)
+      const lead = yield* startTurn(second, 'turn-lead', agent, turnKind, 'lead')
+      yield* until(second, 'turn-lead', waitsForSlot)
+      assert.strictEqual((yield* first.invoke(runsGet, { runId: 'turn-2' })).reason, 'Waiting to start: 1 ahead, 1 of 1 slot taken')
+
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+      yield* gates.reached('turn-lead')
+      assert.isTrue(waitsForSlot(yield* first.invoke(runsGet, { runId: 'turn-2' })))
+      for (const runId of ['turn-lead', 'turn-2']) yield* gates.release(runId)
+      assert.deepStrictEqual([(yield* Fiber.join(lead)).state, (yield* Fiber.join(two)).state], ['completed', 'completed'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a message a person sent starts at once in front of a marked thread that waits', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'mine')
+      const first = yield* server({ db, gates, maxRunningTurns: 1 })
+      const second = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(first, 'turn-1')
+      yield* gates.reached('turn-1')
+      const lead = yield* startTurn(first, 'turn-lead', agent, turnKind, 'lead')
+      yield* until(first, 'turn-lead', waitsForSlot)
+
+      const mine = yield* startTurn(second, 'mine', person)
+      assert.strictEqual((yield* until(second, 'mine', waitsOrRuns)).state, 'running')
+      yield* gates.reached('mine')
+      for (const runId of ['turn-1', 'mine']) yield* gates.release(runId)
+      for (const fiber of [one, mine, lead]) assert.strictEqual((yield* Fiber.join(fiber)).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('a turn whose server is gone holds its place for ten seconds, then nobody waits behind it', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'turn-3')
+      const current = yield* server({ db, gates, maxRunningTurns: 1 })
+      const one = yield* startTurn(current, 'turn-1')
+      yield* gates.reached('turn-1')
+      // What a killed server leaves: a queued turn, and its mark in the line that nobody says again.
+      yield* current.invoke(runsStart, { kind: turnKind, input: agent, runId: 'turn-2', deferDrive: true })
+      const storage = yield* Layer.build(SqlitePlatform.node({ filename: db }))
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provideContext(storage))
+      const at = yield* Clock.currentTimeMillis
+      yield* sql`INSERT INTO run_line ${sql.insert({ run_id: 'turn-2', goes_first: 1, created_at: at, until: at + 10_000 })}`
+      const three = yield* startTurn(current, 'turn-3')
+      assert.strictEqual((yield* until(current, 'turn-3', waitsForSlot)).reason, 'Waiting to start: 1 ahead, 1 of 1 slot taken')
+
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+      yield* TestClock.adjust('9 seconds')
+      assert.strictEqual(
+        (yield* current.invoke(runsGet, { runId: 'turn-3' })).reason,
+        'Waiting to start: 1 ahead, 0 of 1 slot taken',
+        'the free slot is kept for it',
+      )
+      yield* TestClock.adjust('2 seconds')
+      yield* gates.reached('turn-3')
+      yield* gates.release('turn-3')
+      assert.strictEqual((yield* Fiber.join(three)).state, 'completed')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

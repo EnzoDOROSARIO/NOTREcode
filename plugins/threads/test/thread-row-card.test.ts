@@ -36,6 +36,7 @@ const fact = (overrides: Partial<ThreadFacts> = {}): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  inLine: false,
   wake: null,
   resumesAt: null,
   startedAt: null,

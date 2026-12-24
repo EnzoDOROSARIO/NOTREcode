@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Exit, Fiber, Option, Schema } from 'effect'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { Deferred, type Duration, Effect, Exit, Fiber, Option, Schema } from 'effect'
 import { RunScope, runKind } from '../src/authoring.ts'
+import { goesFirst } from '../src/goes-first.ts'
 import { runsCancel, runsGet, runsList, runsStart } from '../src/index.ts'
 import { RunsConfig, runsOptionsOf } from '../src/settings.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
@@ -11,7 +14,7 @@ import { TestClock } from 'effect/testing'
 /**
  * `maxRunningTurns` caps how many agent turns (runs of a kind `agent.run` starts) run at once: 30
  * delegated turns overloaded one host. A turn over the cap stays `queued`, says it waits for a run slot, and starts when
- * a slot frees, oldest first. Runs of other kinds never wait for a slot.
+ * a slot frees: threads marked `goesFirst` first, then oldest first. Runs of other kinds never wait for a slot.
  */
 
 const turnKind = 'fixture.turn'
@@ -56,9 +59,33 @@ const heldPlugin = (gates: Map<string, Gate>) => {
   })
 }
 
+/** Answers `config.resolve` for `runs.goesFirst` from the threads marked now, as the config plugin does from a thread's own value. */
+const marksPlugin = (marked: ReadonlySet<string>) =>
+  definePlugin({
+    id: 'fixture-thread-marks',
+    version: '1.0.0',
+    operations: [configResolve],
+    setup: Effect.succeed([
+      contribute(configResolve).impl({
+        name: 'marks',
+        run: ({ key, threadId }) => {
+          const own = key === 'runs.goesFirst' && threadId !== undefined && marked.has(threadId)
+          return Effect.succeed({
+            key,
+            value: own ? true : null,
+            source: own ? ('thread' as const) : ('default' as const),
+            apply: 'live' as const,
+            threadScoped: true,
+          })
+        },
+      }),
+    ]),
+  })
+
 const session = <A, E>(
   maxRunningTurns: number | undefined,
   use: (kernel: KernelShape, gate: (runId: string) => Effect.Effect<Gate>) => Effect.Effect<A, E, never>,
+  options: { readonly marked?: ReadonlySet<string>; readonly pollInterval?: Duration.Input } = {},
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -66,8 +93,8 @@ const session = <A, E>(
       const gates = new Map<string, Gate>()
       const kernel = yield* bootKernel({
         db: dirs.db,
-        ...(maxRunningTurns === undefined ? {} : { runs: { maxRunningTurns } }),
-        plugins: [heldPlugin(gates)],
+        runs: { goesFirst, pollInterval: options.pollInterval ?? '20 millis', ...(maxRunningTurns === undefined ? {} : { maxRunningTurns }) },
+        plugins: [heldPlugin(gates), marksPlugin(options.marked ?? new Set())],
       })
       const gate = (runId: string) =>
         Effect.gen(function* () {
@@ -81,9 +108,9 @@ const session = <A, E>(
   ).pipe(Effect.provide(platform))
 
 /** What `agent.run` does without `wait`: journal the row, then drive it from its own fiber by starting the same id again. */
-const startTurn = (kernel: KernelShape, runId: string, kind = turnKind) =>
+const startTurn = (kernel: KernelShape, runId: string, kind = turnKind, threadId?: string) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(runsStart, { kind, input: {}, runId, deferDrive: true })
+    yield* kernel.invoke(runsStart, { kind, input: {}, runId, deferDrive: true, ...(threadId === undefined ? {} : { threadId }) })
     return yield* Effect.forkChild(kernel.invoke(runsStart, { kind, input: {}, runId }))
   })
 
@@ -97,7 +124,8 @@ const until = (kernel: KernelShape, runId: string, check: (run: typeof runsGet.o
     }
   })
 
-const waitingForSlot = (run: { readonly state: string; readonly reason: string | null }) => run.state === 'queued' && run.reason === 'waiting for a run slot'
+const waitingForSlot = (run: { readonly state: string; readonly reason: string | null }) =>
+  run.state === 'queued' && run.reason?.startsWith('Waiting to start: ') === true
 
 describe('maxRunningTurns setting', () => {
   const decode = Schema.decodeUnknownExit(RunsConfig)
@@ -118,24 +146,28 @@ describe('maxRunningTurns setting', () => {
 
 describe('runs over the turn cap', () => {
   it.effect('a turn that waits longer than a lease for its slot still waits, and one left by a process that ended waits for a slot too', () =>
-    session(1, (kernel, gate) =>
-      Effect.gen(function* () {
-        const first = yield* gate('turn-1')
-        const one = yield* startTurn(kernel, 'turn-1')
-        yield* Deferred.await(first.reached)
-        const two = yield* startTurn(kernel, 'turn-2')
-        yield* until(kernel, 'turn-2', waitingForSlot)
-        // Written down and never driven, as a process that ended between the two leaves it.
-        yield* kernel.invoke(runsStart, { kind: turnKind, input: {}, runId: 'turn-3', deferDrive: true })
-        yield* TestClock.adjust('2 minutes')
-        yield* until(kernel, 'turn-3', waitingForSlot)
-        assert.isTrue(waitingForSlot(yield* kernel.invoke(runsGet, { runId: 'turn-2' })), 'the cap holds')
+    session(
+      1,
+      (kernel, gate) =>
+        Effect.gen(function* () {
+          const first = yield* gate('turn-1')
+          const one = yield* startTurn(kernel, 'turn-1')
+          yield* Deferred.await(first.reached)
+          const two = yield* startTurn(kernel, 'turn-2')
+          yield* until(kernel, 'turn-2', waitingForSlot)
+          // Written down and never driven, as a process that ended between the two leaves it.
+          yield* kernel.invoke(runsStart, { kind: turnKind, input: {}, runId: 'turn-3', deferDrive: true })
+          yield* TestClock.adjust('2 minutes')
+          yield* until(kernel, 'turn-3', waitingForSlot)
+          const waited = yield* kernel.invoke(runsGet, { runId: 'turn-2' })
+          assert.deepStrictEqual([waited.state, waited.reason], ['queued', 'Waiting to start: next, 1 of 1 slot taken'], 'the cap holds, and so does its place')
 
-        yield* Deferred.succeed(first.release, undefined)
-        yield* Fiber.join(one)
-        assert.strictEqual((yield* Fiber.join(two)).state, 'completed')
-        yield* until(kernel, 'turn-3', run => run.state === 'completed')
-      }),
+          yield* Deferred.succeed(first.release, undefined)
+          yield* Fiber.join(one)
+          assert.strictEqual((yield* Fiber.join(two)).state, 'completed')
+          yield* until(kernel, 'turn-3', run => run.state === 'completed')
+        }),
+      { pollInterval: '1 second' },
     ),
   )
 
@@ -157,10 +189,10 @@ describe('runs over the turn cap', () => {
         assert.deepStrictEqual(
           listed.map(run => [run.runId, run.reason]).sort(),
           [
-            ['turn-2', 'waiting for a run slot'],
-            ['turn-3', 'waiting for a run slot'],
+            ['turn-2', 'Waiting to start: next, 1 of 1 slot taken'],
+            ['turn-3', 'Waiting to start: 1 ahead, 1 of 1 slot taken'],
           ],
-          'runs.list shows why each one waits',
+          'runs.list shows why each one waits, and its place',
         )
 
         const other = yield* startTurn(kernel, 'plain-1', plainKind)
@@ -174,7 +206,7 @@ describe('runs over the turn cap', () => {
         const running = yield* kernel.invoke(runsGet, { runId: 'turn-2' })
         assert.strictEqual(running.state, 'running', 'the oldest waiting turn took the freed slot')
         assert.isNull(running.reason)
-        assert.isTrue(waitingForSlot(yield* kernel.invoke(runsGet, { runId: 'turn-3' })), 'the newer one still waits')
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'turn-3' })).reason, 'Waiting to start: next, 1 of 1 slot taken', 'the newer one moved up')
 
         yield* Deferred.succeed(second.release, undefined)
         assert.strictEqual((yield* Fiber.join(two)).state, 'completed')
@@ -184,6 +216,42 @@ describe('runs over the turn cap', () => {
       }),
     ),
   )
+
+  it.live('a thread marked to go first while its turn waits takes the next free slot, and stops no running turn', () => {
+    const marked = new Set<string>()
+
+    return session(
+      1,
+      (kernel, gate) =>
+        Effect.gen(function* () {
+          const first = yield* gate('turn-1')
+          const second = yield* gate('turn-2')
+          const lead = yield* gate('turn-lead')
+          const one = yield* startTurn(kernel, 'turn-1')
+          yield* Deferred.await(first.reached)
+          const two = yield* startTurn(kernel, 'turn-2', turnKind, 'thread-other')
+          yield* until(kernel, 'turn-2', waitingForSlot)
+          const three = yield* startTurn(kernel, 'turn-lead', turnKind, 'thread-lead')
+          yield* until(kernel, 'turn-lead', waitingForSlot)
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'turn-lead' })).reason, 'Waiting to start: 1 ahead, 1 of 1 slot taken')
+
+          marked.add('thread-lead')
+          yield* until(kernel, 'turn-lead', run => run.reason === 'Waiting to start: next, 1 of 1 slot taken')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'turn-2' })).reason, 'Waiting to start: 1 ahead, 1 of 1 slot taken')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'turn-1' })).state, 'running')
+
+          yield* Deferred.succeed(first.release, undefined)
+          yield* Fiber.join(one)
+          yield* Deferred.await(lead.reached)
+          assert.isTrue(waitingForSlot(yield* kernel.invoke(runsGet, { runId: 'turn-2' })), 'the older turn waits behind the marked thread')
+
+          yield* Deferred.succeed(lead.release, undefined)
+          yield* Deferred.succeed(second.release, undefined)
+          assert.deepStrictEqual([(yield* Fiber.join(three)).state, (yield* Fiber.join(two)).state], ['completed', 'completed'])
+        }),
+      { marked },
+    )
+  })
 
   it.live('a start that waits for its run (agent.run wait: true) waits for a slot too', () =>
     session(1, (kernel, gate) =>

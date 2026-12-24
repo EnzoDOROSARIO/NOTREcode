@@ -7,12 +7,14 @@ import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChan
 import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Array, Effect, Stream } from 'effect'
 import { turnRunKind } from './contracts.ts'
+import { SlotWords } from '@notrecode/runs/slot-place'
 import { questionsList } from './question-contracts.ts'
 
 /** The thread list row's state and activity (`threads.facts`): what the thread's last turn is doing, in a few words. */
 
-const working: ReadonlyArray<string> = ['queued', 'running']
-const waiting: ReadonlyArray<string> = ['waitingApproval', 'waiting', 'paused']
+const working: ReadonlyArray<string> = ['running']
+/** `queued`: a turn that has not started yet, in line for a slot or not. */
+const waiting: ReadonlyArray<string> = ['queued', 'waitingApproval', 'waiting', 'paused']
 
 /** What a row waits on while its turn is parked on a spent plan's reset (an external turn's `quota-reset:<n>` wait). */
 const quotaWait = 'quota'
@@ -158,7 +160,8 @@ const stateFromRuns = (input: {
   if (last === undefined)
     return input.live !== null ? { state: input.live, waitingOn, empty: false } : { state: input.base.state, waitingOn, empty: input.empty && !input.anyRun }
   if (working.includes(last.state)) return { state: 'working', waitingOn, empty: false }
-  if (waiting.includes(last.state)) return { state: 'waiting', waitingOn, empty: false }
+  // A turn waiting to start leaves its thread at work while another run of the thread still works.
+  if (waiting.includes(last.state)) return { state: input.live === 'working' ? 'working' : 'waiting', waitingOn, empty: false }
   if (input.live !== null) return { state: input.live, waitingOn, empty: false }
   return { state: last.state === 'failed' ? 'failed' : input.base.state, waitingOn, empty: false }
 }
@@ -177,13 +180,15 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
   const asksPerson = waitingOn !== undefined && last?.state !== 'running'
   const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
   const going = runs.goingOf.get(base.thread) ?? []
-  const live = asksPerson || turnGoes ? null : liveOf(going)
+  const live = asksPerson || (turnGoes && last.state !== 'queued') ? null : liveOf(going)
   const anyRun = base.empty && runs.used.has(base.thread)
   const quotaReset = asksPerson ? null : quotaResetOf(last)
-  const placed = stateFromRuns({ waitingOn: asksPerson ? waitingOn : undefined, last, quotaReset, live, empty: base.empty, anyRun, base })
+  const placement = stateFromRuns({ waitingOn: asksPerson ? waitingOn : undefined, last, quotaReset, live, empty: base.empty, anyRun, base })
+  const line = placement.state === 'waiting' && placement.waitingOn === '' ? (last?.place ?? going.find(run => run.place !== undefined)?.place) : undefined
+  const placed = { ...placement, inLine: line !== undefined }
   // A background wait only decides the row when no turn works or waits on the person and no other run works.
   const backgroundJobs = asksPerson || turnGoes || live === 'working' ? 0 : backgroundJobsOf(going)
-  return { last, asksPerson, turnGoes, live, placed, quotaReset, backgroundJobs }
+  return { last, asksPerson, turnGoes, live, placed, line, quotaReset, backgroundJobs }
 }
 
 /** A row's facts from the bulk runs: `activity` is read only for a thread that works right now. */
@@ -191,7 +196,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
   Effect.forEach(
     input.base,
     base => {
-      const { last, asksPerson, turnGoes, live, placed, quotaReset, backgroundJobs } = placedOf(base, input.runs)
+      const { last, asksPerson, turnGoes, live, placed, line, quotaReset, backgroundJobs } = placedOf(base, input.runs)
       // The model of the thread's newest run of any kind: an external CLI's turn (`agent.external.*`) names one too.
       const model = input.runs.latestOf.get(base.thread)?.agent?.model ?? last?.agent?.model ?? base.model
       // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
@@ -216,6 +221,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
       if (placed.waitingOn !== '') return Effect.succeed(withActivity('Waiting for you'))
       if (placed.state === 'working') return Effect.map(activityOf(base.thread), withActivity)
       if (placed.state !== 'waiting') return Effect.succeed(withActivity(base.activity))
+      if (line !== undefined) return Effect.succeed(withActivity(SlotWords.row(line)))
       const approval = last !== undefined && waiting.includes(last.state) && last.pendingApproval !== null
       return Effect.succeed(withActivity(approval ? 'Waiting for approval' : 'Waiting'))
     },
@@ -334,8 +340,9 @@ const threadCountsContribution = whenLoaded(
 )
 
 /**
- * "N at work" (`runs.statusLines`): the working threads the list counts, so the bar and the list's filter say one number,
- * plus the working runs that belong to no thread, which the list cannot show. Left out at zero, as the operation leaves it.
+ * "N at work · N in line" (`runs.statusLines`): the threads this server's list counts so, so the bar and the list say the
+ * same numbers, plus the runs that belong to no thread, which the list cannot show. Each left out at zero, as the operation
+ * leaves it.
  */
 const atWorkContribution = whenLoaded(
   contribute(runsStatusLines).finalize({
@@ -349,10 +356,12 @@ const atWorkContribution = whenLoaded(
             concurrency: 2,
           },
         )
-        const { working: _, ...rest } = output
-        const atWork = counts.working + runs.filter(run => run.threadId === null).length
+        const { lines } = output
+        const threadless = runs.filter(run => run.threadId === null)
+        const working = counts.working + threadless.filter(run => run.state === 'running').length
+        const inLine = counts.inLine + threadless.filter(run => run.place !== undefined).length
 
-        return atWork === 0 ? rest : { ...rest, working: atWork }
+        return { lines, ...(working === 0 ? {} : { working }), ...(inLine === 0 ? {} : { inLine }) }
       }).pipe(Effect.orElseSucceed(() => output)),
   }),
 )

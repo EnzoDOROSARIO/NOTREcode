@@ -4,6 +4,7 @@ import { pagePart } from '@notrecode/web-plugin/page-part'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { SlotPlace } from '@notrecode/runs/slot-place'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import {
@@ -623,6 +624,10 @@ export const ThreadViewModel = Schema.Struct({
   ),
   /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
   waitingOut: Schema.Boolean,
+  /** The turn's place in the line for a run slot, in words; `''` once it runs. The timeline says it instead of "Working". */
+  inLine: Schema.String,
+  /** That place itself, which its line explains on a press; null when the turn waits for something else than a slot. */
+  place: Schema.NullOr(SlotPlace),
   /**
    * The CLI subagent this thread mirrors (`threads.facts` of a thread with no turn of its own): working since `since`, or
    * failed. Null when it mirrors none, or the subagent settled.
@@ -2739,6 +2744,8 @@ const inputOf = (model: ThreadViewModel): TimelineInput => {
     busy: model.busy,
     subagentSince: MirroredWorks.workingSince(model),
     waiting: model.waitingOut,
+    inLine: model.inLine,
+    place: model.place,
     steers: bubbleSteers(model),
     names: new Map(
       Object.entries(model.names).map(([participant, profile]) => {
@@ -4782,6 +4789,8 @@ const emptyModel: ThreadViewModel = {
   late: null,
   seek: null,
   waitingOut: false,
+  inLine: '',
+  place: null,
   mirrored: null,
   backgroundJobs: 0,
   answerWait: false,
@@ -4945,6 +4954,8 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.agent.id,
     model.busy,
     model.waitingOut,
+    model.inLine,
+    model.place,
     model.steers,
     model.names,
     model.pictures,
@@ -5350,6 +5361,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     busy: model.busy,
     subagentWorking: MirroredWorks.workingSince(model) !== undefined,
     answerWait: model.answerWait,
+    inLine: model.place !== null,
     runId: model.runId,
     pending: model.pending,
     preparing: model.preparing,

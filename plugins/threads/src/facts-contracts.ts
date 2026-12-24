@@ -24,7 +24,7 @@ export const ThreadFacts = Schema.Struct({
   thread: Schema.String,
   /** Someone else posted after the caller last read it. */
   unread: Schema.Boolean,
-  /** `working` while a turn runs, `waiting` while one waits on a person, a timer or its background jobs, `failed` when the last turn failed. */
+  /** `working` while a turn runs, `waiting` while one waits on a person, a timer, its background jobs or a free slot, `failed` when the last turn failed. */
   state: ThreadState,
   /** What the running turn is doing now, in a few words (`Thinking`, `Using fs.read`); `''` when nothing runs. */
   activity: Schema.String,
@@ -58,6 +58,8 @@ export const ThreadFacts = Schema.Struct({
    * spent plan's reset (`resumesAt`): the list groups the row under Needs you. `''` when no run waits on either.
    */
   waitingOn: Schema.String,
+  /** Its turn waits for a free slot (`runs.maxRunningTurns`) and nothing else of it works: `activity` says its place. */
+  inLine: Schema.Boolean,
   /** When a turn blocked on quota (`waitingOn: 'quota'`) runs again on its own: the reset it waits for; `null` otherwise. */
   resumesAt: Schema.NullOr(Schema.Number),
   /**
@@ -103,8 +105,14 @@ export const ThreadCounts = Schema.Struct({
   unread: Schema.Number,
   /** Unread threads where nothing runs any more: a finished turn's reply the caller has not read (a rail's badge). */
   answered: Schema.Number,
-  /** Threads whose state is `working`, at any depth: the Working filter's rows and `runs.statusLines`' "N at work". A waiting thread is not working. */
+  /** Threads whose state is `working`, at any depth: the Working filter's rows and `runs.statusLines`' "N at work". A waiting thread is not working. This server's alone, as `inLine` and `waiting` are: other servers' are in `elsewhere`. */
   working: Schema.Number,
+  /** Threads whose turn only waits for a free slot (`runs.maxRunningTurns`), at any depth. */
+  inLine: Schema.Number,
+  /** Threads that wait on anything else, at any depth: a person, a timer, their own background jobs. */
+  waiting: Schema.Number,
+  /** The same three for each paired server or sharing installation the other counts include, by name; one with none is left out. */
+  elsewhere: Schema.Array(Schema.Struct({ name: Schema.String, working: Schema.Number, inLine: Schema.Number, waiting: Schema.Number })),
   /** Threads blocked on the caller: a turn waiting for an approval or a question waiting for an answer (Discord's mentions). */
   attention: Schema.Number,
   /**
@@ -129,6 +137,11 @@ export const ThreadCounts = Schema.Struct({
    * them under Active, where a folded or unloaded parent hid them.
    */
   activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
+  /**
+   * What each parent's subagents do, for the parents with one that moves: `working` and `asks` (for the person) below it
+   * at any depth, and of its own subagents those `inLine` for a slot and those `waiting` on their own.
+   */
+  subagents: Schema.Array(Schema.Struct({ thread: Schema.String, working: Schema.Number, inLine: Schema.Number, waiting: Schema.Number, asks: Schema.Number })),
   /**
    * Set when `startedBy` was read: a server from before that field counts every creator's threads and says nothing, so
    * the one that asked leaves its counts out instead of adding threads nobody asked for.
@@ -155,7 +168,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn or its work runs now; a thread that waits is not counted), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn or its work runs now; a thread that waits is not counted), inLine (its turn waits for a free slot), waiting (on anything else), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`) and per parent (`subagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`; working, inLine and waiting stay this server's, with the others' by name in `elsewhere`. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,
@@ -199,7 +212,7 @@ export const threadsMarkAllRead = defineOperation({
 
 /**
  * The facts the thread list places a row by (`thread-sections.ts`), for every unarchived thread at once: the threads
- * plugin answers its marks, parent, settle and messages in one read; the agent loop fills `state`, `waitingOn`, `empty`
+ * plugin answers its marks, parent, settle and messages in one read; the agent loop fills `state`, `waitingOn`, `inLine`, `empty`
  * and the turn's times from its runs, triggers the armed `wake`, delegation a mirrored CLI subagent's state, each in one
  * `finalize`. The one reading of a thread's state: `threads.counts` counts from it and delegation's subagent rows read it.
  */
@@ -213,6 +226,7 @@ export const PlacementFacts = ThreadFacts.mapFields(fields => ({
   parent: fields.parent,
   empty: fields.empty,
   waitingOn: fields.waitingOn,
+  inLine: fields.inLine,
   wake: fields.wake,
   backgroundJobs: fields.backgroundJobs,
   startedAt: fields.startedAt,
@@ -254,6 +268,7 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  inLine: false,
   resumesAt: null,
   wake: null,
   startedAt: null,

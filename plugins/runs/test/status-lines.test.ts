@@ -25,12 +25,34 @@ describe('runs status lines', () => {
   })
 
   // Owner 2026-12-19: "18 at work" while nothing ran; a thread parked on an event is not at work.
-  it('counts at work only the threads a run works or waits its turn in, and the parked rest as waiting', () => {
-    const run = (runId: string, threadId: string, state: RunSummary['state']) => ({ runId, threadId, state, updatedAt: now })
+  // Orchestrator 2026-12-23: once a waiting turn says its place, a count that calls it "at work" is wrong.
+  it('counts at work only the threads a run works in, those in line for a slot beside them, and the parked rest as waiting', () => {
+    const run = (runId: string, threadId: string, state: RunSummary['state'], place?: RunSummary['place']) => ({
+      runId,
+      threadId,
+      state,
+      updatedAt: now,
+      ...(place === undefined ? {} : { place }),
+    })
     const label = (runs: ReadonlyArray<ReturnType<typeof run>>) => StatusItems.text({ item: runsStatusItem, answer: StatusLineText.statusOf(runs, now) })
     assert.strictEqual(
-      label([run('r1', 'thread-a', 'running'), run('r2', 'thread-a', 'waiting'), run('r3', 'thread-b', 'queued'), run('r4', 'thread-c', 'waiting')]),
-      '2 at work',
+      label([
+        run('r1', 'thread-a', 'running'),
+        run('r2', 'thread-a', 'waiting'),
+        run('r3', 'thread-b', 'queued', { at: 1, of: 2, working: 1, limit: 1, first: false }),
+        run('r4', 'thread-c', 'waiting'),
+      ]),
+      '1 at work · 1 in line',
+    )
+    assert.strictEqual(
+      label([run('r1', 'thread-a', 'running'), run('r2', 'thread-a', 'queued', { at: 1, of: 1, working: 1, limit: 1, first: false })]),
+      '1 at work',
+      'a thread at work is not in line too',
+    )
+    assert.strictEqual(label([run('r1', 'thread-a', 'queued', { at: 1, of: 1, working: 1, limit: 1, first: false })]), '1 in line')
+    assert.match(
+      StatusLineText.runLines([run('r1', 'thread-a', 'queued', { at: 3, of: 7, working: 1, limit: 1, first: false })], now)[0] ?? '',
+      /^thread thread-a waiting to start, 2 ahead/u,
     )
     assert.strictEqual(label([run('r1', 'thread-a', 'waiting'), run('r2', 'thread-b', 'waitingApproval')]), '2 waiting')
     assert.strictEqual(label([]), null)

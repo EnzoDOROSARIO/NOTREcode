@@ -64,4 +64,37 @@ describe('a turn that stopped moving leaves Active', () => {
     assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.external.claude-code.background', state: 'completed' }), null)
     assert.strictEqual(sectionOf(facts({ state: 'waiting', backgroundJobs: 2 })), 'active')
   })
+
+  it('a turn that has not started waits: in line for a slot it is not at work, nor stalled however long the line is', () => {
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.turn', state: 'queued' }), 'waiting')
+    assert.strictEqual(sectionOf(facts({ state: 'waiting', inLine: true, settled: true })), 'active')
+  })
+
+  it('says per parent what its subagents do: work or ask at any depth, and of its own ones who waits or stands in line', () => {
+    const waiting = (thread: string, parent: string, over: Partial<ThreadFacts> = {}) => facts({ thread, parent, state: 'waiting', ...over })
+    const all = [
+      facts({ thread: 'root', state: 'idle' }),
+      facts({ thread: 'busy', parent: 'root', state: 'working' }),
+      waiting('mid', 'root'),
+      facts({ thread: 'deep', parent: 'mid', state: 'working' }),
+      waiting('next', 'root', { inLine: true }),
+      waiting('timer', 'root', { wake: { on: 'in 2 days', at: 1 }, settled: true }),
+      waiting('question', 'root', { waitingOn: 'question', settled: true }),
+      waiting('hung', 'root', { settled: true }),
+      waiting('between', 'root'),
+      waiting('asker', 'between', { waitingOn: 'approval' }),
+      facts({ thread: 'alone', state: 'idle' }),
+      facts({ thread: 'finished', parent: 'alone', state: 'idle' }),
+    ]
+    assert.deepStrictEqual(
+      ThreadSections.subagentCounts(all),
+      [
+        { thread: 'root', working: 2, inLine: 1, waiting: 1, asks: 2 },
+        { thread: 'mid', working: 1, inLine: 0, waiting: 0, asks: 0 },
+        { thread: 'between', working: 0, inLine: 0, waiting: 0, asks: 1 },
+      ],
+      'one that waits on a working or asking one of its own is not named twice, a stalled one is no wait, and a parent with nothing moving is left out',
+    )
+    assert.deepStrictEqual(ThreadSections.workOf(all), { working: 2, inLine: 1, waiting: 6 })
+  })
 })

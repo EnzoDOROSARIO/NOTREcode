@@ -339,3 +339,22 @@ Owner answers (2026-12-21):
    restarter would race it. R5 stays an example of the "when X lands, do Y" shape, for a Y that nothing else owns.
 3. "Active" excludes turns waiting on a human or a wake, and the orchestrator (§6.2), as decided.
 4. S0 goes to an executor now. Then S4 (`delegation.fill`) and the R1 timer go to executors, with Opus reviewing.
+
+The line for a run slot (orchestrator, 2026-12-23, `DECIDED`):
+
+1. A thread marked `runs.goesFirst` (a setting of that thread only) takes the next free slot before older turns, for a
+   landing lead or a coordinator. Marked threads are oldest first among themselves. No running turn is stopped for one,
+   and the mark is read when a slot frees, so marking a thread helps a turn that already waits.
+2. A queued turn says its place ("Waiting to start: 5 ahead, 20 of 20 slots taken") in `runs.get`, `runs.list`, the thread's header and
+   its conversation, where "Working" stood before.
+3. The line is the installation's: turns driven by another process on the same home stand in it too (`run_line`), and a
+   server that is gone loses its places after 10 s.
+4. A turn in line is not at work. The bar ("20 at work · 7 in line"), the list's numbers and a parent's words about its
+   subagents read one operation, `threads.counts` (`working`, `inLine`, `waiting`, the same per parent in `subagents`);
+   it says this server's numbers, with each paired server's named beside them (`elsewhere`), never summed.
+5. The look passed the visual council in round 2 (Opus 7, Astra 9, Flash 8; round 1 was 5, 7, 6):
+   [research/slot-line-2026-12-24.md](../../research/slot-line-2026-12-24.md). No estimate of the time left: turns last
+   from seconds to days, so a number would be a guess.
+
+- [x] A turn driven by another process on the same home (a terminal, the daemon) stands in the same line for a run slot. Drop this item if the plan "terminal joins the live server" (`j4t7kx2m`) lands and no other process drives turns — done 2026-12-24: main holds `8897a1d2fb59` and `9735e318a610` ^s7tq2wxn
+- [ ] The thread list says the same as the slot line: Running's header and a folded parent read `threads.counts`, and a subagent row cuts its title before its state ("Waiti…"). After thread 12556da8's row change is final (asks ae43hp24, cb1z5n51) ^w4nq8rtc

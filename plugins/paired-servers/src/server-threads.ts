@@ -209,7 +209,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
   const lastCountsOf = (input: CountsInput) =>
     options.servers.flatMap(server => {
       const counts = lastCounts.get(countsKey(server, input))
-      return counts === undefined ? [] : [counts]
+      return counts === undefined ? [] : [{ name: server.name, counts }]
     })
 
   /** What a paired server is asked: its own threads alone, the ones open here under the ids it knows them by. */
@@ -234,6 +234,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
             thread: ServerThreadIds.of(server.name, entry.thread),
             ancestors: entry.ancestors.map(ancestor => ServerThreadIds.of(server.name, ancestor)),
           })),
+          subagents: counts.subagents.map(entry => ({ ...entry, thread: ServerThreadIds.of(server.name, entry.thread) })),
         }
         lastCounts.set(countsKey(server, input), routed)
         return [routed]

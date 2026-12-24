@@ -32,6 +32,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   pending: [],
   preparing: 0,
   arriving: [],
+  inLine: false,
   ...seed,
 })
 
@@ -82,6 +83,15 @@ describe('the composer reports what the person does', () => {
       s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
+    }),
+  )
+
+  it.effect('a turn still in line has not started, and the field says what a message does then', () =>
+    Effect.gen(function* () {
+      const queues = yield* opened('p-in-line', { busy: true, inLine: true, runId: 'r1' })
+      queues.expect(field).toHaveAttribute('placeholder', 'Not started: messages go after this turn')
+      const steers = yield* opened('p-in-line-steer', { busy: true, inLine: true, runId: 'r1', busyEnter: 'steer' })
+      steers.expect(field).toHaveAttribute('placeholder', 'Not started: messages join this turn')
     }),
   )
 

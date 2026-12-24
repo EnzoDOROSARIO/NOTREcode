@@ -1339,7 +1339,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 settleAfter: output.settleAfter,
               })
 
-              return ThreadTally.merge(output, [shared])
+              return ThreadTally.merge(output, [{ name: 'Shared with you', counts: shared }])
             }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.counts', { cause }), output))),
         }),
 

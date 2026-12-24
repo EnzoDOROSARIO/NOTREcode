@@ -26,6 +26,7 @@ import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
 import { ComposerHeight } from '@notrecode/threads/web/composer-height'
+import { SlotWords } from '@notrecode/runs/slot-place'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 import { type FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
@@ -54,6 +55,7 @@ const ColumnHandle = pagePart('ColumnHandle', () => import('@notrecode/web-plugi
 const ProjectPicker = pagePart('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = pagePart('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
+const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
 const TurnRail = pagePart('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
 const QueueThreadPicker = pagePart('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
 // The buttons on the composer's edge, with what reads the bands: drawn only for a reader back in the messages.
@@ -638,11 +640,10 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       // A rate limit's countdown, or a question the run asked: the turn does no work, so the timeline draws no Working clock.
       const answerWait = RunControlPart.waitsOnAnswer(step.model)
       const waitingOut = (step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined) || answerWait
-      const next = {
-        ...model,
-        runControl: step.model,
-        threadView: answered.waitingOut === waitingOut && answered.answerWait === answerWait ? answered : { ...answered, waitingOut, answerWait },
-      }
+      const inLine = placeInLine(step.model)
+      const { place } = step.model
+      const same = answered.waitingOut === waitingOut && answered.answerWait === answerWait && answered.inLine === inLine && answered.place === place
+      const next = { ...model, runControl: step.model, threadView: same ? answered : { ...answered, waitingOut, answerWait, inLine, place } }
       if (message.message._tag !== 'Retried') return { model: next, commands: wrapped(step.commands, fromRunControl) }
       // The retried run is the thread's turn again: the composer offers Stop and the working line comes back.
       const resumed = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.Retried({ runId: message.message.runId })))
@@ -892,11 +893,14 @@ const runDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'r
 const runDots = {
   idle: css.class(runDotBase, { backgroundColor: 'fg-subtle' }),
   running: css.class(runDotBase, { backgroundColor: 'accent' }),
+  /** In line: not started, so hollow where a turn at work is filled. */
+  inLine: css.class(runDotBase, { boxSizing: 'border-box', borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'fg-subtle' }),
   waitingApproval: css.class(runDotBase, { backgroundColor: 'warning' }),
   failed: css.class(runDotBase, { backgroundColor: 'danger' }),
 }
 
-const runDot = (state: string): string => {
+const runDot = (state: string, place: string): string => {
+  if (place !== '') return runDots.inLine
   if (state === 'running' || state === 'queued') return runDots.running
   if (state === 'waitingApproval') return runDots.waitingApproval
   if (state === 'failed') return runDots.failed
@@ -1678,6 +1682,10 @@ const FocusTitleField = Mount.make('FocusThreadTitle', { args: {} }, (node: Elem
   }),
 )
 
+/** Why a queued turn waits, in words: "Starting" for an hour read as a hang. Its place in the line for a slot, or what else holds it. */
+const placeInLine = (run: ThreadPanelModel['runControl']): string =>
+  run.state === 'queued' ? (run.place === null ? run.reason : SlotWords.sentence(run.place)) : ''
+
 const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const { threadView, runControl } = model
   const answerWait = RunControlPart.waitsOnAnswer(runControl)
@@ -1692,7 +1700,29 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
         ? 'running'
         : 'failed'
       : runControl.state
-  const words = answerWait ? undefined : backgroundWait ? ThreadRow.backgroundWords(backgroundJobs) : runStateWords.get(shownState)
+  const place = shownState === 'queued' ? placeInLine(runControl) : ''
+  const slot = shownState === 'queued' ? runControl.place : null
+  const stateWords = place === '' ? runStateWords.get(shownState) : place
+  const words = answerWait ? undefined : backgroundWait ? ThreadRow.backgroundWords(backgroundJobs) : stateWords
+  const runStateView = () => {
+    if (backgroundWait)
+      return [
+        h.span.class(statusDot.warning).attr('aria-hidden', 'true'),
+        h.span.class(classes(iconMasks.terminal, styles.runIcon)).attr('aria-hidden', 'true'),
+        h.span.class(styles.runWords).children(ThreadRow.backgroundWords(backgroundJobs)),
+      ]
+    if (words === undefined) return [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
+    if (slot === null) return [h.span.class(runDot(shownState, place)), h.span.class(styles.runWords).children(words)]
+
+    // The line above the composer says the whole sentence: here its short form, and the ring alone on a phone.
+    return [
+      SlotWait(h, {
+        key: 'slot-wait',
+        props: { variant: 'header', id: scopedId('slot-wait-header'), threadId: threadView.threadId, place: slot },
+        fallback: () => h.span.class(styles.runWords).children(SlotWords.short(slot)),
+      }),
+    ]
+  }
   threadHeaderChannels.of(inputs.panel).publish({
     scope: scopedId('').replace(/^--/u, ''),
     threadId: threadView.threadId,
@@ -1742,18 +1772,9 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
             .class(styles.runState)
             .attr('data-state', shownState)
             .attr('data-waiting-on', answerWait ? 'answer' : backgroundWait ? 'background' : undefined)
-            .attr('aria-live', 'polite')
-            .children(
-              ...(backgroundWait
-                ? [
-                    h.span.class(statusDot.warning).attr('aria-hidden', 'true'),
-                    h.span.class(classes(iconMasks.terminal, styles.runIcon)).attr('aria-hidden', 'true'),
-                    h.span.class(styles.runWords).children(ThreadRow.backgroundWords(backgroundJobs)),
-                  ]
-                : words === undefined
-                  ? [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
-                  : [h.span.class(runDot(shownState)), h.span.class(styles.runWords).children(words)]),
-            ),
+            // The line above the composer announces a turn in line: said here too, each step up would be read twice.
+            .attr('aria-live', slot === null ? 'polite' : undefined)
+            .children(...runStateView()),
         // One home per fact (owner round 44): Replay is the thread ⋯'s entry (`tab-menu-view.ts`); the bar draws only Back
         // to live, the way out of a replay.
         'core:replay': () =>
@@ -1894,7 +1915,10 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   // A Send now on its way ends the wait for the command the card names: `data-leaving` lets the card say so
                                   // without new params, which would mount it again.
                                   'core:live': () =>
-                                    model.threadView.threadId === '' || !working(model.threadView) || RunControlPart.waitsOnAnswer(model.runControl)
+                                    model.threadView.threadId === '' ||
+                                    !working(model.threadView) ||
+                                    model.threadView.inLine !== '' ||
+                                    RunControlPart.waitsOnAnswer(model.runControl)
                                       ? null
                                       : h.div
                                           .key(`working:${inputs.panel}:${model.threadView.runId}`)
@@ -2399,6 +2423,7 @@ const bottomStatus = (model: ThreadPanelModel): string => {
   // A request is on the message box already, in sight at every place in the messages.
   if (model.runControl.state === 'waitingApproval') return requestOnComposer(model) ? '' : 'Needs your approval'
   if (backgroundJobs > 0) return ThreadRow.backgroundWords(backgroundJobs)
+  if (model.threadView.inLine !== '') return model.threadView.inLine
   return working(model.threadView) ? 'Working' : ''
 }
 

@@ -45,6 +45,10 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { sinceFactsChannels } from '@notrecode/web-plugin/since-facts'
+import { pagePart } from '@notrecode/web-plugin/page-part'
+
+/** Loaded with the first turn that waits in line for a slot. */
+const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -1297,6 +1301,8 @@ const styles = {
   // The line's place under the last message, held whether it has something to say or not: opencode's lane, so a line
   // that comes or goes never moves the text.
   lane: css.class({ height: '32px', phone: { height: '44px' } }),
+  /** A turn that has not started, in the reading colour: it is the one thing the thread has to say now. */
+  inLine: css.class({ minWidth: 0, margin: 0, color: 'fg', fontSize: 'sm', fontWeight: 'medium' }),
   turnLive: css.class({
     display: 'contents',
     '& > [data-slot-item="agent-loop.turn-work"]': { display: 'contents' },
@@ -1770,7 +1776,10 @@ class TimelineFolds {
  * sentence, and an idle thread keeps no timer at all.
  */
 const clockRuns = (items: ReadonlyArray<Item>): boolean =>
-  items.some(item => item._tag === 'Working' || (item._tag === 'User' && item.steer?.state === 'queued' && item.wait?.state === 'running'))
+  items.some(
+    item =>
+      (item._tag === 'Working' && item.inLine === undefined) || (item._tag === 'User' && item.steer?.state === 'queued' && item.wait?.state === 'running'),
+  )
 
 const TimelineDef = Html.component({
   name: 'Timeline',
@@ -3058,6 +3067,25 @@ export const Timeline = TimelineDef.make({
             ),
         ],
         Working: item => {
+          // A turn in line for a run slot does nothing yet: its place, with no shimmer, clock or live work.
+          if (item.inLine !== undefined)
+            return [
+              h.div
+                .key(item.key)
+                .attr('id', id('thread-working'))
+                .class(styles.inLine)
+                .attr('data-part', 'in-line')
+                .attr('role', 'status')
+                .children(
+                  item.place === undefined
+                    ? item.inLine
+                    : SlotWait(h, {
+                        key: 'slot-wait',
+                        props: { variant: 'line', id: id('slot-wait-line'), threadId: facts.threadId, place: item.place },
+                        fallback: () => h.span.children(item.inLine ?? ''),
+                      }),
+                ),
+            ]
           const liveKey = `live:${item.runId === '' ? `since:${String(item.since)}` : item.runId}`
           // A thread mirroring a CLI subagent runs no turn of its own (`runId` is ''), yet its work is live all the
           // same: the turn live view draws under its Working line too.
@@ -3218,8 +3246,8 @@ export const Timeline = TimelineDef.make({
               onEmit: event => TimelineMessage.PressedLine({ close: event._tag === 'Left' }),
             }),
           ]
-    // A working turn has the line in its own row; at rest it is the last row.
-    const resting = facts.items.some(item => item._tag === 'Working') ? [] : threadLine()
+    // A working turn has the line in its own row; at rest, and while the turn waits for its place, it is the last row.
+    const resting = facts.items.some(item => item._tag === 'Working' && item.inLine === undefined) ? [] : threadLine()
 
     // One preview card for every image the rows name: each is one of its triggers.
     return PreviewCard(h, {

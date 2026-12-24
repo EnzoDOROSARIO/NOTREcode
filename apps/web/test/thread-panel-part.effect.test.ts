@@ -8,6 +8,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { appeared } from './fixtures/appeared.ts'
@@ -101,6 +102,16 @@ const BackgroundHost = hostWith('ThreadPanelBackgroundHost', model => ({
   runControl: { ...model.runControl, runId: 'run-1', state: 'completed' },
   threadView: { ...model.threadView, runId: 'run-1', backgroundJobs: 2 },
 }))
+const slot = { at: 3, of: 7, working: 1, limit: 1, first: false }
+/** A turn that waits before it starts: for a run slot with its place in the line, or held back for a reason with no place. */
+const queuedWith = (reason: string, place: typeof slot | null) => (model: Parameters<typeof failed>[0]) => {
+  const queued = { ...model, threadView: { ...model.threadView, runId: 'run-1', busy: true } }
+  const runControl = { ...model.runControl, runId: 'run-1', state: 'queued' }
+  const read = RunControlMessage.ReadQueued({ runId: 'run-1', reason, place })
+  return ThreadPanelPart.update({ ...queued, runControl }, ThreadPanelMessage.GotRunControlMessage({ message: read })).model
+}
+const InLineHost = hostWith('ThreadPanelInLineHost', queuedWith('Waiting to start: 2 ahead, 1 of 1 slot taken', slot))
+const HeldBackHost = hostWith('ThreadPanelHeldBackHost', queuedWith('Held back until 14:00', null))
 /** The same thread, replayed: the scrubber sits on an earlier point of its history. */
 const replayedAt = (live: ThreadPanelModel): ThreadPanelModel => {
   return {
@@ -196,6 +207,29 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       const replayed = yield* mountWith(ReplayApprovalHost, 'thread-panel-approval-replay')
       yield* appeared(replayed, '[data-ui-item="core:timeline"]')
       assert.isNull(replayed.querySelector('[data-run-control-island]'))
+    }).pipe(Effect.scoped),
+  )
+
+  // The conversation's own line is proven in the browser (`plugins/threads/test/run-slot-line.system.test.ts`): this scene
+  // answers no read, so its thread view holds no busy turn.
+  it.effect('a turn in line for a run slot says its place in the header, and nowhere that it works', () =>
+    Effect.gen(function* () {
+      const element = yield* mountWith(InLineHost, 'thread-panel-in-line')
+      const state = yield* appeared(element, '#run-state[data-state="queued"]')
+      const trigger = yield* appeared(element, '#run-state [data-slot-wait="header"]')
+      assert.strictEqual(state.textContent, '2 ahead', 'the short form: the line above the composer says the rest')
+      assert.strictEqual(trigger.getAttribute('aria-label'), 'Waiting to start: 2 ahead, 1 of 1 slot taken')
+      assert.isNull(state.getAttribute('aria-live'), 'announced once, by the line above the composer')
+      assert.isNull(element.querySelector('[data-part="working"], [data-part="working-items"]'))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a turn held back for another reason says that reason, and offers no place to explain', () =>
+    Effect.gen(function* () {
+      const element = yield* mountWith(HeldBackHost, 'thread-panel-held-back')
+      const state = yield* appeared(element, '#run-state[data-state="queued"]')
+      assert.strictEqual(state.textContent, 'Held back until 14:00')
+      assert.isNull(element.querySelector('[data-slot-wait]'))
     }).pipe(Effect.scoped),
   )
 

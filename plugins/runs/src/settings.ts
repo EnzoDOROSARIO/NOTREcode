@@ -19,7 +19,11 @@ export const RunsConfig = Schema.Struct({
   }),
   maxRunningTurns: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })))).annotate({
     description:
-      "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays queued, 'waiting for a run slot', and starts when one frees, oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
+      "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays queued, says so in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken'), and starts when one frees: threads marked `runs.goesFirst` first, then oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
+  }),
+  goesFirst: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "This thread's turns go first in the line for a run slot (`runs.maxRunningTurns`), for a thread that others wait on, like a landing lead or a coordinator. It stops no running turn. Set per thread only (`--thread <id>`), and it counts within a second for a turn already in line. Default false.",
   }),
   stallWatchdog: Schema.optionalKey(
     Schema.Struct({

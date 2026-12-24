@@ -2,12 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { ThreadCounts, threadsCounts, threadsCountsWatch, threadsMarkAllRead } from '@notrecode/threads/facts'
+import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { ThreadCounts, threadsCounts, threadsCountsWatch, threadsMarkAllRead, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Deferred, Effect, Layer, Queue, Schema, Stream } from 'effect'
@@ -162,6 +163,30 @@ describe("threads.counts over the owner's paired servers (multiplayer M77)", () 
       yield* watch.until(counts => counts.all === 3)
       yield* here.invoke(threadsCreate, { title: 'here: two' }).pipe(withInvocation(owner))
       assert.strictEqual((yield* watch.next).all, 4, 'the paired counts are added once, not by the watch and the count under it')
+    }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('here.db'))),
+  )
+
+  it.live('names what works, stands in line and waits on a paired server beside its own, never in one number', () =>
+    Effect.gen(function* () {
+      const busy = definePlugin({
+        id: 'fixture-busy',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsPlacementFacts).finalize({
+            name: 'at-work',
+            map: output => Effect.succeed({ facts: output.facts.map(each => (each.parent === null ? each : { ...each, state: 'working' as const })) }),
+          }),
+        ]),
+      })
+      const box = yield* makeKernelWithBus([threadsPlugin, busy]).pipe(Effect.provide(yield* Layer.build(temporaryDatabase('box.db'))))
+      const lead = yield* box.invoke(threadsCreate, { title: 'box: lead' }).pipe(withInvocation(owner))
+      const child = yield* box.invoke(threadsCreate, { title: 'box: child' }).pipe(withInvocation(owner))
+      yield* box.invoke(threadsLink, { threadId: child.id, parentId: lead.id, kind: 'delegation' }).pipe(withInvocation(owner))
+      const here = yield* hereWith(Effect.succeed(pairedClient(box).client))
+      const counts = yield* here.invoke(threadsCounts, {}).pipe(withInvocation(owner))
+
+      assert.deepInclude(counts, { working: 0, elsewhere: [{ name: 'build-box', working: 1, inLine: 0, waiting: 0 }] })
+      assert.deepStrictEqual(counts.subagents, [{ thread: ServerThreadIds.of('build-box', lead.id), working: 1, inLine: 0, waiting: 0, asks: 0 }])
     }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('here.db'))),
   )
 

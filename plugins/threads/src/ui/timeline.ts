@@ -1,3 +1,4 @@
+import { SlotPlace } from '@notrecode/runs/slot-place'
 import {
   Interrupts,
   interruptPartKind,
@@ -243,6 +244,10 @@ export const TimelineItem = Schema.Union([
     thought: Schema.String,
     runId: Schema.String,
     tool: Schema.optionalKey(Schema.NullOr(SteerWait)),
+    /** The turn has not started: its place in the line for a run slot, drawn instead of "Working" and its clock. */
+    inLine: Schema.optionalKey(Schema.String),
+    /** That place itself: the line explains it on a press. Absent when the turn waits for something else than a slot. */
+    place: Schema.optionalKey(SlotPlace),
   }),
 ])
 export type Item = typeof TimelineItem.Type
@@ -276,6 +281,9 @@ export interface TimelineInput {
   readonly runId?: string
   /** The running turn waits out a rate limit (its card counts down): it does no work, so no "Working" line. */
   readonly waiting?: boolean
+  /** The turn's place in the line for a run slot ("Waiting to start: 2 ahead, 20 of 20 slots taken"); empty once it runs. */
+  readonly inLine?: string
+  readonly place?: SlotPlace | null
   /** Steering messages by message id. */
   readonly steers?: Readonly<Record<string, SteerStatus>>
   /**
@@ -776,7 +784,11 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
   // A bare "Working" line with no clock and no thinking is the empty placeholder (owner 2026-12-15): it goes, the
   // composer's spinner and Stop already say the turn runs.
-  if (input.busy && (!pending || sending.posted === true) && input.waiting !== true && !TimelineRead.parked(input.toolStatus)) {
+  const inLine = input.inLine ?? ''
+  const place = input.place ?? null
+  if (input.busy && inLine !== '')
+    shown.push({ _tag: 'Working', key: 'working', since: 0, thought: '', runId: running, inLine, ...(place === null ? {} : { place }) })
+  else if (input.busy && (!pending || sending.posted === true) && input.waiting !== true && !TimelineRead.parked(input.toolStatus)) {
     const since = TimelineRead.workingSince({ messages: input.messages, runId: running })
     const thought = lastLine(input.live.reasoning ?? '')
     if (since > 0 || thought !== '')

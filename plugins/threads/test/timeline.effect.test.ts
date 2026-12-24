@@ -305,6 +305,21 @@ describe('the message chrome DSH draws around the rows', () => {
       s.expect(Locator.attr('data-copy', 'm2:0')).toHaveAttribute('aria-label', 'Copied')
     }),
   )
+
+  it.effect("a turn in line for a slot says its place, and the thread's one line stays under it", () =>
+    Effect.gen(function* () {
+      const waiting: Item = { _tag: 'Working', key: 'working', since: 0, thought: '', runId: 'r1', inLine: 'Held back until 14:00' }
+      timelineChannels.of('t-in-line').publish(facts({ items: [waiting] }))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-in-line', line: { open: false, version: '0', id: 'line', controls: 'status' } })
+      s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
+      s.expect(Locator.attr('data-part', 'in-line')).toHaveText('Held back until 14:00')
+      s.expect(Locator.attr('data-part', 'thread-lane')).toExist()
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: [{ _tag: 'Working', key: 'working', since: 1, thought: '', runId: 'r1' }] }) }))
+      s.expect(Locator.attr('data-part', 'in-line')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'thread-lane')).toBeAbsent()
+    }),
+  )
 })
 
 describe('an expanded turn', () => {

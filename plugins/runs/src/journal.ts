@@ -1,6 +1,6 @@
 import type { PinRef } from '@notrecode/kernel/kernel-service'
 import { type Migration, rewriteInBatches, transaction } from '@notrecode/storage'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Array, Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalRemember } from './approval.ts'
 import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
@@ -254,6 +254,13 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '023-run-taker-plugins',
     run: statements('ALTER TABLE run_takers ADD COLUMN pin TEXT'),
   },
+  {
+    // The agent turns waiting for a run slot on any server of this home, each until its server last said it still waits.
+    id: '024-run-line',
+    run: statements(
+      'CREATE TABLE run_line (run_id TEXT PRIMARY KEY, goes_first INTEGER NOT NULL, created_at INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID',
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -446,6 +453,7 @@ const encodeTakerPin = Schema.encodeEffect(TakerPin)
 const decodeTakers = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ pid: Schema.Number, settings: Schema.NullOr(Schema.String), pin: Schema.NullOr(TakerPin) })),
 )
+const decodeLine = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, goes_first: Schema.Number })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
 const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
@@ -584,6 +592,23 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       epoch,
       message: `run ${runId} was claimed by a newer driver; read it with \`notre runs show ${runId}\` and resume it if it is not running`,
     })
+
+  /**
+   * The turns in line for a run slot at `at`, on every server: marked by a server that is still there, not ended, and
+   * driven by nobody. A mark whose run got its slot a moment ago is out, so that turn is not counted twice.
+   */
+  const standing = (at: number) => sql`run_line l JOIN runs r ON r.run_id = l.run_id WHERE l.until > ${at} AND r.state NOT IN ('completed', 'cancelled')
+      AND (r.owner IS NULL OR r.lease_until IS NULL OR r.lease_until <= ${at})`
+
+  /**
+   * The turns that hold a slot at `at`: every run of `kinds` a server drives, whatever its build, and a `running` one whose
+   * server just stopped (`strandedMillis`) and that recovery is about to resume.
+   */
+  const atWork = (at: number, options: { readonly kinds: ReadonlyArray<string>; readonly strandedMillis: number }) => sql`(
+      SELECT run_id FROM runs WHERE owner IS NOT NULL AND lease_until > ${at} AND ${sql.in('kind', options.kinds)}
+      UNION
+      SELECT run_id FROM runs WHERE state = 'running' AND ${sql.in('kind', options.kinds)}
+        AND MAX(COALESCE(lease_until, 0), updated_at, last_activity_at) > ${at - options.strandedMillis})`
 
   /** A fenced write that returned no row hit a superseded epoch. */
   const fenced = (runId: string, epoch: number) => (rows: ReadonlyArray<unknown>) => (rows.length === 0 ? Effect.fail(stale(runId, epoch)) : Effect.void)
@@ -868,12 +893,13 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
 
     /**
      * Takes one of `limit` agent-turn slots for a run about to be driven, by leasing its row to `owner`: counted and taken
-     * in one statement, so two servers never take the last one twice. A slot is a turn (a run of `kinds`) any server
-     * drives, whatever its build, or a `running` one whose server just stopped (`strandedMillis`) and that recovery is
-     * about to resume. `gone`: the run ended, or another server drives it. Answers the row's epoch when held.
+     * in one statement, so two servers never take the last one twice (`atWork`). The turns standing before this one in the
+     * line (`run_line`) have the first free slots, whichever server they wait on. `gone`: the run ended, or another server drives it. Answers the row's epoch when held.
      */
     reserveSlot: (options: {
       readonly runId: string
+      readonly goesFirst: boolean
+      readonly createdAt: number
       readonly owner: string
       readonly leaseMillis: number
       readonly limit: number | undefined
@@ -886,12 +912,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const free =
             options.limit === undefined
               ? sql`1 = 1`
-              : sql`(SELECT COUNT(*) FROM (
-                  SELECT run_id FROM runs WHERE owner IS NOT NULL AND lease_until > ${at} AND ${sql.in('kind', options.kinds)}
-                  UNION
-                  SELECT run_id FROM runs WHERE state = 'running' AND ${sql.in('kind', options.kinds)}
-                    AND MAX(COALESCE(lease_until, 0), updated_at, last_activity_at) > ${at - options.strandedMillis}
-                ) WHERE run_id <> ${options.runId}) < ${options.limit}`
+              : sql`(SELECT COUNT(*) FROM ${atWork(at, options)} WHERE run_id <> ${options.runId})
+                + (SELECT COUNT(*) FROM ${standing(at)} AND l.run_id <> ${options.runId}
+                  AND (1 - l.goes_first, l.created_at, l.run_id) < (${options.goesFirst ? 0 : 1}, ${options.createdAt}, ${options.runId}))
+                < ${options.limit}`
           const available = sql`run_id = ${options.runId} AND state NOT IN ('completed', 'cancelled')
               AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})`
           const rows =
@@ -900,6 +924,43 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const still = yield* sql`SELECT run_id FROM runs WHERE ${available}`
 
           return still.length > 0 ? { _tag: 'full' as const } : { _tag: 'gone' as const }
+        }),
+      ),
+
+    /** Says that these turns still wait for a slot here, for `forMillis`: a server that is gone holds no place in the line. */
+    standInLine: (options: {
+      readonly turns: ReadonlyArray<{ readonly runId: string; readonly goesFirst: boolean; readonly createdAt: number }>
+      readonly forMillis: number
+    }) =>
+      query('standInLine')(
+        Effect.gen(function* () {
+          const at = yield* now
+          yield* sql`DELETE FROM run_line WHERE until <= ${at}`
+          const { turns } = options
+          if (!Array.isReadonlyArrayNonEmpty(turns)) return
+          const rows = Array.map(turns, turn => ({
+            run_id: turn.runId,
+            goes_first: turn.goesFirst ? 1 : 0,
+            created_at: turn.createdAt,
+            until: at + options.forMillis,
+          }))
+          yield* sql`INSERT INTO run_line ${sql.insert(rows)}
+            ON CONFLICT (run_id) DO UPDATE SET goes_first = excluded.goes_first, created_at = excluded.created_at, until = excluded.until`
+        }),
+      ),
+    leaveLine: (runIds: ReadonlyArray<string>) =>
+      runIds.length === 0 ? Effect.void : query('leaveLine')(Effect.asVoid(sql`DELETE FROM run_line WHERE ${sql.in('run_id', runIds)}`)),
+    /** The turns in line for a slot on every server, in the order they start, and how many hold one now. */
+    line: (options: { readonly kinds: ReadonlyArray<string>; readonly strandedMillis: number }) =>
+      query('line')(
+        Effect.gen(function* () {
+          const at = yield* now
+          const rows = yield* sql`SELECT l.run_id AS run_id, l.goes_first AS goes_first FROM ${standing(at)} ORDER BY l.goes_first DESC, l.created_at, l.run_id`
+          const turns = (yield* decodeLine(rows)).map(row => ({ runId: row.run_id, goesFirst: row.goes_first === 1 }))
+          if (turns.length === 0) return { turns, working: 0 }
+          const [held] = yield* decodeCount(yield* sql`SELECT COUNT(*) AS count FROM ${atWork(at, options)}`)
+
+          return { turns, working: held?.count ?? 0 }
         }),
       ),
 

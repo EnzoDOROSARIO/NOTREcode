@@ -13,6 +13,7 @@ import {
   RunState,
   RunStateFilter,
   RunWaits,
+  SlotPlace,
   StoppedBy,
   WaitReason,
 } from './run-schemas.ts'
@@ -149,6 +150,8 @@ export const RunSummary = Schema.Struct({
   pendingApproval: Schema.NullOr(PendingApproval),
   /** The timer or event a `waiting` run waits for. */
   pendingWait: Schema.NullOr(PendingWait),
+  /** For a turn that waits for a free slot (`runs.maxRunningTurns`): its place in the installation's line; absent otherwise. */
+  place: Schema.optionalKey(SlotPlace),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   /** When it last reported a step it had not reported before (its start until then); a re-drive leaves it. */
@@ -1287,7 +1290,10 @@ export const runsStatusLines = defineOperation({
   output: Schema.Struct({
     ...StatusLines.fields,
     working: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
-      description: 'How many of those threads a run works in or waits its turn in; absent when none does.',
+      description: 'How many of those threads a run works in now; absent when none does.',
+    }),
+    inLine: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+      description: 'How many of those threads only wait in line for a free slot (`runs.maxRunningTurns`); absent when none does.',
     }),
   }),
 })

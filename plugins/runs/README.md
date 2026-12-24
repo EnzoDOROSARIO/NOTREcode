@@ -204,8 +204,13 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     background work wakes included) run at once. The count is read from the runs table in the statement that takes the
     slot (`Journal.reserveSlot`), so every server on the database shares it and a server on an older build counts
     here, although nothing here can stop that server from starting its own. A turn over the cap stays `queued` (a
-    parked one stays parked) with the reason `waiting for a run slot` (`runs.get`, `runs.list`) and starts when a slot
-    frees, oldest first within one server; another server's freed slot is seen within the poll interval (1 s). A
+    parked one stays parked) with its place as the reason, `Waiting to start: 5 ahead, 20 of 20 slots taken` (`runs.get`, `runs.list`, the
+    thread's header and conversation), and starts when a slot frees. All servers stand in one line (`run_line`): the turns
+    of a thread marked `runs.goesFirst` (a thread's own setting, for a landing lead or a coordinator) go first and stop no
+    running turn, then oldest first. Each server says every second which of its turns still wait; a server that is gone
+    loses its places after 10 s, so nobody waits behind it. A turn in line is not running: the status bar counts it apart
+    ("20 running · 7 in line", from `threads.counts`). A slot another server freed is seen within the poll interval
+    (1 s), so it can stay empty for that long. A
     cancel settles a waiting turn at once. A message a person sent, and a person's own answer, resume or retry, never
     waits; its turn counts for the others. A turn recovery resumes had its slot before the restart: it goes on at once
     and counts, also in the 2 minutes before a server resumes it. A child a run drives inline (`runChild`) counts and

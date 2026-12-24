@@ -11,13 +11,15 @@ export const runsBuiltin = {
   description: 'Durable runs: journal, approvals, pins, recovery at boot.',
   enabledByDefault: true,
   config: RunsConfig,
+  threadOnlySettings: ['goesFirst'],
   manifest: { tags: ['agents'] as const, area: 'models' as const },
   // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
   load: async (config: RunsConfig) => {
-    const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }] = await Promise.all([
+    const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }, { goesFirst }] = await Promise.all([
       import('./runs-plugin.ts'),
       import('./elsewhere-server.ts'),
       import('./exposures.ts'),
+      import('./goes-first.ts'),
     ])
     const options = runsOptionsOf(config)
     // Built once for its metadata: the run engine only exists inside a setup, which is where the probe's stores are.
@@ -35,7 +37,7 @@ export const runsBuiltin = {
           // command and a palette action) is contributed here rather than from `runs-plugin.ts`: the rows moved next
           // to their contracts (composition wave 6c), and this entry is lazy, so importing them from the plugin module
           // would put a new module into the graph every unit test that loads the runs plugin already pays for (G15).
-          const contributions = yield* runsPlugin({ ...options, probes }).setup
+          const contributions = yield* runsPlugin({ ...options, goesFirst, probes }).setup
 
           // `whenLoaded`: a generation without the mcp plugin has no `tools.exposed` to contribute to.
           return [...contributions, whenLoaded(exposures)]

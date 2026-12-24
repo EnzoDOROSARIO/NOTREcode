@@ -1,16 +1,22 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitApproval, awaitEvent, runKind, runsApprove, runsGet, runsList, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { runsStatusLines } from '@notrecode/runs/contracts'
+import { runsStatusItem } from '@notrecode/runs/ui-metadata'
+import { StatusItems } from '@notrecode/runtime-contracts/status-items'
 import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
-import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { type ThreadCounts, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
-import { Context, Deferred, Effect, Ref, Schema, type Scope } from 'effect'
+import { ThreadTally } from '@notrecode/threads/thread-counts'
+import { Context, Deferred, Effect, FileSystem, Queue, Ref, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { fixtureTools, scratch, session, settled } from './harness.ts'
+
+const agent: Invocation = { participant: { id: 'agent:fixture', kind: 'agent' }, scope: {}, correlationId: 'corr-agent' }
 
 /** A thread list row's facts, read for a page at once: the agent loop's state and activity, the caller's unread. */
 
@@ -61,10 +67,14 @@ describe('threads.facts', () => {
             unread: 2,
             answered: 1,
             working: 1,
+            inLine: 0,
+            waiting: 0,
+            elsewhere: [],
             attention: 0,
             settleAfter: 21_600_000,
             sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
             activeSubagents: [],
+            subagents: [],
           })
           assert.strictEqual((yield* kernel.invoke(runsStatusLines, {})).working, 1, 'the bar says the number the Working filter says')
           // Reading the finished thread's reply clears it; the working one stays unread, never answered.
@@ -597,6 +607,115 @@ describe('threads.facts', () => {
           yield* settled('fixture-bg-wait')
           const after = (yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]
           assert.deepInclude(after, { state: 'idle', backgroundJobs: 0 })
+        }),
+      )
+    }),
+  )
+
+  /**
+   * Orchestrator 2026-12-23: one count, one place. The bar, the list's numbers and a folded parent's words read the same
+   * scene: 2 at work, 3 in line for a slot, 4 waiting on their children, a timer or a person, and 1 on a paired server.
+   */
+  live('the bar, the list and a folded parent say the same numbers: at work, in line, waiting, and a paired server apart', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const config = { sharing: true, plugins: { builtin: { runs: { config: { maxRunningTurns: 2 } } } } }
+      yield* fs.writeFileString(`${dirs.home}/config.json`, JSON.stringify(config))
+      const release = yield* Deferred.make<void>()
+      const started = yield* Queue.unbounded<void>()
+      const fixtures = definePlugin({
+        id: 'fixture-one-scene',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          ...runKind({
+            kind: 'agent.external.fixture',
+            description: 'A fixture turn that works until the test releases it.',
+            startOperation: 'agent.run',
+            input: Schema.Struct({}),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () => Effect.as(Effect.andThen(Queue.offer(started, undefined), Deferred.await(release)), { ok: true }),
+          }),
+          ...runKind({
+            kind: 'agent.external.fixture.background',
+            description: 'A fixture wait on background work.',
+            input: Schema.Struct({}),
+            output: WaitOutcome,
+            run: () => awaitEvent('never', { key: 'background' }),
+          }),
+          contribute(threadsCounts).finalize({
+            name: 'fixture-paired-server',
+            map: own =>
+              Effect.succeed(
+                ThreadTally.merge(own, [
+                  { name: 'build-box', counts: { ...ThreadTally.ofShared({ threads: [], facts: [], open: [], now: 0, settleAfter: 0 }), all: 1, working: 1 } },
+                ]),
+              ),
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: 'scripted/default' },
+          approvals: { defaultMode: 'ask' },
+          turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'new.txt', content: 'created' } }] }],
+          plugins: [fixtures],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = (title: string, parentId?: string) =>
+            Effect.gen(function* () {
+              const { id } = yield* kernel.invoke(threadsCreate, { title, project: dirs.workspace })
+              yield* kernel.invoke(messagesSend, { thread: id, parts: [{ _tag: 'Text', text: title }] })
+              if (parentId !== undefined) yield* kernel.invoke(threadsLink, { threadId: id, parentId, kind: 'delegation' })
+
+              return id
+            })
+          const turn = (threadId: string) =>
+            kernel
+              .invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId, runId: `turn-${threadId}` })
+              .pipe(withInvocation(agent), Effect.forkDetach)
+          const wait = (threadId: string) =>
+            kernel.invoke(runsStart, { kind: 'agent.external.fixture.background', input: {}, threadId, runId: `wait-${threadId}` })
+
+          const lead = yield* thread('lead')
+          const asking = yield* thread('asks for an approval', lead)
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: asking, wait: true })).state, 'waitingApproval')
+          yield* wait(lead)
+          yield* wait(yield* thread('waits under the lead', lead))
+          yield* wait(yield* thread('waits alone'))
+          yield* turn(yield* thread('works under the lead', lead))
+          yield* turn(yield* thread('works alone'))
+          yield* Queue.takeN(started, 2)
+          const inLine = [yield* thread('first in line', lead), yield* thread('second in line', lead), yield* thread('third in line')]
+          yield* Effect.forEach(inLine, turn)
+          const settledCounts: Effect.Effect<ThreadCounts, unknown> = Effect.suspend(() =>
+            Effect.flatMap(kernel.invoke(threadsCounts, {}), counts =>
+              counts.inLine === 3 ? Effect.succeed(counts) : Effect.andThen(Effect.yieldNow, settledCounts),
+            ),
+          )
+
+          const counts = yield* settledCounts
+          assert.deepInclude(counts, { working: 2, inLine: 3, waiting: 4, elsewhere: [{ name: 'build-box', working: 1, inLine: 0, waiting: 0 }] })
+          assert.deepStrictEqual(counts.subagents, [{ thread: lead, working: 1, inLine: 2, waiting: 1, asks: 1 }])
+          const bar = yield* kernel.invoke(runsStatusLines, {})
+          assert.deepInclude(bar, { working: 2, inLine: 3 })
+          assert.strictEqual(StatusItems.text({ item: runsStatusItem, answer: bar }), '2 at work · 3 in line')
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: inLine })
+          assert.deepStrictEqual(
+            facts.map(fact => [fact.state, fact.inLine]),
+            inLine.map(() => ['waiting', true]),
+          )
+          assert.sameMembers(
+            facts.map(fact => fact.activity),
+            ['Waiting to start, next', 'Waiting to start, 1 ahead', 'Waiting to start, 2 ahead'],
+            'each row says its place',
+          )
+          yield* Deferred.succeed(release, undefined)
+          yield* Effect.forEach(inLine, id => settled(`turn-${id}`))
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { working: 0, inLine: 0, waiting: 4 })
         }),
       )
     }),

@@ -98,4 +98,13 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
       plain.expect(Locator.attr('aria-label', 'Force stop')).toBeAbsent()
     }),
   )
+
+  it.effect('a turn that has not started is left, not stopped', () =>
+    Effect.gen(function* () {
+      const place = { at: 3, of: 7, working: 1, limit: 1, first: false }
+      const s = yield* HtmlScene.make(SeatHost({ ...running, place }), {})
+      s.expect(Locator.attr('aria-label', 'Leave the line')).toExist()
+      s.expect(Locator.attr('aria-label', 'Stop')).toBeAbsent()
+    }),
+  )
 })

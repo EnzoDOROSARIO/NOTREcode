@@ -13,6 +13,7 @@
     "./contracts": "./src/contracts.ts",
     "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",
+    "./slot-place": "./src/slot-place.ts",
     "./cli/runs": "./src/cli/runs.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
@@ -21,6 +22,7 @@
     "./run-states": "./src/ui/run-states.ts",
     "./web/run-control-component": "./src/ui/run-control-component.ts",
     "./web/run-control-part": "./src/ui/run-control-part.ts",
+    "./web/slot-wait-component": "./src/ui/slot-wait-component.ts",
     "./tui/runs": "./src/tui/runs.ts",
     "./tui/elsewhere": "./src/tui/elsewhere.ts",
     "./exposures": "./src/exposures.ts"
@@ -51,7 +53,9 @@
       "./continued-elsewhere",
       "./run-control",
       "./run-states",
-      "./web/run-control-part"
+      "./slot-place",
+      "./web/run-control-part",
+      "./web/slot-wait-component"
     ],
     "cli": [
       {

@@ -213,6 +213,7 @@ const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
   if (facts.subagentWorking) return 'The subagent is working: a reply starts a turn of its own'
   if (!facts.busy) return `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`
   if (facts.answerWait) return 'Or write a message'
+  if (facts.inLine) return facts.busyEnter === 'queue' ? 'Not started: messages go after this turn' : 'Not started: messages join this turn'
   return facts.busyEnter === 'queue' ? 'Queue a message for after this turn' : 'Steer the turn now'
 }
 
