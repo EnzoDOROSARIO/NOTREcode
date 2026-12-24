@@ -47,6 +47,14 @@ export type LimitResume =
 const limitWords =
   /usage limit|rate[ _-]?limit|limit reached|hit your (?:[\w-]+ )?limit|spend limit|\bplan spent\b|\bis spent\b|quota|out of credits|insufficient_quota|\b429\b/iu
 
+/** What a settled turn stopped on, read from its summary alone. */
+export class SettledTurn {
+  /** Whether it stopped on a limit: the one kind of failure a wait can fix. */
+  static stoppedOnLimit(this: void, run: { readonly state: RunState; readonly reason: string | null }): boolean {
+    return run.state === 'failed' && run.reason !== null && limitWords.test(run.reason)
+  }
+}
+
 /** `until 2026-12-21T00:00:00.000Z`, and the hour-only `until 2026-12-21T00` a routing refusal writes. */
 const resetStamp = /\buntil (\d{4}-\d{2}-\d{2}T\d{2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?)?)Z?/u
 

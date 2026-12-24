@@ -37,7 +37,7 @@ import { CliSubagentCheck } from './cli-subagent-check.ts'
 import { keepFollowing } from './follow-loop.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
-import { type AccountLimit, limitResumeOf, resumeText } from './limit-resume.ts'
+import { type AccountLimit, limitResumeOf, resumeText, SettledTurn } from './limit-resume.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import {
   agentChildren,
@@ -2138,6 +2138,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           threads: rows.map(row => row.child_thread),
           turnKinds,
           always: rows.flatMap(row => (row.limit_resumed_run === null ? [] : [row.child_thread])),
+          // Most children that ever failed did so on something no wait fixes: their turns are not read every minute.
+          worth: SettledTurn.stoppedOnLimit,
         })
         yield* Effect.forEach(
           rows,
@@ -2153,7 +2155,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 )
                 return
               }
-              const detail = latest.state === 'failed' ? yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId })) : Option.none()
+              // Settled without the run's own record: not a limit, or a failure a resume already answered.
+              if (!SettledTurn.stoppedOnLimit(latest) || row.limit_resumed_run !== null) return
+              const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
               const runAccount = Option.getOrNull(
                 Option.flatMap(detail, found =>
                   Option.flatMap(decodeRunAccount(found.input), input =>

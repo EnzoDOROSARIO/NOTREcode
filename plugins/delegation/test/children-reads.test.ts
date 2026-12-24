@@ -10,7 +10,7 @@ import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentChildren, delegationChildThreads, delegationThreadSubagents, delegationUnresolved } from '../src/contracts.ts'
 import { TurnRuns } from '../src/open-failures.ts'
@@ -383,5 +383,54 @@ describe("reading a coordinator's children in batches", () => {
         assert.isAbove(other.read, 0)
       }),
     ),
+  )
+
+  // 2026-12-24: every minute the check read ten whole turns of each child that ever failed, 1,450 rows a pass, to find a limit among them.
+  it.live('looks for turns stopped on a limit without reading the turns of children that failed on something else', () =>
+    Effect.gen(function* () {
+      const read = { lists: 0, runs: 0, single: 0 }
+      const passed = yield* Deferred.make<void>()
+      let passes = 0
+      const counted = definePlugin({
+        id: 'fixture-counted',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          // A pass starts by asking who failed, so the second time that is asked the first pass is over.
+          contribute(runsList).around({
+            name: 'count-runs',
+            band: 'outermost',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                if (input.states !== undefined) passes += 1
+                if (passes === 2) {
+                  yield* Deferred.succeed(passed, undefined)
+                  return yield* Effect.never
+                }
+                const output = yield* next(input)
+                read.lists += 1
+                read.runs += output.length
+
+                return output
+              }),
+          }),
+          contribute(runsGet).finalize({ name: 'count-single', band: 'outermost', map: output => Effect.sync(() => ((read.single += 1), output)) }),
+        ]),
+      })
+      yield* Effect.gen(function* () {
+        yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          counted,
+          delegationPlugin({ stalledMinutes: 0, limitResume: { checkEveryMillis: 20 } }),
+        ])
+        const threads = yield* seed({ children: 40, states: ['failed'], runs: 20 })
+        yield* Deferred.await(passed)
+        assert.strictEqual(read.lists, 1, 'one read for who failed')
+        assert.isAbove(read.runs, 0, 'the case holds failed children')
+        assert.isAtMost(read.runs, threads.length, 'one run of each child')
+        assert.strictEqual(read.single, 0, 'no failure is opened to learn that it is not a limit')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
   )
 })

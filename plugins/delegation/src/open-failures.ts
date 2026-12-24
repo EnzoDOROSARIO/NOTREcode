@@ -70,13 +70,22 @@ export class TurnRuns {
    * The newest turn of each thread that ever had a failed or cancelled turn, by thread. A thread left out has no such turn,
    * so its newest one is neither: most children only ever completed, and asking for the few that did not is one read. Only
    * turns are asked for: a thread's background runs would hide its turn behind them.
-   * `always` names threads to answer about whatever their runs say.
+   * `always` names threads to answer about whatever their runs say. `worth` leaves out the threads whose last failure the
+   * caller has no use for, before their turns are read: the last one written, which is not the newest turn's only when an
+   * older failed turn was run again since.
    */
-  static latestOfFailed(input: { readonly threads: ReadonlyArray<string>; readonly turnKinds: ReadonlySet<string>; readonly always?: ReadonlyArray<string> }) {
+  static latestOfFailed(input: {
+    readonly threads: ReadonlyArray<string>
+    readonly turnKinds: ReadonlySet<string>
+    readonly always?: ReadonlyArray<string>
+    readonly worth?: (failed: RunSummary) => boolean
+  }) {
     return Effect.gen(function* () {
-      const suspects = yield* TurnRuns.recentOf({ threads: input.threads, perThread: 1, states: ['failed', 'cancelled'], kinds: input.turnKinds })
+      const failed = yield* TurnRuns.recentOf({ threads: input.threads, perThread: 1, states: ['failed', 'cancelled'], kinds: input.turnKinds })
+      const { worth } = input
+      const suspects = [...failed].flatMap(([thread, runs]) => (worth === undefined || runs.some(worth) ? [thread] : []))
       const recent = yield* TurnRuns.recentOf({
-        threads: [...suspects.keys(), ...(input.always ?? [])],
+        threads: [...suspects, ...(input.always ?? [])],
         perThread: turnWindow,
         kinds: input.turnKinds,
       })
