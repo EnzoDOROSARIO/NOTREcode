@@ -99,11 +99,12 @@ describe('the thread list as one collection', () => {
         }
         const resolvePage = (args: PageArgs) => Effect.map(answer(kernel, args), settlePage)
 
-        // The feed opens with the page: its first snapshot is the list the page read, so the list drops it.
+        // The feed opens with the page: its first snapshot is the list the page reads next, so it asks for nothing more.
         const live = yield* Effect.scoped(
           Effect.gen(function* () {
             const pull = yield* watch(kernel, undefined)
             const opened = yield* readUntil(pull, events => events.length > 0)
+            deliver(opened)
             let cursor = cursorOf(opened)
             const [first] = pendingPages()
             assert.isDefined(first)

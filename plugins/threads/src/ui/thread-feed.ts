@@ -76,10 +76,18 @@ const relisted = (feed: ThreadFeedState, since: string | undefined): ThreadFeedS
   return { ...current, floor: Math.max(current.floor, at.revision) }
 }
 
+/** Whether the last relist was read at this cursor or after it. A cursor of another generation, or none, is not held. */
+const holds = (feed: ThreadFeedState, cursor: string | undefined): boolean => {
+  const at = parse(cursor)
+
+  return at !== undefined && at.generation === feed.generation && at.revision <= feed.floor
+}
+
 /** The list's place in the `threads.watch` history and the rules that keep its rows to the newest change. */
 export class ThreadFeed {
   static readonly empty: ThreadFeedState = { generation: '', floor: 0, seen: {} }
   static readonly accept = acceptChange
   static readonly page = pageRows
   static readonly relisted = relisted
+  static readonly holds = holds
 }

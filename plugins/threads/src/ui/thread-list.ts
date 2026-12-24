@@ -2994,6 +2994,12 @@ const ThreadListDef = Html.component({
     lastPage: Schema.Array(Schema.String),
     /** Where the rows stand in the `threads.watch` history: a duplicate or overtaken change or page row is dropped. */
     feed: ThreadFeedState,
+    /** The first page is asked for and nothing answered yet. */
+    awaitingPage: Schema.Boolean,
+    /** The feed's first snapshot came: only that one can say what the first page already holds. */
+    heardSnapshot: Schema.Boolean,
+    /** The cursor of a first snapshot that came before the page: the page is compared with it once, `''` for one without. */
+    snapshotBefore: Schema.NullOr(Schema.String),
     /**
      * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
      * the row is drawn in its final group on its first draw instead of moving once `threads.facts` says it is empty.
@@ -3191,6 +3197,9 @@ const makeThreadList = (compact: boolean) =>
           next: null,
           lastPage: [],
           feed: ThreadFeed.empty,
+          awaitingPage: true,
+          heardSnapshot: false,
+          snapshotBefore: null,
           empty: [],
           query: ListUrl.read().q,
           sort: ListUrl.read().sort,
@@ -3348,14 +3357,13 @@ const makeThreadList = (compact: boolean) =>
             readRowUsage,
           )
         : false,
-      // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
-      // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
-      // new server), and what changed while the page was away is only in it. Upserts and removals apply to the rows in
-      // place: a message in any thread updates its row without re-reading the page (`threads.list` stays quiet).
+      // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. A
+      // snapshot is the feed starting, or starting over after a reconnect (a takeover's new server), and what changed
+      // while the page was away is only in it: `Watched` says when it is the page already read. Upserts and removals apply
+      // to the rows in place: a message in any thread updates its row without re-reading the page (`threads.list` stays quiet).
       Subscription.make(
         'threads',
         Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, { limit: 0 })))).pipe(
-          Stream.drop(1),
           Stream.map(event => ThreadListMessage.Watched({ event })),
           Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
         ),
@@ -3552,7 +3560,13 @@ const makeThreadList = (compact: boolean) =>
             : threads
         // An empty list has no facts to wait for, also when the read started before it landed already answered.
         const factsRead = $.model.factsRead || (rows.length === 0 && $.model.factsReading === null)
+        // Only a page that replaces every row holds every change up to its cursor.
+        const feed = append || keeps ? page.feed : ThreadFeed.relisted(page.feed, since)
+        // The feed's first snapshot came before this page, and is of a later moment than it: read again, once.
+        const overtaken = $.model.snapshotBefore !== null && !ThreadFeed.holds(feed, $.model.snapshotBefore)
         const landed = $.evolve({
+          awaitingPage: false,
+          snapshotBefore: null,
           threads: rows,
           factsRead,
           painted: paintedAfter({ ...$.model, threads: rows, factsRead }),
@@ -3561,14 +3575,14 @@ const makeThreadList = (compact: boolean) =>
           empty: [...new Set([...keptEmpty, ...empty])],
           next: nextCursor,
           lastPage: keeps ? $.model.lastPage : threads.map(thread => thread.id),
-          // Only a page that replaces every row holds every change up to its cursor.
-          feed: append || keeps ? page.feed : ThreadFeed.relisted(page.feed, since),
+          feed,
           loadingMore: cutMore && nextCursor !== null,
           slowMore: false,
           error: '',
           projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
           creatorsSeen: seenCreators($.model.creatorsSeen, threads),
         })
+        if (overtaken) return landed.run(ReadClock.make(), LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
         return cutMore && nextCursor !== null
           ? landed.run(
               ReadClock.make(),
@@ -4012,7 +4026,15 @@ const makeThreadList = (compact: boolean) =>
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: list again from the first page as this
         // view asks it. A re-read of the first page alone would lose the rows that slid from it onto a page already loaded.
-        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
+        // The feed starts with the page, so its first snapshot is usually the page itself, unless the connection dropped
+        // before it came. A later one always reads: it can carry what no revision here counts (another host's shared row).
+        if (event._tag === 'Snapshot') {
+          const first = !$.model.heardSnapshot
+          if (first && $.model.awaitingPage) return $.evolve({ heardSnapshot: true, snapshotBefore: event.cursor ?? '' })
+          const heard = $.evolve({ heardSnapshot: true, snapshotBefore: null })
+          if (first && ThreadFeed.holds($.model.feed, event.cursor)) return heard
+          return heard.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
+        }
         // A Gone is always followed by the Snapshot that relists; a Bookmark only moves the resume cursor.
         if (event._tag === 'Gone' || event._tag === 'Bookmark') return $.evolve({})
         const removed = event._tag === 'Removed'
@@ -4111,7 +4133,20 @@ const makeThreadList = (compact: boolean) =>
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })
       },
-      Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, slowMore: false, menu: '', renaming: null, error: message }),
+      Failed: ($, { message }) => {
+        const failed = $.evolve({
+          awaitingPage: false,
+          snapshotBefore: null,
+          searching: false,
+          loadingMore: false,
+          slowMore: false,
+          menu: '',
+          renaming: null,
+          error: message,
+        })
+        // The feed started while the first page was asked for: the server answers now, so ask it again.
+        return $.model.snapshotBefore === null ? failed : failed.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
+      },
       ToggledRowMenu: ($, { threadId, at }) => {
         const menu = $.model.menu === threadId ? '' : threadId
         // A right click opens it at the pointer; the context-menu key reports no pointer (0, 0): under the row's `⋯`.
