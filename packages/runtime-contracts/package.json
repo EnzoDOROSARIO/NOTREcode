@@ -18,6 +18,7 @@
     "./config-resolve": "./src/config-resolve.ts",
     "./context-cards": "./src/context-cards.ts",
     "./contributions": "./src/contributions.ts",
+    "./database-size": "./src/database-size.ts",
     "./decision-advice": "./src/decision-advice.ts",
     "./doctor": "./src/doctor.ts",
     "./draft-suggestions": "./src/draft-suggestions.ts",

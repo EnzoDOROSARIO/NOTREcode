@@ -1,4 +1,5 @@
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { SqlClient } from 'effect/sql'
 import { JournalError } from './contracts.ts'
@@ -68,7 +69,7 @@ export const makeDatabaseVacuum = Effect.fn('database vacuum make')(function* ()
 
   const vacuum: DatabaseVacuum = {
     incremental: Effect.map(Effect.flatMap(sql.unsafe('PRAGMA auto_vacuum'), decodeAutoVacuum), ([row]) => row?.auto_vacuum === incrementalMode),
-    databaseBytes: Effect.map(fs.value.stat(file), stat => Number(stat.size)),
+    databaseBytes: databaseSize(file).pipe(Effect.provideService(FileSystem.FileSystem, fs.value)),
     freeDiskBytes: Effect.tryPromise({
       try: async () => {
         const { statfs } = await import('node:fs/promises')

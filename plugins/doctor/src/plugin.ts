@@ -3,6 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { healthList } from '@notrecode/runtime-contracts/health'
 import { pluginsHistory } from '@notrecode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -528,8 +529,8 @@ export const doctorPlugin = definePlugin({
     })
 
     const diskCheck = Effect.fn('doctor disk')(function* (limitMegabytes: number) {
-      const size = yield* fs.stat(config.sqlite).pipe(
-        Effect.map(file => Number(file.size)),
+      const size = yield* databaseSize(config.sqlite).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
         Effect.orElseSucceed(() => 0),
       )
 

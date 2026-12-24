@@ -3,6 +3,7 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, Fiber, FileSystem, Layer, Logger, Path, Ref } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { InstallationBackup } from '../src/backup.ts'
@@ -526,6 +527,35 @@ describe('a gate backup a restart interrupts', () => {
           assert.strictEqual(yield* Ref.get(launches), 0, 'nothing is spawned on a full disk')
           assert.deepStrictEqual(yield* fs.readDirectory(dirs.gate), [], 'no record, no working copy')
           assert.isEmpty(lines, 'a full disk is not a cut: no line about pacing')
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: dirs.sqlite })))
+      }).pipe(Effect.provide(node)),
+    30_000,
+  )
+
+  it.effect(
+    'the room a backup needs counts what is still in the write-ahead log',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* gateHome
+        yield* Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const sql = yield* SqlClient.SqlClient
+          yield* sql.unsafe('CREATE TABLE ballast (b BLOB)')
+          yield* sql.unsafe('PRAGMA wal_checkpoint(TRUNCATE)')
+          yield* sql.unsafe('INSERT INTO ballast VALUES (randomblob(1000000))')
+          const file = Number((yield* fs.stat(dirs.sqlite)).size)
+          assert.isBelow(file, 1_000_000, 'the row is in the log, not in the file yet')
+          const outcome = yield* InstallationBackup.recent({
+            home: dirs.home,
+            dataDir: dirs.dataDir,
+            sqlite: dirs.sqlite,
+            maxAgeMillis: 24 * 3_600_000,
+            alive: () => Effect.succeed(false),
+            // Room for the file many times over, and not for the row beside it.
+            freeBytes: () => Effect.succeed(1_000_000),
+            launcher: { launch: () => Effect.succeed({ pid: 1, exitCode: Effect.succeed(0) }) },
+          }).pipe(Effect.flip)
+          assert.include(outcome.message, 'bytes are free beside')
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: dirs.sqlite })))
       }).pipe(Effect.provide(node)),
     30_000,

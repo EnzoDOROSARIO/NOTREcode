@@ -117,6 +117,20 @@ describe('runs.reclaimSpace', () => {
 })
 
 describe('runs.compactDatabase', () => {
+  it.live('counts what is still in the write-ahead log in the size it reports', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* bootKernel({ db: dirs.db })
+      yield* freePages(dirs.db)
+      const sizeOf = (file: string) => Effect.map(fs.stat(file), info => Number(info.size))
+      const log = yield* sizeOf(`${dirs.db}-wal`)
+      assert.isAbove(log, 0)
+      const preview = yield* kernel.invoke(runsCompactDatabase, {})
+      assert.strictEqual(preview.bytesBefore, (yield* sizeOf(dirs.db)) + log)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   it.live('refuses the rewrite while a run is running and leaves the file as it was', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

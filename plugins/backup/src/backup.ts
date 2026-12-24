@@ -4,6 +4,7 @@ import { type ArchiveFile, BackupArchive } from './backup-archive.ts'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type BackupResult, Migration, type RestorePlan, Skipped } from './backup-contracts.ts'
 import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
+import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type ChildCommand, Child } from './child-command.ts'
@@ -636,8 +637,8 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     const createdAt = yield* Effect.option(verify(newest.file))
     if (Option.isSome(createdAt) && now - createdAt.value < options.maxAgeMillis) return { archive: newest.file, createdAt: createdAt.value, taken: false }
   }
-  const databaseBytes = Number(
-    (yield* fs.stat(options.sqlite).pipe(Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')))).size,
+  const databaseBytes = yield* databaseSize(options.sqlite).pipe(
+    Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')),
   )
   yield* fs
     .makeDirectory(gate, { recursive: true })
