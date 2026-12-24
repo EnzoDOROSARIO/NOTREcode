@@ -6,7 +6,7 @@ export interface JjOptions {
   readonly command?: string
   /** Extra environment on top of the host's, for example `JJ_USER` / `JJ_EMAIL` on a machine without a JJ identity. */
   readonly environment?: Readonly<Record<string, string | undefined>>
-  /** A command still running after this long is killed; default 60 s. */
+  /** How long a caller waits, default 60 s; past it a read is killed and a write is left to finish. */
   readonly timeoutMs?: number
 }
 

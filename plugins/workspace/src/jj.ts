@@ -25,14 +25,14 @@ const materializesTree = (args: ReadonlyArray<string>) => (args[0] === 'workspac
  */
 export const readsOnly = (args: ReadonlyArray<string>, runOptions: Pick<JjRunOptions, 'ignoreWorkingCopy'> = {}) => {
   const [command = '', subcommand = ''] = args.filter(arg => !arg.startsWith('-'))
-  // `log`, `diff`, `status` and `show` only read when they are told to skip the snapshot: without it they snapshot the
-  // working copy and import git refs first, which writes, so they run to their end like any other write.
-  if (command === 'log' || command === 'diff' || command === 'status' || command === 'show')
-    return runOptions.ignoreWorkingCopy === true || args.includes('--ignore-working-copy')
-  if (command === 'cat' || command === 'version') return true
-  if (command === 'file') return subcommand === 'show' || subcommand === 'list'
-  if (command === 'git') return subcommand === 'root' || subcommand === 'remote'
+  if (command === 'version') return true
   if (command === 'config') return subcommand === 'get' || subcommand === 'path' || subcommand === 'list'
+  // Every other command records the working copy and imports git's refs before it answers, a `bookmark list` as much as a
+  // `log`: it only reads when it is told to skip that, and runs to its end like any other write when it is not.
+  if (runOptions.ignoreWorkingCopy !== true && !args.includes('--ignore-working-copy')) return false
+  if (command === 'log' || command === 'diff' || command === 'status' || command === 'show') return true
+  if (command === 'file') return subcommand === 'show' || subcommand === 'list'
+  if (command === 'git') return subcommand === 'root' || (subcommand === 'remote' && args.includes('list'))
   if (command === 'bookmark' || command === 'workspace' || command === 'sparse' || command === 'op')
     return subcommand === 'list' || subcommand === 'root' || subcommand === 'log'
 
@@ -116,7 +116,10 @@ export interface JjOptions {
   readonly command?: string
   /** Extra environment on top of the host's, for example `JJ_USER` / `JJ_EMAIL` on a machine without a JJ identity. */
   readonly environment?: Readonly<Record<string, string | undefined>>
-  /** Ordinary command deadline, default 60 s. A workspace checkout waits for the scoped process. */
+  /**
+   * How long a caller waits, default 60 s. A read is killed past it; a command that may write is left to finish and only
+   * its caller stops waiting. A workspace checkout is waited for to its end.
+   */
   readonly timeoutMs?: number
 }
 
@@ -166,9 +169,16 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
     })
   }
 
-  const unfinishedHint = `JJ did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`
+  const wait = Duration.millis(timeoutMs)
+  const leftRunning = `JJ did not finish within ${timeoutMs} ms and is left to finish: another command may hold the repository. Look again in a moment (\`jj op log\` shows when it is done) before you repeat it.`
+  const killed = `JJ did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`
+  const answered = (args: ReadonlyArray<string>, hint: string) =>
+    Effect.flatMap((answer: Option.Option<JjResult>) =>
+      Option.match(answer, { onNone: () => Effect.fail(failure(args, -1, '', hint)), onSome: Effect.succeed }),
+    )
 
-  const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> =>
+  /** The process itself, with no deadline: only its caller has one. */
+  const spawned = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
@@ -184,13 +194,6 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
       Effect.mapError((error: PlatformError.PlatformError) =>
         failure(args, -1, error.message, 'Check that `jj` is installed (`jj --version`) and that the working directory exists.'),
       ),
-      Effect.timeoutOption(materializesTree(args) ? Duration.infinity : Duration.millis(timeoutMs)),
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(failure(args, -1, '', unfinishedHint)),
-          onSome: Effect.succeed,
-        }),
-      ),
       Effect.withSpan(`jj ${args[0] ?? 'run'}`, { attributes: { cwd: runOptions.cwd } }),
     )
 
@@ -199,36 +202,39 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
   const otherHint = 'Read the stderr message; the repository or revision may need a fetch, a bookmark or a conflict resolution first.'
 
   /**
-   * A write keeps running after its caller goes (`ToCompletion`); a read is the caller's to cut. A read that records the
-   * working copy first shares that recording with the other reads of its folder. A recording that failed fails the read
+   * A read is the caller's to cut, by leaving or by its deadline. A write goes on past both (`ToCompletion`): cut halfway,
+   * it can leave the repository locked. A read that records the working copy first shares that recording with the other
+   * reads of its folder, and a deadline ends the wait for it, never the recording. A recording that failed fails the read
    * under the read's own name: the person asked for a status, not for a snapshot.
    */
-  const execute = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> => {
-    if (!recordsFirst(args, runOptions)) return readsOnly(args, runOptions) ? run(args, runOptions) : ToCompletion.run(run(args, runOptions))
-
-    return snapshots.read({
-      cwd: runOptions.cwd,
-      recording: run(args, runOptions),
-      snapshot: Effect.flatMap(run(snapshotArgs, { cwd: runOptions.cwd }), result =>
-        result.exitCode === 0 ? Effect.void : Effect.fail(failure(snapshotArgs, result.exitCode, result.stderr, otherHint)),
-      ),
-      recorded: run(args, { ...runOptions, ignoreWorkingCopy: true }),
-      bounded: wait =>
-        wait.pipe(
-          Effect.timeoutOption(Duration.millis(timeoutMs)),
-          Effect.flatMap(Option.match({ onNone: () => Effect.fail(failure(args, -1, '', unfinishedHint)), onSome: () => Effect.void })),
+  const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> => {
+    if (recordsFirst(args, runOptions))
+      return snapshots
+        .read({
+          cwd: runOptions.cwd,
+          recording: spawned(args, runOptions),
+          snapshot: Effect.flatMap(spawned(snapshotArgs, { cwd: runOptions.cwd }), result =>
+            result.exitCode === 0 ? Effect.void : Effect.fail(failure(snapshotArgs, result.exitCode, result.stderr, otherHint)),
+          ),
+          recorded: spawned(args, { ...runOptions, ignoreWorkingCopy: true }),
+        })
+        .pipe(
           Effect.mapError(error => new JjCommandFailed({ ...error, message: error.message, command: commandLine(args) })),
-        ),
-    })
+          Effect.timeoutOption(wait),
+          answered(args, leftRunning),
+        )
+    if (readsOnly(args, runOptions)) return spawned(args, runOptions).pipe(Effect.timeoutOption(wait), answered(args, killed))
+
+    return ToCompletion.within(spawned(args, runOptions), materializesTree(args) ? Duration.infinity : wait).pipe(answered(args, leftRunning))
   }
 
   const text = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-    Effect.flatMap(execute(args, runOptions), result =>
+    Effect.flatMap(run(args, runOptions), result =>
       result.exitCode === 0 ? Effect.succeed(result.stdout.trim()) : Effect.fail(failure(args, result.exitCode, result.stderr, otherHint)),
     )
 
   const report = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-    Effect.flatMap(execute(args, runOptions), result =>
+    Effect.flatMap(run(args, runOptions), result =>
       result.exitCode === 0
         ? Effect.succeed(
             [result.stdout, result.stderr]
@@ -242,7 +248,7 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
     )
 
   const raw = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-    Effect.flatMap(execute(args, runOptions), result =>
+    Effect.flatMap(run(args, runOptions), result =>
       result.exitCode === 0 ? Effect.succeed(result.stdout) : Effect.fail(failure(args, result.exitCode, result.stderr, otherHint)),
     )
 

@@ -1,4 +1,5 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CheckpointRepoFailed, type FileChange } from './contracts.ts'
@@ -57,7 +58,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
     new CheckpointRepoFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-  const run = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<GitResult, CheckpointRepoFailed> =>
+  const spawned = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<GitResult, CheckpointRepoFailed> =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
@@ -69,7 +70,14 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
       Effect.mapError((error: PlatformError.PlatformError) =>
         failure(args, -1, error.message, 'Check that `git` is installed (`git --version`) and that the repository directory exists.'),
       ),
-      Effect.timeoutOption(Duration.millis(timeoutMs)),
+    )
+
+  /** A restore (`reset`, `clean`) is left to finish past its deadline: cut halfway, the folder is neither state. */
+  const run = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<GitResult, CheckpointRepoFailed> =>
+    (args[0] === 'reset' || args[0] === 'clean'
+      ? ToCompletion.within(spawned(args, cwd), Duration.millis(timeoutMs))
+      : Effect.timeoutOption(spawned(args, cwd), Duration.millis(timeoutMs))
+    ).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () =>

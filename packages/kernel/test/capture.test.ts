@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, FileSystem } from 'effect'
 import { captureProcess } from '../src/bounded-output.ts'
 
 const node = (script: string) => ({ command: 'node', args: ['-e', script] })
@@ -37,6 +37,25 @@ describe('captureProcess, the one process runner', () => {
       })
       assert.deepStrictEqual(run, { exitCode: null, stdout: 'ready', stderr: '', truncated: false, timedOut: true })
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('never kills a command that writes: past the timeout it answers and the command goes on', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const file = `${yield* fs.makeTempDirectoryScoped({ prefix: 'capture-writes-' })}/refs`
+      const run = yield* captureProcess({
+        command: 'sh',
+        args: ['-c', 'sleep 0.6; printf done > "$1"', 'sh', file],
+        timeout: '50 millis',
+        maxBytes: 1024,
+        writes: true,
+      })
+      assert.isTrue(run.timedOut)
+      const written = fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+      const until = (tries: number): Effect.Effect<string> =>
+        Effect.flatMap(written, text => (text === 'done' || tries === 0 ? Effect.succeed(text) : Effect.delay(until(tries - 1), '20 millis')))
+      assert.strictEqual(yield* until(200), 'done')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
   it.live('fails with the platform error when nothing by that name exists', () =>

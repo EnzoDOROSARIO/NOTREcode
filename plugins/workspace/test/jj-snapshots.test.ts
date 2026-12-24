@@ -26,7 +26,7 @@ const fakeFolder = Effect.gen(function* () {
   })
   const answer = Effect.sync(() => state.recorded)
   const read = (snapshot: Effect.Effect<void, string> = record) =>
-    snapshots.read({ cwd: '/repo', recording: Effect.andThen(record, answer), snapshot, recorded: answer, bounded: wait => wait })
+    snapshots.read({ cwd: '/repo', recording: Effect.andThen(record, answer), snapshot, recorded: answer })
 
   return { state, gate, started, record, read }
 })

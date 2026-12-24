@@ -328,7 +328,8 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - `workspacesDirectory`: parent for `thread-<id>` folders (default `<project>/../<project name>-threads`).
 - `environment`: extra environment for the `jj` child process; set `JJ_USER` / `JJ_EMAIL` on a machine without a JJ
   identity. Merged over the host environment.
-- `command` (default `jj`) and `timeoutMs` (default 60 s) for ordinary commands. Cancellable checkouts wait for JJ to finish writing the tree.
+- `command` (default `jj`) and `timeoutMs` (default 60 s): how long a caller waits. Past it a read is killed; a command that may write is
+  left to finish, because a killed one can leave the repository locked. Cancellable checkouts wait for JJ to finish writing the tree.
 - On macOS, full JJ workspaces can share tracked files with the project through APFS. JJ checks out the tree, then a
   Python 3 helper swaps each file for a clone of the project's copy when the clone matches the selected revision,
   keeping JJ's recorded size and mtime. Changed files and symlinks keep JJ's copy. Sparse workspaces keep their

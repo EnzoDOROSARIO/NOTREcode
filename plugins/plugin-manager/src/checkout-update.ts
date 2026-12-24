@@ -52,12 +52,16 @@ const undescribed = ['--config', 'templates.new_description=""']
 
 const gitHint = 'Check that git is installed and that the checkout is a git repository (`git status` in it), then try again.'
 
+const stillRunning = 'Another git or jj command may hold the repository. Try again in a few minutes: the command goes on meanwhile.'
+
 /** Runs a program in the checkout, never a shell, and never on a terminal prompt: a credential ask fails instead of hanging. */
 const run = Effect.fn('checkout command')(function* (options: {
   readonly command: string
   readonly args: ReadonlyArray<string>
   readonly cwd: string
   readonly timeout?: Duration.Input
+  /** It moves refs or the checkout: past `timeout` it is left to finish (`captureProcess`). */
+  readonly writes?: boolean
 }) {
   const result = yield* captureProcess({
     command: options.command,
@@ -66,8 +70,12 @@ const run = Effect.fn('checkout command')(function* (options: {
     env: { GIT_TERMINAL_PROMPT: '0' },
     timeout: options.timeout ?? '30 seconds',
     maxBytes: maxOutputBytes,
+    writes: options.writes,
   }).pipe(Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, gitHint)))
-  if (result.timedOut) return yield* Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, gitHint)
+  if (result.timedOut)
+    return yield* options.writes === true
+      ? Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time and is left to finish`, stillRunning)
+      : Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, gitHint)
 
   const output: Output = { exitCode: result.exitCode ?? -1, stdout: result.stdout.trim(), stderr: result.stderr.trim() }
   return output
@@ -201,7 +209,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
 
   /** A command that writes refs, run again while another process holds one of the repository's locks. */
   const writeRefs = (step: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>
-    provide(run(step)).pipe(
+    provide(run({ ...step, writes: true })).pipe(
       Effect.flatMap(output => {
         const busy = lockBusy(output)
         if (output.exitCode === 0 && !busy) return Effect.void
@@ -495,16 +503,31 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
             command: 'jj',
             args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
             cwd: directory,
-            timeout: '2 minutes',
+            timeout: Duration.infinity,
           })
-        : writeRefs({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: directory, timeout: '2 minutes' }),
+        : writeRefs({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: directory, timeout: Duration.infinity }),
+    )
+
+  /**
+   * `fetchIn` through `fetching`: `true` when it joined a run already going. A caller waits two minutes at most, while the
+   * key stays taken until the fetch itself ends, so a slow one never gets a second beside it.
+   */
+  const sharedFetch = (directory: string) =>
+    ToCompletion.shared(fetching, directory, fetchIn(directory)).pipe(
+      Effect.timeoutOption('2 minutes'),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(Store.failed('The fetch did not finish in two minutes and is left to finish', stillRunning)),
+          onSome: ([, joined]) => Effect.succeed(joined),
+        }),
+      ),
     )
 
   const fetch = Effect.fn('checkout updates fetch')(function* () {
     if (options.checkout === null) return unavailableStatus(notCheckout)
     const missing = yield* missingOf(options.checkout)
     if (missing !== null) return unavailableStatus(missing)
-    yield* ToCompletion.shared(fetching, options.checkout, fetchIn(options.checkout))
+    yield* sharedFetch(options.checkout)
     return yield* statusIn(options.checkout, true)
   })
 
@@ -563,12 +586,11 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       )
     // An update decides on the branch as it is now, never on the last fetch: a stale view said "already at" over new lands.
     // A fetch this one joined may have started before the newest land, so the update takes its own right after it.
-    const first = yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
-    if (first[1]) yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
+    if (yield* sharedFetch(directory)) yield* sharedFetch(directory)
     // A move an earlier process did not finish is finished first, install included, by the script it left.
     const { marker, script: cut } = yield* cutMoveOf(directory)
     if (cut !== null) {
-      const repaired = yield* ToCompletion.run(provide(run({ command: 'sh', args: [marker], cwd: directory, timeout: '10 minutes' })))
+      const repaired = yield* provide(run({ command: 'sh', args: [marker], cwd: directory, timeout: '10 minutes', writes: true }))
       if (repaired.exitCode !== 0)
         return yield* Store.failed(
           `An earlier update was cut short and could not be finished: ${repaired.stderr || repaired.stdout}`,

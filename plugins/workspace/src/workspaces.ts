@@ -1556,7 +1556,7 @@ export const workspaceContributions = ({
               Effect.gen(function* () {
                 const head = yield* jj.changeId('@', { cwd: entry.repo.path })
                 const expected = entry.unit.expectedSource
-                const source = expected === undefined ? '' : yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: entry.repo.path })
+                const source = expected === undefined ? '' : yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: entry.repo.path, ignoreWorkingCopy: true })
 
                 return {
                   head,
@@ -1828,7 +1828,7 @@ export const workspaceContributions = ({
               // jj adds a workspace as a git worktree of its store: one whose folder is already gone stays registered there,
               // and the next `jj workspace add` at that path fails ("a missing but already registered worktree").
               if (!exists)
-                yield* jj.text(['git', 'root'], { cwd }).pipe(
+                yield* jj.text(['git', 'root'], { cwd, ignoreWorkingCopy: true }).pipe(
                   Effect.flatMap(gitDir => git.text(['--git-dir', gitDir.trim(), 'worktree', 'prune'], { cwd: repo.project })),
                   Effect.catch(error =>
                     Effect.logWarning('a gone workspace stayed registered as a git worktree', { path: workspace.path, error: error.message }),

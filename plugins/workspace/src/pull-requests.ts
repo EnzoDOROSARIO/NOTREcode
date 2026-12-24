@@ -242,7 +242,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
         const config = yield* deps.git.raw(['config', '--get', 'remote.origin.url'], { cwd })
         return config.exitCode === 0 ? config.stdout.trim() : undefined
       }
-      const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd })
+      const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd, ignoreWorkingCopy: true })
 
       return remotes
         .split('\n')

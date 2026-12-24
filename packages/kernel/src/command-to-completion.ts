@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Ref } from 'effect'
+import { Deferred, type Duration, Effect, Fiber, type Option, Ref } from 'effect'
 
 /** The commands one key has running: `shared` claims an entry, and clears it before the run's result is published. */
 export type Slots<A, E> = Ref.Ref<ReadonlyMap<string, Deferred.Deferred<A, E>>>
@@ -10,9 +10,9 @@ export type Slots<A, E> = Ref.Ref<ReadonlyMap<string, Deferred.Deferred<A, E>>>
  * twice in one night: 8.3 and 12.5 of a 14.5 MB `packed-refs` written, no process holding the lock).
  *
  * So a write runs in a detached fiber of its own: a caller that goes away (a newer landing event, a client that left, a
- * generation whose scope closed) stops waiting, never the command. The deadline stays inside the effect it is given —
- * `captureProcess`'s and `makeJj`'s own timeouts — so a fetch that hangs still ends, and a caller that stays gets the
- * result and its errors.
+ * generation whose scope closed) stops waiting, never the command. A deadline is one more caller that leaves (`within`):
+ * a deadline inside the effect would kill the command, and a jj that waits minutes for the repository's lock is cut as it
+ * starts to write (2026-12-23: 70 commands waiting, every one with a 60 s deadline of its own).
  *
  * A process that exits takes its fiber with it but sends the child no signal (checked with a detached child, the same
  * `child_process` spawn the runner uses): an orphaned write still reaches its own end, which is why a restart mid-fetch no
@@ -24,6 +24,10 @@ export class ToCompletion {
     const running = yield* Effect.forkDetach(effect)
     return yield* Fiber.join(running)
   })
+
+  /** `run`, waited for at most `wait`: past it the caller gets `None` and the write still goes on to its own end. */
+  static readonly within = <A, E, R>(effect: Effect.Effect<A, E, R>, wait: Duration.Input): Effect.Effect<Option.Option<A>, E, R> =>
+    Effect.timeoutOption(ToCompletion.run(effect), wait)
 
   /** The keys nothing runs for yet. */
   static readonly slots = <A, E>(): Effect.Effect<Slots<A, E>> => Ref.make<ReadonlyMap<string, Deferred.Deferred<A, E>>>(new Map())

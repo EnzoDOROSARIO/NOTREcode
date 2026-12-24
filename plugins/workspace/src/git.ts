@@ -1,4 +1,5 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GitCommandFailed, type Revision } from './contracts.ts'
@@ -96,6 +97,19 @@ export interface Git {
 
 const parseHead = (output: string): string => output.split('\n')[0]?.trim() ?? ''
 
+const gitReads = new Set('cat-file check-ignore diff for-each-ref log ls-files ls-remote ls-tree merge-base name-rev rev-list rev-parse show status'.split(' '))
+
+/** The git commands that only read. Everything else counts as a write, which is the safe way round. */
+const gitReadsOnly = (args: ReadonlyArray<string>): boolean => {
+  const [command = '', option = ''] = args
+  if (command === 'config') return option === '--get'
+  if (command === 'worktree') return option === 'list'
+  // One name reads the symbolic ref; two of them point it elsewhere.
+  if (command === 'symbolic-ref') return args.filter(arg => !arg.startsWith('-')).length === 2 && !args.includes('--delete') && !args.includes('-d')
+
+  return gitReads.has(command)
+}
+
 /**
  * Spawns the installed `git` through Effect's `ChildProcess` (never a shell), so paths, revisions and messages are passed
  * verbatim. Ported in shape from the JJ adapter: bounded output, a timeout with its own hint, a span per command.
@@ -110,7 +124,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
     new GitCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-  const raw = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult, GitCommandFailed> =>
+  const spawned = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult, GitCommandFailed> =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
@@ -135,23 +149,32 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
       Effect.mapError((error: PlatformError.PlatformError) =>
         failure(args, -1, error.message, 'Check that `git` is installed (`git --version`) and that the working directory exists.'),
       ),
-      Effect.timeoutOption(Duration.millis(timeoutMs)),
-      Effect.flatMap(
-        Option.match({
-          onNone: () =>
-            Effect.fail(
-              failure(
-                args,
-                -1,
-                '',
-                `Git did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`,
-              ),
-            ),
-          onSome: Effect.succeed,
-        }),
-      ),
       Effect.withSpan(`git ${args[0] ?? 'run'}`, { attributes: { cwd: runOptions.cwd } }),
     )
+
+  /** A read is killed at its deadline or when its caller leaves; a write is left to finish past both (`ToCompletion`). */
+  const raw = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult, GitCommandFailed> => {
+    const reads = gitReadsOnly(args)
+    const wait = Duration.millis(timeoutMs)
+
+    return Effect.flatMap(
+      reads ? Effect.timeoutOption(spawned(args, runOptions), wait) : ToCompletion.within(spawned(args, runOptions), wait),
+      Option.match({
+        onNone: () =>
+          Effect.fail(
+            failure(
+              args,
+              -1,
+              '',
+              reads
+                ? `Git did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`
+                : `Git did not finish within ${timeoutMs} ms and is left to finish: look at the repository again in a moment before you repeat it.`,
+            ),
+          ),
+        onSome: Effect.succeed,
+      }),
+    )
+  }
 
   const text = (args: ReadonlyArray<string>, runOptions: GitRunOptions) =>
     Effect.flatMap(raw(args, runOptions), result =>

@@ -1,3 +1,4 @@
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Effect, Option } from 'effect'
 import type { OwnedRecord } from './contracts.ts'
 import { git, proveLanded, type Spawner } from './landed.ts'
@@ -70,6 +71,8 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
       const spawner = deps.spawner.value
       const target = verdict.target
       const run = (args: ReadonlyArray<string>) => git({ spawner, repository: target.repository, args })
+      /** These rewrite refs, so a caller that goes away does not cut them. */
+      const write = (args: ReadonlyArray<string>) => ToCompletion.run(run(args))
       const head = `refs/heads/${target.name}`
       const base = baseOf({ target, trunk: deps.trunk })
       if (target.remote === null) {
@@ -78,7 +81,7 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
         if (local.text !== target.revision) return { released: false, message: `Bookmark ${target.name} moved since it was declared; nothing was deleted.` }
         const proof = yield* proveLanded({ spawner, repository: target.repository, base, tip: target.revision })
         if (!proof.landed) return { released: false, message: `Bookmark ${target.name} is kept: ${proof.reason}.` }
-        const deleted = yield* run(['update-ref', '-d', head, target.revision])
+        const deleted = yield* write(['update-ref', '-d', head, target.revision])
         if (!deleted.ok) return { released: false, message: `Bookmark ${target.name} moved while it was proven; nothing was deleted.` }
 
         return { released: true, message: `Deleted bookmark ${target.name}: ${proof.reason}.` }
@@ -89,13 +92,13 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
       const remoteSha = listed.text.split(/\s/u)[0] ?? ''
       if (remoteSha === '') return { released: true, message: `${target.name} is already gone from ${remote}.` }
       if (remoteSha !== target.revision) return { released: false, message: `${target.name} moved on ${remote} since it was declared; nothing was deleted.` }
-      const fetched = yield* run(['fetch', '--quiet', '--no-tags', remote, `+refs/heads/${deps.trunk}:${base}`])
+      const fetched = yield* write(['fetch', '--quiet', '--no-tags', remote, `+refs/heads/${deps.trunk}:${base}`])
       if (!fetched.ok) return { released: false, message: `Fetching ${deps.trunk} from ${remote} failed; nothing was deleted.` }
       const proof = yield* proveLanded({ spawner, repository: target.repository, base, tip: target.revision })
       if (!proof.landed) return { released: false, message: `${target.name} is kept: ${proof.reason}.` }
-      const pushed = yield* run(['push', '--quiet', `--force-with-lease=${head}:${target.revision}`, remote, `:${head}`])
+      const pushed = yield* write(['push', '--quiet', `--force-with-lease=${head}:${target.revision}`, remote, `:${head}`])
       if (!pushed.ok) return { released: false, message: `${remote} refused to delete ${target.name}; it may have moved. Nothing else changed.` }
-      yield* run(['update-ref', '-d', localRefOf(target), target.revision])
+      yield* write(['update-ref', '-d', localRefOf(target), target.revision])
 
       return { released: true, message: `Deleted ${target.name} on ${remote}: ${proof.reason}.` }
     })

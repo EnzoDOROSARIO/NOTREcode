@@ -1,5 +1,6 @@
-import { type Duration, Effect, Fiber, Option, Stream } from 'effect'
+import { Duration, Effect, Fiber, Option, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ToCompletion } from './command-to-completion.ts'
 
 /**
  * What a command's output reads as once a caller bounds it: the tail of it, with the count of what was dropped, because
@@ -90,15 +91,17 @@ interface CapturedProcess {
   readonly stderr: string
   /** Either stream passed `maxBytes`, so its text starts with what was dropped. */
   readonly truncated: boolean
-  /** The timeout passed and the process group was killed; the streams hold what it printed until then. */
+  /** The timeout passed: the process group was killed and the streams hold what it printed until then, or, for a run that `writes`, it goes on and they are empty. */
   readonly timedOut: boolean
 }
+
+const leftRunning: CapturedProcess = { exitCode: null, stdout: '', stderr: '', truncated: false, timedOut: true }
 
 /**
  * Runs one program to its end and keeps the tail of both streams, the one runner every plugin that only needs a
  * command's output shares. Never a terminal prompt (`stdin` is closed); past `timeout` the process group gets SIGTERM,
  * then SIGKILL a second later, and the answer says `timedOut` with what it printed until then. A program the platform
- * cannot spawn fails with its `PlatformError`. Long-lived supervised processes do not belong here.
+ * cannot spawn fails with its `PlatformError`. A command that `writes` a repository is never killed. Long-lived supervised processes do not belong here.
  */
 export const captureProcess = Effect.fn('process run')(function* (input: {
   readonly command: string
@@ -109,12 +112,17 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
   readonly shell?: boolean | undefined
   readonly timeout: Duration.Input
   readonly maxBytes: number
+  /**
+   * The command rewrites a repository's refs: neither the timeout nor a caller that goes away kills it (`ToCompletion`), so
+   * `timeout` is only how long the caller waits.
+   */
+  readonly writes?: boolean | undefined
 }) {
   yield* Effect.annotateCurrentSpan({ command: input.command.split(/\s/u)[0] ?? input.command })
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const stdout = boundedOutput({ maxBytes: input.maxBytes })
   const stderr = boundedOutput({ maxBytes: input.maxBytes })
-  const captured = yield* Effect.scoped(
+  const run = Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
         ChildProcess.make(input.command, [...(input.args ?? [])], {
@@ -131,7 +139,7 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
       const exited = yield* handle.exitCode.pipe(
         Effect.map((code): number | null => Number(code)),
         Effect.orElseSucceed(() => null),
-        Effect.timeoutOption(input.timeout),
+        Effect.timeoutOption(input.writes === true ? Duration.infinity : input.timeout),
       )
       if (Option.isNone(exited)) yield* Effect.ignore(handle.kill({ forceKillAfter: '1 second' }))
       const [outTail, errTail] = yield* Effect.all([Fiber.join(out), Fiber.join(err)])
@@ -145,6 +153,7 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
       } satisfies CapturedProcess
     }),
   )
+  const captured = input.writes === true ? Option.getOrElse(yield* ToCompletion.within(run, input.timeout), () => leftRunning) : yield* run
   yield* Effect.annotateCurrentSpan({ exitCode: captured.exitCode ?? (captured.timedOut ? 'timeout' : 'signal') })
 
   return captured

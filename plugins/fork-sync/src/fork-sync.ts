@@ -1,4 +1,5 @@
 import { checkoutOf } from '@notrecode/kernel/checkout'
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { type Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -40,7 +41,7 @@ const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
 const run = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout: Duration.Input }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const result = yield* Effect.scoped(
+    const once = Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
           ChildProcess.make(options.command, options.args, {
@@ -53,9 +54,11 @@ const run = (options: { readonly command: string; readonly args: ReadonlyArray<s
         )
         return yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
       }),
-    ).pipe(
-      Effect.mapError(error => failed(`${options.command} could not run: ${error.message}`)),
-      Effect.timeoutOption(options.timeout),
+    ).pipe(Effect.mapError(error => failed(`${options.command} could not run: ${error.message}`)))
+    // jj records the working copy on every call here, and these git commands move refs: past the timeout they are left to
+    // finish, because a killed one leaves the repository locked for everyone.
+    const writes = options.command === 'jj' || ['fetch', 'merge', 'remote'].includes(options.args[0] ?? '')
+    const result = yield* (writes ? ToCompletion.within(once, options.timeout) : Effect.timeoutOption(once, options.timeout)).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.fail(failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`)),
@@ -144,7 +147,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   const repositoryOf = (directory: string) =>
     Effect.gen(function* () {
       const jj = yield* fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false))
-      const gitDir = jj ? yield* text('jj', directory, ['git', 'root']) : yield* text('git', directory, ['rev-parse', '--absolute-git-dir'])
+      const gitDir = jj ? yield* text('jj', directory, ['--ignore-working-copy', 'git', 'root']) : yield* text('git', directory, ['rev-parse', '--absolute-git-dir'])
       const head = jj
         ? yield* text('jj', directory, ['log', '--no-graph', '-r', 'coalesce(@ ~ empty(), @-)', '-T', 'commit_id'])
         : yield* text('git', directory, ['rev-parse', 'HEAD'])

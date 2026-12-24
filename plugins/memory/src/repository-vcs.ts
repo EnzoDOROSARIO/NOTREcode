@@ -5,7 +5,7 @@ import type { MovingNote } from './store.ts'
 
 const output = boundedOutput({ maxBytes: 4 * 1024 * 1024 })
 
-/** The version-control reads `memory.reconcile` makes on a moving note's repository: no shell, bounded output, a timeout; jj runs without pager or color, since its output is parsed. */
+/** The version-control reads `memory.reconcile` makes on a moving note's repository: no shell, bounded output, a timeout; jj runs without pager or color, since its output is parsed, and over what was last recorded: a read that recorded the working copy would hold the repository's lock, and the timeout would cut it there. */
 export class RepositoryVcs {
   private static readonly run = (input: {
     readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service'] | undefined
@@ -18,7 +18,7 @@ export class RepositoryVcs {
     return Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(input.command, input.command === 'jj' ? ['--no-pager', '--color=never', ...input.args] : input.args, {
+          ChildProcess.make(input.command, input.command === 'jj' ? ['--no-pager', '--color=never', '--ignore-working-copy', ...input.args] : input.args, {
             cwd: input.cwd,
             extendEnv: true,
             stdin: 'ignore',

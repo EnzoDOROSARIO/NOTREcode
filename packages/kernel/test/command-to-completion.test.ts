@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Duration, Effect, Fiber, FileSystem, type PlatformError, Ref } from 'effect'
+import { Deferred, Duration, Effect, Fiber, FileSystem, Option, type PlatformError, Ref } from 'effect'
 import { captureProcess } from '../src/bounded-output.ts'
 import { type Slots, ToCompletion } from '../src/command-to-completion.ts'
 
@@ -166,5 +166,18 @@ describe('a command that writes the repository runs to completion', () => {
         ['the remote refused', 'the remote refused'],
       )
     }).pipe(Effect.scoped),
+  )
+
+  it.live('a deadline ends the wait and leaves the write to finish', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'to-completion-within-' })
+      const gate = yield* Deferred.make<void>()
+      const file = `${dir}/refs`
+      const write = Effect.andThen(Deferred.await(gate), fs.writeFileString(file, 'done'))
+      assert.isTrue(Option.isNone(yield* ToCompletion.within(write, '20 millis')), 'the caller stopped waiting')
+      yield* Deferred.succeed(gate, undefined)
+      assert.isTrue(yield* untilContent(file, 'done'), 'the write went on')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 })

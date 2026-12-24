@@ -14,8 +14,6 @@ export interface SnapshotRead<A, E, R> {
   readonly snapshot: Effect.Effect<void, E, R>
   /** The same command over what was last recorded: it takes no lock. */
   readonly recorded: Effect.Effect<A, E, R>
-  /** Bounds the wait for a shared recording: the caller stops waiting, the recording goes on. */
-  readonly bounded: (wait: Effect.Effect<void, E>) => Effect.Effect<void, E>
 }
 
 /**
@@ -79,7 +77,7 @@ export const makeJjSnapshots = Effect.fn('jj snapshots make')(function* <E>() {
 
           return yield* restore(Deferred.await(answer))
         }
-        yield* restore(request.bounded(Deferred.await(waiting)))
+        yield* restore(Deferred.await(waiting))
 
         return yield* restore(request.recorded)
       }),

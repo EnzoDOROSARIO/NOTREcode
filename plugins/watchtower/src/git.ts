@@ -1,3 +1,4 @@
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Duration, Effect, Option, type PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Commit } from './contracts.ts'
@@ -30,6 +31,9 @@ export interface CommandResult {
   readonly exitCode: number
 }
 
+/** Cut halfway these leave a lock or a half checkout behind, so past the timeout only the scan moves on. */
+const gitWrites = new Set(['checkout', 'clone', 'fetch', 'merge', 'pull', 'reset', 'update-ref'])
+
 /** Runs executables without a shell, with a timeout, through Effect's `ChildProcess`. */
 export interface Runner {
   readonly run: (command: string, args: ReadonlyArray<string>, cwd?: string) => Effect.Effect<CommandResult, CommandFailed>
@@ -48,16 +52,18 @@ export const makeRunner = Effect.fn('runner make')(function* (options: {
   const env = { GIT_TERMINAL_PROMPT: '0', ...options.environment }
   const run = (command: string, args: ReadonlyArray<string>, cwd?: string): Effect.Effect<CommandResult, CommandFailed> => {
     const line = [command, ...args].join(' ')
-    return Effect.scoped(
+    const once = Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
         const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
 
         return { stdout, stderr, exitCode: Number(exitCode) }
       }),
-    ).pipe(
-      Effect.mapError(error => new CommandFailed({ command: line, exitCode: -1, message: error.message })),
-      Effect.timeoutOption(Duration.millis(options.timeoutMs)),
+    ).pipe(Effect.mapError(error => new CommandFailed({ command: line, exitCode: -1, message: error.message })))
+    const wait = Duration.millis(options.timeoutMs)
+    const writes = command === 'git' && gitWrites.has(args[0] ?? '')
+
+    return (writes ? ToCompletion.within(once, wait) : Effect.timeoutOption(once, wait)).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.fail(new CommandFailed({ command: line, exitCode: -1, message: `did not finish within ${options.timeoutMs} ms` })),
