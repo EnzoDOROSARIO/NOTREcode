@@ -42,6 +42,8 @@ export interface ConnectionState {
   /** The drop outlasted its grace: before that, the card draws nothing. */
   readonly offlineShown: boolean
   readonly nextAttempt: { readonly attempt: number; readonly at: number } | null
+  /** The server refuses this page's credential: it keeps trying, and a reload signs it in again. */
+  readonly refused: boolean
   readonly now: number
   readonly reconnected: boolean
   /** The connection dropped and came back since the page booted: a build it then cannot swap in place came from a restarted server. */
@@ -111,6 +113,8 @@ export const connectionNotice = <M>(h: Html.H<M>, state: ConnectionState, action
         .children(state.status === 'connecting' ? 'Connecting…' : 'Reconnecting…'),
     ),
     h.span.class(noticeStyles.detail).attr('data-connection-countdown', '').children(retryWords(state)),
-    h.span.class(noticeStyles.actions).children(retryButton('Retry now', buttonClasses.ghostSm)),
+    h.span
+      .class(noticeStyles.actions)
+      .children(state.refused ? retryButton('Reload', buttonClasses.secondarySm) : retryButton('Retry now', buttonClasses.ghostSm)),
   )
 }

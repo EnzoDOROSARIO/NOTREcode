@@ -56,6 +56,8 @@ export type ConnectionStatus = 'connected' | 'reconnecting' | 'closed'
 export interface NextAttempt {
   readonly attempt: number
   readonly at: number
+  /** The server answered and refused the token, and the renewal had no other one: a page offers its reload. */
+  readonly refused: boolean
 }
 
 export interface RequestOptions {
@@ -229,7 +231,8 @@ export interface ConnectOptions {
    * Asked when the server refuses the token on a reconnect, never on the first dial: a server that replaced the one this
    * client first reached (`notre serve --restart`) may hand out per-process credentials, such as the loopback page's
    * `/web/local` token. `Some` dials again with the new token, and streams resume from their cursors as after any drop;
-   * `None` ends the client as a refusal does without it.
+   * `None` ends the client as a refusal does without it. The refused token again is asked for anew after each reconnect
+   * delay, for as long as the client lives, and `nextAttempt` says `refused` meanwhile.
    */
   readonly renewToken?: Effect.Effect<Option.Option<string>>
   /**
@@ -533,6 +536,8 @@ export const connect = Effect.fn('client connect')(function* (
   let pressesAtAttempt = 0
   let current: Connection | undefined
   let token = options.token
+  /** The latest dial reached a server that refused the token, and the renewal had no other one yet. */
+  let refused = false
   let terminal: Unauthenticated | ProtocolError | Disconnected | undefined
   let nextId = 0
   let negotiated = 1
@@ -770,6 +775,7 @@ export const connect = Effect.fn('client connect')(function* (
   /** One connection from dial to drop. Fails before `Welcome`; succeeds when a welcomed connection ends, so backoff restarts. */
   const session = Effect.gen(function* () {
     pressesAtAttempt = yield* SubscriptionRef.get(retries)
+    refused = false
     if (options.provenToken !== undefined && (yield* Deferred.isDone(welcomed))) {
       const proven = yield* options.provenToken
       if (Option.isNone(proven)) return yield* dropped(`what listens at ${url} did not prove that it is the server this client was connected to`)
@@ -798,10 +804,12 @@ export const connect = Effect.fn('client connect')(function* (
     const [firstRaw, ...rest] = yield* readRaw
     const first = yield* decodeServerFrame(firstRaw).pipe(Effect.mapError(invalidValue('handshake')))
     if (first._tag === 'Rejected') {
-      // No renewal, or the same token again, is the refusal it always was.
-      const renewed = options.renewToken !== undefined && (yield* Deferred.isDone(welcomed)) ? Option.getOrElse(yield* options.renewToken, () => token) : token
-      if (renewed === token) return yield* new Unauthenticated({ reason: first.reason })
-      token = renewed
+      const renewed = options.renewToken !== undefined && (yield* Deferred.isDone(welcomed)) ? yield* options.renewToken : Option.none<string>()
+      if (Option.isNone(renewed)) return yield* new Unauthenticated({ reason: first.reason })
+      // The same token again is no answer yet: a server that hands its port over still answers for a moment on the
+      // connections it had accepted (`handoverGrace`), and it hands out the token its successor refuses.
+      refused = renewed.value === token
+      token = renewed.value
       // The reconnect loop dials again with the renewed token; its log says why the old one went.
       return yield* dropped(first.reason)
     }
@@ -887,7 +895,7 @@ export const connect = Effect.fn('client connect')(function* (
     Schedule.modifyDelay(({ attempt, duration }) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
-        yield* SubscriptionRef.set(nextAttempt, { attempt, at: now + Duration.toMillis(duration) })
+        yield* SubscriptionRef.set(nextAttempt, { attempt, at: now + Duration.toMillis(duration), refused })
         const pressed = SubscriptionRef.changes(retries).pipe(
           Stream.filter(presses => presses > pressesAtAttempt),
           Stream.runHead,

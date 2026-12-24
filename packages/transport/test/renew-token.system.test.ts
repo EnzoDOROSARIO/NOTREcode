@@ -71,6 +71,39 @@ describe('renewing a refused token on reconnect', () => {
       }),
     )
 
+    it.effect('keeps asking while the refused token is the only answer, says so, and carries on with the new one', () =>
+      Effect.gen(function* () {
+        const fixtures = yield* makeFixtures
+        const kernel = yield* makeKernel([fixtures.plugin])
+        const firstScope = yield* Scope.make()
+        const first = yield* serveKernel({ kernel, token: 'first-token' }).pipe(Scope.provide(firstScope))
+        const port = Number(new URL(first.url).port)
+        const asked = yield* Queue.unbounded<void>()
+        // What `/web/local` answers: the leaving server's own token until its successor answers.
+        const answer = yield* Ref.make('first-token')
+        const client = yield* connect(first.wsUrl, {
+          token: 'first-token',
+          reconnect: Schedule.spaced('20 millis'),
+          renewToken: Effect.andThen(Queue.offer(asked, undefined), Effect.asSome(Ref.get(answer))),
+        })
+        yield* Scope.close(firstScope, Exit.void)
+        yield* serveKernel({ kernel, token: 'second-token', port })
+        yield* Queue.takeN(asked, 5)
+        const waiting = yield* client.nextAttempt.pipe(
+          Stream.filter(next => next?.refused === true),
+          Stream.runHead,
+        )
+        assert.isTrue(Option.isSome(waiting), 'the wait says the server refused')
+        yield* Ref.set(answer, 'second-token')
+        const settled = yield* client.status.pipe(
+          Stream.filter(status => status !== 'reconnecting'),
+          Stream.runHead,
+        )
+        assert.deepStrictEqual(settled, Option.some('connected'))
+        assert.strictEqual((yield* client.invoke(logAppend, { text: 'after the old server left' })).cursor, '1')
+      }),
+    )
+
     it.effect('sends nothing on a reconnect until the server proved itself, then resumes with the token it is told', () =>
       Effect.gen(function* () {
         const fixtures = yield* makeFixtures

@@ -845,6 +845,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                         status: model.updateReady && model.status === 'connected' ? 'update' : model.status,
                         offlineShown: model.offlineShown,
                         nextAttempt: model.nextAttempt,
+                        refused: model.connectionRefused,
                         now: model.connectionNow,
                         reconnected: model.reconnected,
                         restarted: model.restarted,

@@ -7,7 +7,8 @@ import { callsOf, platform, runNotre, servedBundle, setupLeft, startOwnedServe }
  * A page open on this machine's server stays the same page when `notre serve --restart` hands the port to a new server: no
  * reload, the composer's draft and the address kept, and what happens after the handoff reaches it once. The loopback
  * page signs in with the server's per-process `/web/local` credential, which the new server does not know: the page
- * asks for the new one when its reconnect is refused, instead of reloading onto it.
+ * asks for the new one when its reconnect is refused, instead of reloading onto it. While the refused credential is the
+ * only answer it gets, it shows a card that offers a reload, keeps asking, and carries on by itself with the new one.
  */
 
 const composer = (page: Page) => page.getByRole('combobox', { name: 'Message' })
@@ -110,8 +111,40 @@ describe('web: a page survives a server takeover', () => {
             1,
             'the thread created after the restart is listed once',
           )
+
+          // A second restart, with the outgoing server's credential as the only answer the page gets: it says so, offers the
+          // reload on a wide and on a phone screen, and carries on by itself once the new credential is there.
+          const local = '**/web/local'
+          const outgoing = yield* Effect.promise(() => page.evaluate(() => fetch('/web/local').then(response => response.text())))
+          yield* Effect.promise(() => page.context().route(local, route => route.fulfill({ contentType: 'application/json', body: outgoing })))
+          const again = yield* runNotre({ bundle, home, cwd: project, args: ['serve', '--restart', '--json'] })
+          assert.strictEqual(again.code, 0, `the second notre serve --restart: ${again.stderr}${again.stdout}`)
+          const notice = page.locator('#connection-notice')
+          const reload = notice.getByRole('button', { name: 'Reload', exact: true })
+          for (const viewport of [
+            { width: 1280, height: 800 },
+            { width: 390, height: 844 },
+          ]) {
+            yield* Effect.promise(() => page.setViewportSize(viewport))
+            yield* seen(reload, `the reload on the connection card at ${viewport.width} px`)
+            const box = yield* Effect.promise(() => reload.boundingBox())
+            assert.isTrue(
+              box !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height,
+              `the reload is inside the ${viewport.width} px screen: ${JSON.stringify(box)}`,
+            )
+            // A trial click checks that nothing covers the button, and presses nothing.
+            yield* Effect.promise(() => reload.click({ trial: true, timeout: 10_000 }))
+          }
+          yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
+          const during = 'created while the page was refused'
+          yield* createThread(during)
+          yield* Effect.promise(() => page.context().unroute(local))
+          yield* seen(page.getByText(during, { exact: true }).first(), 'the thread created while the page was refused')
+          yield* Effect.promise(() => notice.waitFor({ state: 'hidden', timeout: 30_000 }))
+          assert.strictEqual(loads, 0, 'the page did not reload after the second restart')
+          assert.include(yield* Effect.promise(() => composer(page).innerText()), draft, 'the draft outlived the refusal')
         }).pipe(Effect.scoped),
-      // Builds the CLI bundle with the web UI (shared across the system run), boots two `notre serve` and a browser.
+      // Builds the CLI bundle with the web UI (shared across the system run), boots three `notre serve` and a browser.
       300_000,
     )
   })

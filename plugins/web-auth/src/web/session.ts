@@ -324,11 +324,12 @@ const recoverWithPasskey = () =>
  */
 const LocalCredential = Schema.Struct({ token: Schema.String, participant: LoginParticipant })
 
-const local = (): Effect.Effect<Option.Option<typeof LocalCredential.Type>> =>
-  Effect.tryPromise(async () => {
-    const response = await fetch('/web/local', { headers: { accept: 'application/json' } })
-    return response.ok ? Schema.decodeUnknownOption(Schema.fromJsonString(LocalCredential))(await response.text()) : Option.none()
-  }).pipe(Effect.orElseSucceed(() => Option.none()))
+const askLocal = Effect.tryPromise(async () => {
+  const response = await fetch('/web/local', { headers: { accept: 'application/json' } })
+  return response.ok ? Schema.decodeUnknownOption(Schema.fromJsonString(LocalCredential))(await response.text()) : Option.none()
+})
+
+const local = (): Effect.Effect<Option.Option<typeof LocalCredential.Type>> => Effect.orElseSucceed(askLocal, () => Option.none())
 
 const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
 
@@ -437,8 +438,10 @@ const localCredential = (initial: string): HeldCredential & { readonly renew: Ef
   let token = initial
   return {
     current: () => token,
-    renew: local().pipe(
+    // An ask nothing answered says nothing about the credential: the page keeps the one it has and asks again.
+    renew: askLocal.pipe(
       Effect.map(Option.map(renewed => renewed.token)),
+      Effect.orElseSucceed(() => Option.some(token)),
       Effect.tap(renewed =>
         Effect.sync(() => {
           if (Option.isSome(renewed)) token = renewed.value

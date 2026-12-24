@@ -3330,7 +3330,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Reconnect or reload',
     description:
-      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up, or once a newer build waits, reloads the page, as the card’s Reload does. Nothing is sent.',
+      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up or the server refuses the page’s credential, or once a newer build waits, reloads the page, as the card’s Reload does. Nothing is sent.',
     input: noInput,
     run: call =>
       call.model.status === 'connected' && !call.model.updateReady

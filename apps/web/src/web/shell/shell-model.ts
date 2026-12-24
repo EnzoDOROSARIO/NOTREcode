@@ -136,6 +136,8 @@ export const ShellModel = Schema.Struct({
   status: Schema.String,
   /** The reconnect attempt waiting out its delay (the bar counts down to `at`), or null while connected or dialing. */
   nextAttempt: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })),
+  /** The server answers and refuses this page's credential: it keeps trying, and the card offers the reload. */
+  connectionRefused: Schema.Boolean,
   /** The clock the reconnect countdown reads, moved once a second while an attempt waits. */
   connectionNow: Schema.Number,
   /** The drop has lasted long enough to say so: a blip under two seconds draws nothing, and its return no "Back online". */
@@ -368,7 +370,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
    */
   AskedFromIsland: { asked: RunAskedEvent },
   ReceivedStatus: { status: Schema.String },
-  ReceivedNextAttempt: { next: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })) },
+  ReceivedNextAttempt: { next: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number, refused: Schema.Boolean })) },
   ConnectionTicked: { now: Schema.Number },
   /** The reconnect bar's Retry now (`page.connection.retry`): dial at once instead of waiting out the delay. */
   RetriedConnection: {},

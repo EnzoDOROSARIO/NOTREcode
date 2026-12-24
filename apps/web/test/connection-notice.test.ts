@@ -26,6 +26,10 @@ const connected = through(shell.init('').model, ShellMessage.ReceivedStatus({ st
 const asking = through(connected, ShellMessage.ReceivedReloadOnUpdate({ on: false }))
 
 describe('the connection card', () => {
+  const runs = (name: string) => (model: ShellModel, message: ShellMessage) =>
+    shell.update(model, message).commands.some(command => command._tag === 'Effect' && command.name === name)
+  const reloads = runs('ReloadPage')
+
   it('a blip shorter than the grace draws nothing, going or coming back', () => {
     const dropped = through(connected, ShellMessage.ReceivedStatus({ status: 'reconnecting' }))
     assert.isFalse(dropped.offlineShown)
@@ -46,6 +50,17 @@ describe('the connection card', () => {
     assert.isFalse(through(back, ShellMessage.OfflineLasted()).offlineShown)
   })
 
+  it('a server that refuses the page keeps the page trying and offers its reload, until it is back', () => {
+    const waits = (refused: boolean) => ShellMessage.ReceivedNextAttempt({ next: { attempt: 3, at: 5000, refused } })
+    const dropped = through(connected, ShellMessage.ReceivedStatus({ status: 'reconnecting' }), ShellMessage.OfflineLasted())
+    assert.isFalse(reloads(through(dropped, waits(false)), ShellMessage.RetriedConnection()), 'nothing answers: Retry now dials')
+    const refused = through(dropped, waits(true))
+    assert.isTrue(reloads(refused, ShellMessage.RetriedConnection()))
+    assert.isTrue(through(refused, ShellMessage.ReceivedNextAttempt({ next: null })).connectionRefused, 'while the next attempt dials')
+    assert.isFalse(through(refused, waits(false)).connectionRefused, 'the server went away: Retry now again')
+    assert.isFalse(through(refused, ShellMessage.ReceivedStatus({ status: 'connected' })).connectionRefused)
+  })
+
   it('Later puts the reload off', () => {
     const ready = through(asking, ShellMessage.ReceivedUpdate())
     assert.isTrue(ready.updateReady)
@@ -53,9 +68,6 @@ describe('the connection card', () => {
   })
 
   // Owner 2026-12-18: an agent could not reload the page onto a newer build; only the card's button did.
-  const runs = (name: string) => (model: ShellModel, message: ShellMessage) =>
-    shell.update(model, message).commands.some(command => command._tag === 'Effect' && command.name === name)
-  const reloads = runs('ReloadPage')
   const reloadsWhenQuiet = runs('ReloadWhenQuiet')
   const reloadsOntoUpdate = runs('ReloadOntoUpdate')
 

@@ -1126,6 +1126,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             ...model,
             status: message.status,
             nextAttempt: null,
+            connectionRefused: false,
             offlineShown: false,
             reconnected: reconnected && model.offlineShown,
             restarted: model.restarted || reconnected,
@@ -1134,13 +1135,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           [...lifted(retried.commands, toPanels), ReadInstallationRoute.make({}), ...(reconnected ? [CheckBuild.make()] : [])],
         )
       },
-      ReceivedNextAttempt: (message): ShellStep => step({ ...model, nextAttempt: message.next }),
+      ReceivedNextAttempt: (message): ShellStep =>
+        // While an attempt dials (`null`) the last answer stands, so the card's button does not change under the pointer.
+        step({ ...model, nextAttempt: message.next, connectionRefused: message.next?.refused ?? model.connectionRefused }),
       ConnectionTicked: (message): ShellStep => step({ ...model, connectionNow: message.now }),
       RetriedConnection: (): ShellStep => {
-        // The bar's button: Retry now while reconnecting, Reload once closed or once a newer build asks for it.
+        // The bar's button: Retry now while reconnecting, Reload once closed or refused, or once a newer build asks for it.
         if (model.updateReady) return step(model, [ReloadPage.make()])
         if (model.status === 'connected') return step(model)
-        return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
+        return step({ ...model, nextAttempt: null }, [model.status === 'closed' || model.connectionRefused ? ReloadPage.make() : RetryConnection.make()])
       },
       SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
       OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
@@ -1814,6 +1817,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const model: ShellModel = {
       status: 'connecting',
       nextAttempt: null,
+      connectionRefused: false,
       connectionNow: 0,
       offlineShown: false,
       reconnected: false,

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
@@ -80,6 +80,11 @@ describe('a message sent while this tab was offline', () => {
           yield* invokeOperation({ server, token, operation: 'messages.send', input: { thread, parts: [{ _tag: 'Text', text: 'Sent while offline' }] } })
           yield* invokeOperation({ server, token, operation: 'agent.run', input: { threadId: thread, wait: true } })
 
+          const { id } = yield* invokeOperation({ server, token, operation: 'threads.create', input: { title: 'Created while offline' } }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))),
+          )
+          yield* invokeOperation({ server, token, operation: 'messages.send', input: { thread: id, parts: [{ _tag: 'Text', text: 'about it' }] } })
+
           link.down = false
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeText(page, 'Second reply', 25_000)
@@ -90,6 +95,8 @@ describe('a message sent while this tab was offline', () => {
           assert.isBelow(order.indexOf('First reply'), order.indexOf('Second reply'), `the newest reply comes last: ${order}`)
           // The one sent meanwhile comes with the stored messages.
           yield* seeText(page, 'Sent while offline', 25_000)
+          // So does the thread another tab created meanwhile.
+          yield* Effect.promise(() => page.getByText('Created while offline', { exact: true }).first().waitFor({ timeout: 25_000 }))
           // The message drawn before the drop stays exactly once, and nothing is drawn as a failure.
           for (const text of ['First reply', 'Sent while offline', 'Second reply'])
             assert.strictEqual(yield* Effect.promise(() => said(page, text).count()), 1, text)
