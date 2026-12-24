@@ -1,6 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, liveTimeout, openLiveSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  click,
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openSettings,
+  platform,
+  seeAttached,
+  seeText,
+  settingsTab,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
