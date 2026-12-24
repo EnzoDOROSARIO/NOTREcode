@@ -153,6 +153,16 @@ describe('the screenshot writer', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('writes the first picture of a folder that does not exist yet', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shot-' })
+      yield* writeScreenshot({ file: path.join(directory, 'new-view', 'desktop.png'), bytes: picture({ width: 4, height: 4 }) })
+      assert.isTrue(yield* fs.exists(path.join(directory, 'new-view', 'desktop.webp')))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   /**
    * `verification/src/checks/web-screenshots.ts` runs the suite over a copy of the checkout with this switch on: it is a
    * drift check, not a refresh, so a screen that still matches its committed PNG is kept (no WebP appears), and a screen

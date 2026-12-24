@@ -76,6 +76,8 @@ export const writeScreenshot = Effect.fn('screenshot write')(function* (options:
   if (verdict.keep) return `kept ${path.basename(file)} (${(verdict.ratio ?? 0).toFixed(4)})`
   const sharp = yield* loadSharp
   const encoded = yield* Effect.tryPromise(() => sharp(options.bytes).webp({ lossless: true, effort: 6 }).toBuffer())
+  // The first picture of a new folder: nothing else creates it.
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
   yield* fs.writeFile(file, encoded)
 
   return `rewritten ${path.basename(file)} (${verdict.ratio === null ? verdict.reason : verdict.ratio.toFixed(4)})`
@@ -95,9 +97,7 @@ export const writeScreenshotReported = (options: { readonly file: string; readon
 export const shootInto = (options: { readonly directory: string }) => (page: Page, name: string) =>
   Effect.gen(function* () {
     if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return
-    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.makeDirectory(options.directory, { recursive: true })
     const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
     yield* writeScreenshotReported({ file: path.join(options.directory, name), bytes })
   })
