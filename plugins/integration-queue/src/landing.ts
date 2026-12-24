@@ -98,37 +98,41 @@ const unsetHint = `Set both paths in the Fleet landing queue panel, or run \`${s
 const setQueuesCommand = (name: string) =>
   `notre config set integration-queue.queues '{"${name}":{"ledger":"/path/to/landq/ledger.tsv","repo":"/path/to/checkout"}}'`
 
-/**
- * The queues of other repositories (`integration-queue.queues`), each on its own files: its ledger stays a file, its lines
- * live in that ledger alone, and its `landq.conf` is the one kept beside it.
- */
-export const namedQueues = (
-  services: Pick<LandingDeps, 'fs' | 'path' | 'spawner'>,
-  repositories: Readonly<Record<string, LandingRepository>> | undefined,
-): ReadonlyMap<string, LandingDeps> =>
-  new Map(
-    Object.entries(repositories ?? {}).map(([name, repository]): readonly [string, LandingDeps] => [
-      name,
-      { ...services, name, fleet: { ...repository, queue: services.path.join(services.path.dirname(repository.ledger), 'land-queue.txt') } },
-    ]),
-  )
+/** The queues of other repositories (`integration-queue.queues`), beside the fleet's own. */
+export class NamedQueues {
+  /**
+   * Each on its own files: its ledger stays a file, its lines live in that ledger alone, and its `landq.conf` is the one
+   * kept beside it.
+   */
+  static of(
+    services: Pick<LandingDeps, 'fs' | 'path' | 'spawner'>,
+    repositories: Readonly<Record<string, LandingRepository>> | undefined,
+  ): ReadonlyMap<string, LandingDeps> {
+    return new Map(
+      Object.entries(repositories ?? {}).map(([name, repository]): readonly [string, LandingDeps] => [
+        name,
+        { ...services, name, fleet: { ...repository, queue: services.path.join(services.path.dirname(repository.ledger), 'land-queue.txt') } },
+      ]),
+    )
+  }
 
-/** The queue an input names, or the fleet's own when it names none. */
-export const queueNamed = (deps: LandingDeps, name: string | undefined): Effect.Effect<LandingDeps, LandingQueueUnavailable> => {
-  if (name === undefined) return Effect.succeed(deps)
-  const found = deps.queues?.get(name)
-  if (found !== undefined) return Effect.succeed(found)
-  const known = [...(deps.queues?.keys() ?? [])]
+  /** The queue an input names, or the fleet's own when it names none. */
+  static find(deps: LandingDeps, name: string | undefined): Effect.Effect<LandingDeps, LandingQueueUnavailable> {
+    if (name === undefined) return Effect.succeed(deps)
+    const found = deps.queues?.get(name)
+    if (found !== undefined) return Effect.succeed(found)
+    const known = [...(deps.queues?.keys() ?? [])]
 
-  return Effect.fail(
-    new LandingQueueUnavailable({
-      message: `no landing queue is named ${name}`,
-      hint:
-        known.length === 0
-          ? `Leave the queue out for the fleet’s own, or add this one: \`${setQueuesCommand(name)}\`.`
-          : `Known: ${known.join(', ')}. Leave the queue out for the fleet’s own, or add ${name} beside them in \`integration-queue.queues\`.`,
-    }),
-  )
+    return Effect.fail(
+      new LandingQueueUnavailable({
+        message: `no landing queue is named ${name}`,
+        hint:
+          known.length === 0
+            ? `Leave the queue out for the fleet’s own, or add this one: \`${setQueuesCommand(name)}\`.`
+            : `Known: ${known.join(', ')}. Leave the queue out for the fleet’s own, or add ${name} beside them in \`integration-queue.queues\`.`,
+      }),
+    )
+  }
 }
 
 const unset = () => new LandingQueueUnavailable({ message: 'the fleet landing queue is not configured', hint: unsetHint })
@@ -1033,7 +1037,7 @@ const unlockNow = Effect.fn('fleet consumer unlock')(function* (deps: LandingDep
 export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => {
   const readers = new Map([deps, ...(deps.queues?.values() ?? [])].map(queue => [queue, makeHistoryReader(queue)]))
   const on = <A, E, R>(input: { readonly queue?: string | undefined }, use: (queue: LandingDeps) => Effect.Effect<A, E, R>) =>
-    Effect.flatMap(queueNamed(deps, input.queue), use)
+    Effect.flatMap(NamedQueues.find(deps, input.queue), use)
 
   return [
     contribute(landingQueue).impl({ name: 'fleet-files', run: input => on(input, entriesNow) }),

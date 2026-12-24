@@ -251,6 +251,9 @@ describe('one landing queue for several hosts', () => {
 })
 
 describe('share and unshare', () => {
+  /** The way out a refusal names; a file error has none, so its message is what a failed check shows. */
+  const wayOut = (error: Effect.Error<ReturnType<typeof openLandingLedger>>) => ('hint' in error ? error.hint : error.message)
+
   it.effect('a key without a share, and a share without its key, are refused with the way out', () =>
     run(
       Effect.gen(function* () {
@@ -258,11 +261,11 @@ describe('share and unshare', () => {
         yield* t.fs.makeDirectory(`${t.root}/m1`)
         const place = t.place('m1')
         const early = yield* Effect.flip(openLandingLedger(place))
-        assert.include(early.hint, 'landq.sh share')
+        assert.include(wayOut(early), 'landq.sh share')
         yield* shareQueue(place, { replace: false, by: 'me' })
         assert.isTrue(Option.isSome((yield* openLandingLedger(place)).leases))
         const lost = yield* Effect.flip(openLandingLedger({ ...place, sharedStore: Option.none() }))
-        assert.include(lost.hint, 'landq.sh unshare')
+        assert.include(wayOut(lost), 'landq.sh unshare')
         const other = yield* Effect.flip(openLandingLedger({ ...place, sharedStore: Option.some({ url: 'https://other', tokenFile: Option.none() }) }))
         assert.include(other.message, 'https://other')
       }),
@@ -333,6 +336,7 @@ describe('the consumer on a shared queue', () => {
         Effect.gen(function* () {
           const files = Option.isSome(exclude) ? (yield* fs.readFileString(exclude.value.file)).split('\n') : []
           const left = (yield* queued).filter(item => !files.includes(`${item.split(':')[1]?.slice(0, 1) ?? ''}.ts`))
+
           return left.length === 0 ? '' : `selected\n${left.join('\n')}\n`
         }).pipe(Effect.orDie),
       queued,

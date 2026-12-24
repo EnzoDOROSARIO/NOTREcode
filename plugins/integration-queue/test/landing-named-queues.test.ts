@@ -21,7 +21,7 @@ import {
   landingRequeue,
 } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
-import { namedQueues, queueConfigOf, queueNamed } from '../src/landing.ts'
+import { NamedQueues, queueConfigOf } from '../src/landing.ts'
 
 /**
  * The landing queues of other repositories (`integration-queue.queues`): each input that names one reads and writes that
@@ -152,10 +152,10 @@ describe('landing.* on another repository’s queue', () => {
   )
 
   it('a thread source takes no queue, a revision does, and a queue name is a plain word', () => {
-    const decodes = (input: unknown) => Exit.isSuccess(Schema.decodeUnknownExit(landingEnqueue.input)(input))
-    assert.isFalse(decodes({ source: 'thread', thread: 't1aaaaaaaa', queue: 'my-app' }))
-    assert.isTrue(decodes({ source: 'thread', thread: 't1aaaaaaaa' }))
-    assert.isTrue(decodes({ source: 'revision', id: '4f1c9a2b7d10', bookmark: 'l-second', queue: 'my-app' }))
+    const decode = Schema.decodeUnknownExit(landingEnqueue.input)
+    assert.isFalse(Exit.isSuccess(decode({ source: 'thread', thread: 't1aaaaaaaa', queue: 'my-app' })))
+    assert.isTrue(Exit.isSuccess(decode({ source: 'thread', thread: 't1aaaaaaaa' })))
+    assert.isTrue(Exit.isSuccess(decode({ source: 'revision', id: '4f1c9a2b7d10', bookmark: 'l-second', queue: 'my-app' })))
 
     const settings = (name: string) =>
       Exit.isSuccess(Schema.decodeUnknownExit(IntegrationQueueOptions)({ queues: { [name]: { ledger: '/q/landq/ledger.tsv', repo: '/q/repo' } } }))
@@ -168,8 +168,8 @@ describe('the landq.conf of a named queue', () => {
   const setup = Effect.gen(function* () {
     const at = yield* files
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const queues = namedQueues({ fs: at.fs, path: at.path, spawner }, { 'my-app': at.app })
-    const queue = yield* queueNamed({ fs: at.fs, path: at.path, spawner, fleet: at.fleet, queues }, 'my-app')
+    const queues = NamedQueues.of({ fs: at.fs, path: at.path, spawner }, { 'my-app': at.app })
+    const queue = yield* NamedQueues.find({ fs: at.fs, path: at.path, spawner, fleet: at.fleet, queues }, 'my-app')
     const fleetConf = at.path.join(at.root, 'fleet', 'landq.conf')
     yield* at.fs.writeFileString(fleetConf, confText({ fleet: at.path.join(at.root, 'fleet'), host: 'fleet-host', repo: '/fleet/repo' }))
     // The variables a fleet host sets: each one names the fleet's own queue.

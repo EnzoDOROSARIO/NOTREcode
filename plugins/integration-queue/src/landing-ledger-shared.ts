@@ -25,6 +25,7 @@ export class SharedMarkers {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const text = yield* fs.readFileString(path.join(directory, markerName)).pipe(Effect.option)
+
     return Option.flatMap(text, found => decodeMarker(found))
   })
 
@@ -241,6 +242,7 @@ export const makeSharedLandingLedger = Effect.fnUntraced(function* (input: {
         rows: settled,
         ...(turn === undefined ? {} : { fence: turn.fence }),
       })
+
       return result._tag === 'Settled' ? ('settled' as const) : result._tag === 'Lost' ? ('lost' as const) : ('again' as const)
     }).pipe(Effect.orElseSucceed(() => 'again' as const))
     let outcome = yield* once

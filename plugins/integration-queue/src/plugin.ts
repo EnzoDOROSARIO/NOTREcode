@@ -56,7 +56,7 @@ import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache
 import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
-import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, namedQueues, queueNamed, waitNow } from './landing.ts'
+import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, NamedQueues, waitNow } from './landing.ts'
 import { makeLedgerMirror } from './landing-ledger-mirror.ts'
 import { makeStoredQueueState } from './landing-queue-state.ts'
 import { startServerConsumer } from './landing-server-consumer.ts'
@@ -342,7 +342,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const queueState =
         settings.fleet?.state === 'storage' ? yield* makeStoredQueueState({ directory: pathService.dirname(settings.fleet.ledger) }) : undefined
       const services = { fs: fileSystem, path: pathService, spawner }
-      const landingDeps: LandingDeps = { ...services, fleet: settings.fleet, mirror, queueState, queues: namedQueues(services, settings.queues) }
+      const landingDeps: LandingDeps = { ...services, fleet: settings.fleet, mirror, queueState, queues: NamedQueues.of(services, settings.queues) }
       // R5a: one hand-over or verdict read of the fleet's entries at a time, whichever trigger asked.
       const fleetSettle = yield* Semaphore.make(1)
       // Watchers only need the current entries: a slow one loses old changes, never the newest.
@@ -930,7 +930,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         Effect.gen(function* () {
           if (yield* store.cancelRequested(line.entry.id)) return yield* cancelLine(kernel, line)
           const workspace = yield* workspaceOf(kernel, line.entry.thread)
-          const handed = yield* ThreadLanding.handOver(yield* queueNamed(landingDeps, line.queue ?? undefined), {
+          const handed = yield* ThreadLanding.handOver(yield* NamedQueues.find(landingDeps, line.queue ?? undefined), {
             entryId: line.entry.id,
             thread: line.entry.thread,
             path: workspace.path,
@@ -956,7 +956,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       /** Settles a fleet entry from its seq's verdict, once; a parked one is announced like any parked entry. */
       const settleFromVerdict = (kernel: KernelShape, line: FleetLine & { readonly seq: number }) =>
         Effect.gen(function* () {
-          const settlement = yield* ThreadLanding.verdictOf(yield* queueNamed(landingDeps, line.queue ?? undefined), line.seq)
+          const settlement = yield* ThreadLanding.verdictOf(yield* NamedQueues.find(landingDeps, line.queue ?? undefined), line.seq)
           if (settlement === undefined) return line.entry
           const settled = yield* store.settle({
             id: line.entry.id,
@@ -985,7 +985,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const reopenRefused = (kernel: KernelShape, line: FleetLine) =>
         Effect.gen(function* () {
           if (line.seq === null) return
-          const wait = yield* waitNow(yield* queueNamed(landingDeps, line.queue ?? undefined), { seq: line.seq })
+          const wait = yield* waitNow(yield* NamedQueues.find(landingDeps, line.queue ?? undefined), { seq: line.seq })
           // A seq the ledger no longer has (truncated or rotated) was not taken back: no verdict would ever follow.
           if (!wait.known) return
           if (wait.verdict?.verdict === 'refused' || wait.verdict?.verdict === 'cancelled') return
@@ -1049,7 +1049,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
        */
       const cancelLine = (kernel: KernelShape, line: FleetLine) =>
         Effect.gen(function* () {
-          const found = yield* Effect.option(queueNamed(landingDeps, line.queue ?? undefined))
+          const found = yield* Effect.option(NamedQueues.find(landingDeps, line.queue ?? undefined))
           // A queue taken out of the settings answers nothing any more: the entry ends here, and the note says what was not asked.
           if (Option.isNone(found))
             return yield* settle(line.entry, {
@@ -1217,7 +1217,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             const integration = yield* enqueue(request)
             return { integration, entry: null, queueLength: null, workItems: [], warning: null }
           }
-          return yield* enqueueLandingRevision(yield* queueNamed(landingDeps, request.queue), { id: request.id, bookmark: request.bookmark })
+          return yield* enqueueLandingRevision(yield* NamedQueues.find(landingDeps, request.queue), { id: request.id, bookmark: request.bookmark })
         })
 
       /**

@@ -241,7 +241,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const recovered = Effect.fnUntraced(function* (shared: SharedLeases) {
     return yield* shared.recover.pipe(
       Effect.catch(error =>
-        Effect.as(ports.log(`WARNING landq: the shared store did not answer for this host's leases: ${error.message}`), [] as ReadonlyArray<number>),
+        Effect.map(ports.log(`WARNING landq: the shared store did not answer for this host's leases: ${error.message}`), (): ReadonlyArray<number> => []),
       ),
     )
   })
