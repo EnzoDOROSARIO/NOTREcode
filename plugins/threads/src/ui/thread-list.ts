@@ -2368,11 +2368,12 @@ const styles = {
   hostDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full' }),
   hostDotUp: css.class({ backgroundColor: 'success' }),
   hostDotDown: css.class({ backgroundColor: 'fg-subtle' }),
-  // A subagent's row under its parent: one step in, on a tree line from the parent's glyph with an elbow into its own.
-  // The design's elbow: the row sits 30 px in, and a rounded corner runs from the row above into its own middle.
-  nested: css.class({
-    position: 'relative',
-    $raw: { marginLeft: '30px' },
+  // A line under an opened row (a subagent's row, "N finished", Show more), on a tree line from the parent's glyph.
+  // It sits 30 px in per level: `--tree-depth`, 1 under a top row.
+  nested: css.class({ position: 'relative', $raw: { marginLeft: 'calc(var(--tree-depth) * 30px)' } }),
+  // The design's elbow: a rounded corner runs from the line above into the middle of the block it is on. A row's is its
+  // `rowMain`: its item also holds the subagents a plugin draws under it.
+  elbow: css.class({
     '&::before': {
       content: '""',
       position: 'absolute',
@@ -2391,14 +2392,15 @@ const styles = {
     // A phone's row is 44 px high: the line starts from the middle of the one above there too.
     phone: { '&::before': { top: '-23px' } },
   }),
-  // A subagent's own subagent: one step further in, its tree line from its parent's glyph.
-  nestedDeeper: css.class({
-    position: 'relative',
-    $raw: { paddingLeft: '36px' },
-    '&::before': { content: '""', position: 'absolute', left: '30px', top: 0, bottom: 0, width: '1px', backgroundColor: 'border-strong' },
-    '&::after': { content: '""', position: 'absolute', left: '30px', top: '16px', width: '8px', height: '1px', backgroundColor: 'border-strong' },
-    '&[data-last="true"]::before': { bottom: 'auto', height: '16px' },
-    phone: { '&::after': { top: '22px' }, '&[data-last="true"]::before': { height: '22px' } },
+  // The line of a level (`--tree-level`) that goes on below this one, at that level's elbow and across the list's 1 px gap.
+  treeLine: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: '-1px',
+    left: 'calc((var(--tree-level) - var(--tree-depth)) * 30px - 8px)',
+    width: '1px',
+    backgroundColor: 'border-strong',
+    pointerEvents: 'none',
   }),
   chevronDown: css.class({ transform: 'rotate(90deg)' }),
   // `row-subagents`' pager, under the last subagent an opened row draws.
@@ -5945,25 +5947,37 @@ const makeThreadList = (compact: boolean) =>
           }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
         )
 
+      /** The tree lines that go on below a line of the list, one per level in `through`. */
+      const treeLines = (through: ReadonlyArray<number>) =>
+        through.map(level =>
+          h.span
+            .key(`tree-line-${level}`)
+            .class(styles.treeLine)
+            .style({ '--tree-level': String(level) })
+            .attr('data-tree-line', String(level))
+            .attr('aria-hidden', 'true'),
+        )
+
       /**
        * One row: the state glyph and the title (bold when it asks for the person, quiet once finished), a parent's chevron
        * and count, the model's logo and the age. The title's button covers the whole row, so a press anywhere opens it; the
-       * chevron and the quick actions sit above it. `parent`: the opened row this one is drawn under, `depth` steps in; `last` closes a subagent's tree line under its parent.
+       * chevron and the quick actions sit above it. `parent`: the opened row this one is drawn under, `depth` steps in;
+       * `through`: the levels whose tree line goes on below it.
        */
-      const row = (thread: Thread, parent?: string, depth = 1, last = false) =>
+      const row = (thread: Thread, parent?: string, depth = 1, through: ReadonlyArray<number> = []) =>
         h.li
           .key(thread.id)
           .class(
             classes(
               rowClass,
               styles.row,
-              parent === undefined ? false : depth > 1 ? styles.nestedDeeper : styles.nested,
+              parent === undefined ? false : styles.nested,
               offline(thread.id) ? styles.rowOffline : false,
               model.dense ? false : styles.rowRegular,
             ),
           )
+          .style(parent === undefined ? {} : { '--tree-depth': String(depth) })
           .attr('data-child-of', parent)
-          .attr('data-last', parent !== undefined && last ? 'true' : undefined)
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
@@ -5985,7 +5999,7 @@ const makeThreadList = (compact: boolean) =>
             // The row's own block is the hover target, not the item: the subagent lines a plugin draws under it
             // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
             h.div
-              .class(styles.rowMain)
+              .class(classes(styles.rowMain, parent === undefined ? false : styles.elbow))
               .attr('data-row-hover', thread.id)
               .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
               .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
@@ -6023,6 +6037,7 @@ const makeThreadList = (compact: boolean) =>
                       rowTools(thread),
                     ]),
               ),
+            ...treeLines(through),
             // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
             // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
             ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id) : []),
@@ -6111,14 +6126,15 @@ const makeThreadList = (compact: boolean) =>
         finishedCount(thread.id) > 0 &&
         !(readsChildren.has(thread.id) && model.childPages[thread.id] === undefined && childCount(thread.id) > childrenOf(thread.id).length)
 
-      /** Opens or folds the subagents an opened row holds back: the ones waiting on their own, or its finished ones. */
-      const heldChildren = (thread: Thread, depth: number, held: 'waiting' | 'finished') => {
+      /** Opens or folds the subagents an opened row holds back: the ones waiting on their own, or its finished ones. `depth`: the opened row's own. */
+      const heldChildren = (thread: Thread, depth: number, through: ReadonlyArray<number>, held: 'waiting' | 'finished') => {
         const open = (held === 'waiting' ? model.waitingShown : model.finishedShown).includes(thread.id)
         const count = held === 'waiting' ? waitingCount(thread.id) : finishedCount(thread.id)
         const toggled = held === 'waiting' ? ThreadListMessage.ToggledWaitingChildren : ThreadListMessage.ToggledFinishedChildren
         return h.li
           .key(`${held}-${thread.id}`)
-          .class(classes(styles.nested, depth > 0 && styles.nestedDeeper))
+          .class(classes(styles.nested, styles.elbow))
+          .style({ '--tree-depth': String(depth + 1) })
           .children(
             h.button
               .attr('type', 'button')
@@ -6131,14 +6147,16 @@ const makeThreadList = (compact: boolean) =>
                 // The one difference from a finished one: nobody has to do anything for these to go on.
                 h.span.children(held === 'waiting' ? `${count} waiting · resume by themselves` : `${count} finished`),
               ),
+            ...treeLines(through),
           )
       }
 
-      /** Show more under an opened row's last drawn subagent, while some are left. */
-      const moreChildren = (thread: Thread, depth: number) =>
+      /** Show more under an opened row's last drawn subagent, while some are left. `depth`: the opened row's own. */
+      const moreChildren = (thread: Thread, depth: number, through: ReadonlyArray<number>) =>
         h.li
           .key(`more-${thread.id}`)
-          .class(depth > 0 ? styles.nestedDeeper : styles.nested)
+          .class(classes(styles.nested, styles.elbow))
+          .style({ '--tree-depth': String(depth + 1) })
           .children(
             h.button
               .attr('type', 'button')
@@ -6147,20 +6165,23 @@ const makeThreadList = (compact: boolean) =>
               .attr('aria-busy', model.childPages[thread.id]?.loading === true ? 'true' : undefined)
               .on('click', ThreadListMessage.ShowMoreChildren({ threadId: thread.id }))
               .children('Show more'),
+            ...treeLines(through),
           )
 
       type TreeEntry = {
         readonly thread: Thread
         readonly parent: string | undefined
         readonly depth: number
-        readonly last: boolean
+        /** The levels whose tree line goes on below this entry. */
+        readonly through: ReadonlyArray<number>
         readonly line: 'row' | 'waiting' | 'finished' | 'more'
       }
       /**
        * A row, then (opened) the subagents it delegated to, each with its own opened ones, one step further in per level,
-       * and Show more after a level that holds some back. `last` closes a subagent's tree line under its parent.
+       * and Show more after a level that holds some back. The level's line goes on past every block (a subagent with all
+       * its own, or one line) but the last.
        */
-      const openedTree = (thread: Thread, parent?: string, depth = 0, last = false): ReadonlyArray<TreeEntry> => {
+      const openedTree = (thread: Thread, parent?: string, depth = 0): ReadonlyArray<TreeEntry> => {
         const children = expandedChildren(thread)
         // The ones at work, asking for the person or failed first, then the waiting and the finished ones behind their lines.
         const running = children.filter(child => stillDrawn(child.id) && !rests(child.id))
@@ -6169,25 +6190,30 @@ const makeThreadList = (compact: boolean) =>
         const finished = children.filter(child => !stillDrawn(child.id))
         const holds = holdsFinished(thread)
         const more = hidesChildren(thread)
-        const closes = !holds && !more && finished.length === 0
+        const held = (line: 'waiting' | 'finished' | 'more'): ReadonlyArray<TreeEntry> => [{ thread, parent, depth, through: [], line }]
+        const blocks = [
+          ...running.map(child => openedTree(child, thread.id, depth + 1)),
+          ...(waits ? [held('waiting')] : []),
+          ...waiting.map(child => openedTree(child, thread.id, depth + 1)),
+          ...(holds ? [held('finished')] : []),
+          ...finished.map(child => openedTree(child, thread.id, depth + 1)),
+          ...(more ? [held('more')] : []),
+        ]
         return [
-          { thread, parent, depth, last, line: 'row' },
-          ...running.flatMap((child, index) => openedTree(child, thread.id, depth + 1, closes && !waits && index === running.length - 1)),
-          ...(waits ? [{ thread, parent, depth, last: closes && waiting.length === 0, line: 'waiting' as const }] : []),
-          ...waiting.flatMap((child, index) => openedTree(child, thread.id, depth + 1, closes && index === waiting.length - 1)),
-          ...(holds ? [{ thread, parent, depth, last: !more && finished.length === 0, line: 'finished' as const }] : []),
-          ...finished.flatMap((child, index) => openedTree(child, thread.id, depth + 1, !more && index === finished.length - 1)),
-          ...(more ? [{ thread, parent, depth, last: true, line: 'more' as const }] : []),
+          { thread, parent, depth, through: [], line: 'row' },
+          ...blocks.flatMap((block, index) =>
+            index === blocks.length - 1 ? block : block.map(entry => ({ ...entry, through: [...entry.through, depth + 1] })),
+          ),
         ]
       }
 
       const withChildren = (thread: Thread) =>
         openedTree(thread).map(entry =>
           entry.line === 'more'
-            ? moreChildren(entry.thread, entry.depth)
+            ? moreChildren(entry.thread, entry.depth, entry.through)
             : entry.line === 'waiting' || entry.line === 'finished'
-              ? heldChildren(entry.thread, entry.depth, entry.line)
-              : row(entry.thread, entry.parent, entry.depth, entry.last),
+              ? heldChildren(entry.thread, entry.depth, entry.through, entry.line)
+              : row(entry.thread, entry.parent, entry.depth, entry.through),
         )
 
       /**
