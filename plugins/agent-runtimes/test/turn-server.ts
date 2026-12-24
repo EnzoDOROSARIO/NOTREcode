@@ -10,8 +10,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsStart } from '@notrecode/runs'
+import { runsDrive } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { Console, Deferred, Effect, Schema, Stdio, Stream } from 'effect'
+import { Console, Effect, Queue, Schema, Stdio, Stream } from 'effect'
 import { session } from './harness.ts'
 
 /** What `serverProcess` passes as the one argument. */
@@ -38,23 +39,26 @@ export const TurnServerOptions = Schema.Struct({
 
 /**
  * `ask` starts a turn for the thread: `holdAt: start` stops before the first `runs.start` until `go`, `holdAt: drive` once
- * the turn is in the journal and before it is driven, for good. `holdPost` stops it for good `before` or `after` it stores
- * the message whose parts contain `text`.
+ * the turn is in the journal and before it is driven, for good. `holdPost` stops it `before` or `after` it stores the
+ * message whose parts contain `text`, until `go`: it then goes on as a server that was stalled, up to the `holdPost` that
+ * `go` names.
  */
+const HoldPost = Schema.Struct({ text: Schema.String, at: Schema.Literals(['before', 'after']) })
+
 export const TurnServerCommand = Schema.Union([
   Schema.TaggedStruct('ask', {
     threadId: Schema.String,
     wait: Schema.Boolean,
     holdAt: Schema.optionalKey(Schema.Literals(['start', 'drive'])),
-    holdPost: Schema.optionalKey(Schema.Struct({ text: Schema.String, at: Schema.Literals(['before', 'after']) })),
+    holdPost: Schema.optionalKey(HoldPost),
   }),
-  Schema.TaggedStruct('go', {}),
+  Schema.TaggedStruct('go', { holdPost: Schema.optionalKey(HoldPost) }),
 ])
 
-/** What it prints: `ready` once it serves, `held` when a hold is reached, `answer` when the turn it asked for answered. */
+/** What it prints: `ready` once it serves, `held` when a hold is reached, `left` when it drives a turn no more, `answer` when the turn it asked for answered. */
 export const TurnServerEvent = Schema.Struct({
   turnServer: Schema.Literal(true),
-  type: Schema.Literals(['ready', 'held', 'answer']),
+  type: Schema.Literals(['ready', 'held', 'left', 'answer']),
   runId: Schema.optionalKey(Schema.String),
   started: Schema.optionalKey(Schema.Boolean),
 })
@@ -65,9 +69,9 @@ const serve = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
   const [raw] = yield* stdio.args
   const options = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TurnServerOptions))(raw)
-  const go = yield* Deferred.make<void>()
+  const go = yield* Queue.unbounded<void>()
   let holdAt: 'start' | 'drive' | undefined
-  let holdPost: { readonly text: string; readonly at: 'before' | 'after' } | undefined
+  let holdPost: typeof HoldPost.Type | undefined
   const holding = definePlugin({
     id: 'test-holds-start',
     version: '1.0.0',
@@ -80,7 +84,7 @@ const serve = Effect.gen(function* () {
             if (holdAt === 'start') {
               holdAt = undefined
               yield* emit({ type: 'held' })
-              yield* Deferred.await(go)
+              yield* Queue.take(go)
             }
             if (holdAt === 'drive' && input.deferDrive !== true) {
               yield* emit({ type: 'held' })
@@ -96,11 +100,17 @@ const serve = Effect.gen(function* () {
           Effect.gen(function* () {
             const held = holdPost !== undefined && JSON.stringify(input.parts).includes(holdPost.text) ? holdPost.at : undefined
             if (held === undefined) return yield* next(input)
-            if (held === 'after') yield* next(input)
+            holdPost = undefined
+            const stored = held === 'after' ? yield* next(input) : undefined
             yield* emit({ type: 'held' })
+            yield* Queue.take(go)
 
-            return yield* Effect.never
+            return stored ?? (yield* next(input))
           }),
+      }),
+      contribute(runsDrive).around({
+        name: 'left',
+        wrap: next => input => next(input).pipe(Effect.ensuring(emit({ type: 'left', runId: input.runId }))),
       }),
     ]),
   })
@@ -123,9 +133,9 @@ const serve = Effect.gen(function* () {
         Stream.mapEffect(line => Schema.decodeUnknownEffect(Schema.fromJsonString(TurnServerCommand))(line)),
         Stream.runForEach(command =>
           Effect.gen(function* () {
-            if (command._tag === 'go') return yield* Effect.asVoid(Deferred.succeed(go, undefined))
-            holdAt = command.holdAt
             holdPost = command.holdPost
+            if (command._tag === 'go') return yield* Effect.asVoid(Queue.offer(go, undefined))
+            holdAt = command.holdAt
             yield* Effect.forkChild(
               Effect.flatMap(kernel.invoke(agentRun, { threadId: command.threadId, agent: 'claude-code', wait: command.wait }), run =>
                 emit({ type: 'answer', runId: run.runId, started: run.started }),
