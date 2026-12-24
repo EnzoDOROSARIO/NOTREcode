@@ -29,6 +29,7 @@ import { migrate } from '@notrecode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Result, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
+import { Host } from '@notrecode/host'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
@@ -260,6 +261,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const store = makeStore({ sql, changed: yield* PubSub.unbounded<AccountChange>() })
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const host = yield* Host
       const maintenance = makeMaintenance({
         store: makeMaintenanceStore(sql),
         machineId: decoded.machineId ?? (yield* localMachineId({ fs, path })),
@@ -1225,7 +1228,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const to = yield* profileOf(input.to)
               if (from === null || to === null) return { carried: false, detail: 'both profiles must live on this machine' }
               if (from === to) return { carried: true, detail: 'both accounts share one profile' }
-              return yield* SessionCarry.claude({ fs, path, from, to, sessionId: input.sessionId })
+              return yield* SessionCarry.claude({ fs, path, spawner, platform: host.platform, from, to, sessionId: input.sessionId })
             }).pipe(Effect.catch(error => Effect.succeed({ carried: false, detail: `the session could not be copied: ${error.message}` }))),
         }),
       ])
