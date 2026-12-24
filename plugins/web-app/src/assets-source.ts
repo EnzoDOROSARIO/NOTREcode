@@ -103,6 +103,8 @@ const lastReads = processState({
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
 export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   directory: string,
+  /** How many files are read and compressed at once: a request waits for all of them, a read ahead of it takes its time. */
+  concurrency = 8,
 ): Effect.fn.Return<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -143,7 +145,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
             read.set(child, { digest, asset: served })
             map.set(`/${child}`, Effect.succeed(served))
           }).pipe(Effect.catchIf(goneAsset(relative === '' ? entry : `${relative}/${entry}`), () => Effect.void)),
-        { concurrency: 8, discard: true },
+        { concurrency, discard: true },
       )
     })
   yield* walk('')
@@ -172,6 +174,18 @@ const read = Effect.gen(function* () {
   if (embeddedAssets !== null) return Option.some(embeddedWebAssets(embeddedAssets))
   return yield* loadAssetsFrom(yield* diskDirectory)
 })
+
+/**
+ * Compresses a checkout's build before anyone asks for it, one file at a time. What it leaves in `lastReads` is what the
+ * first request would have waited for. It hands out nothing, so a build that is absent or cannot be read now is looked for
+ * again by that request, which answers for it.
+ */
+export const readAhead = Effect.fn('web assets read ahead')(
+  function* () {
+    yield* loadAssetsFrom(yield* diskDirectory, 1)
+  },
+  Effect.catchCause(cause => Effect.logDebug('the web UI could not be read ahead of its first request', cause)),
+)
 
 /**
  * The UI's assets, read once: the loader the server creates in its setup and the route resolves per request, so the first

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { embeddedWebAssets, loadAssetsFrom, loadWebAssets, type WebAsset, type WebAssets } from '../src/assets-source.ts'
+import { embeddedWebAssets, loadAssetsFrom, loadWebAssets, readAhead, type WebAsset, type WebAssets } from '../src/assets-source.ts'
 import { webAppRoute } from '../src/route.ts'
 
 /** A FileSystem that answers as the real one does and counts how often the build is looked for, so "read once" shows. */
@@ -97,6 +97,29 @@ describe('web app assets', () => {
       const manifest = changed?.after.gz ?? new Uint8Array()
       const text = yield* Effect.promise(() => new Response(new Blob([new Uint8Array(manifest)]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
       assert.strictEqual(text, '{"build":"two"}', 'a changed file serves its new bytes')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /** The first page after a start waited 1.3 to 2.5 s for the whole build to be compressed (`notre serve --pinned`). */
+  it.effect('a build read ahead is not read again by the first request, and one that is not there yet is still found', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const outDir = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-dist-' }), 'dist')
+      const config = ConfigProvider.fromEnv({ env: { NOTRECODE_WEB_DIST: outDir } })
+      yield* Effect.gen(function* () {
+        const loader = yield* loadWebAssets
+        yield* readAhead()
+        yield* fs.makeDirectory(path.join(outDir, 'assets'), { recursive: true })
+        const chunk = path.join(outDir, 'assets', 'chunk-Ab12.js')
+        yield* fs.writeFileString(chunk, 'export const chunk = 1')
+        yield* readAhead()
+        // A hashed name is its content: other bytes under it only show whether the request opened the file again.
+        yield* fs.writeFileString(chunk, 'export const chunk = 2')
+        const { gz } = yield* fileOf(Option.getOrThrow(yield* loader), '/assets/chunk-Ab12.js')
+        const text = yield* Effect.promise(() => new Response(new Blob([new Uint8Array(gz)]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
+        assert.strictEqual(text, 'export const chunk = 1')
+      }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, config))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

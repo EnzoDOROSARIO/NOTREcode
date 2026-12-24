@@ -889,7 +889,13 @@ The replacement is a successor started from the CLI entry and environment you in
 `<home>/logs/serve.log`, boots its kernel, takes `servers/serve.lock`, and binds the same port once the old server lets
 go (SIGUSR2). The old one stops accepting, so open pages reconnect and resume their streams, hands external CLI turns to
 their keepers, lets every other run finish the step it is in and exits; past `NOTRECODE_SERVE_DRAIN_MS` (default 15 min)
-it interrupts the rest, and the successor resumes them from the journal. The web Update panel and a core edit under hot
+it interrupts the rest, and the successor resumes them from the journal.
+
+Typed in a terminal, `notre serve --restart` closes the port for a few milliseconds, between the old server's close and
+the successor's bind: a connection opened in that moment is refused, and a page retries it. A restart from inside the
+server has no such gap, because the old server hands its open socket to the successor it starts, and to no other process.
+
+The web Update panel and a core edit under hot
 reload run the same handoff from inside the
 server through the `serve.restart` operation, with the server's own entry. A build swapped in place by `notre-update`
 (`dist-swap.ts`) keeps the old server's lazy chunks and its own entry (`dist/notre-<build>.mjs`) until it exits, so the

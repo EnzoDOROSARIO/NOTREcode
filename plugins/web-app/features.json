@@ -19,6 +19,11 @@
           "test": "a checkout with no dist answers 503 with the build command"
         },
         {
+          "kind": "unit",
+          "file": "plugins/web-app/test/assets-once.test.ts",
+          "test": "a build read ahead is not read again by the first request, and one that is not there yet is still found"
+        },
+        {
           "kind": "system",
           "file": "plugins/web-app/test/served-ui.system.test.ts",
           "test": "a browser signs in from a login link and a remote `threads new` appears live, labelled, at 1280 and 390 px"

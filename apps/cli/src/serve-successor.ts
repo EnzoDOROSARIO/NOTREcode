@@ -1,7 +1,8 @@
 import { Host, type HostShape } from '@notrecode/host'
 import { SourcePin } from '@notrecode/host/source-revision'
+import type { ServerSocket } from '@notrecode/runtime'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { heapFlags } from './node-flags.ts'
 import { successorHotFlags } from './serve-hot.ts'
@@ -35,14 +36,32 @@ export const successorArguments = (options: { readonly port: string; readonly ho
  * missed. `undefined` when no server handed over, and on a second call.
  */
 export const takeHotSince = Effect.sync(() => {
-  const env = globalThis.process?.env
-  const value = env?.[hotSinceVariable]
-  if (env === undefined || value === undefined) return undefined
-  delete env[hotSinceVariable]
+  const value = takeVariable(hotSinceVariable)
   const since = Number(value)
 
-  return value !== '' && Number.isSafeInteger(since) ? since : undefined
+  return value !== undefined && value !== '' && Number.isSafeInteger(since) ? since : undefined
 })
+
+const takeVariable = (name: string) => {
+  const env = globalThis.process?.env
+  const value = env?.[name]
+  if (env !== undefined) delete env[name]
+
+  return value
+}
+
+/** Tells a successor that it inherited the listening socket, and of which address: both servers accept from it, so the port never closes. */
+const socketVariable = 'NOTRECODE_SERVE_SOCKET'
+/** Where the successor finds that socket: the first descriptor after the standard three. */
+const socketDescriptor = 3
+const SocketAddress = Schema.fromJsonString(Schema.Struct({ host: Schema.String, port: Schema.Int }))
+
+/** The socket the server that started this one handed it, taken out of the environment like `takeHotSince`. */
+export const takeServeSocket = Effect.sync((): ServerSocket | undefined =>
+  Option.getOrUndefined(
+    Option.map(Schema.decodeUnknownOption(SocketAddress)(takeVariable(socketVariable)), address => ({ ...address, descriptor: socketDescriptor })),
+  ),
+)
 
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
@@ -55,6 +74,8 @@ export const startSuccessor = Effect.fn('serve restart start')(
     readonly ownerPipe: boolean
     readonly hot: boolean
     readonly profile?: string | undefined
+    /** This server's listening socket, for the successor to inherit. */
+    readonly socket?: ServerSocket | undefined
   }) {
     const host = yield* Host
     const fs = yield* FileSystem.FileSystem
@@ -81,6 +102,8 @@ export const startSuccessor = Effect.fn('serve restart start')(
     // The unit's label and socket are held in the server's memory, not inherited (`./serve-unit.ts`): only this successor gets them.
     Object.assign(env, serviceUnit.successorEnvironment())
     if (options.hot) env[hotSinceVariable] = String(yield* Clock.currentTimeMillis)
+    const { socket } = options
+    if (socket !== undefined) env[socketVariable] = Schema.encodeSync(SocketAddress)({ host: socket.host, port: socket.port })
     const pid = yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
@@ -94,6 +117,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
             stdout: 'ignore',
             stderr: 'ignore',
             windowsHide: true,
+            ...(socket === undefined ? {} : { additionalFds: { [`fd${socketDescriptor}`]: socket.descriptor } }),
           }),
         )
         yield* child.unref

@@ -78,7 +78,7 @@ export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
 export { LiveConfigRules } from './live-config.ts'
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
-export type { ServerControl, ServerHandoff } from './server.ts'
+export type { ServerControl, ServerHandoff, ServerSocket } from './server.ts'
 export { httpStreamsRoute } from './http-streams-mount.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export {

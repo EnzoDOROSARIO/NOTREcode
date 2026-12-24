@@ -116,6 +116,13 @@ A checkout moved by something else (`notre-update` in a shell, `jj new main@orig
 when a ref moves and once a minute. It waits while an install the move needs has not ended, and says so in
 `notre health list` after 15 minutes. It does not follow a revision of your own, one that is not on the tracked branch.
 
+Once it runs, the server compresses the built page in the background, so its first visitor does not wait for that.
+
+At any restart the new server answers its own page once before it asks the old one for the port, and the old one answers
+until then. A restart from inside the server (the Update panel, `serve.restart`, an update) also hands it the open port, so
+no request is refused. `notre serve --restart` in a terminal cannot: there the port is closed for a few milliseconds. A
+second restart asked for while the next server starts answers with that server; after a new build of `notre` it replaces it.
+
 Not covered: a child process started from a source file, and a file a plugin reads by path, see the checkout as it is now.
 
 ## Multi-file local plugins

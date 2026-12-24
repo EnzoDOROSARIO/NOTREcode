@@ -100,7 +100,7 @@ import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backen
 import type { HotUpdatePatch, ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { makeHotGate } from './hot-gate.ts'
 import { hotIdle, makeHotUpdates } from './hot-state.ts'
-import type { ServerControl, ServerHandoff } from './server.ts'
+import type { ServerControl, ServerHandoff, ServerSocket } from './server.ts'
 import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
@@ -234,6 +234,8 @@ export interface RuntimeShape {
    * trigger supervisor, the chat listener and the relay connection keep running until `stopBackground`. Nothing elsewhere.
    */
   readonly release: Effect.Effect<void>
+  /** The listening socket a successor inherits (`ServerControl.socket`); `None` outside the server profile. */
+  readonly socket: Effect.Effect<Option.Option<ServerSocket>>
   /**
    * Stops the trigger supervisor, the chat listener and the relay connection: a server whose successor passed its
    * probation hands them over, so nothing fires or answers twice. Until then they stay here, and a rollback keeps them.
@@ -1153,6 +1155,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           address,
           homePassword: Option.getOrUndefined(serving)?.homePassword,
           release: Option.isSome(serving) ? Effect.andThen(Ref.set(holdsAddress, false), serving.value.release) : Effect.void,
+          socket: Option.isSome(serving) ? serving.value.socket : Effect.succeedNone,
           stopBackground: Scope.close(background, Exit.void),
           startBackground,
           rebind: Option.isSome(serving) ? serving.value.rebind.pipe(Effect.tap(Ref.set(holdsAddress, true)), Effect.map(Option.some)) : Effect.succeedNone,

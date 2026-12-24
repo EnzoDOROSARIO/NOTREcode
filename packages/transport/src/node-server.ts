@@ -3,7 +3,7 @@
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make/layer/layerConfig all take a node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
 import { IncomingMessage, type OutgoingHttpHeader, type OutgoingHttpHeaders, Server, ServerResponse } from 'node:http'
 import type * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
-import { Effect } from 'effect'
+import { Duration, Effect, Option, Schema } from 'effect'
 import { HttpServer } from 'effect/http'
 import { makeTransportApp, type TransportOptions } from './server.ts'
 
@@ -30,11 +30,36 @@ export const browserWebSocketOptions = {
  * imports the fetch client as a namespace for its test layer, so a static import here would put the fetch client in every
  * chunk that shares one with this file -- the CLI profile chunk included, which then loads it to bind nothing.
  */
-export const makeNodeHttpServer = (options: NodeHttpServer.Options) =>
-  Effect.flatMap(
-    Effect.promise(() => import('@effect/platform-node/NodeHttpServer')),
-    module => module.make(stoppableServer, options),
-  )
+export const makeNodeHttpServer = (options: NodeHttpServer.Options) => Effect.map(makeNodeListener(options), listener => listener.server)
+
+/**
+ * How long a server that hands its port over still answers on the connections it had accepted: long enough for a request
+ * already on its way, short enough that a page moves to the next server at once.
+ */
+export const handoverGrace = Duration.seconds(1)
+
+/** `makeNodeHttpServer`, for a server that may hand its port to a next one. */
+export const makeNodeListener = Effect.fn('transport listen')(function* (options: NodeHttpServer.Options) {
+  const module = yield* Effect.promise(() => import('@effect/platform-node/NodeHttpServer'))
+  const node = stoppableServer()
+  const server = yield* module.make(() => node, options)
+
+  return {
+    server,
+    /**
+     * The listening socket's descriptor: a process that inherits it accepts from the same queue (`listen({ fd })`), so the
+     * port is never closed between the two. `None` where the runtime does not tell it (Windows, Bun).
+     */
+    descriptor: Effect.sync(() => Option.map(decodeHandle(node), listening => listening._handle.fd)),
+    /** Said before the scope closes: the port is let go at once, and accepted connections get `handoverGrace` to ask. */
+    handOver: Effect.sync(() => {
+      node.handsOver = true
+    }),
+  }
+})
+
+/** Node keeps a listening socket's descriptor on its handle and has no public reader for it. */
+const decodeHandle = Schema.decodeUnknownOption(Schema.Struct({ _handle: Schema.Struct({ fd: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }) }))
 
 type Connection = IncomingMessage['socket']
 
@@ -43,7 +68,8 @@ type Connection = IncomingMessage['socket']
  * moment and waits on every other one, so a client interrupted mid-call held an in-process `notre serve` for the 4 s undici
  * keeps a socket: the connections it had dialed but never sent a request on, and the keep-alive one an answer in flight
  * leaves behind. On stop, a connection that never carried a request is dropped, and an answer written once the server
- * stopped listening says `Connection: close`, so Node ends its connection as soon as it is sent.
+ * stopped listening says `Connection: close`, so Node ends its connection as soon as it is sent. A server that hands its
+ * port over does the same `handoverGrace` later, so a request on its way to it is answered rather than reset.
  */
 const stoppableServer = () => {
   const requested = new WeakSet<Connection>()
@@ -70,10 +96,21 @@ const stoppableServer = () => {
     }
   }
   class StoppableServer extends Server {
+    handsOver = false
     override close(callback?: (error?: Error) => void): this {
       super.close(callback)
-      for (const connection of connections) if (!requested.has(connection)) connection.destroy()
+      // The immediate runs after the loop read its sockets: a request that arrived while this process was busy is answered.
+      if (this.handsOver) setTimeout(() => setImmediate(() => this.dropQuiet()), Duration.toMillis(handoverGrace))
+      else this.dropQuiet()
       return this
+    }
+    /** `close` calls it on the way: a server that hands over keeps its idle connections for the grace. */
+    override closeIdleConnections(): void {
+      if (!this.handsOver) super.closeIdleConnections()
+    }
+    private dropQuiet(): void {
+      super.closeIdleConnections()
+      for (const connection of connections) if (!requested.has(connection)) connection.destroy()
     }
   }
   const server = new StoppableServer({ IncomingMessage: RequestedMessage, ServerResponse: StoppingResponse })

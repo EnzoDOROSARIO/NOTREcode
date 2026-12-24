@@ -4,10 +4,29 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
+import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape, type ServerSocket } from '@notrecode/runtime'
 import { RecoveryReport, runsLease, runsRecover, runsStart } from '@notrecode/runs/contracts'
-import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import { handoverGrace } from '@notrecode/transport'
+import {
+  Clock,
+  Config,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Path,
+  PubSub,
+  Queue,
+  Ref,
+  Schedule,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
@@ -17,10 +36,11 @@ import { serviceUnit } from './serve-unit.ts'
 /**
  * A `notre serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `notre serve` restart", VISION 7.20).
  *
- * The successor (`notre serve --restart`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
- * binds: the port is still the old server's, so it sends that pid SIGUSR2 and retries the bind until the old listener is
- * gone (`ServerHandoff` in `@notrecode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
- * reconnects to the same address with its stream cursors), hands its external CLI turns to their keepers
+ * The successor (`notre serve --restart`) renames the home's `serve.lock` over with its pid, boots its whole kernel, answers
+ * its own page once, then sends the old server SIGUSR2. One the old server started itself (`serve.restart`) inherited its
+ * listening socket and accepts on it by then, so no connection is refused; one started in a terminal retries the bind until
+ * the old listener is gone (`ServerHandoff` in `@notrecode/runtime`). The old server closes its listener (open WebSockets
+ * get 1001, and a page reconnects to the same address with its stream cursors), hands its external CLI turns to their keepers
  * (`agent.external.handover`), lets every other run finish the step it is in (`runs.handover`) and exits; past its drain
  * cap it interrupts the rest, which releases their leases, and the successor resumes them all from the journal once the
  * old pid is gone. nginx's binary upgrade, pm2 `reload` and
@@ -83,6 +103,12 @@ const drainGate = (draining: Ref.Ref<boolean>) =>
       ),
     ]),
   })
+
+/** Where this server answers, and the socket a successor inherits to answer there too. */
+export interface ServedSocket {
+  readonly url: string
+  readonly socket: Effect.Effect<Option.Option<ServerSocket>>
+}
 
 /** How long a successor waits for the old listener to close once asked. */
 const handoffWithin = Duration.seconds(10)
@@ -216,11 +242,12 @@ const finishRuns = Effect.fn('serve finish runs')(function* <E, R>(options: {
 
 const portOf = (url: string) => new URL(url).port
 
-/** What a successor's bind does when the port is taken: ask the pid it replaced to let go, then retry for a while. */
-const handoffTo = (previous: number) => ({
+/** How a successor takes the port: with the socket it inherited, else by asking the pid it replaced to let go and retrying for a while. */
+const handoffTo = (options: { readonly previous: number; readonly socket: ServerSocket | undefined }) => ({
+  socket: options.socket,
   ask: Effect.gen(function* () {
     const host = yield* Host
-    yield* host.signal({ pid: previous, signal: 'SIGUSR2' })
+    yield* host.signal({ pid: options.previous, signal: 'SIGUSR2' })
   }),
   within: handoffWithin,
 })
@@ -270,6 +297,7 @@ const rollBack = (options: {
   readonly url: string
   readonly out: OutputShape
   readonly draining: Ref.Ref<boolean>
+  readonly handedOver: Ref.Ref<boolean>
   readonly successor: number
   readonly hot: boolean
   readonly version: string | undefined
@@ -288,6 +316,7 @@ const rollBack = (options: {
       password: options.runtime.homePassword,
     })
     yield* Ref.set(options.draining, false)
+    yield* Ref.set(options.handedOver, false)
     titleProcess(`notre serve :${portOf(options.url)}`)
     yield* options.out.status(
       `the next \`notre serve\` (pid ${String(options.successor)}) died within its probation; ${options.url} is served by this server again`,
@@ -328,6 +357,8 @@ const whenHandedOff = (options: {
   readonly url: string
   readonly out: OutputShape
   readonly draining: Ref.Ref<boolean>
+  /** True from the moment the port is let go until a rollback; `draining`, which refuses new runs, follows `handoverGrace` later. */
+  readonly handedOver: Ref.Ref<boolean>
   readonly hot: boolean
   readonly version: string | undefined
   readonly explicitHost: string | undefined
@@ -348,7 +379,7 @@ const whenHandedOff = (options: {
       const next = Option.match(successor, { onNone: () => 'its successor', onSome: pid => `pid ${String(pid)}` })
       // `notre serve stop --drain`: the same drain with nobody to hand to, so nothing is restarted or put on probation.
       const alone = Option.isNone(successor) || successor.value === host.pid
-      yield* Ref.set(options.draining, true)
+      yield* Ref.set(options.handedOver, true)
       yield* options.runtime.release
       titleProcess(`notre serve :${portOf(options.url)} draining for ${next}`)
       yield* options.out.status(
@@ -356,7 +387,10 @@ const whenHandedOff = (options: {
           ? `draining ${options.url}: stopped taking work`
           : `handed ${options.url} to ${next}; watching it for ${Duration.format(probation)} before trusting it`,
       )
-      const watched = yield* watchSuccessor({ successor, probation })
+      // A request that was on its way here is answered as before (`handoverGrace`), a turn it starts included.
+      const settled = yield* watchSuccessor({ successor, probation: handoverGrace })
+      if (settled._tag === 'Kept') yield* Ref.set(options.draining, true)
+      const watched = settled._tag === 'Died' ? settled : yield* watchSuccessor({ successor, probation })
       if (watched._tag === 'Died') {
         yield* rollBack({ ...options, successor: watched.pid })
         continue
@@ -442,15 +476,20 @@ const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly prev
  * server still boots (a successor itself) hands over as soon as it serves. A successor that dies while this server still
  * holds the address (before it asked for it, or rolled back) is published on `servingAgain`. Its services and scope are
  * captured once, so the effect the runtime holds needs none.
+ *
+ * One successor at a time: a restart asked for while the last one's successor still boots answers with that one. Two of
+ * them claimed the home in turn and took the port from each other. When the command was built again since that successor
+ * started, it runs an older build than the one asked for: it is stopped, and the next one starts.
  */
 const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   readonly home: string
-  readonly address: Deferred.Deferred<string>
+  readonly address: Deferred.Deferred<ServedSocket>
   readonly host: string | undefined
   readonly ownerPipe: boolean
   readonly hot: boolean
   readonly profile?: string | undefined
-  readonly draining: Ref.Ref<boolean>
+  /** Whether a successor holds the port now (`whenHandedOff`). */
+  readonly handedOver: Ref.Ref<boolean>
   readonly servingAgain: PubSub.PubSub<void>
 }) {
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
@@ -463,7 +502,9 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
    */
   const watchSuccessor = Effect.fn('serve successor watch')(function* (started: { readonly pid: number; readonly log: string; readonly offset: number }) {
     yield* host.isAlive(started.pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
-    yield* Ref.get(options.draining).pipe(Effect.repeat({ schedule: drainPoll, until: handedOff => !handedOff }))
+    // Stopped for a newer build: the restart goes on with the next one.
+    if (!Option.exists(yield* Ref.get(booting), last => last.started.nextPid === started.pid)) return
+    yield* Ref.get(options.handedOver).pipe(Effect.repeat({ schedule: drainPoll, until: handedOff => !handedOff }))
     const said = RestartFailures.describe({
       output: yield* RestartFailures.outputSince(started.log, started.offset),
       log: started.log,
@@ -475,6 +516,38 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     yield* PubSub.publish(options.servingAgain, undefined)
   })
   const unit = yield* serviceUnit.current
+  const booting = yield* Ref.make(Option.none<{ readonly started: ServeRestarted; readonly build: string }>())
+  const oneAtATime = yield* Semaphore.make(1)
+  /** The file this server's command runs from, as it is now: a new build of the command replaces it. */
+  const installedBuild = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const { size, mtime } = yield* fs.stat(host.script ?? host.execPath)
+
+    return `${String(size)} ${String(Option.getOrUndefined(mtime)?.getTime())}`
+  }).pipe(Effect.orElseSucceed(() => 'unknown'))
+  /** The successor that already boots `build`; one that boots an older build is stopped first, and this server keeps the home. */
+  const stillBooting = Effect.fn('serve restart under way')(function* (build: string) {
+    const last = yield* Ref.get(booting)
+    if (Option.isNone(last)) return undefined
+    const { started } = last.value
+    if (!(yield* host.isAlive(started.nextPid))) return undefined
+    if (last.value.build === build) return started
+    if (yield* Ref.get(options.handedOver)) return undefined
+    yield* Ref.set(booting, Option.none())
+    yield* host.signal({ pid: started.nextPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+    yield* host.isAlive(started.nextPid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }), Effect.timeoutOption(handoffWithin))
+    yield* served.reclaim(options.home).pipe(
+      Effect.mapError(
+        error =>
+          new ServeRestartFailed({
+            message: `the next server on an older build was stopped, but this one could not take its lock back: ${error.message}`,
+            hint: `Check that ${options.home} can be written and has free space, then restart again. This server keeps serving.`,
+          }),
+      ),
+    )
+
+    return undefined
+  })
 
   return Effect.gen(function* () {
     // launchd cannot hand an agent's process over: a successor started here would leave the agent unsupervised.
@@ -483,7 +556,10 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
         message: `this server runs under the launchd agent ${unit}, which a successor started from inside it would leave`,
         hint: 'Run `notre serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
       })
-    const url = yield* Deferred.await(options.address)
+    const { url, socket } = yield* Deferred.await(options.address)
+    const build = yield* installedBuild
+    const underWay = yield* stillBooting(build)
+    if (underWay !== undefined) return underWay
     const path = yield* Path.Path
     const offset = yield* RestartFailures.logSize(path.join(options.home, 'logs', 'serve.log'))
     const started = yield* startSuccessor({
@@ -494,11 +570,13 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
       ownerPipe: options.ownerPipe,
       hot: options.hot,
       profile: options.profile,
+      socket: Option.getOrUndefined(yield* socket),
     })
+    yield* Ref.set(booting, Option.some({ started, build }))
     yield* Effect.forkIn(watchSuccessor({ pid: started.nextPid, log: started.log, offset }), scope)
 
     return started
-  }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))
+  }).pipe(oneAtATime.withPermit, Effect.provideContext(services), Effect.provideService(Host, host))
 })
 
 export const serveHandoff = {

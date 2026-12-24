@@ -7,7 +7,7 @@ import {
   type Authenticated,
   browserWebSocketOptions,
   type ConnectionRegistry,
-  makeNodeHttpServer,
+  makeNodeListener,
   makeTransportApp,
   type Presentation,
   type RunningServer,
@@ -47,14 +47,27 @@ export interface StartServerOptions extends ServerSettings {
   readonly handoff?: ServerHandoff | undefined
 }
 
+/** A listening socket the server that starts a successor hands it, and the address it listens on. */
+export interface ServerSocket {
+  readonly descriptor: number
+  readonly host: string
+  readonly port: number
+}
+
 /**
- * A listener handoff: `ask` tells the server holding the port to stop accepting, then the bind is retried until it succeeds or `within` passes. The kernel is booted before the bind, so the port is closed
- * only for the moments between the old listener's close and this one's listen.
+ * A listener handoff: the next server boots its kernel, answers its own page once, then `ask` tells the server holding the
+ * port to stop accepting. With the `socket` it inherited it already listens by then, so the port never closes. Without one
+ * (`notre serve --restart` in a terminal, another `--host`) the bind is retried until it succeeds or `within` passes, and
+ * the port is closed for the moments between the old listener's close and this one's listen.
  */
 export interface ServerHandoff {
   readonly ask: Effect.Effect<void, unknown>
   readonly within: Duration.Input
+  readonly socket?: ServerSocket | undefined
 }
+
+/** How long a next server may take to answer its own page before it gives up and the old one keeps the port. */
+const pageWithin = Duration.minutes(1)
 
 /** How long a rebind waits for a dead successor's listener to let the port go. */
 const handoffSettle = Duration.seconds(10)
@@ -83,6 +96,8 @@ export interface ServerControl {
    * the kernel keeps running the work it holds. A server handing its port to a successor calls it.
    */
   readonly release: Effect.Effect<void>
+  /** The socket it listens on, for the successor to inherit; `None` where the runtime does not tell it. */
+  readonly socket: Effect.Effect<Option.Option<ServerSocket>>
   /**
    * Binds the address this server served before `release` again (its bound port, also for `--port 0`): a successor
    * that died before or just after it bound gives the port back. Retries a moment while the dead listener lets go.
@@ -352,23 +367,26 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       ),
     ).pipe(Effect.map(routes => routes.filter(route => route !== undefined)))
 
-  const bind = (config: NotrecodeConfig, web: WebAppMountShape | undefined) =>
+  const bind = (config: NotrecodeConfig, web: WebAppMountShape | undefined, inherited?: ServerSocket) =>
     Effect.gen(function* () {
       const scope = yield* Scope.make()
       const bound = yield* Effect.gen(function* () {
         // The transport binds the WebSocketServer on upgrade; the options turn on permessage-deflate for browsers.
-        const server = yield* makeNodeHttpServer({ port: config.server.port, host: config.server.host, websocket: browserWebSocketOptions })
-        yield* server.serve(app)
+        const listener = yield* makeNodeListener({
+          ...(inherited === undefined ? { port: config.server.port, host: config.server.host } : { fd: inherited.descriptor }),
+          websocket: browserWebSocketOptions,
+        })
+        yield* listener.server.serve(app)
 
-        const url = HttpServer.formatAddress(server.address)
-        return { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer
+        const url = HttpServer.formatAddress(listener.server.address)
+        return { listener, address: { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer }
       }).pipe(
         Scope.provide(scope),
         Effect.onError(() => Scope.close(scope, Exit.void)),
       )
-      if (web !== undefined) yield* Ref.set(web.address, browserAddress(config, bound))
+      if (web !== undefined) yield* Ref.set(web.address, browserAddress(config, bound.address))
 
-      return { scope, address: bound, host: config.server.host, port: config.server.port }
+      return { scope, ...bound, host: config.server.host, port: config.server.port }
     })
 
   const prepare = (settings: ServerSettings) =>
@@ -434,20 +452,32 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Stream.runForEach(options.kernel.generations, () => Effect.andThen(refreshAudiences, live.tools ? refreshTools : Effect.void)),
     runtimeScope,
   )
-  const handoff = options.handoff
-  const firstBind =
-    handoff === undefined
-      ? bind(options.config, first.web)
-      : // Ask before binding: macOS lets a bind on another host (the Wi-Fi press moves loopback to the LAN) share the
-        // port with the old listener, so waiting for a collision left both servers serving.
-        handoff.ask.pipe(
-          Effect.andThen(
-            bind(options.config, first.web).pipe(
-              Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoff.within })) }),
-            ),
-          ),
-          Effect.withSpan('runtime server handoff'),
-        )
+  /**
+   * Taking a port over. The page is asked for over a private address first: its first reader used to wait for it with the
+   * old listener already closed (8.5 s and then about 20 s on a busy Mac, 2026-12-24), while until the ask the old server
+   * answers. Any answer will do, a page that says what is wrong with it too; a server that gives none never asks.
+   */
+  const takeOver = Effect.fn('runtime server handoff')(function* (from: ServerHandoff) {
+    const { answersPage } = yield* Effect.promise(() => import('./own-page.ts'))
+    yield* answersPage({ app, within: pageWithin })
+    const { host, port } = options.config.server
+    if (from.socket !== undefined) {
+      const inherited = yield* Effect.exit(bind(options.config, first.web, from.socket))
+      if (Exit.isSuccess(inherited)) {
+        if (from.socket.host === host && from.socket.port === port) return yield* Effect.as(from.ask, inherited.value)
+        // Another address is wanted (the Wi-Fi press): this process has to let go of the old one too, or nobody could bind it.
+        yield* Scope.close(inherited.value.scope, Exit.void)
+      } else yield* Effect.logWarning('the listening socket could not be taken over; the port closes for a moment instead', inherited.cause)
+    }
+    // Ask before binding: macOS lets a bind on another host (the Wi-Fi press moves loopback to the LAN) share the
+    // port with the old listener, so waiting for a collision left both servers serving.
+    yield* from.ask
+
+    return yield* bind(options.config, first.web).pipe(
+      Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: from.within })) }),
+    )
+  })
+  const firstBind = options.handoff === undefined ? bind(options.config, first.web) : takeOver(options.handoff)
   const current = yield* Ref.make(yield* firstBind)
   yield* Effect.addFinalizer(() => Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void)))
   const lock = yield* Semaphore.make(1)
@@ -477,8 +507,16 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     // uninterruptibly to its end: a call left on an hours-long operation held a handed-off server here, attached to every
     // warm session, while its successor waited for it to exit (2026-12-20). The rest of the close drains in the background.
     release: lock
-      .withPermit(Effect.flatMap(Ref.get(current), each => Effect.forkIn(Scope.close(each.scope, Exit.void), runtimeScope)))
+      .withPermit(
+        Effect.flatMap(Ref.get(current), each => Effect.andThen(each.listener.handOver, Effect.forkIn(Scope.close(each.scope, Exit.void), runtimeScope))),
+      )
       .pipe(Effect.asVoid, Effect.withSpan('runtime server release')),
+    socket: Effect.flatMap(Ref.get(current), each =>
+      Effect.map(
+        each.listener.descriptor,
+        Option.map(descriptor => ({ descriptor, host: each.host, port: Number(new URL(each.address.url).port) })),
+      ),
+    ),
     rebind: lock.withPermit(
       Effect.gen(function* () {
         const released = yield* Ref.get(current)

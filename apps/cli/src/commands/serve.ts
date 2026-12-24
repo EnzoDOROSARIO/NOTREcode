@@ -29,9 +29,9 @@ import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { hotEnabled } from '../serve-hot.ts'
 import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
-import { serveHandoff } from '../serve-handoff.ts'
+import { type ServedSocket, serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
-import { takeHotSince } from '../serve-successor.ts'
+import { takeHotSince, takeServeSocket } from '../serve-successor.ts'
 import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
@@ -489,6 +489,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   const takeover = options.successor === true
   // Taken by every serve, used by a successor alone: one started from a shell that inherited it missed no save.
   const startedAt = yield* takeHotSince
+  const socket = yield* takeServeSocket
   const hotSince = takeover ? startedAt : undefined
   // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
   const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
@@ -513,12 +514,13 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
         ),
       )
     const announcer = accessRequestAnnouncer({ out: yield* Output, notreCommand })
-    const address = yield* Deferred.make<string>()
+    const address = yield* Deferred.make<ServedSocket>()
     // Whether this process bound the port: a takeover that failed before that puts the home's claim back on the server
     // it displaced, which never stopped serving. After the bind the old server drains, so the claim is this one's.
     const bound = yield* Ref.make(false)
     const why: string = { same: 'the same build', older: 'an older build', newer: 'a newer build', different: 'a different build' }[current]
     const draining = yield* Ref.make(false)
+    const handedOver = yield* Ref.make(false)
     const servingAgain = yield* PubSub.unbounded<void>()
     const restart = yield* serveHandoff.restartWith({
       home: prepared.home,
@@ -527,10 +529,10 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
       ownerPipe: Option.isSome(pipeLoss),
       hot,
       profile,
-      draining,
+      handedOver,
       servingAgain,
     })
-    const handoff = Option.isSome(previous) ? serveHandoff.handoffTo(previous.value) : undefined
+    const handoff = Option.isSome(previous) ? serveHandoff.handoffTo({ previous: previous.value, socket }) : undefined
     /** The scope this server's background fibers live in: a boot recovery pass rides an adopted run to its end. */
     const servingScope = yield* Effect.scope
     return yield* withCliRuntime(
@@ -541,7 +543,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Under --hot the web UI is rebuilt on save, by the server holding the address only: a handed-off one stops its
           // watcher, so two builds never write the served directory at once.
           // A pinned server follows updates, not saves: it builds the page once per update.
-          const handedOff = Ref.get(draining).pipe(Effect.repeat({ until: gone => gone, schedule: Schedule.spaced('200 millis') }))
+          const handedOff = Ref.get(handedOver).pipe(Effect.repeat({ until: gone => gone, schedule: Schedule.spaced('200 millis') }))
           if (pinned)
             yield* Effect.forkChild(
               Effect.gen(function* () {
@@ -587,7 +589,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
               'the server profile did not bind an address',
               'Set server.port with `notre config set server.port <n>`, or pass --port to bind another port.',
             )
-          yield* Deferred.succeed(address, running.url)
+          yield* Deferred.succeed(address, { url: running.url, socket: runtime.socket })
           yield* Ref.set(bound, true)
           // One line per server: a stop signal may end the process without draining the scope (a bundle exited with the
           // record still in place on 2026-12-07), so the signal branch writes it, and the finalizer covers a clean end.
@@ -661,6 +663,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
                 url: running.url,
                 out,
                 draining,
+                handedOver,
                 hot,
                 version: servedVersion,
                 explicitHost: prepared.explicitHost,
