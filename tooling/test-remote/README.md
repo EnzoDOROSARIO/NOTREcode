@@ -106,8 +106,11 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **Then runs named urgent**, with `--urgent` on `submit` or `run`, in the order they were sent; they count as waiting like any
   other. The flag is for a run that whoever leads the work named: nothing checks that, and `ls --all` shows each one with its
   workspace. Sending the same words again with either flag moves up the run that still waits.
-- These rules are applied by the process that serves a host's queue and by the client that sends: a process started from an
-  older checkout orders by its own rules until its queue is empty.
+- **The version on main serves every host's queue**, whoever submits. A command from a workspace whose `host.sh` is main's writes
+  its name to the host's `newest` file; every start takes that one, and a process of another version gives its place to it with no
+  run lost. So an older workspace does not bring an older order back, and an edited `host.sh` serves no shared queue before it
+  has landed. A workspace from before this rule (2026-12-24) can still start its own version on an empty queue: the next
+  `submit` or `wait` from a newer one replaces it.
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.

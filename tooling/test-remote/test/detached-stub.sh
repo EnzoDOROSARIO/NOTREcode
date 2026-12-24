@@ -393,6 +393,26 @@ id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/two.test.ts); echo 
 check "a run waits under a word an older process does not serve, and the run of an older checkout is served too" '[ "$first" = waiting ] && [ $rc = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
 fi
 
+if want newest; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_LANES=1; echo '// HOLD newest' >t/hold.test.ts
+older() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$T/a/d/host-older.sh" "$@"; }
+served_by() { for pid in $(serving); do ps -o args= -p "$pid"; done | awk '{print $2}' | sort -u; }
+held=$(queue unit t/hold.test.ts); this=$(cat "$T/a/d/runs/$held/script")
+check "a version that is not on main names itself on no host" '[ ! -e "$T/a/d/newest" ]'
+{ cat "$HERE/tooling/test-remote/host.sh"; echo '# older'; } >"$T/a/d/host-older.sh"
+older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"; first=$(cat "$T/a/d/runs/$held/pid"); before=$(served_by)
+cp "$HERE/tooling/test-remote/host.sh" tooling/test-remote/; git add -A; git commit -qm landed; git update-ref refs/remotes/origin/main HEAD
+next=$(remote submit unit t/one.test.ts)
+check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && [ "$(served_by)" = "$T/a/d/$this" ] && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && [ "$(state "$next")" = waiting ]'
+touch "$T/go"; remote wait "$held" 20 >/dev/null; one=$?; remote wait "$next" 20 >/dev/null; two=$?; rm "$T/go"; drained a
+check "both runs end green" '[ $one = 0 ] && [ $two = 0 ]'
+echo '// HOLD again' >t/hold.test.ts; held=$(queue unit t/hold.test.ts); older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"
+check "an older workspace that submits to an empty queue starts main's version, not its own" '[ "$(served_by)" = "$T/a/d/$this" ]'
+older started "$held" 0 >/dev/null
+check "and it does not end the one that serves" '[ "$(served_by)" = "$T/a/d/$this" ] && [ "$(state "$held")" = running ]'
+touch "$T/go"; remote wait "$held" 20 >/dev/null; unset NOTRECODE_TEST_DETACHED_LANES
+fi
+
 if want workers; then
 # The host's own CPU stays out of these: the queue under test takes no reading of its own while they run.
 hosts a=a; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; mkdir -p "$T/a/d"

@@ -50,6 +50,8 @@ mkdir -p -- "$root/runs" "$root/lanes"
 runs=$root/runs
 # The client writes this file under its content hash, so two versions never replace each other while one runs.
 self=$root/$(basename "$0")
+# When this file is the one on main: the time of main's newest commit, from the client. Empty for every other version.
+main_at=${NOTRECODE_TEST_DETACHED_MAIN:-}
 
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
@@ -383,11 +385,14 @@ drain() {
   mkdir -p -- "$root/served"
   sample_cpu 8>&- 9>&- & sampler=$!
   trap stop_sampling EXIT
+  # Asked to end, it ends between two looks at the queue, never between a run's start and the note of its pid.
+  local ending=; trap 'ending=yes' TERM
   local id lane l r used free want waited oldest disk
   prune; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between.
   for l in "$runs"/*/taken; do [[ ! -e $l || -e ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
   while :; do
+    [[ -z $ending ]] || exit 0
     # A run whose process died with the host (a reboot) goes back to the queue once.
     for id in $(ids running); do
       if ! alive "$(cat "$runs/$id/pid" 2>/dev/null)" && [[ $(state_of "$id") = running ]]; then
@@ -436,14 +441,45 @@ drain() {
   return 0
 }
 
+# Which version serves the queue: the one last seen on main (`newest`: that time and the file), whoever submits. So neither
+# an older checkout nor a version still in the making brings its own; without a word from main it is the caller's.
+serving_script() {
+  local at name=
+  read -r at name 2>/dev/null <"$root/newest"
+  if [[ $name =~ ^host-[a-z0-9-]+\.sh$ && -f $root/$name ]]; then echo "$root/$name"; else echo "$self"; fi
+}
+claim_newest() {
+  local at=0
+  [[ $main_at =~ ^[0-9]+$ ]] || return 0
+  read -r at _ 2>/dev/null <"$root/newest"
+  [[ $main_at -gt ${at:-0} ]] || return 0
+  printf '%s %s\n' "$main_at" "$(basename "$self")" >"$root/newest.$$" && mv -- "$root/newest.$$" "$root/newest"
+}
+queue_free() { (exec 9>"$root/drain.lock"; flock -n 9); }
+# The queue processes of another version than SCRIPT. A subshell shows its parent's command line and is left out.
+other_queues() { # SCRIPT
+  ps -axo pid=,ppid=,args= | awk -v from="$root/host-" -v keep="$1" '
+    NF == 5 && $3 ~ /bash$/ && index($4, from) == 1 && $5 == "drain" { parent[$1] = $2; script[$1] = $4 }
+    END { for (p in parent) if (!(parent[p] in parent) && script[p] != keep) print p }'
+}
 start_drain() {
-  # Held means one is alive, and it looks at the queue again before it ends.
-  if ! (exec 9>"$root/drain.lock"; flock -n 9); then return 0; fi
-  if [[ -n ${NOTRECODE_TEST_DETACHED_LAUNCHER:-} ]]; then $NOTRECODE_TEST_DETACHED_LAUNCHER bash "$self" drain >/dev/null 2>&1 </dev/null
+  local script pid
+  claim_newest; script=$(serving_script)
+  # Held means one is alive, and it looks at the queue again before it ends. One of another version gives way: what runs goes
+  # on without it, and what waits is files.
+  if ! queue_free; then
+    [[ -e $root/newest && -n $(other_queues "$script") ]] || return 0
+    exec 6>"$root/admit.lock"; flock 6
+    for pid in $(other_queues "$script"); do kill -TERM "$pid" 2>/dev/null; done
+    for _ in $(seq 1 100); do queue_free && break; [[ -n $(other_queues "$script") ]] || break; sleep 0.1; done
+    exec 6>&-
+    queue_free || return 0
+  fi
+  if [[ -n ${NOTRECODE_TEST_DETACHED_LAUNCHER:-} ]]; then $NOTRECODE_TEST_DETACHED_LAUNCHER bash "$script" drain >/dev/null 2>&1 </dev/null
   else
     local -a awake; awake=()
     while IFS= read -r word; do awake+=("$word"); done < <(keep_awake)
-    perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec @ARGV' ${awake[@]+"${awake[@]}"} bash "$self" drain </dev/null >>"$root/drain.log" 2>&1
+    perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec @ARGV' ${awake[@]+"${awake[@]}"} bash "$script" drain </dev/null >>"$root/drain.log" 2>&1
   fi
   wake
 }

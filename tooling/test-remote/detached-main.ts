@@ -270,8 +270,19 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const pauses = withoutPaused({ workers: parsed.workers, paused: HostRoster.pausedIn({ text: roster, now }), now })
   const script = yield* fs.readFile(path.join(import.meta.dirname, 'host.sh'))
   const scriptName = `host-${(yield* digest.digestHex(Digest.sha256, script)).slice(0, 12)}.sh`
+  // Only the version on main may serve a host's queue for everyone (host.sh, `newest`), and main's newest commit dates it.
+  const askGit = (...args: ReadonlyArray<string>) => execText({ binary: 'git', args }).pipe(Effect.orElseSucceed(() => ''))
+  const [onMain, mine, mainAt] = yield* Effect.all(
+    [
+      askGit('rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main:tooling/test-remote/host.sh'),
+      askGit('hash-object', path.join(import.meta.dirname, 'host.sh')),
+      askGit('log', '-1', '--format=%ct', 'refs/remotes/origin/main'),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  const ofMain = mine !== '' && mine.trim() === onMain.trim() ? ` NOTRECODE_TEST_DETACHED_MAIN=${mainAt.trim()}` : ''
   const place = env.root === '' ? 'R=${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/detached' : `R=${env.root}`
-  const settings = `export NOTRECODE_TEST_DETACHED_ROOT="$R"${env.launcher === '' ? '' : ` NOTRECODE_TEST_DETACHED_LAUNCHER="${env.launcher}"`}`
+  const settings = `export NOTRECODE_TEST_DETACHED_ROOT="$R"${env.launcher === '' ? '' : ` NOTRECODE_TEST_DETACHED_LAUNCHER="${env.launcher}"`}${ofMain}`
   // The script travels with every first call of a command (12 KB on a connection that is open anyway) and is kept by hash.
   const install = `mkdir -p "$R"; perl -e 'binmode STDIN; my $n=shift; my $d=""; while($n>0){my $r=sysread(STDIN,my $b,$n); exit 1 unless $r; $d.=$b; $n-=$r} my $t="$ARGV[0].$$"; open(F,">",$t); print F $d; close F; rename $t,$ARGV[0]' ${String(script.length)} "$R/${scriptName}"`
   // One empty file per host that is off, for every workspace of this machine: each call to it costs the whole connect time.

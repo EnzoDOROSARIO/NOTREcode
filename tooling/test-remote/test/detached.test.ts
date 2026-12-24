@@ -226,6 +226,7 @@ const parts = {
   record: 5,
   nightly: 3,
   versions: 2,
+  newest: 5,
 }
 
 // These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
