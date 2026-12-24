@@ -2282,7 +2282,27 @@ describe.concurrent('a child nobody waits on', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
-        const stalledMillis = 600
+        const stalledMillis = 100
+        const delegated = yield* Deferred.make<void>()
+        // Only the last child may stall. A busy host can hold a sibling past the bound before its run is recorded or between
+        // its end and the joint report; the sweep then reports it alone and the joint report never comes.
+        const siblingsNeverIdle = definePlugin({
+          id: 'fixture.siblings-never-idle',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsList).around({
+              name: 'the stalled sweep waits for the delegation and sees fresh runs',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  const invocation = yield* CurrentInvocation
+                  if (invocation.correlationId !== 'delegation-stalled') return yield* next(input)
+                  yield* Deferred.await(delegated)
+
+                  return (yield* next(input)).map(run => ({ ...run, updatedAt: Number.MAX_SAFE_INTEGER }))
+                }),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -2290,7 +2310,7 @@ describe.concurrent('a child nobody waits on', () => {
             yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
             const parent = yield* kernel.invoke(threadsCreate, { title: 'batch with a child that never started' })
             const coordinator = agent('agent:coordinator', { scope: { thread: parent.id }, correlationId: 'none' })
-            const delegated = yield* kernel
+            const batch = yield* kernel
               .invoke(agentDelegate, {
                 threadId: parent.id,
                 tasks: [
@@ -2300,7 +2320,8 @@ describe.concurrent('a child nobody waits on', () => {
                 ],
               })
               .pipe(Effect.provideService(CurrentInvocation, coordinator))
-            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: delegated.children[2]?.threadId ?? '' }), 0, 'the last child never started')
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: batch.children[2]?.threadId ?? '' }), 0, 'the last child never started')
+            yield* Deferred.succeed(delegated, undefined)
 
             const together = yield* kernel.stream(messagesWatch, { thread: parent.id }).pipe(
               Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
@@ -2324,7 +2345,7 @@ describe.concurrent('a child nobody waits on', () => {
               .pipe(Effect.provideService(CurrentInvocation, coordinator))
             assert.lengthOf(again.children, 3, 'the child that never started holds no slot of maxChildren 3')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [claudeRuntime(asked)],
+          [claudeRuntime(asked), siblingsNeverIdle],
           { stalledMinutes: stalledMillis / 60_000, maxChildren: 3 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
