@@ -620,9 +620,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingTop', value: '0', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingBottom', value: '0', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.menuEntry.phone', property: 'fontSize', value: '15px', count: 1 },
-  // A subagent's tree elbow runs from the row above into its own middle: a half-row offset no spacing step spells.
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'top', value: '-17px', count: 1 },
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'height', value: 'calc(50% + 17px)', count: 1 },
+  // A subagent's tree elbow turns into its row with a 6 px corner.
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'borderBottomLeftRadius', value: '6px', count: 1 },
   // The filters sheet on a phone clears the home indicator, which no token spells.
   {

@@ -602,10 +602,3 @@ Slices, in order:
 4. Back-to-newest control and announcements: `thread-panel-part.ts`. The draft fix: `composer-component.ts`. The request card and its parked-run check: `plugins/agent-loop/src/ui/question-card.ts`.
 5. Zen reaches the thread panel: `plugins/docklayout/src/ui/view.ts`, `apps/web/src/web/shell-actions.ts`, `apps/web/src/web/shell/shell-view.ts`.
 6. Proof: 1440, narrow and 390 px screenshots, keyboard only, two panels with independent state, a visual council at 8 or more.
-
-## Folded lines under a parent row (2026-12-24)
-
-Left over from the owner's ask of 2026-12-23 ("we went from not enough to too many"); the decision is in
-[plans/09](../09-decisions.md), the deferral in [plans/31](../31-deferred.md).
-
-- [ ] An opened "N waiting" or "N finished" line stays open after a page reload, both lines the same way

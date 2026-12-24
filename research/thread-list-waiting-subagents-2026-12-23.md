@@ -67,9 +67,13 @@ agent view:
 5. Not taken: a visible ⋯ on phone rows. Earlier rounds (2 and 7) removed it as noise; the row itself now says when a
    timer wakes it.
 
-Round 2, 2026-12-24 (Opus 7, GPT 8, median 7.5), sides swapped, the same references. Still below 8, and open:
+Round 2, 2026-12-24 (Opus 7, GPT 8, median 7.5), sides swapped, the same references. Still below 8:
 
 1. Opening the parent moves its working subagents out of Running and under it, so the Running group disappears while the
    parent's own dot and age look idle. Both seats named it.
 2. Nothing says that a waiting subagent comes back under Running by itself. The split count leaves out the finished ones.
 3. On a phone only a long press reaches the card. Both seats want a visible way in, against rounds 2 and 7 on the row.
+
+After round 2, without a third one: 1 is fixed (a parent with a working subagent stands under Running, folded or opened,
+with "2 running · 9 waiting" and the status bar's number), and 2 in one line of text ("9 waiting · resume by
+themselves"). 3 is left as a work item. It landed at a median of 7.5 on the orchestrator's decision; the owner may veto.

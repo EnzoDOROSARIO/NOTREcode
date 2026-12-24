@@ -3,7 +3,7 @@ import { emptyFacts, type ThreadFacts } from '../src/facts-contracts.ts'
 import { ThreadSections } from '../src/thread-sections.ts'
 
 const facts = (overrides: Partial<ThreadFacts>): ThreadFacts => ({ ...emptyFacts('a'), ...overrides })
-const sectionOf = (each: ThreadFacts) => ThreadSections.sectionOf({ archived: false, state: each.state, facts: each })
+const sectionOf = (each: ThreadFacts) => ThreadSections.sectionOf({ archived: false, state: each.state, facts: each, workingBelow: 0 })
 
 /**
  * Owner 2026-12-20: a turn hung 24h on a Bash call ("Working Bash 24h") and one the loop guard parked two days before
@@ -35,6 +35,24 @@ describe('a turn that stopped moving leaves Active', () => {
     const counted = ThreadSections.count({ facts: [stalled, root, child], open: [] })
     assert.deepStrictEqual([counted.active, counted.failed], [1, 1])
     assert.deepStrictEqual(ThreadSections.activeSubagents([stalled, root, child]), [])
+  })
+
+  it('counts a parent under Active while a subagent works below it, at any depth, not while they only wait', () => {
+    const root = facts({ thread: 'root', settled: true })
+    const mid = facts({ thread: 'mid', parent: 'root' })
+    const works = facts({ thread: 'works', parent: 'mid', state: 'working' })
+    const waits = facts({ thread: 'waits', parent: 'root', state: 'waiting', wake: { on: 'a timer', at: 1 } })
+    assert.deepStrictEqual(
+      [...ThreadSections.workingBelow([root, mid, works, waits])],
+      [
+        ['root', 1],
+        ['mid', 1],
+      ],
+    )
+    const atWork = ThreadSections.count({ facts: [root, mid, works, waits], open: [] })
+    assert.deepStrictEqual([atWork.active, atWork.done], [1, 0])
+    const waiting = ThreadSections.count({ facts: [root, mid, waits], open: [] })
+    assert.deepStrictEqual([waiting.active, waiting.done], [0, 1])
   })
 
   it('a CLI background wait reads as waiting only while its run waits, and stays under Active', () => {

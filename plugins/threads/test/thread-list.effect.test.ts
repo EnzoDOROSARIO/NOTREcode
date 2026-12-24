@@ -1578,6 +1578,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
       const item = slotItemChild('thread.row.children', 'delegation.row', { threadId: 'lead', active: 'true' })
       const said = (event: IslandEvents) => s.childEmit(item, 'children:lead:delegation.row', event)
       said(IslandEvents.RowsDrawn({ ids: ['lined'] }))
+
       return { s, said }
     })
 
@@ -2014,10 +2015,10 @@ describe('the thread list empty drafts', () => {
           ],
         }),
       )
-      // The server's presets count both turns as working and the pinned one as pinned; its sections place them as the list does.
+      // The server counts the pinned one as pinned and only the other as working; its sections place them as the list does.
       s.subscription(
         Subscription.keyOf('counts', ['', '', '']),
-        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 2, sections: { 'needs-you': 1, active: 1 } }) }),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 1, sections: { 'needs-you': 1, active: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('1'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
@@ -2846,6 +2847,61 @@ describe("a thread's sub-threads in the list", () => {
     }).pipe(Effect.scoped),
   )
 
+  // Orchestrator 2026-12-24, on the visual council's finding: opened, the parent sat under Earlier with an idle dot and
+  // Running vanished while two of its subagents worked.
+  it.effect('a parent with working subagents stands under Running with the same numbers, folded or opened', () =>
+    Effect.gen(function* () {
+      const works = ['works-a', 'works-b']
+      const waits = ['waits-a', 'waits-b', 'waits-c']
+      const s = yield* loadedScene([thread('lead', 9), ...[...works, ...waits].map((id, index) => thread(id, 8 - index)), thread('quiet', 1)], {
+        facts: 'pending',
+      })
+      const key = s.subscriptions.find(each => each.startsWith('facts:')) ?? ''
+      s.subscription(
+        key,
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            fact('lead', false),
+            fact('quiet', false),
+            ...works.map(id => ({ ...fact(id, false), parent: 'lead', state: 'working' as const, activity: 'Using Bash' })),
+            ...waits.map(id => ({ ...fact(id, false), parent: 'lead', state: 'waiting' as const, wake: { on: 'a timer', at: 4_000_000_000_000 } })),
+          ],
+        }),
+      )
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 7,
+            working: 2,
+            sections: { active: 1, idle: 1 },
+            activeSubagents: [...works, ...waits].map(id => ({ thread: id, ancestors: ['lead'] })),
+          }),
+        }),
+      )
+      const lead = Locator.attr('data-thread', 'lead')
+      const same = (expanded: 'true' | 'false') => {
+        s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', expanded)
+        s.expect(Locator.inside(Locator.attr('data-section', 'running'), lead)).toExist()
+        s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText('2')
+        s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-detail'))).toHaveText(/2 running · 3 waiting$/)
+        s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'working')
+        for (const id of works) s.expect(Locator.attr('data-thread', id)).toExist()
+        s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
+      }
+      same('false')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      // Opening reads the subagents a second time, beside the ones the list already held for Running: they count once.
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...works, ...waits].map((id, index) => thread(id, 8 - index)), next: null }),
+      )
+      same('true')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      same('false')
+    }),
+  )
+
   // Owner 2026-12-23: a parent with 438 finished subagents drew one of its two working ones.
   it.effect('draws every busy child among 400 finished ones, with no other list to draw them', () =>
     Effect.gen(function* () {
@@ -2868,7 +2924,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'late')).toHaveAttribute('data-child-of', 'lead')
       // The one parked on a wake goes on by itself: it is counted on its line, and drawn once that line is opened.
       s.expect(Locator.attr('data-thread', 'parked')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting')
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting · resume by themselves')
       s.click(Locator.attr('data-row-children-waiting', 'lead'))
       s.expect(Locator.attr('data-thread', 'parked')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.inside(Locator.attr('data-thread', 'parked'), Locator.text('Waiting · 2 runs to finish'))).toExist()
@@ -2903,12 +2959,12 @@ describe("a thread's sub-threads in the list", () => {
       const nested = () => s.all(Locator.attr('data-child-of', 'lead')).map(node => node.attrs?.['data-thread'])
       const line = Locator.attr('data-row-children-waiting', 'lead')
       assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed'])
-      s.expect(line).toHaveText('3 waiting')
+      s.expect(line).toHaveText('3 waiting · resume by themselves')
       s.expect(line).toHaveAttribute('aria-expanded', 'false')
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       s.click(line)
       assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed', 'on-quota', 'on-jobs', 'on-wake'])
-      s.expect(line).toHaveText('3 waiting')
+      s.expect(line).toHaveText('3 waiting · resume by themselves')
       s.expect(line).toHaveAttribute('aria-expanded', 'true')
       // A timer's row says when it goes on, where the others say how long ago they moved.
       s.expect(Locator.inside(Locator.attr('data-thread', 'on-wake'), Locator.attr('data-part', 'row-age'))).toHaveText(/2096$/)
@@ -2917,11 +2973,11 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(split).toHaveText(/1 running · 3 waiting$/)
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      s.expect(line).toHaveText('3 waiting')
+      s.expect(line).toHaveText('3 waiting · resume by themselves')
       // What it waited for came: it works again, and leaves the line at once.
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'on-wake', state: 'running' } }))
       s.expect(Locator.attr('data-thread', 'on-wake')).toHaveAttribute('data-child-of', 'lead')
-      s.expect(line).toHaveText('2 waiting')
+      s.expect(line).toHaveText('2 waiting · resume by themselves')
     }),
   )
 
@@ -2948,7 +3004,7 @@ describe("a thread's sub-threads in the list", () => {
       }
       read('idle')
       s.expect(Locator.attr('data-thread', 'middle')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting')
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting · resume by themselves')
     }),
   )
 
@@ -3468,7 +3524,7 @@ describe('the thread list first paint and subagent toggles', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
       const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
-      const read = (wanted: string, facts: ReadonlyArray<ReturnType<typeof fact>>) => {
+      const read = (wanted: string, facts: Extract<ThreadListMessage, { readonly _tag: 'LoadedFacts' }>['facts']) => {
         const key = factsKey()
         s.subscription(key, ThreadListMessage.ReadingFacts({ wanted, version: 0 }))
         s.subscription(factsKey(), ThreadListMessage.LoadedFacts({ facts }))

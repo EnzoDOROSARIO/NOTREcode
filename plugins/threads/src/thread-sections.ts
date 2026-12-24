@@ -23,8 +23,15 @@ const stalled = (input: { readonly state: ThreadFacts['state']; readonly facts: 
  * A row's section (DSH's): archived, a run waiting on the person (a question it asked, an approval), pinned, a turn
  * working or waiting, a last turn that failed or stalled until it is marked done, done (marked, or settled after the
  * settle delay) or snoozed, else idle. `state` is the facts' state, or the live one a page read from `agent.events` since.
+ * A row whose own turn ended while subagents still work below it (`workingBelow`) is at work too, so it never reads as
+ * idle or done.
  */
-const sectionOf = (input: { readonly archived: boolean; readonly state: ThreadFacts['state']; readonly facts: SectionFacts | undefined }): ThreadSection => {
+const sectionOf = (input: {
+  readonly archived: boolean
+  readonly state: ThreadFacts['state']
+  readonly facts: SectionFacts | undefined
+  readonly workingBelow: number
+}): ThreadSection => {
   const facts = input.facts
   if (input.archived) return 'archived'
   if (input.state === 'waiting' && (facts?.waitingOn ?? '') !== '') return 'needs-you'
@@ -32,6 +39,7 @@ const sectionOf = (input: { readonly archived: boolean; readonly state: ThreadFa
   const stopped = stalled(input)
   if ((input.state === 'working' || input.state === 'waiting') && !stopped) return 'active'
   if ((input.state === 'failed' || stopped) && facts?.done !== true) return 'failed'
+  if (input.workingBelow > 0) return 'active'
   if (facts?.done === true || facts?.settled === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
   return 'idle'
 }
@@ -58,6 +66,38 @@ const placeOf = (input: {
   return input.emptyMarked && !used && !input.open && !marked && !input.archived ? 'draft' : 'row'
 }
 
+/** Each thread's ancestors root first, by the parents these facts name; a parent outside them ends the chain at its id. */
+const ancestorsIn = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent'>>) => {
+  const parents = new Map(facts.map(each => [each.thread, each.parent]))
+  return (thread: string): ReadonlyArray<string> => {
+    const chain: Array<string> = []
+    const seen = new Set([thread])
+    let parent = parents.get(thread) ?? null
+    while (parent !== null && !seen.has(parent)) {
+      chain.unshift(parent)
+      seen.add(parent)
+      parent = parents.get(parent) ?? null
+    }
+    return chain
+  }
+}
+
+type WorkFacts = Pick<ThreadFacts, 'thread' | 'parent' | 'state' | 'settled' | 'wake'>
+
+/**
+ * How many subagents work below each thread, at any depth: not one that waits, nor one that stalled. `chains`: the
+ * ancestors already known, for a list that holds only some of the parents' facts.
+ */
+const workingBelow = (facts: ReadonlyArray<WorkFacts>, chains: ReadonlyMap<string, ReadonlyArray<string>> = new Map()): ReadonlyMap<string, number> => {
+  const ancestorsOf = ancestorsIn(facts)
+  const below = new Map<string, number>()
+  for (const each of facts) {
+    if (each.parent === null || each.state !== 'working' || stalled({ state: each.state, facts: each })) continue
+    for (const ancestor of chains.get(each.thread) ?? ancestorsOf(each.thread)) below.set(ancestor, (below.get(ancestor) ?? 0) + 1)
+  }
+  return below
+}
+
 /**
  * Each section's rows over every unarchived thread and its facts, as the list would place them with all of them
  * loaded: a thread whose page says nothing was sent in it is a draft by its own facts (`empty`).
@@ -65,9 +105,10 @@ const placeOf = (input: {
 const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts & Pick<ThreadFacts, 'thread'>>; readonly open: ReadonlyArray<string> }) => {
   const listed = new Set(input.facts.map(facts => facts.thread))
   const open = new Set(input.open)
+  const below = workingBelow(input.facts)
   const rows = input.facts.flatMap(facts =>
     placeOf({ facts, listed: thread => listed.has(thread), emptyMarked: facts.empty, open: open.has(facts.thread), archived: false }) === 'row'
-      ? [sectionOf({ archived: false, state: facts.state, facts })]
+      ? [sectionOf({ archived: false, state: facts.state, facts, workingBelow: below.get(facts.thread) ?? 0 })]
       : [],
   )
   const inside = (section: ThreadSection) => rows.filter(each => each === section).length
@@ -90,19 +131,8 @@ export const maxActiveSubagents = 100
  * under its parent, so one whose parent is folded or not loaded drew nowhere while it ran (owner 2026-12-20). A parent
  * archived or outside the read ends the chain at its id.
  */
-const activeSubagents = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent' | 'state' | 'settled' | 'wake'>>) => {
-  const parents = new Map(facts.map(each => [each.thread, each.parent]))
-  const ancestorsOf = (thread: string): ReadonlyArray<string> => {
-    const chain: Array<string> = []
-    const seen = new Set([thread])
-    let parent = parents.get(thread) ?? null
-    while (parent !== null && !seen.has(parent)) {
-      chain.unshift(parent)
-      seen.add(parent)
-      parent = parents.get(parent) ?? null
-    }
-    return chain
-  }
+const activeSubagents = (facts: ReadonlyArray<WorkFacts>) => {
+  const ancestorsOf = ancestorsIn(facts)
   return facts
     .filter(each => each.parent !== null && (each.state === 'working' || each.state === 'waiting') && !stalled({ state: each.state, facts: each }))
     .slice(0, maxActiveSubagents)
@@ -164,6 +194,7 @@ export class ThreadSections {
   static readonly placeOf = placeOf
   static readonly count = count
   static readonly activeSubagents = activeSubagents
+  static readonly workingBelow = workingBelow
   static readonly rowStateOfRun = rowStateOfRun
   static readonly runRowState = runRowState
   static readonly isTurnKind = isTurnKind

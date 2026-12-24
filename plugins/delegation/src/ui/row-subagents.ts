@@ -144,6 +144,13 @@ const hovered = (row: TurnChild): HoveredRow => ({
 
 const sameHovered = Schema.toEquivalence(HoveredRow)
 
+/** What an open card hears of its line's new read: nothing while the line reads the same. */
+const followed = (before: HoveredRow | null, after: HoveredRow | null) => {
+  if (before === null) return []
+  if (after === null) return [IslandEvents.RowHovered({ phase: 'off', row: before })]
+  return sameHovered(before, after) ? [] : [IslandEvents.RowHovered({ phase: 'changed', row: after })]
+}
+
 /** Its age as a thread row gives one: `now`, then `1m`, `12m`, `3h`. */
 const age = (row: TurnChild, now: number) => TextKit.age({ now, at: row.startedAt, style: 'row' })
 
@@ -160,14 +167,7 @@ export const RowSubagentsNoDeps = Def.make({
       const before = $.model.pointed
       const at = before === null ? undefined : live.find(row => rowId(row) === before.id)
       const after = at === undefined ? null : hovered(at)
-      const card =
-        before === null
-          ? []
-          : after === null
-            ? [IslandEvents.RowHovered({ phase: 'off', row: before })]
-            : sameHovered(before, after)
-              ? []
-              : [IslandEvents.RowHovered({ phase: 'changed', row: after })]
+      const card = followed(before, after)
       return $.evolve({ threadId, working, rows: live, now, told: ids, pointed: after }).emit(...(same ? [] : [IslandEvents.RowsDrawn({ ids })]), ...card)
     },
     Tick: ($, { now }) => $.evolve({ now }),

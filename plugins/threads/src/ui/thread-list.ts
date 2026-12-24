@@ -914,7 +914,7 @@ const inScope = (
   if (states.length === 0) return !archived
   const facts = model.facts[thread.id]
   const state = stateOfModel(model, thread.id)
-  const section = ThreadSections.sectionOf({ archived: false, state, facts })
+  const section = ThreadSections.sectionOf({ archived: false, state, facts, workingBelow: 0 })
   const done = facts?.done === true
   const settled = facts?.settled === true && !done
   const is = (each: ThreadFilter): boolean => {
@@ -1171,10 +1171,27 @@ const waitsByItself = (
   return !model.activity.some(entry => entry.threadId === threadId) && facts.waitingOn === '' && (facts.wake !== null || facts.backgroundJobs > 0)
 }
 
+/** How many subagents work below each thread now, by the live states and the ancestors `threads.counts` names. */
+const workingBelowOf = (model: {
+  readonly activity: ReadonlyArray<ThreadActivity>
+  readonly facts: Readonly<Record<string, Facts>>
+  readonly counts: Counts | null
+}): ReadonlyMap<string, number> =>
+  ThreadSections.workingBelow(
+    Object.values(model.facts).flatMap(facts => (facts.parent === null ? [] : [{ ...facts, state: stateOfModel(model, facts.thread) }])),
+    new Map((model.counts?.activeSubagents ?? []).map(entry => [entry.thread, entry.ancestors])),
+  )
+
 const sectionOfModel = (
-  model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>> },
+  model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>>; readonly counts: Counts | null },
   threadId: string,
-): ThreadSection => ThreadSections.sectionOf({ archived: false, state: stateOfModel(model, threadId), facts: model.facts[threadId] })
+): ThreadSection =>
+  ThreadSections.sectionOf({
+    archived: false,
+    state: stateOfModel(model, threadId),
+    facts: model.facts[threadId],
+    workingBelow: workingBelowOf(model).get(threadId) ?? 0,
+  })
 
 const adjustCounts = (counts: Counts | null, from: ThreadSection, to: ThreadSection): Counts | null => {
   if (counts === null || from === to) return counts
@@ -1673,7 +1690,11 @@ const childRows = (model: ChildRowsInput) => {
    */
   const narrows = (parent: string) => !opensByItself(model, parent) || model.runningSubagentsOnly
   /** Its order under the row: at work or asking for the person, failed, resting, then finished. */
-  const rank = (id: string) => (rests(id) ? 2 : busy(id) ? 0 : stillDrawn(id) ? 1 : 3)
+  const rank = (id: string) => {
+    if (rests(id)) return 2
+    if (busy(id)) return 0
+    return stillDrawn(id) ? 1 : 3
+  }
   /** What an opened row nests, by `rank`, then the latest; its resting and its finished ones once their own line opened them. */
   const visibleOf = (parent: string): ReadonlyArray<Thread> => {
     const item = drawnByItem(parent)
@@ -1803,6 +1824,7 @@ const placesOf = (model: DrawnInput) => {
 const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
   const { read, facts, threads, placeOf } = placesOf(model)
   const rows = threads.filter(thread => placeOf(thread) === 'row')
+  const below = workingBelowOf({ ...read, counts: model.counts })
   return model.group === 'state'
     ? rows.filter(
         thread =>
@@ -1812,6 +1834,7 @@ const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
               archived: thread.archivedAt !== null,
               state: stateOfModel(read, thread.id),
               facts: facts[thread.id] ?? unreadPlacement(model, thread),
+              workingBelow: below.get(thread.id) ?? 0,
             }),
           ),
       )
@@ -2000,6 +2023,11 @@ const listBase = {
 
 /** The palette's shortcut as this keyboard writes it (`Mod+K` in the shell's grammar). */
 const paletteKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘K' : 'Ctrl K'
+
+/** The hover card's words wrap and stop after a few lines; each says how many. */
+const cardLines = { minWidth: 0, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere' } as const
+const fourLines = { overflow: 'hidden', WebkitLineClamp: '4' } as const
+const threeLines = { overflow: 'hidden', WebkitLineClamp: '3' } as const
 
 const styles = {
   /** The panel's body: the list fills it, the other plugins' sections sit under it. */
@@ -2285,18 +2313,8 @@ const styles = {
   }),
   /** The whole title, which the row may cut, on up to four lines. */
   cardHead: css.class({ alignItems: 'flex-start' }),
-  cardTitle: css.class({
-    minWidth: 0,
-    overflow: 'hidden',
-    overflowWrap: 'anywhere',
-    $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '4' },
-  }),
-  cardTask: css.class({
-    minWidth: 0,
-    overflow: 'hidden',
-    overflowWrap: 'anywhere',
-    $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '3' },
-  }),
+  cardTitle: css.class(cardLines, fourLines),
+  cardTask: css.class(cardLines, threeLines),
   // The title's button covers the whole row (its `::after`): a press on the logo or the age opens the row too, while the
   // chevron and the quick actions sit above it.
   select: css.class(selectBase, {
@@ -2365,10 +2383,12 @@ const styles = {
       borderBottomStyle: 'solid',
       borderColor: 'border-strong',
       pointerEvents: 'none',
-      $raw: { top: '-17px', height: 'calc(50% + 17px)', borderBottomLeftRadius: '6px' },
+      top: '-17px',
+      bottom: '50%',
+      $raw: { borderBottomLeftRadius: '6px' },
     },
     // A phone's row is 44 px high: the line starts from the middle of the one above there too.
-    phone: { '&::before': { $raw: { top: '-23px', height: 'calc(50% + 23px)' } } },
+    phone: { '&::before': { top: '-23px' } },
   }),
   // A subagent's own subagent: one step further in, its tree line from its parent's glyph.
   nestedDeeper: css.class({
@@ -4039,7 +4059,7 @@ const makeThreadList = (compact: boolean) =>
         const pending = pendingMark(mark, current, $.model.now)
         const facts = { ...$.model.facts, [threadId]: withPendingMark(current, pending) }
         const from = sectionOfModel($.model, threadId)
-        const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
+        const to = sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)
         return $.evolve({
           menu: '',
           facts,
@@ -4059,7 +4079,7 @@ const makeThreadList = (compact: boolean) =>
         if (pending === undefined || pending.mark !== mark) return $.evolve({ factsVersion: $.model.factsVersion + 1, error: message })
         const facts = { ...$.model.facts, [threadId]: pending.before }
         const from = sectionOfModel($.model, threadId)
-        const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
+        const to = sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)
         const { [threadId]: _rolledBack, ...pendingMarks } = $.model.pendingMarks
         return $.evolve({
           facts,
@@ -4100,7 +4120,7 @@ const makeThreadList = (compact: boolean) =>
         if (current === undefined || current.pinned === pinned) return $.evolve({ factsAt })
         const facts = { ...$.model.facts, [threadId]: { ...current, pinned } }
         const from = sectionOfModel($.model, threadId)
-        const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
+        const to = sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)
         return $.evolve({ facts, factsAt, counts: adjustCounts($.model.counts, from, to) })
       },
       CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
@@ -4343,6 +4363,10 @@ const makeThreadList = (compact: boolean) =>
         return model.facts[threadId]?.state ?? 'idle'
       }
 
+      const belowRows = workingBelowOf(model)
+      /** How many subagents work below a row, at any depth: a row with some is at work itself. */
+      const workingUnder = (threadId: string): number => belowRows.get(threadId) ?? 0
+
       /**
        * The background CLI jobs the row's latest run waits on, when no live turn chip overrides it: `threads.facts` derives
        * the wait and its count from the run, so the sidebar and the thread header show the same state.
@@ -4376,7 +4400,7 @@ const makeThreadList = (compact: boolean) =>
         const facts = model.facts[threadId]
         if (state === 'waiting' && parkedWords(threadId) === '') return styles.titleAttention
         if (state === 'failed' && facts?.done !== true) return styles.titleAttention
-        if (state === 'working' || state === 'waiting') return false
+        if (state === 'working' || state === 'waiting' || workingUnder(threadId) > 0) return false
         if (facts?.unread === true) return false
         return state === 'idle' && (facts?.done === true || facts?.settled === true) ? styles.titlePutAway : styles.titleDone
       }
@@ -4389,7 +4413,9 @@ const makeThreadList = (compact: boolean) =>
           return [h.span.attr('data-part', 'row-glyph').attr('data-state', 'background').class(styles.glyph).attr('data-mark', '').children(words)]
         }
         const facts = model.facts[thread.id]
-        const state = stateOf(thread.id)
+        const own = stateOf(thread.id)
+        // Its own turn ended while its subagents work: the row is at work, by the section's rule.
+        const state = workingUnder(thread.id) > 0 && (own === 'idle' || (own === 'failed' && facts?.done === true)) ? 'working' : own
         // Marked done or settled (no write for the settle delay, `threads.settleAfterHours`): both read as Done.
         const done = facts?.done === true || facts?.settled === true
         const [mark, glyphWords] = state === 'idle' && done ? glyphs.done : glyphs[state]
@@ -4509,21 +4535,20 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
       /**
-       * What a folded parent's subagents do, while some wait on their own: those are in no section, so this line is where
-       * they are counted, and its chevron's number holds the finished ones too. Opened, its rows and lines say it.
+       * What a parent's subagents do: how many work, folded or opened alike, and how many wait on their own. With none at
+       * work an opened parent's own lines already say it.
        */
-      const foldedWords = (thread: Thread): string => {
-        const waiting = isExpanded(thread.id) ? 0 : waitingCount(thread.id)
-        if (waiting === 0) return ''
-        const running = childrenOf(thread.id).filter(child => stateOf(child.id) === 'working').length
-        return `${running === 0 ? '' : `${running} running · `}${waiting} waiting`
+      const subagentWords = (thread: Thread): string => {
+        const running = workingUnder(thread.id)
+        const waiting = running === 0 && isExpanded(thread.id) ? 0 : waitingCount(thread.id)
+        return [...(running === 0 ? [] : [`${running} running`]), ...(waiting === 0 ? [] : [`${waiting} waiting`])].join(' · ')
       }
       const detailLine = (thread: Thread) => {
         const chain = chainOf(thread)
         const parked = parkedWords(thread.id)
         // A compact row has no second line, but one drawn away from its parent does: it also says what a parked one waits for.
         const own = !model.dense ? detailOf(thread) : chain === '' ? '' : parked
-        const text = [own, foldedWords(thread)].filter(words => words !== '').join(' · ')
+        const text = [own, subagentWords(thread)].filter(words => words !== '').join(' · ')
         if (text === '' && chain === '') return []
         const asks = own !== '' && parked === '' && (stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed')
         // A hidden glyph holds the first column, so the text starts at the title's edge at every width and density.
@@ -4641,18 +4666,15 @@ const makeThreadList = (compact: boolean) =>
           },
           key: `children:${threadId}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
-          onEmit: event =>
-            event._tag === 'RowsDrawn'
-              ? ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
-              : event._tag === 'RowHovered'
-                ? ThreadListMessage.HoveredChild(event)
-                : event._tag === 'RowMenuAsked'
-                  ? knownThreads(model).some(each => each.id === event.id)
-                    ? ThreadListMessage.ToggledRowMenu({ threadId: event.id, at: { x: event.x, y: event.y } })
-                    : undefined
-                  : event._tag === 'RunCommand' || event._tag === 'OpenPanel'
-                    ? ThreadListMessage.SectionAsked({ event })
-                    : undefined,
+          onEmit: event => {
+            if (event._tag === 'RowsDrawn') return ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
+            if (event._tag === 'RowHovered') return ThreadListMessage.HoveredChild(event)
+            if (event._tag === 'RowMenuAsked')
+              return knownThreads(model).some(each => each.id === event.id)
+                ? ThreadListMessage.ToggledRowMenu({ threadId: event.id, at: { x: event.x, y: event.y } })
+                : undefined
+            return event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined
+          },
         })
       }
 
@@ -6066,6 +6088,7 @@ const makeThreadList = (compact: boolean) =>
           archived: thread.archivedAt !== null,
           state: stateOf(thread.id),
           facts: model.facts[thread.id] ?? unreadPlacement(model, thread),
+          workingBelow: workingUnder(thread.id),
         })
 
       /** The subagents drawn under a row while it is opened (`isExpanded`): running first, then the latest, `web.subagentsShown` of them. */
@@ -6101,7 +6124,8 @@ const makeThreadList = (compact: boolean) =>
               .on('click', toggled({ threadId: thread.id }))
               .children(
                 h.span.class(classes(iconMasks.chevron, open ? styles.chevronDown : false)).attr('aria-hidden', 'true'),
-                h.span.children(`${count} ${held}`),
+                // The one difference from a finished one: nobody has to do anything for these to go on.
+                h.span.children(held === 'waiting' ? `${count} waiting · resume by themselves` : `${count} finished`),
               ),
           )
       }
@@ -6298,8 +6322,8 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      /** A state group: its title and its count, then its rows; the header folds it. */
-      const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, count: number) => {
+      /** A state group: its title and its count (`waits`: Running holds only rows that wait on their own), then its rows; the header folds it. */
+      const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, count: number, waits: boolean) => {
         const collapsed = groupCollapsed(key)
         return h.li
           .key(`section:${key}`)
@@ -6317,7 +6341,14 @@ const makeThreadList = (compact: boolean) =>
               .children(
                 h.span.class(classes(styles.sectionTitle, truncate)).children(title),
                 // Earlier is the rest: only the groups that ask for attention count their rows (the design's).
-                ...(key === 'earlier' ? [] : [h.span.class(styles.groupCount).attr('data-part', 'section-count').children(String(count))]),
+                ...(key === 'earlier'
+                  ? []
+                  : [
+                      h.span
+                        .class(styles.groupCount)
+                        .attr('data-part', 'section-count')
+                        .children(waits ? `${count} waiting` : String(count)),
+                    ]),
                 h.span.class(classes(iconMasks.chevron, styles.foldChevron, collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
               ),
             ...(collapsed
@@ -6526,6 +6557,11 @@ const makeThreadList = (compact: boolean) =>
                 inside,
                 sections.reduce((sum, section) => sum + (section === 'archived' ? 0 : counted.sections[section]), 0),
               )
+        // Running says how many threads work, the status bar's own number (`counts.working`), not how many rows it draws: a
+        // folded parent and an opened one draw different rows over the same work.
+        // An opened parent's page holds subagents the list also read for Running: each thread counts once.
+        const atWork = new Set(knownThreads(model).flatMap(thread => (stateOf(thread.id) === 'working' && inScope(model, thread) ? [thread.id] : [])))
+        const working = Math.max(atWork.size, counted?.working ?? 0)
         return {
           sections: !model.painted
             ? []
@@ -6537,7 +6573,9 @@ const makeThreadList = (compact: boolean) =>
                   .filter(thread => group.sections.includes(sectionOf(thread) === 'needs-you' ? 'needs-you' : 'active'))
                 const inside = [...roots, ...subagents]
                 const count = countOf(group.sections, roots.length) + subagents.length
-                return count === 0 ? [] : [{ key: group.key, title: group.title, inside, count }]
+                if (count === 0) return []
+                const atWork = group.key === 'running' && working > 0
+                return [{ key: group.key, title: group.title, inside, count: atWork ? working : count, waits: group.key === 'running' && !atWork }]
               }),
           flat: model.group === 'none' ? ordered : [],
           groups: groupsOf(threads.filter(thread => placeOf(thread) === 'row')),
@@ -6626,7 +6664,7 @@ const makeThreadList = (compact: boolean) =>
                 .key('threads-facts-loading')
                 .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 3, marker: 'data-threads-loading' })),
             ]
-          if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.count))
+          if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.count, entry.waits))
           if (model.group === 'none') return inOrder(listed.flat).flatMap(withChildren)
           return listed.groups.map(group =>
             model.group === 'host' ? hostSection(group) : model.group === 'creator' ? creatorSection(group) : projectSection(group),
@@ -6691,7 +6729,8 @@ const makeThreadList = (compact: boolean) =>
             .on('click', ThreadListMessage.JumpedToSection({ section }))
             .children(h.span.class(styles.summaryCount).children(String(count)), h.span.class(styles.summaryLabel).children(label))
         }
-        const cards = [card('needs-you', 'Needs you'), card('running', 'Running'), card('earlier', 'Earlier')]
+        const onlyWaits = listed.sections.some(entry => entry.waits)
+        const cards = [card('needs-you', 'Needs you'), card('running', onlyWaits ? 'Waiting' : 'Running'), card('earlier', 'Earlier')]
         // One card only repeats the section heading under it: the cards earn their row when they compare two places.
         if (cards.filter(each => each !== null).length < 2) return null
         return h.nav
