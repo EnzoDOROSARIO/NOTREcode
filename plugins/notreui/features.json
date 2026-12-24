@@ -178,7 +178,7 @@
         {
           "kind": "unit",
           "file": "plugins/notreui/test/skill-catalog.effect.test.ts",
-          "test": "shows a signature for every component the registry draws, and for nothing else"
+          "test": "shows a signature for every component the catalog names, and for nothing else"
         },
         {
           "kind": "unit",
