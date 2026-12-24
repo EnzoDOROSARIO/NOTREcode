@@ -398,6 +398,8 @@ const threadsTopic = EventTopic.make({
   }),
 })
 const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
+/** Purges alone, apart from `threads`: an open thread hears of its own end without waking for every other thread's change. */
+const purgesTopic = EventTopic.make({ name: 'threads.purges', schema: Schema.Struct({ thread: Schema.String }) })
 /** The participant whose marks or places moved: only their own counts change. */
 const marksTopic = EventTopic.make({ name: 'threads.marks', schema: Schema.String })
 
@@ -1592,7 +1594,8 @@ export const makePortableThreadsPlugin = (
                   threads: input.threads,
                   forks: input.forks ?? [],
                   inOrder: Semaphore.withPermit(live.writes),
-                  gone: thread => live.bus.publish(threadsTopic, { thread, left: 'store' }),
+                  gone: thread =>
+                    Effect.andThen(live.bus.publish(threadsTopic, { thread, left: 'store' }), live.bus.publish(purgesTopic, { thread: thread.id })),
                 })
               : Purge.preview({ store, threads: input.threads })
             ).pipe(
@@ -1790,9 +1793,10 @@ export const makePortableThreadsPlugin = (
                 // Subscribe before reading the snapshot: a message committed before the read is in the snapshot and its
                 // delta is dropped by seq; one committed after is only a delta.
                 const changes = yield* live.bus.subscribe(messagesTopic)
+                const purges = yield* live.bus.subscribe(purgesTopic)
                 yield* store.requireThread(input.thread)
                 const after = input.cursor ?? 0
-                // A watch with a cursor resumes: its first page is the oldest it missed, and the rest follow as deltas.
+                // A watch with a cursor and no `tail` resumes: its first page is the oldest it missed, and the rest follow as deltas.
                 // Every other watch opens on the thread's end: `desc` from there, reversed to seq ascending so every
                 // reader sees one page in the same order. The extra row is the one *below* the page, which says whether
                 // anything older exists without a `COUNT`.
@@ -1808,7 +1812,10 @@ export const makePortableThreadsPlugin = (
                     ? { messages: yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: catchUpPage }), earlier: undefined }
                     : yield* Effect.map(latest({ thread: input.thread, after, limit: tail + 1 }), rows => {
                         const kept = rows.slice(0, tail).toReversed()
-                        return { messages: kept, earlier: rows.length > tail ? (kept[0]?.seq ?? null) : null }
+                        // Every message after a resume cursor fits: the page joins what the caller holds, so it says nothing of what
+                        // is older. `null` there told a reader back from a drop that its page starts at the first message.
+                        const whole = after > 0 ? undefined : null
+                        return { messages: kept, earlier: rows.length > tail ? (kept[0]?.seq ?? null) : whole }
                       })
                 const messages = page.messages
                 const cursor = Math.max(after, messages.at(-1)?.seq ?? 0)
@@ -1840,7 +1847,7 @@ export const makePortableThreadsPlugin = (
                       return [rows, rows.length === limit ? Option.some(undefined) : Option.none()] as const
                     }),
                   )
-                const behind = page.earlier === undefined && messages.length === catchUpPage
+                const behind = tail === undefined && messages.length === catchUpPage
                 const deltas = Stream.concat(
                   behind ? missed(Number.MAX_SAFE_INTEGER) : Stream.empty,
                   changes.pipe(
@@ -1870,7 +1877,13 @@ export const makePortableThreadsPlugin = (
                   snapshot = undefined
                   return sent === undefined ? Stream.empty : Stream.succeed(sent)
                 })
-                return Stream.concat(first, deltas)
+                // The read says it is gone in the words of any other read of it; a lagged notice asks too.
+                const purged = purges.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === input.thread),
+                  Stream.runForEach(() => store.getThread(input.thread)),
+                  Effect.andThen(Effect.never),
+                )
+                return Stream.concat(first, deltas).pipe(Stream.interruptWhen(purged))
               }),
             ),
         }),

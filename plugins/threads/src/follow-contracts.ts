@@ -451,9 +451,12 @@ export const messagesList = defineOperation({
 
 export const MessagesEvent = Schema.Union([
   /**
-   * The thread's newest page, or the first page after the input cursor when the watch resumes; what is left of a long
-   * absence follows as deltas. `cursor` is the seq to resume from. `earlier` is the seq to page backwards from
-   * (`messages.list` with `order: "desc"` and this cursor); null at the thread's first message, absent on a resume.
+   * The thread's newest page, or what came after the input cursor when the watch resumes. `cursor` is the seq to resume
+   * from. A resume without `tail` gets the first page it missed, and the rest follows as deltas: nothing is left out. A
+   * resume with `tail` gets the newest page of what it missed. `earlier` is the seq to page backwards from
+   * (`messages.list` with `order: "desc"` and this cursor); null at the thread's first message; absent when the
+   * snapshot joins what the reader holds, and then it says nothing of what is older. An `earlier` past the input cursor
+   * means messages between the two were left out: drop what is held, or read them.
    */
   Schema.TaggedStruct('Snapshot', { thread: Schema.String, messages: Schema.Array(Message), cursor: Seq, earlier: Schema.optionalKey(Schema.NullOr(Seq)) }),
   Schema.TaggedStruct('Delta', { message: Message, cursor: Seq }),
@@ -465,14 +468,14 @@ export const messagesWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Live view of a thread: a snapshot of its newest messages, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates; a long absence arrives page by page.',
+    'Live view of a thread: a snapshot of its newest messages, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates; a long absence arrives page by page, or as its newest page alone with `tail`. Fails with ThreadNotFound when the thread is purged.',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),
     tail: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })).annotate({
         description:
-          'Open on the newest N messages (default 50 without `cursor`). The snapshot then carries `earlier`, the seq to page backwards from with `messages.list`.',
+          'Open on the newest N messages (default 50 without `cursor`). The snapshot then carries `earlier`, the seq to page backwards from with `messages.list`; with a `cursor`, only when more than N came after it.',
       }),
     ),
     view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
