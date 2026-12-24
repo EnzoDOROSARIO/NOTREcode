@@ -65,9 +65,14 @@ export interface MessageArchive {
   readonly freeze: (thread: string) => Effect.Effect<FrozenMessages | null, ThreadsStorageFailure>
   /** Writes a thread's moved messages back and forgets its segment; nothing when none moved. */
   readonly thaw: (thread: string) => Effect.Effect<void, ThreadsStorageFailure>
+  /** A page read with the thread's messages back in place, also when they are moved away between two steps of the read. */
+  readonly page: (input: PageAsked, read: PageRead) => PageRead
   /** `store` with a thread's messages restored before a page reads them or it is unarchived, and counted while they are away. */
   readonly thawing: (store: ThreadsStore) => ThreadsStore
 }
+
+type PageAsked = { readonly thread: string; readonly limit: number }
+type PageRead = ReturnType<ThreadsStore['listMessages']>
 
 const failed = (operation: string) => (cause: { readonly message: string }) =>
   new ThreadsStorageFailure({
@@ -218,6 +223,18 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
   const thaw = (thread: string) =>
     Effect.flatMap(recordOf(thread).pipe(Effect.mapError(failed('message thaw'))), recorded => (Option.isNone(recorded) ? Effect.void : restore(thread)))
 
+  const page = (input: PageAsked, read: PageRead): PageRead =>
+    Effect.gen(function* () {
+      yield* thaw(input.thread)
+      const rows = yield* read
+      if (rows.length >= input.limit) return rows
+      const recorded = yield* recordOf(input.thread).pipe(Effect.mapError(failed('message page')))
+      if (Option.isNone(recorded)) return rows
+      yield* restore(input.thread)
+
+      return yield* read
+    })
+
   const coldCounts = (threads: ReadonlyArray<string>) =>
     threads.length === 0
       ? Effect.succeed(new Map<string, number>())
@@ -229,7 +246,7 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
 
   const thawing = (store: ThreadsStore): ThreadsStore => ({
     ...store,
-    listMessages: input => Effect.andThen(thaw(input.thread), store.listMessages(input)),
+    listMessages: input => page(input, store.listMessages(input)),
     seqAhead: input => Effect.andThen(thaw(input.thread), store.seqAhead(input)),
     listTurns: input => Effect.andThen(thaw(input.thread), store.listTurns(input)),
     setArchived: input => (input.archivedAt === null ? Effect.andThen(thaw(input.thread), store.setArchived(input)) : store.setArchived(input)),
@@ -251,7 +268,7 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
       }),
   })
 
-  const made: MessageArchive = { freezable, measure, freeze, thaw, thawing }
+  const made: MessageArchive = { freezable, measure, freeze, thaw, page, thawing }
 
   return Option.some(made)
 })

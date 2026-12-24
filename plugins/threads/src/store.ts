@@ -1,5 +1,5 @@
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
-import { Effect, Match, Schema, type Types } from 'effect'
+import { Duration, Effect, Match, Schema, Semaphore, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Migration, rewriteInBatches } from '@notrecode/storage'
 import { modelChangePartKind } from './model-changes.ts'
@@ -394,6 +394,16 @@ const invalidCursor = (cursor: string) =>
   })
 
 const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder'
+/**
+ * A page of messages is read in steps, and everything else gets its turn between two. SQLite asks the disk for one piece at
+ * a time and the server waits for each: 101 messages took 157 to 405 calls and held it 116 to 130 ms in the middle, cold
+ * (Linux, 2026-12-25). What a message costs depends on its size and on the disk, so the first step reads `firstStep`
+ * messages and each later one as many as fit in `stepMillis` at the pace of the one before, at most twice as many.
+ */
+const firstStep = 5
+const largestStep = 40
+const stepMillis = 10
+
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
 /**
  * A message's parts as `MessageViews.brief` leaves them, cut inside the statement: a page of 500 messages of an agent's
@@ -511,6 +521,42 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.mapError(storageFailure),
       Effect.map(rows => rows.map(toMessage)),
     )
+  const steps = Semaphore.makeUnsafe(1)
+  /**
+   * A page of a thread by `seq` alone, in steps. Each step goes on from the last `seq` read, so a message posted, changed or
+   * removed meanwhile never doubles, hides or reorders another; a posted one joins an `asc` page that has room for it.
+   */
+  const pageOf = Effect.fnUntraced(function* (input: {
+    readonly thread: string
+    readonly fields: typeof messageFields
+    readonly order: 'asc' | 'desc'
+    readonly after: number
+    readonly before: number
+    readonly limit: number
+  }) {
+    const page: Array<Message> = []
+    let { after, before } = input
+    let step = firstStep
+    while (page.length < input.limit) {
+      const limit = Math.min(step, input.limit - page.length)
+      const read = Effect.timed(
+        messages(
+          sql`SELECT ${input.fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq < ${before} ORDER BY seq ${sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')} LIMIT ${limit}`,
+        ),
+      )
+      // Several pages at once take turns: without it, a step of each runs before anything else does. A read that fits in
+      // one step waits for nobody.
+      const [took, rows] = yield* input.limit <= firstStep ? read : steps.withPermit(Effect.tap(read, () => Effect.yieldNow))
+      page.push(...rows)
+      const last = rows.at(-1)
+      if (last === undefined || rows.length < limit) break
+      if (input.order === 'asc') after = last.seq
+      else before = last.seq
+      step = Math.max(1, Math.min(limit * 2, largestStep, Math.floor((limit * stepMillis) / Math.max(Duration.toMillis(took), 0.01))))
+    }
+
+    return page
+  })
   /**
    * A page of what people wrote in a thread. Each such message opens a turn, so the kept turns name them all and only the
    * page's own messages are read; the author test alone read a thread to its start when a person wrote only its first
@@ -1198,7 +1244,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
      * cursor is the far end of a page (an upper bound for `desc`), so a page that starts at `after` needs its own read.
      */
     latestMessages: (input: { readonly thread: string; readonly after: number; readonly limit: number }) =>
-      messages(sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.after} ORDER BY seq DESC LIMIT ${input.limit}`),
+      pageOf({ thread: input.thread, fields: messageFields, order: 'desc', after: input.after, before: Number.MAX_SAFE_INTEGER, limit: input.limit }),
 
     /** The seq of the message `before` places ahead of `message` (the thread's first when it has fewer), undefined for an id the thread lacks. */
     seqAhead: (input: { readonly thread: string; readonly message: string; readonly before: number }) =>
@@ -1230,7 +1276,18 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
       const fields = input.brief === true ? briefFields : messageFields
       const others = [input.correlationId, input.extension, input.comment, input.notBy, input.within]
-      if (input.author === 'human' && others.every(filter => filter === undefined)) return writtenByPeople({ ...input, fields })
+      const filtered = others.some(filter => filter !== undefined)
+      if (input.author === 'human' && !filtered) return writtenByPeople({ ...input, fields })
+      // A filter may pass over many messages to find one, so a filtered page stays one statement.
+      if (input.author === undefined && !filtered)
+        return pageOf({
+          thread: input.thread,
+          fields,
+          order: input.order,
+          after: input.order === 'asc' ? (input.cursor ?? 0) : Number.MIN_SAFE_INTEGER,
+          before: input.order === 'desc' ? (input.cursor ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER,
+          limit: input.limit,
+        })
 
       return messages(
         input.order === 'asc'

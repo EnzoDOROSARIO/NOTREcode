@@ -3,7 +3,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { temporaryDatabase, temporaryDatabaseFile } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, Layer, Queue, Stream } from 'effect'
+import { Effect, Layer, Queue, Stream, Tracer } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
 import { ThreadCounts, threadsCountsWatch } from '../src/facts-contracts.ts'
 
@@ -61,3 +61,23 @@ export const texts = (event: MessagesEvent) =>
   (event._tag === 'Snapshot' ? event.messages : [event.message]).flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
 
 export const watchCounts = (kernel: KernelShape, as: Invocation) => open<typeof ThreadCounts.Type>(kernel.stream(threadsCountsWatch, {}), as)
+
+/** Records the spans the effect under it opens, so a case can count what the read actually ran. */
+export const recordingTracer = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: options => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    },
+  })
+  return { spans, tracer }
+}
+
+/** The compiled SQL of every statement the spans recorded: the driver opens one span per statement it executes. */
+export const statements = (spans: ReadonlyArray<Tracer.NativeSpan>) =>
+  spans.flatMap(span => {
+    const text = span.attributes.get('db.query.text')
+    return typeof text === 'string' ? [text] : []
+  })

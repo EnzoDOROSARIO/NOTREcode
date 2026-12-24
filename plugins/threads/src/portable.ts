@@ -1536,18 +1536,22 @@ export const makePortableThreadsPlugin = (
                 // delta is dropped by seq; one committed after is only a delta.
                 const changes = yield* live.bus.subscribe(messagesTopic)
                 yield* store.getThread(input.thread)
-                // A bounded open reads through `latestMessages`, which the list's facts share and which never restores.
-                if (Option.isSome(messageArchive)) yield* messageArchive.value.thaw(input.thread)
                 const after = input.cursor ?? 0
                 // A watch with a cursor resumes: its first page is the oldest it missed, and the rest follow as deltas.
                 // Every other watch opens on the thread's end: `desc` from there, reversed to seq ascending so every
                 // reader sees one page in the same order. The extra row is the one *below* the page, which says whether
                 // anything older exists without a `COUNT`.
+                // `latestMessages` never restores, as the list's facts share it; the page of a bounded open does.
+                const latest = (asked: { readonly thread: string; readonly after: number; readonly limit: number }) =>
+                  Option.match(messageArchive, {
+                    onNone: () => store.latestMessages(asked),
+                    onSome: archive => archive.page(asked, store.latestMessages(asked)),
+                  })
                 const tail = input.tail ?? (input.cursor === undefined ? defaultPageSize : undefined)
                 const page =
                   tail === undefined
                     ? { messages: yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: catchUpPage }), earlier: undefined }
-                    : yield* Effect.map(store.latestMessages({ thread: input.thread, after, limit: tail + 1 }), rows => {
+                    : yield* Effect.map(latest({ thread: input.thread, after, limit: tail + 1 }), rows => {
                         const kept = rows.slice(0, tail).toReversed()
                         return { messages: kept, earlier: rows.length > tail ? (kept[0]?.seq ?? null) : null }
                       })

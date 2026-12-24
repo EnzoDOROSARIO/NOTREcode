@@ -10,6 +10,7 @@ import { messagesList, threadsArchive, threadsPurge, threadsPurgeable, threadsSe
 import { threadsArchiveMessages } from '../src/message-archive-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makeMessageArchive } from '../src/message-archive.ts'
+import { makeStore } from '../src/store.ts'
 import { makeThreadTurns } from '../src/thread-turns.ts'
 import { createThread, database, send, texts, watchMessages } from './harness.ts'
 
@@ -86,6 +87,22 @@ describe('threads.archiveMessages', () => {
         (yield* kernel.invoke(threadsTurns, { thread })).turns.map(turn => turn.label),
         ['alpha-cold-marker', 'beta 🧊 é', 'gamma newest'],
       )
+    }).pipe(Effect.provide(onDisk)),
+  )
+
+  it.effect('a page holds every message when they move away between two steps of its read', () =>
+    Effect.gen(function* () {
+      const { thread } = yield* archivedMonthAgo
+      const archive = yield* Effect.flatMap(makeMessageArchive(), Effect.fromOption)
+      const store = makeStore({ sql: yield* SqlClient.SqlClient, fullTextSearch: false })
+      let moved = 0
+      const read = Effect.gen(function* () {
+        if (moved === 0) moved = (yield* archive.freeze(thread))?.messages ?? 0
+
+        return yield* store.latestMessages({ thread, after: 0, limit: 10 })
+      })
+      assert.lengthOf(yield* archive.page({ thread, limit: 10 }, read), 3)
+      assert.strictEqual(moved, 2)
     }).pipe(Effect.provide(onDisk)),
   )
 
