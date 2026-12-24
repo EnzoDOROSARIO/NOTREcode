@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { makeRefusalFacts, placeOfChange, type RefusalFactsRequest } from '../src/landed-elsewhere.ts'
+import { makePlaceReader } from '../src/change-place.ts'
+import { makeRefusalFacts, type RefusalFactsRequest } from '../src/landed-elsewhere.ts'
 import { always, answeredPrograms } from './answered-programs.ts'
 
 /** main@origin holds `one` and `two`; each line forks from base and is pushed under its own origin ref. */
@@ -202,8 +203,8 @@ describe('the place of a change', () => {
       Effect.gen(function* () {
         const { spawner } = yield* countedSpawner
         const { repo, move, samePatch, sameTitle, open, main, base, line, commitFile, run } = yield* scratch
-        const placeOf = (names: ReadonlyArray<string>, lines: ReadonlyArray<string> = [], branch = 'main') =>
-          placeOfChange({ spawner, repo, base: branch, names, open: lines })
+        const read = makePlaceReader(spawner)
+        const placeOf = (names: ReadonlyArray<string>, lines: ReadonlyArray<string> = [], branch = 'main') => read({ repo, base: branch, names, open: lines })
 
         // Landed under another commit: by its patch (main's tip answers, no title matches), and by its title.
         assert.deepInclude(yield* placeOf([samePatch]), { commit: samePatch, main, lines: [] })
@@ -230,6 +231,67 @@ describe('the place of a change', () => {
         assert.strictEqual((yield* placeOf([change]))?.commit, open)
         assert.strictEqual((yield* placeOf(['l-deleted', open]))?.commit, open)
         assert.isNull(yield* placeOf(['l-never-was']))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'waits that ask together share one look, and a change is judged again only once main or an open line moved',
+    () =>
+      Effect.gen(function* () {
+        const { spawner, startedSince } = yield* countedSpawner
+        const { repo, move, samePatch, sameTitle, open } = yield* scratch
+        const read = makePlaceReader(spawner)
+        const looks = () => startedSince().filter(program => program === 'bash').length
+        const ask = (name: string) => read({ repo, base: 'main', names: [name], open: ['l-same-title'] })
+        const names = Array.from({ length: 12 }, (_, index) => [samePatch, sameTitle, open, 'l-never-was'][index % 4] ?? '')
+        startedSince()
+
+        const places = yield* Effect.forEach(names, ask, { concurrency: 'unbounded' })
+        assert.deepStrictEqual(
+          places.map(place => (place === null ? 'unknown' : place.main === null ? 'open' : 'landed')),
+          names.map(name => (name === 'l-never-was' ? 'unknown' : name === open ? 'open' : 'landed')),
+        )
+        assert.isAtMost(looks(), 2, 'twelve waits started a look each')
+
+        yield* ask(open)
+        assert.strictEqual(looks(), 0, 'nothing moved, so git has nothing new to say')
+        yield* move('main', open)
+        assert.strictEqual((yield* ask(open))?.main, open)
+        assert.strictEqual(looks(), 1)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'a wait that asks while a look runs gets the answer of the next one, never of the look that started before it',
+    () =>
+      Effect.gen(function* () {
+        const { spawner: real } = yield* countedSpawner
+        const { repo, move, open } = yield* scratch
+        const started = yield* Deferred.make<void>()
+        const moved = yield* Deferred.make<void>()
+        // The first look has asked git and waits here, with its answer still to come, until main moved.
+        const spawner = ChildProcessSpawner.make(command =>
+          command._tag === 'StandardCommand' && command.command === 'bash'
+            ? real.spawn(command).pipe(
+                Effect.tap(child => child.exitCode),
+                Effect.tap(() => Deferred.succeed(started, undefined)),
+                Effect.tap(() => Deferred.await(moved)),
+              )
+            : real.spawn(command),
+        )
+        const read = makePlaceReader(spawner)
+        const ask = read({ repo, base: 'main', names: ['l-open'], open: [] })
+
+        const early = yield* Effect.forkChild(ask)
+        yield* Deferred.await(started)
+        yield* move('main', open)
+        const late = yield* Effect.forkChild(ask, { startImmediately: true })
+        yield* Deferred.succeed(moved, undefined)
+
+        assert.isNull((yield* Fiber.join(early))?.main)
+        assert.strictEqual((yield* Fiber.join(late))?.main, open)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

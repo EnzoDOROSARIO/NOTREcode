@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Schema } from 'effect'
+import { type Context, Deferred, Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { gitDirOf, run } from './mergeability.ts'
 
@@ -8,7 +8,7 @@ import { gitDirOf, run } from './mergeability.ts'
  * main's tree unchanged, or when every commit `git cherry` cannot match by patch-id has its title on main. A bookmark
  * origin does not have is unknown and never answered.
  */
-const held = `export GIT_DIR="$1"; shift
+export const heldByMain = `export GIT_DIR="$1"; shift
 main="refs/remotes/origin/$1"; shift
 tree=$(git rev-parse -q --verify "$main^{tree}") || exit 0
 titles_of() { git log --format=%s -n 5000 "$1"; }
@@ -25,37 +25,13 @@ titles=$(titles_of "$main") || exit 0
 `
 
 /** One line per branch judged, `held` or `open` with the commit it was judged at, so a run cut half-way keeps what it found. */
-const script = `${held}
+const script = `${heldByMain}
 for l in "$@"; do
   commit=$(git rev-parse -q --verify "refs/remotes/origin/$l") || continue
   if merged "$commit"; then echo "held $commit $l"; continue; fi
   left=$(missing "$main" "$commit" "$titles") || continue
   if [ -z "$left" ]; then echo "held $commit $l"; else echo "open $commit $l"; fi
 done
-exit 0`
-
-/** Where the change of commit $1 is: `main <commit>`, or `line <name>` for each of the open lines that hold it together. */
-const placeScript = `${held}
-commit=$1; shift
-echo "title $(git log -1 --format=%s "$commit")"
-left=$(missing "$main" "$commit" "$titles") || exit 1
-if merged "$commit" || [ -z "$left" ]; then
-  if git merge-base --is-ancestor "$commit" "$main"; then echo "main $(git rev-parse "$commit")"; exit 0; fi
-  title=$(git log -1 --format=%s "$commit")
-  found=$(git log -n 5000 --format='%H %s' "$main" | title="$title" awk '!done && substr($0, 42) == ENVIRON["title"] { print $1; done = 1 }')
-  echo "main \${found:-$(git rev-parse "$main")}"; exit 0
-fi
-lines=
-for l in "$@"; do
-  ref="refs/remotes/origin/$l"
-  git rev-parse -q --verify "$ref" >/dev/null || continue
-  there=$(missing "$ref" "$commit" "$(titles_of "$ref")") || continue
-  next=$(printf '%s\\n' "$left" | while read -r c; do printf '%s\\n' "$there" | grep -qx "$c" && echo "$c"; done)
-  [ "$next" = "$left" ] && continue
-  lines="$lines $l"; left=$next
-  [ -z "$left" ] && break
-done
-[ -z "$left" ] && for l in $lines; do echo "line $l"; done
 exit 0`
 
 interface Judged {
@@ -94,67 +70,6 @@ export interface RefusalFacts {
   /** The lines whose branch origin no longer has. */
   readonly gone: ReadonlySet<string>
 }
-
-/** git or jj answered no in the queue's checkout, so where a change stands is unknown. */
-class CheckoutUnread extends Schema.TaggedError<CheckoutUnread>()('CheckoutUnread', { message: Schema.String, hint: Schema.String }) {
-  static readonly of = (input: { readonly stderr: string; readonly repo: string }) =>
-    new CheckoutUnread({ message: input.stderr.trim(), hint: `Check that \`git\` and \`jj\` answer in ${input.repo}, then retry.` })
-}
-
-/** Where one change stands: on main, in the open lines that hold it together, or in neither. */
-interface ChangePlace {
-  readonly commit: string
-  readonly title: string
-  /** The commit of main that holds it (main's tip when only its content matches). */
-  readonly main: string | null
-  readonly lines: ReadonlyArray<string>
-}
-
-/** `ref` as the queue's checkout names it: a branch of origin or of this checkout, a commit, or a change id. */
-const commitOf = Effect.fn('fleet change commit')(function* (input: {
-  readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
-  readonly repo: string
-  readonly gitDir: string
-  readonly name: string
-}) {
-  for (const ref of [`refs/remotes/origin/${input.name}`, `refs/heads/${input.name}`, ...(/^[0-9a-f]{7,40}$/u.test(input.name) ? [input.name] : [])]) {
-    const ran = yield* run({ spawner: input.spawner, command: 'git', args: ['--git-dir', input.gitDir, 'rev-parse', '-q', '--verify', `${ref}^{commit}`] })
-    if (ran.exitCode === 0) return ran.stdout.trim()
-  }
-  const revision = `present(${JSON.stringify(input.name)})`
-  const ran = yield* run({
-    spawner: input.spawner,
-    command: 'jj',
-    args: ['--no-pager', '--color=never', 'log', '--ignore-working-copy', '--no-graph', '-n', '1', '-r', revision, '-T', 'commit_id'],
-    cwd: input.repo,
-  })
-  if (ran.exitCode !== 0) return yield* CheckoutUnread.of({ stderr: ran.stderr, repo: input.repo })
-
-  return ran.stdout.trim() === '' ? null : ran.stdout.trim()
-})
-
-/**
- * Follows a change past the name it was announced under: the lead lands it in a regrouped or renamed line, and its
- * author still waits for the old name. The first of `names` the checkout knows is the change; null when it knows none.
- */
-export const placeOfChange = Effect.fn('fleet change place')(function* (input: {
-  readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
-  readonly repo: string
-  /** The branch of origin the queue lands on. */
-  readonly base: string
-  readonly names: ReadonlyArray<string>
-  readonly open: ReadonlyArray<string>
-}) {
-  const gitDir = yield* gitDirOf(input)
-  let commit: string | null = null
-  for (const name of input.names) commit ??= yield* commitOf({ ...input, gitDir, name })
-  if (commit === null) return null
-  const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', placeScript, 'bash', gitDir, input.base, commit, ...input.open] })
-  if (ran.exitCode !== 0) return yield* CheckoutUnread.of({ stderr: ran.stderr, repo: input.repo })
-  const answers = (word: string) => ran.stdout.split('\n').flatMap(line => (line.startsWith(`${word} `) ? [line.slice(word.length + 1)] : []))
-
-  return { commit, title: answers('title')[0] ?? '', main: answers('main')[0] ?? null, lines: answers('line') } satisfies ChangePlace
-})
 
 const unknownFacts: RefusalFacts = { landed: new Set(), gone: new Set() }
 

@@ -58,7 +58,8 @@ import { openSharedLedger, openSharedStore } from './landing-shared-queue.ts'
 import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
 import { makeHttpLandingStore } from './landing-store-http.ts'
 import { makeLocalLandingStore } from './landing-store-local.ts'
-import { makeRefusalFacts, placeOfChange, type RefusalFacts } from './landed-elsewhere.ts'
+import { makePlaceReader } from './change-place.ts'
+import { makeRefusalFacts, type RefusalFacts } from './landed-elsewhere.ts'
 import { Refusals } from './landing-refusals.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -1010,14 +1011,27 @@ export const waitNow = Effect.fn('fleet wait read')(function* (
 /** A queue line still settled by its last verdict; a refused one the file kept is waiting for its next gate. */
 const settledStatus: ReadonlySet<string> = new Set(['pushed', 'cancelled'])
 
+/** One per deps generation, shared with a reloaded copy of the plugin, so all waits on one queue ask together. */
+const placeReaders = processState({
+  key: '@notrecode/integration-queue/landing#placeReaders',
+  make: () => new WeakMap<LandingDeps, ReturnType<typeof makePlaceReader>>(),
+})
+
+const placeReader = (deps: LandingDeps) => {
+  const made = placeReaders.get(deps)
+  const reader = made ?? makePlaceReader(deps.spawner)
+  if (made === undefined) placeReaders.set(deps, reader)
+
+  return reader
+}
+
 /** Without a checkout (`fleet.repo`) no name can be followed, so the answer is the one an unknown name gets. */
 const placeNow = Effect.fn('fleet place read')(function* (deps: LandingDeps, input: { readonly name: string; readonly commit?: string | undefined }) {
   const fleet = yield* fleetOf(deps)
   const nowhere: LandingPlace = { commit: null, title: null, main: null, lines: [] }
   if (fleet.repo === undefined) return nowhere
   const open = (yield* entriesNow(deps)).filter(entry => !settledStatus.has(entry.status)).map(entry => entry.bookmark)
-  const place = yield* placeOfChange({
-    spawner: deps.spawner,
+  const place = yield* placeReader(deps)({
     repo: fleet.repo,
     base: yield* baseOf(deps),
     names: [input.name, ...(input.commit === undefined ? [] : [input.commit])],
