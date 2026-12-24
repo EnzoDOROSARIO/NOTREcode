@@ -8,9 +8,9 @@ import { runsDriving, runsList } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Ref, Schedule, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentRun, agentSteer } from '../src/index.ts'
+import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueSend } from '../src/queue-contracts.ts'
-import { fixtureTools, gatedTurn, scratch, session, settled } from './harness.ts'
+import { fixtureTools, gatedTurn, scratch, session, type SessionOptions, settled } from './harness.ts'
 
 /**
  * The message queue with two servers on one home (2026-12-24: a server that started while another was sending put the
@@ -560,6 +560,7 @@ describe('automatic messages that wait together', () => {
     readonly queue: (threadId: string) => Effect.Effect<unknown, unknown, Kernel>
     readonly last: string
     readonly combineChars?: number
+    readonly turns?: SessionOptions['turns']
   }) =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -567,7 +568,7 @@ describe('automatic messages that wait together', () => {
       const queue = { ...quick.queue, ...(options.combineChars === undefined ? {} : { combineChars: options.combineChars }) }
 
       return yield* session(
-        { ...dirs, agentLoop: { ...quick, queue }, plugins: [fixtureTools(held)], turns },
+        { ...dirs, agentLoop: { ...quick, queue }, plugins: [fixtureTools(held)], turns: options.turns ?? turns },
         Effect.gen(function* () {
           const { threadId, runId } = yield* running(held)
           yield* options.queue(threadId)
@@ -603,6 +604,34 @@ describe('automatic messages that wait together', () => {
         last: 'agent:turn after',
       })
       assert.deepStrictEqual(read, ['automation:one', 'automation:two', 'agent:next turn', 'human:mine', 'agent:turn after'])
+    }),
+  )
+
+  live("a person's messages keep their place between mails, and the same words twice are two messages", () =>
+    Effect.gen(function* () {
+      const read = yield* waiting({
+        queue: threadId =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mine' })
+            yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mine' })
+            yield* queuedBy('mail:local', threadId, 'one')
+            yield* queuedBy('mail:local', threadId, 'two')
+          }),
+        last: 'agent:fourth turn',
+        turns: [...turns, { text: ['fourth turn'] }],
+      })
+      assert.deepStrictEqual(read, ['human:mine', 'agent:next turn', 'human:mine', 'agent:turn after', 'automation:one', 'automation:two', 'agent:fourth turn'])
+    }),
+  )
+
+  live('two mails of agents that say the same are both read', () =>
+    Effect.gen(function* () {
+      const read = yield* waiting({
+        queue: threadId => Effect.forEach(['done', 'other', 'done'], text => queuedBy('mail:local', threadId, text)),
+        last: 'agent:next turn',
+      })
+      assert.deepStrictEqual(read, ['automation:done', 'automation:other', 'automation:done', 'agent:next turn'])
     }),
   )
 
@@ -653,6 +682,93 @@ describe('automatic messages that wait together', () => {
           yield* Deferred.succeed(held.release, undefined)
           yield* settled(runId)
           assert.deepStrictEqual(yield* readAfter(threadId, 'agent:next turn'), ['automation:one', 'automation:two', 'agent:next turn'])
+        }),
+      )
+    }),
+  )
+})
+
+/** Two mails marked for the turn `runId`, as agents.send queues them for a turn that reads them. */
+const markedMails = (threadId: string, runId: string) =>
+  Effect.forEach(['one', 'two'], text =>
+    Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentQueueAdd, { threadId, text, steers: { runId } })).pipe(
+      withInvocation({ participant: { id: 'mail:local', kind: 'automation' }, scope: {}, correlationId: `queued-${text}` }),
+    ),
+  )
+const automatic = (found: ReadonlyArray<string>) => found.filter(text => text.startsWith('automation:'))
+
+/** This server drives nothing until `after`: its turn never got as far as taking a message. */
+const drivesOnlyAfter = (after: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'fixture-drives-only-after',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsDriving).around({
+        name: 'fixture-drives-only-after',
+        wrap: next => input => Effect.flatMap(Deferred.isDone(after), done => (done ? next(input) : Effect.succeed({ runIds: [] }))),
+      }),
+    ]),
+  })
+
+describe('mails marked for a turn that never takes them', () => {
+  for (const { how, state, second } of [
+    { how: 'fails', state: 'failed', second: { fail: 'invalid-request' } },
+    { how: 'is stopped', state: 'cancelled', second: { text: ['not reached'] } },
+  ] as const)
+    live(`the turn ${how}: they wait, and the next turn has each of them once, in order`, () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const held = yield* gate
+        const over = yield* Deferred.make<void>()
+        yield* session(
+          {
+            ...dirs,
+            agentLoop: quick,
+            plugins: [fixtureTools(held), drivesOnlyAfter(over)],
+            turns: [...gatedTurn.turns.slice(0, 1), second, { text: ['next turn'] }, { text: ['turn after'] }, { text: ['last turn'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const { threadId, runId } = yield* running(held)
+            yield* markedMails(threadId, runId)
+            if (state === 'cancelled') yield* kernel.invoke(agentInterrupt, { runId })
+            yield* Deferred.succeed(held.release, undefined)
+            assert.strictEqual((yield* settled(runId)).state, state)
+            assert.deepStrictEqual(yield* queueOf(threadId), ['one:queued', 'two:queued'], 'nothing is lost')
+            assert.deepStrictEqual(automatic(yield* messagesOf(threadId)), [], 'and nothing was read')
+            yield* Deferred.succeed(over, undefined)
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'go on' }] })
+            yield* settled((yield* kernel.invoke(agentRun, { threadId })).runId)
+            yield* until(queueOf(threadId), found => found.length === 0)
+            const found = yield* until(messagesOf(threadId), texts => texts.includes('automation:two') && (texts.at(-1) ?? '').startsWith('agent:'))
+            assert.deepStrictEqual(automatic(found), ['automation:one', 'automation:two'])
+          }),
+        )
+      }),
+    )
+
+  live('the server stops before it delivers them: the next server delivers each of them once, in order', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      const never = yield* Deferred.make<void>()
+      const threadId = yield* session(
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), drivesOnlyAfter(never)], turns },
+        Effect.gen(function* () {
+          const started = yield* running(held)
+          yield* markedMails(started.threadId, started.runId)
+          assert.deepStrictEqual(yield* queueOf(started.threadId), ['one:queued', 'two:queued'])
+
+          return started.threadId
+        }),
+      )
+      yield* Deferred.succeed(held.release, undefined)
+      yield* session(
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held)], turns: [{ text: ['next turn'] }, { text: ['turn after'] }, { text: ['last turn'] }] },
+        Effect.gen(function* () {
+          yield* until(queueOf(threadId), found => found.length === 0)
+          const found = yield* until(messagesOf(threadId), texts => texts.includes('automation:two') && (texts.at(-1) ?? '').startsWith('agent:'))
+          assert.deepStrictEqual(automatic(found), ['automation:one', 'automation:two'])
         }),
       )
     }),
