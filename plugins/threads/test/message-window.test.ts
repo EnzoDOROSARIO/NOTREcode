@@ -142,6 +142,25 @@ describe('the pages a thread tab holds', () => {
     assert.strictEqual(reader.model.earlier, reader.model.messages[0]?.seq, 'the pages before are one read away')
   })
 
+  it('are drawn again from the page when the reader scrolls back, without the server', () => {
+    const reader = new Reader(600)
+    reader.toTop()
+    const later: Array<string> = []
+    while (reader.model.later !== null) {
+      reader.at = reader.model.later
+      later.push(...reader.send(ThreadViewMessage.ShowedLater()))
+    }
+    assert.strictEqual(reader.model.messages.at(-1)?.seq, 600)
+    assert.notInclude(later, 'LoadLater')
+    const earlier: Array<string> = []
+    while (reader.model.earlier !== null) {
+      reader.at = reader.model.messages[0]?.seq ?? 1
+      earlier.push(...reader.send(ThreadViewMessage.ShowedEarlier()))
+    }
+    assert.strictEqual(reader.model.messages[0]?.seq, 1)
+    assert.notInclude(earlier, 'LoadEarlier')
+  })
+
   it('stay bounded in a thread followed for hours without a scroll', () => {
     const reader = new Reader(200)
     for (let seq = 201; seq <= 2_000; seq++) {

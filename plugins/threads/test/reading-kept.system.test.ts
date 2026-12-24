@@ -349,6 +349,38 @@ const thrown = (page: Page, direction: 'up' | 'down') =>
     ),
   )
 
+/**
+ * Scrolls frame by frame until the message `target` is drawn in the pane, and counts the frames that showed no message.
+ * `letGo` is how many messages below were not drawn at the start.
+ */
+const scrolledTo = (page: Page, target: number, direction: -1 | 1) =>
+  Effect.promise(() =>
+    page.evaluate(
+      async ({ target, direction }) => {
+        const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+        if (scroller === null) throw new Error('the timeline drew no scroll box')
+        const letGo = Number(document.querySelector<HTMLElement>('[data-part="timeline-later-reserve"]')?.dataset.below ?? 0)
+        let bare = 0
+        let last = ''
+        for (let frame = 1; frame <= 3000; frame += 1) {
+          scroller.scrollTop += direction * 600
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          const pane = scroller.getBoundingClientRect()
+          const drawn = [...document.querySelectorAll('#messages [data-message-id]')].filter(row => {
+            const box = row.getBoundingClientRect()
+            return box.height > 0 && box.top < pane.bottom - 1 && box.bottom > pane.top + 1
+          })
+          if (drawn.length === 0) bare += 1
+          const seqs = drawn.map(row => Number(/Row (\d+)/u.exec(row.textContent ?? '')?.[1]))
+          last = seqs.join()
+          if (seqs.some(seq => (direction === 1 ? seq >= target : seq <= target))) return { frames: frame, bare, letGo }
+        }
+        throw new Error(`message ${String(target)} was not reached: the pane shows ${last}`)
+      },
+      { target, direction },
+    ),
+  )
+
 /** How far below the pane's top a message starts, in px; null while it is not drawn. */
 const offsetOf = (page: Page, row: string) =>
   Effect.promise(() =>
@@ -672,6 +704,25 @@ describe('web: reading older messages', () => {
           }).pipe(Effect.scoped),
         240_000,
       )
+
+    it.effect(
+      'scrolls back over every message read before, down and up again, while the server gives no answer',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, pageErrors } = yield* opened
+          const far = messages - 480
+          yield* scrolledTo(page, far, -1)
+          yield* greyGone(page)
+          link.pages = 'hold'
+          const down = yield* scrolledTo(page, messages, 1)
+          const up = yield* scrolledTo(page, far, -1)
+          yield* Console.log(`over kept messages: ${JSON.stringify({ down, up })}`)
+          assert.deepStrictEqual({ down: down.bare, up: up.bare }, { down: 0, up: 0 }, 'a message stays in view on every frame')
+          assert.isAbove(down.letGo, 0, 'the newest messages were let go on the way up')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
 
     it.effect(
       'says why older messages do not come, and reads them once they can be read, pressed or not',

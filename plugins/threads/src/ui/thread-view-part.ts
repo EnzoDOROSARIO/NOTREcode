@@ -77,6 +77,7 @@ import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
 import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
+import { KeptMessages, keepRest, noneKept, takeKept } from './kept-messages.ts'
 import { MessageWindow, windowLimit } from './message-window.ts'
 import { PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
@@ -670,6 +671,8 @@ export const ThreadViewModel = Schema.Struct({
    * loaded window reaches the newest message, which is what every thread starts as.
    */
   later: Schema.NullOr(Schema.Number),
+  /** The messages let go on either side of the window: scrolling back draws them without the server. */
+  kept: KeptMessages,
   /**
    * A jump's page is drawn but its row is not scrolled to yet: the reader still stands at the page's end, which is no wish
    * to read on, so the page after it is asked for once the row is in view (`RevealSettled`).
@@ -3309,7 +3312,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
     if (event._tag === 'Delta') return only({ ...model, queued })
     // The server restarted: the thread is the same one, so a reader further up keeps the rows they are reading.
     if (!model.following && sameThread(model, event.messages)) return receivedMessages({ ...model, stale: false }, event)
-    const read = receivedMessages({ ...model, stale: false, messages: [], earlier: null, later: null, latest: 0, trimmed: true }, event)
+    const read = receivedMessages({ ...model, stale: false, messages: [], kept: noneKept, earlier: null, later: null, latest: 0, trimmed: true }, event)
     return model.later === null ? read : { ...read, commands: [...read.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
   }
   // A window that stops before the newest message (`later`): one arriving now would be drawn past a hole, so it waits for
@@ -3507,6 +3510,34 @@ const findAfterLoad = (step: ThreadViewStep): ThreadViewStep => {
   const find = locatedFind(model, { ...model.find, loading: model.earlier !== null }, anchor)
   const refreshed = anchor === undefined && find.matches.length > 0 ? findJump({ ...model, find }, find) : only({ ...model, find })
   return findRead({ ...refreshed, commands: [...step.commands, ...refreshed.commands] })
+}
+
+/** The page before the window joins it. */
+const joinedEarlier = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>, next: number | null): ThreadViewStep => {
+  const loaded = withThumbs({ ...answeredPage(model, 'earlier'), messages: upsertAll(model.messages, page), earlier: next, error: '' }, page)
+  // A page read again after its rows were let go brings an opened call's body cut: it is read whole again.
+  const commands = [...loaded.commands, ...wholeBodies(loaded.model)]
+  return bounded(findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands })))
+}
+
+/** The page after the window joins it. */
+const joinedLater = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>, next: number | null): ThreadViewStep => {
+  const later = page.length === 0 ? null : next === null ? gapAfter(page, model.latest) : newestIn(page)
+  const loaded = withThumbs(
+    { ...answeredPage(model, 'later'), messages: upsertAll(model.messages, page), later, shown: model.shown + timelinePage, error: '' },
+    page,
+  )
+  const seen = reportSeen(loaded.model)
+  return bounded({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })
+}
+
+/** The page the reader comes near: the messages let go there are drawn again at once, and only others are asked for. */
+const nextPage = (model: ThreadViewModel, edge: typeof PageEdge.Type): ThreadViewStep => {
+  // The newest page is on its way to replace the window: the reader asked for that.
+  const page = edge === 'later' && model.asking.later?.ask === 'newest' ? undefined : takeKept(model.kept, edge, model[edge], timelinePage)
+  if (page === undefined) return readPage(model, edge)
+  const held = { ...model, kept: page.kept }
+  return edge === 'earlier' ? joinedEarlier(held, page.messages, page.next) : joinedLater(held, page.messages, page.next)
 }
 
 /** Reads the whole thread for the bar: one page before the loaded window at a time, shared with a seek's read. */
@@ -3789,7 +3820,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
-      return readPage(model, 'earlier')
+      return nextPage(model, 'earlier')
     },
     SubmittedNow: (): ThreadViewStep => (model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, '')),
     ModifierHeld: (message): ThreadViewStep => only({ ...model, modifierHeld: message.held }),
@@ -4185,7 +4216,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // An answer that comes once they read elsewhere would take the text from under them (`ReceivedTail`).
     LeftLater: (): ThreadViewStep =>
       model.asking.later?.ask === 'newest' ? only({ ...answeredPage(model, 'later'), late: model.late?.edge === 'later' ? null : model.late }) : only(model),
-    ShowedLater: (): ThreadViewStep => (model.landing ? only(model) : readPage(model, 'later')),
+    ShowedLater: (): ThreadViewStep => (model.landing ? only(model) : nextPage(model, 'later')),
     PageFailed: (message): ThreadViewStep => {
       const { edge, cursor } = message.late
       if (message.threadId !== model.threadId || message.opened !== model.opened || model[edge] !== cursor) return only(model)
@@ -4221,13 +4252,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // The newest page was asked for since, and replaces the window.
       if (model.asking.later?.ask === 'newest') return only(model)
       if (message.cursor !== model.later) return only(model.asking.later?.cursor === message.cursor ? answeredPage(model, 'later') : model)
-      const later = message.messages.length === 0 ? null : message.next === null ? gapAfter(message.messages, model.latest) : newestIn(message.messages)
-      const loaded = withThumbs(
-        { ...answeredPage(model, 'later'), messages: upsertAll(model.messages, message.messages), later, shown: model.shown + timelinePage, error: '' },
-        message.messages,
-      )
-      const seen = reportSeen(loaded.model)
-      return bounded({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })
+      return joinedLater(model, message.messages, message.next)
     },
     MeasuredWindow: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened || model.find.open || model.seek !== null) return only(model)
@@ -4239,6 +4264,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({
         ...model,
         messages,
+        kept: keepRest(model.kept, model, messages),
         earlier: messages[0] === model.messages[0] ? model.earlier : oldest,
         later: messages.at(-1) === model.messages.at(-1) ? model.later : newest,
         latest: Math.max(model.latest, newestSeq(model)),
@@ -4254,13 +4280,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
       if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
       if (message.cursor !== model.earlier) return only(model.asking.earlier?.cursor === message.cursor ? answeredPage(model, 'earlier') : model)
-      const loaded = withThumbs(
-        { ...answeredPage(model, 'earlier'), messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' },
-        message.messages,
-      )
-      // A page read again after its rows were let go brings an opened call's body cut: it is read whole again.
-      const commands = [...loaded.commands, ...wholeBodies(loaded.model)]
-      return bounded(findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands })))
+      return joinedEarlier(model, message.messages, message.next)
     },
     // The one message a call's body was dropped from, read whole: the same open's answer only, and it replaces the cut
     // copy it was asked for so the row draws its body.
@@ -4468,7 +4488,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     // A reader who scrolled past the page while the jump landed stands among grey rows whose ask was not taken
     // (`ShowedLater`), and nothing says it again: the page below is read as soon as the jump is over.
-    RevealSettled: (): ThreadViewStep => (model.landing ? readPage({ ...model, landing: false }, 'later') : only(model)),
+    RevealSettled: (): ThreadViewStep => (model.landing ? nextPage({ ...model, landing: false }, 'later') : only(model)),
     Replay: (message): ThreadViewStep => replayed(model, message.event),
     Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
     ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
@@ -4922,6 +4942,7 @@ const emptyModel: ThreadViewModel = {
   threadId: '',
   title: '',
   messages: [],
+  kept: noneKept,
   draft: '',
   composerTyped: false,
   draftReplaces: 0,
