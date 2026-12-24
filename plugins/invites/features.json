@@ -126,11 +126,6 @@
           "phone": "plugins/invites/artifacts/remove-guest/phone-02-removed.webp"
         },
         {
-          "kind": "screenshot",
-          "desktop": "plugins/invites/artifacts/scene-invites-link-guests-1280-dark.webp",
-          "phone": "plugins/invites/artifacts/scene-invites-link-guests-phone-390-dark.webp"
-        },
-        {
           "kind": "cli",
           "recording": "plugins/invites/artifacts/generated/invites.removeGuest.txt"
         }
@@ -138,10 +133,7 @@
       "evidence": {
         "web": {
           "scenes": ["invites-link-guests", "invites-link-guests-phone"],
-          "screenshots": [
-            "plugins/invites/artifacts/scene-invites-link-guests-1280-dark.webp",
-            "plugins/invites/artifacts/scene-invites-link-guests-phone-390-dark.webp"
-          ],
+          "screenshots": ["apps/web/artifacts/scene-invites-link-guests-1280-dark.webp", "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"],
           "recordings": []
         }
       }
