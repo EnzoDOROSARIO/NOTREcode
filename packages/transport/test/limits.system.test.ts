@@ -95,6 +95,8 @@ describe('transport connection limits', () => {
         yield* Deferred.await(installation.hangStarted)
         const refused = yield* Effect.flip(client.invoke(whoami, {}))
         assert.instanceOf(refused, OperationDenied)
+        // The reason is what a person reads on every surface; the number and the setting stay in the hint.
+        assert.strictEqual(refused instanceof OperationDenied ? refused.reason : '', 'The server is busy and did not take this')
         assert.include(refused instanceof OperationDenied ? refused.hint : '', 'server.maxInFlight')
         yield* Fiber.interrupt(running)
         yield* Deferred.await(installation.invokeCancelled)

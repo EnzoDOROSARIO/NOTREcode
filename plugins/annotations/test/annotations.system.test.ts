@@ -295,7 +295,7 @@ describe('web: annotations', () => {
             if (saving !== null) assert.strictEqual(saving.style, 'dashed')
             yield* shoot('07-saving')
 
-            first?.refuse('this connection already runs 64 requests, its limit')
+            first?.refuse('The server is busy and did not take this')
             yield* seeText(page, '[data-annotations="open"]', '1 annotation not saved')
             yield* Effect.promise(() => page.waitForFunction(() => !CSS.highlights.has('notre-quote')))
             if (viewport.touch !== true) {
@@ -330,7 +330,7 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').waitFor({ state: 'detached' }))
             assert.strictEqual((yield* Effect.promise(() => composerValue(page.locator('#message-draft')))).trim(), '')
             yield* shoot('09-sending')
-            sent?.refuse('this connection already runs 64 requests, its limit')
+            sent?.refuse('The server is busy and did not take this')
             // Refused: the words and their annotation come back together.
             yield* seeText(page, '[data-annotations="open"]', '1 annotation')
             assert.include(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), 'See my slow note')
