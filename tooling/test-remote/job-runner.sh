@@ -7,16 +7,18 @@
 #                           --more adds another one. FOLDER is a name under ~/fleet/scratch/speed (default: the thread's first 8 characters).
 # Installed as ~/fleet/scratch/fjbin with disk.sh next to it (README.md has the command). Under 10 GB of free disk no job
 # starts and no checkout is made: `run` ends with 75 and says who holds the space.
-# Three jobs run together (two on a Mac), a --first job counted among them, one beside a landing gate; --alone runs with no
+# Three jobs run together (two on a Mac), a --first job counted among them, one beside a landing gate (its own, or files a gate elsewhere sent here); --alone runs with no
 # other fj job (for timings), once no ordinary job waits. --first is the landing lead's lane: it passes every waiting job, one at a time, and waits
 # only for a gate and an --alone run. Default cap 600 s once started.
 set -uo pipefail
 export PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH
 S=$HOME/fleet/scratch; J=$S/fj; mkdir -p "$J"
-here=$(cd "$(dirname "$0")" && pwd); gate=${FJ_GATE_LOCK:-/tmp/land-git.lock}; floor=${FJ_MIN_DISK_MB:-10000}
+here=$(cd "$(dirname "$0")" && pwd); gate=${FJ_GATE_LOCK:-/tmp/land-git.lock}; shards=${FJ_GATE_SHARDS:-/tmp/land-shard-gates}; floor=${FJ_MIN_DISK_MB:-10000}
 [ -f "$here/disk.sh" ] || { echo "fj: $here/disk.sh is missing; copy tooling/test-remote/disk.sh of a checkout there" >&2; exit 78; }
 . "$here/disk.sh"
 room() { local free; free=$(free_disk_mb "$S"); [ "$free" -ge "$floor" ] || { disk_refusal "$free" "$floor"; return 1; }; }
+# A gate runs here, or one on another host has files here: one marker per live shard, named by its pid (shard-unit.ts).
+gating() { local m; [ -d "$gate" ] && return 0; for m in "$shards"/*; do m=${m##*/}; case "$m" in *[!0-9]*) continue;; esac; kill -0 "$m" 2>/dev/null && return 0; done; return 1; }
 say() { echo "fj: $*" >&2; }
 # Why a checkout must stay as it is; nothing when it is free.
 in_use() { local d; for d in "$J"/*/; do d=${d%/}; [ ! -f "$d/rc" ] || continue; case "$(cat "$d/cwd" 2>/dev/null)/" in "$1"/*) kill -0 "$(cat "$d/pid" 2>/dev/null)" 2>/dev/null && { echo "job $(basename "$d") uses $1; wait for it"; return; };; esac; done
@@ -25,12 +27,12 @@ many=3; [ "$(uname)" = Darwin ] && many=2
 firstalive() { local f; for f in "$J"/lead-*; do [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null && return 0; done; return 1; }
 # nice does not count between login sessions on Linux, so jobs live in one slice that keeps to 4 of 12 CPUs while a gate runs.
 box=(); if [ "$(uname)" = Linux ]; then export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; box=(systemd-run --user --scope -q --expand-environment=no --slice=fj.slice); fi
-fence() { local have= want; while :; do want=0-11; [ -d "$gate" ] && want=4-5,10-11
+fence() { local have= want; while :; do want=0-11; gating && want=4-5,10-11
   [ "$want" = "$have" ] || { systemctl --user set-property --runtime fj.slice AllowedCPUs=$want && have=$want; }; sleep 2; done; }
 # A Mac has no slices: while a gate runs, a job's processes move to the efficiency cores, and no new job starts.
-macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; [ -d "$gate" ] && want=-b
+macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; gating && want=-b
   if [ "$want" = -b ] || [ "$want" != "$have" ]; then ps -Ao pid=,pgid= | awk -v g="$2" '$2==g{print $1}' | while read -r p; do taskpolicy $want -p "$p" 2>/dev/null; done; have=$want; fi; sleep 3; done; }
-slots() { if [ -d "$gate" ]; then [ "$(uname)" = Darwin ] || echo 1; elif firstalive; then seq 1 $((many-1)); else seq 1 $many; fi; }
+slots() { if gating; then [ "$(uname)" = Darwin ] || echo 1; elif firstalive; then seq 1 $((many-1)); else seq 1 $many; fi; }
 case "${1:-ls}" in
 run) shift; alone=0; max=600
   while :; do case "$1" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; *) break;; esac; done
@@ -42,7 +44,7 @@ run) shift; alone=0; max=600
 _job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
   exec 8>"$J/rw"
   if [ "$alone" = first ]; then echo $$ > "$J/lead-$$"; trap 'rm -f "$J/lead-$$"' EXIT; trap 'exit 143' TERM
-    exec 9>"$J/lane-first"; flock 9; while [ -d "$gate" ]; do sleep 1; done; flock -s 8
+    exec 9>"$J/lane-first"; flock 9; while gating; do sleep 1; done; flock -s 8
   else
   # A job that runs alone blocks the whole host, so it lets every ordinary waiting job go first.
   if [ "$alone" = 1 ]; then echo "waiting alone" > "$d/state"; while grep -lx waiting "$J"/*/state >/dev/null 2>&1; do sleep 5; done; fi

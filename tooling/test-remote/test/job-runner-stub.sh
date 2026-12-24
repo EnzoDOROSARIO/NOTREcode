@@ -7,7 +7,7 @@ T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
-export HOME=$T/h FJ_GATE_LOCK=$T/gate GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HOME=$T/h FJ_GATE_LOCK=$T/gate FJ_GATE_SHARDS=$T/shards GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB
 S=$HOME/fleet/scratch bin=$HOME/.nix-profile/bin
 mkdir -p "$bin" "$S"
@@ -34,6 +34,24 @@ floor)
   check "a file with a second name counts for nobody" 'grep -q "  0 MB  $S/linked  (owner not recorded)" "$T/err"'
   room 20000; exec 5>"$S/fj/turn"; flock 5; id=$(fj run late -- echo never); room 9999; flock -u 5; exec 5>&-; fj wait "$id" 20 >"$T/out"
   check "a job that waited while the disk filled does not start either" 'grep -q "refused: the disk is nearly full" "$T/out" && ! grep -q "^never" "$T/out" && [ "$(cat "$S/fj/$id/rc")" = 75 ]'
+  ;;
+shard)
+  room 20000; mkdir "$T/shards"; : >"$T/shards/999999999"
+  state() { cat "$S/fj/$1/state"; }
+  settle() { for _ in $(seq 1 100); do [ "$(state "$1")" = running ] && return; sleep 0.1; done; return 1; }
+  hold() { fj run "$1" -- sh -c "while [ ! -e $T/go ]; do sleep 0.1; done"; }
+  one_job=$(hold one); settle "$one_job"; two_job=$(hold two)
+  check "a marker whose shard has ended holds nothing back" 'settle "$two_job"'
+  touch "$T/go"; fj wait "$one_job" 20 >/dev/null; fj wait "$two_job" 20 >/dev/null; rm "$T/go"
+  sleep 300 & shard=$!; : >"$T/shards/$shard"
+  beside=1; [ "$(uname)" = Darwin ] && beside=0
+  first_job=$(hold first); [ $beside = 0 ] || settle "$first_job"; second_job=$(hold second)
+  # The second one waits for a slot: it holds the turn, so the wait is reached and not only not yet begun.
+  for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; sleep 2
+  check "beside a shard of a gate elsewhere at most one job runs, and none on a Mac" '[ "$(cat "$S/fj/$first_job/state" "$S/fj/$second_job/state" | grep -c running)" = $beside ]'
+  kill "$shard"; wait "$shard" 2>/dev/null
+  check "once the shard ends the waiting job starts" 'settle "$second_job"'
+  touch "$T/go"; fj wait "$first_job" 20 >/dev/null; fj wait "$second_job" 20 >/dev/null
   ;;
 checkout)
   room 20000
