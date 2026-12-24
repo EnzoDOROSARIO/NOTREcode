@@ -1,6 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { hostStatus } from '@notrecode/host-monitor/contracts'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -9,7 +10,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Clock, Duration, Effect, Option, Record, Schema } from 'effect'
+import { Clock, Duration, Effect, Option, Record, Schema, Stream } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
 import { HostHours } from '../allowed-hours.ts'
 import type { HostAbsence } from '../host-absence.ts'
@@ -49,7 +50,7 @@ const Join = Schema.Struct({
 })
 type Join = typeof Join.Type
 
-/** What `host.metrics` answers that a row draws, read by id so the panel loads without the host-monitor plugin. */
+/** What a machine's reading holds that a row draws: `host.metrics` of a worker, `host.status` of this machine. */
 const HostReading = Schema.Struct({
   host: Schema.Struct({ name: Schema.String, cores: Schema.Number }),
   cpuPercent: Schema.NullOr(Schema.Number),
@@ -264,39 +265,48 @@ export class LoadTitles extends Command.Service<LoadTitles>()('fleet-hosts/Title
 }
 
 /**
- * Every connected host's machine and this one, as the Host panel reads them (`host.metrics`, a worker through the
- * coordinator): asked only while a Fleet panel is open, so an idle fleet samples nothing for it.
+ * Every connected host's machine (`host.metrics`, through the coordinator) and this one: asked only while a Fleet panel is
+ * open, so an idle fleet samples nothing for it. This machine is read as the status bar reads it (`host.status`): the full
+ * reading lists every process, seconds of waiting on a busy machine, and a row draws none of them.
  */
 export class LoadReadings extends Command.Service<LoadReadings>()('fleet-hosts/Readings', {
   args: { workers: Schema.Array(Schema.String) },
   success: HostsMessage,
   mode: 'switch',
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const read = (input: { readonly worker?: string }) =>
-        client.invokeById('host.metrics', input, { readOnly: true }).pipe(
-          Effect.map(decodeReading),
-          Effect.orElseSucceed(() => Option.none<HostReading>()),
-        )
+  static readonly read = Effect.fn('fleet hosts readings')(function* (client: KernelClient['Service'], workers: ReadonlyArray<string>) {
+    const read = (worker: string) =>
+      client.invokeById('host.metrics', { worker }, { readOnly: true }).pipe(
+        Effect.map(decodeReading),
+        Effect.orElseSucceed(() => Option.none<HostReading>()),
+      )
+    const here = client.stream(hostStatus, {}).pipe(
+      Stream.runHead,
+      Effect.orElseSucceed(() => Option.none<HostReading>()),
+    )
 
-      return ({ workers }) =>
-        Effect.all([Effect.forEach(workers, worker => Effect.map(read({ worker }), reading => [worker, reading] as const), { concurrency: 4 }), read({})], {
-          concurrency: 2,
-        }).pipe(
-          Effect.flatMap(([pairs, local]) =>
-            Effect.map(Clock.currentTimeMillis, at =>
-              HostsMessage.Read({
-                readings: Object.fromEntries(pairs.flatMap(([worker, reading]) => (Option.isSome(reading) ? [[worker, reading.value] as const] : []))),
-                missed: pairs.flatMap(([worker, reading]) => (Option.isNone(reading) ? [worker] : [])),
-                at,
-                local: Option.getOrNull(local),
-              }),
-            ),
-          ),
-        )
-    }),
+    return yield* Effect.all([Effect.forEach(workers, worker => Effect.map(read(worker), reading => [worker, reading] as const), { concurrency: 4 }), here], {
+      concurrency: 2,
+    }).pipe(
+      Effect.flatMap(([pairs, local]) =>
+        Effect.map(Clock.currentTimeMillis, at =>
+          HostsMessage.Read({
+            readings: Object.fromEntries(pairs.flatMap(([worker, reading]) => (Option.isSome(reading) ? [[worker, reading.value] as const] : []))),
+            missed: pairs.flatMap(([worker, reading]) => (Option.isNone(reading) ? [worker] : [])),
+            at,
+            local: Option.getOrNull(local),
+          }),
+        ),
+      ),
+    )
+  })
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ workers }) =>
+          LoadReadings.read(client, workers),
+    ),
   )
 }
 

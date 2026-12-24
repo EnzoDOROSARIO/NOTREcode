@@ -125,19 +125,26 @@ interface Reading {
   readonly totalDisk: number
 }
 
-// One `host.metrics` answer per machine: the input picks it, so every row shows its own reading.
-const reading = (input: { readonly worker?: string }, machine: Reading) => ({
+const machineOf = (machine: Reading) => ({
+  host: { name: machine.name, platform: machine.platform, cores: machine.cores },
+  cpuPercent: machine.cpuPercent,
+  load: { one: machine.load, five: machine.load, fifteen: machine.load },
+  memory: { totalBytes: machine.totalMemory * gib, usedBytes: machine.usedMemory * gib },
+  disk: { path: '/home', totalBytes: machine.totalDisk * gib, availableBytes: machine.freeDisk * gib },
+})
+
+// This machine answers the status bar's light reading.
+const hereReading = (machine: Reading) => ({ operation: 'host.status', reply: { ok: true as const, output: machineOf(machine) } })
+
+// One `host.metrics` answer per worker: the input picks it, so every row shows its own reading.
+const reading = (input: { readonly worker: string }, machine: Reading) => ({
   operation: 'host.metrics',
   input,
   reply: {
     ok: true as const,
     output: {
-      host: { name: machine.name, platform: machine.platform, cores: machine.cores },
+      ...machineOf(machine),
       at,
-      cpuPercent: machine.cpuPercent,
-      load: { one: machine.load, five: machine.load, fifteen: machine.load },
-      memory: { totalBytes: machine.totalMemory * gib, usedBytes: machine.usedMemory * gib },
-      disk: { path: '/home', totalBytes: machine.totalDisk * gib, availableBytes: machine.freeDisk * gib },
       network: { receivedPerSecond: 0, sentPerSecond: 0 },
       history: [],
       notrecode: [],
@@ -148,7 +155,7 @@ const reading = (input: { readonly worker?: string }, machine: Reading) => ({
 })
 
 const readings = [
-  reading({}, { name: 'studio', platform: 'darwin', cores: 12, cpuPercent: 38, load: 4.2, usedMemory: 22, totalMemory: 36, freeDisk: 310, totalDisk: 994 }),
+  hereReading({ name: 'studio', platform: 'darwin', cores: 12, cpuPercent: 38, load: 4.2, usedMemory: 22, totalMemory: 36, freeDisk: 310, totalDisk: 994 }),
   reading(
     { worker: 'linux-tower' },
     { name: 'linux-tower', platform: 'linux', cores: 16, cpuPercent: 93, load: 15.1, usedMemory: 40, totalMemory: 64, freeDisk: 220, totalDisk: 1863 },
