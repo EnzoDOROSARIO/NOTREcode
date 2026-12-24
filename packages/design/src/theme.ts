@@ -2,10 +2,13 @@
  * A contributed theme's colors, as the semantic colors the preset publishes. A theme gives dshfiles' seventeen roles
  * per scheme (`plugin-ui/src/theme/theme-definition.ts`, so a dshfiles saved theme ports as is); this module places
  * them on NOTREcode's semantic names, derives the washes, and fits every text role to WCAG AA on the surfaces DESIGN.md
- * puts it on (4.5:1 for text, 3:1 for the focus ring, selected text and field and selection edges), moving only its OKLCH lightness.
+ * puts it on (4.5:1 for text, 3:1 for the focus ring and field and selection edges), moving only its OKLCH lightness; selected
+ * text follows `selectionFloor`.
  * A theme's fills keep their exact colors. Plain data and math, no CSS tooling: the page paints the result as
  * `--notre-color-*` overrides under `:root[data-theme="<id>"][data-scheme="<scheme>"]`, which out-rank the preset's own.
  */
+
+import { selectionFloor } from './tokens.ts'
 
 const themeRoleNames = [
   'bg',
@@ -172,6 +175,17 @@ const fit = (color: string, surfaces: ReadonlyArray<string>, target: number): st
   return at(high)
 }
 
+/** The lightest mix of `color` over `base` that reaches `target` against every surface; `color` itself when none does. */
+const tint = (color: string, base: string, surfaces: ReadonlyArray<string>, target: number): string => {
+  let [low, high] = [0, 1]
+  for (let step = 0; step < 24; step++) {
+    const middle = (low + high) / 2
+    if (lowest(over(color, middle, base), surfaces) >= target) high = middle
+    else low = middle
+  }
+  return over(color, high, base)
+}
+
 /** The semantic colors a scheme of a theme paints. */
 const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: ThemeRoles }) => {
   const roles = options.roles
@@ -189,6 +203,7 @@ const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: Theme
   }
   const [accent, success, warning, danger, info] = [status('accent'), status('success'), status('warning'), status('danger'), status('info')]
   const focus = fit(accent.base, surfaces, 3)
+  const selection = dark ? focus : tint(focus, bg, surfaces, selectionFloor.light)
   return {
     bg,
     'bg-sidebar': roles.panel,
@@ -226,16 +241,16 @@ const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: Theme
     'info-subtle': info.subtle,
     'info-ink': info.ink,
     focus,
-    // Selected text, as a browser's Highlight / HighlightText: the accent 3:1 off every surface, its label 4.5:1 on it.
-    selection: focus,
-    'selection-fg': fit(roles.onAccent, [focus], 4.5),
+    // Selected text: a tint of the accent under the page's own ink on a light page, the accent under its label on a dark one.
+    selection,
+    'selection-fg': fit(dark ? roles.onAccent : fg, [selection], 4.5),
   } satisfies ThemePaint
 }
 
 const textSurfaces = ['bg', 'bg-sidebar', 'bg-raised', 'bg-muted', 'bg-code'] as const
 
-/** Each pair DESIGN.md sets a floor for: text on the surfaces it sits on (4.5:1), rings and edges (3:1). */
-const pairs: ReadonlyArray<readonly [ThemedColor, ReadonlyArray<ThemedColor>, number]> = [
+/** Each pair DESIGN.md sets a floor for: text on the surfaces it sits on (4.5:1), rings and edges (3:1), selected text by scheme. */
+const pairsOf = (scheme: ThemeScheme): ReadonlyArray<readonly [ThemedColor, ReadonlyArray<ThemedColor>, number]> => [
   ['fg', textSurfaces, 4.5],
   ['fg-muted', textSurfaces, 4.5],
   ['fg-subtle', textSurfaces, 4.5],
@@ -249,13 +264,13 @@ const pairs: ReadonlyArray<readonly [ThemedColor, ReadonlyArray<ThemedColor>, nu
   ['control-on-fg', ['control-on'], 4.5],
   ['focus', textSurfaces, 3],
   ['field-edge', textSurfaces, 3],
-  ['selection', textSurfaces, 3],
+  ['selection', textSurfaces, selectionFloor[scheme]],
   ['selection-fg', ['selection'], 4.5],
 ]
 
 /** The pairs of a painted scheme under their floor, as `<text> on <surface> <ratio>:1`; empty when all hold. */
-const contrastReport = (paint: ThemePaint): ReadonlyArray<string> =>
-  pairs.flatMap(([text, backgrounds, target]) =>
+const contrastReport = (scheme: ThemeScheme, paint: ThemePaint): ReadonlyArray<string> =>
+  pairsOf(scheme).flatMap(([text, backgrounds, target]) =>
     backgrounds.flatMap(background => {
       const ratio = contrast(paint[text], paint[background])
       return ratio >= target ? [] : [`${text} on ${background} ${ratio.toFixed(2)}:1`]

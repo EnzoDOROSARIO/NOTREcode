@@ -72,7 +72,7 @@ describe('@notrecode/design theme', () => {
   })
 
   it('fits every text role to 4.5:1 on the surfaces it sits on, the focus ring and field edge to 3:1', () => {
-    const low = ThemeColors.contrastReport(ThemeColors.semantic({ scheme: 'light', roles: faint }))
+    const low = ThemeColors.contrastReport('light', ThemeColors.semantic({ scheme: 'light', roles: faint }))
     expect(low).toEqual([])
   })
 
@@ -81,13 +81,13 @@ describe('@notrecode/design theme', () => {
     const painted = ThemeColors.semantic({ scheme: 'light', roles: { ...warmStone.light, info: '#0a6a82' } })
     expect(painted.info).toBe('#0a6a82')
     expect(painted['info-subtle']).not.toBe(painted.bg)
-    expect(ThemeColors.contrastReport(painted).filter(pair => pair.startsWith('info-ink'))).toEqual([])
+    expect(ThemeColors.contrastReport('light', painted).filter(pair => pair.startsWith('info-ink'))).toEqual([])
     expect(ThemeColors.css({ id: 'koi-pond', light: warmStone.light })).toContain('--notre-color-info:')
   })
 
   it('reports a pair under its target', () => {
     const painted = { ...ThemeColors.semantic({ scheme: 'light', roles: warmStone.light }), 'fg-muted': '#bbbbbb' }
-    expect(ThemeColors.contrastReport(painted)[0]).toBe('fg-muted on bg 1.88:1')
+    expect(ThemeColors.contrastReport('light', painted)[0]).toBe('fg-muted on bg 1.88:1')
   })
 
   it("writes one rule per scheme, keyed on the theme's id, with every semantic variable", () => {

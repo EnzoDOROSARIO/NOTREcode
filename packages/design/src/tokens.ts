@@ -55,6 +55,7 @@ export const colorTokens = {
   '$backdrop-dark': 'rgb(0 0 0 / 0.4)',
   // Indigo: DSH's accent (hue 268 / 270); the subtle steps are its 12 % wash composited on the page, so a cell can paint them.
   '$indigo-50': '#e7e9f5',
+  '$indigo-200': '#b0bceb',
   '$indigo-500': '#3b5bd4',
   '$indigo-300': '#839ffc',
   '$indigo-950': '#22232b',
@@ -170,6 +171,7 @@ export const colorTokens = {
   '$umber-950': '#13110e',
   // Clay: the warm theme's accent.
   '$clay-50': '#fbede4',
+  '$clay-200': '#dfb5a1',
   '$clay-300': '#f0a47c',
   '$clay-600': '#b4532a',
   '$clay-700': '#9a4420',
@@ -260,11 +262,11 @@ const defaultColors = {
   'info-subtle': ['colors.$cyan-50', 'colors.$cyan-950'],
   'info-ink': ['colors.$cyan-600', 'colors.$cyan-400'],
   focus: ['colors.$indigo-500', 'colors.$indigo-300'],
-  // Selected text (`::selection`), as a browser's Highlight / HighlightText pair paints it: the accent itself, 3:1 off
-  // every surface a passage sits on, with the accent's own label ink on it. A 12 % wash (`accent-subtle`) vanished on
-  // the composer and the messages (issue #40).
-  selection: ['colors.$indigo-500', 'colors.$indigo-300'],
-  'selection-fg': ['colors.$tone-0', 'colors.$tone-dark-0'],
+  // Selected text (`::selection`). Light: a tint of the accent under the page's own ink, 1.5:1 off every surface, the
+  // strength macOS and VS Code select with; the solid accent under white words read as harsh (owner, 2026-12-20). Dark:
+  // the accent, 3:1 off every surface. A 12 % wash (`accent-subtle`) vanished on both (issue #40).
+  selection: ['colors.$indigo-200', 'colors.$indigo-300'],
+  'selection-fg': ['colors.$tone-10', 'colors.$tone-dark-0'],
   // A model maker's brand colour, for its mark beside an account or a model; the same in every theme.
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
@@ -333,8 +335,8 @@ const warmColors = {
   'accent-subtle': ['colors.$clay-50', 'colors.$clay-950'],
   'accent-ink': ['colors.$clay-700', 'colors.$clay-300'],
   focus: ['colors.$clay-600', 'colors.$clay-300'],
-  selection: ['colors.$clay-600', 'colors.$clay-300'],
-  'selection-fg': ['colors.$stone-0', 'colors.$umber-950'],
+  selection: ['colors.$clay-200', 'colors.$clay-300'],
+  'selection-fg': ['colors.$stone-900', 'colors.$umber-950'],
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
@@ -474,6 +476,15 @@ export const opaqueSemanticColorNames = [
   'kind-file-subtle',
 ] as const
 export type OpaqueSemanticColor = (typeof opaqueSemanticColorNames)[number]
+
+/**
+ * How far selected text stands off every surface it sits on. A light page needs no more than the tint macOS and VS Code
+ * use (1.5:1); a dark one keeps 3:1, where a faint wash is lost (issue #40).
+ */
+export const selectionFloor = { light: 1.5, dark: 3 } as const
+
+/** The strongest a light page's selection may stand off a surface before it reads as a solid block; the contrast theme is exempt. */
+export const selectionCeiling = 2.5
 
 /** The pair selected text paints (`::selection`): its background and its text, in every theme a page shows. */
 export const selectionColors = { background: 'selection', text: 'selection-fg' } as const satisfies Readonly<Record<string, OpaqueSemanticColor>>

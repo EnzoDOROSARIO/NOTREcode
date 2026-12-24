@@ -1,13 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ThemeColors } from '@notrecode/design/theme'
+import { semanticColors } from '@notrecode/design/tokens'
 import { themeCatalog } from '@notrecode/themes'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { fill, openMenu, openSession, openThreads, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
- * Selected text in a dark navy theme (issue #40): a passage of a message and of the draft, selected, stands off the
- * surface it sits on. Aurora is the navy and violet theme the report describes. Screenshots:
+ * Selected text in a dark navy theme (issue #40) and on the default light page (owner, 2026-12-20: the solid accent was
+ * harsh): a passage of a message and of the draft, selected, stands off the surface it sits on. Aurora is the navy and violet theme the report describes. Screenshots:
  * `plugins/themes/artifacts/selection-*` (`NOTRECODE_SCREENSHOTS=1`).
  */
 
@@ -69,10 +70,10 @@ const select = (page: Page, selector: string) =>
 
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map(at => Number.parseInt(hex.slice(at, at + 2), 16)).join(', ')})`
 
-describe('selected text in a dark navy theme', () => {
+describe('selected text', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a selected passage of a message and of the draft paints the theme’s selection pair, desktop and phone',
+      'a selected passage of a message and of the draft paints the theme’s selection pair, light and dark, desktop and phone',
       () =>
         Effect.gen(function* () {
           const { open, openAt, paths, pageErrors } = yield* openSession(script, {
@@ -88,6 +89,23 @@ describe('selected text in a dark navy theme', () => {
           yield* seeText(page, '#messages', answer)
           yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') !== null, undefined, { timeout: 10_000 }))
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
+
+          // The default theme on a light page, before the dark one is picked.
+          const light = semanticColors.themes.default.light
+          const soft = { background: rgb(light.selection), color: rgb(light['selection-fg']) }
+          for (const viewport of [desktop, phone]) {
+            const lit = yield* openAt({ ...viewport, colorScheme: 'light' }, `/?panel=p1&view=thread&thread=${thread}`)
+            yield* seeText(lit, '#messages', answer)
+            yield* Effect.promise(() => lit.mouse.move(0, 0))
+            assert.deepStrictEqual(yield* select(lit, `#messages p:has-text("${answer.slice(0, 24)}")`), soft, 'a message on a light page')
+            yield* paths.shoot(lit, `selection-light-${viewport.name}-01-message.png`)
+            yield* fill(lit, '#message-draft', 'A draft whose words, selected, stand off the composer.')
+            assert.deepStrictEqual(yield* select(lit, '#message-draft'), soft, 'the draft on a light page')
+            yield* paths.shoot(lit, `selection-light-${viewport.name}-02-composer.png`)
+            yield* fill(lit, '#message-draft', '')
+            yield* Effect.promise(() => lit.close())
+          }
+
           yield* pickTheme(page, desktop)
           yield* Effect.promise(() => page.close())
 

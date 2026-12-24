@@ -5,7 +5,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
 import { css } from '../src/css.ts'
 import { notrecodePreset, semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
-import { selectionColors } from '../src/tokens.ts'
+import { selectionColors, selectionFloor, selectionCeiling } from '../src/tokens.ts'
 
 type Scheme = 'light' | 'dark'
 
@@ -165,7 +165,9 @@ describe('@notrecode/design preset', () => {
 
   // Issue #40: the selection painted `accent-subtle`, a 12 % wash at 1.0:1 on the composer and the messages, so a
   // selected passage was invisible. Read back from the stylesheet the page loads, so the rule and the check agree.
-  it('selected text stands 3:1 off every surface it sits on and keeps its text at 4.5:1, in every theme', () => {
+  // On a light page a tint does it: the solid accent under white words read as harsh (owner, 2026-12-20). The contrast
+  // theme keeps its solid pair, which is what it is for.
+  it('selected text stands off every surface it sits on, never harshly on a light page, and keeps its text at 4.5:1, in every theme', () => {
     const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
     const rule = /^::selection\{background-color:var\(--notre-color-([a-z-]+)\);color:var\(--notre-color-([a-z-]+)\)\}$/mu.exec(sheet)
     const [, wash = '', ink = ''] = rule ?? []
@@ -176,7 +178,8 @@ describe('@notrecode/design preset', () => {
       return [
         ...surfaces.flatMap(surface => {
           const ratio = contrast(selected, color(scheme, surface, theme))
-          return ratio >= 3 ? [] : [`${theme} ${scheme} ${wash} on ${surface}: ${ratio.toFixed(2)}`]
+          const harsh = scheme === 'light' && theme !== 'contrast' && ratio > selectionCeiling
+          return ratio >= selectionFloor[scheme] && !harsh ? [] : [`${theme} ${scheme} ${wash} on ${surface}: ${ratio.toFixed(2)}`]
         }),
         ...(text >= 4.5 ? [] : [`${theme} ${scheme} ${ink} on ${wash}: ${text.toFixed(2)}`]),
       ]
