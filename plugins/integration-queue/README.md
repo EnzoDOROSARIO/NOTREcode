@@ -271,6 +271,10 @@ hooks, mirror). Every `host` line is a candidate, in order; there is no last res
 (`~/.ssh/landq-*`), closed two minutes after its last use and dropped when it is silent for about 20 seconds. The
 consumer inside `notre serve` starts without the launcher and opens a connection per question.
 
+A line that lost its push to the other lane pushes next (`src/next-push.ts`). The other lane keeps checking and holds
+its green line back until that line pushed or was refused, 15 minutes at most. A line moved to the front of the queue
+does not wait. The ledger notes both ends of a wait: `push held: …`, then `push held <N>s: …`.
+
 The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). While work
 waits it compares main@origin with the commit its checkout had when it started, every `LANDQ_SELF_UPDATE_EVERY` seconds
 (60), so a checkout moved by hand still leads to a fresh consumer. When main changed a file the consumer runs it

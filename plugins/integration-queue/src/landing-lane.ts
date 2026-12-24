@@ -3,9 +3,11 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { HookRules } from './landing-detach.ts'
+import { LandingQueueFiles } from './landing-fleet.ts'
 import type { HostLedger, LedgerRow } from './landing-ledger.ts'
 import { LandedOutput, type makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
+import type { NextPush } from './next-push.ts'
 import { WorkStamp } from './work-stamp.ts'
 
 /**
@@ -13,7 +15,8 @@ import { WorkStamp } from './work-stamp.ts'
  * token, the gate on the lander (ssh, or bash for a host that runs here) with its wake inhibitor and a heavy line's
  * sharding, one budget for every gate (owner, 2026-12-17: never a full-gate fallback), the deadline the lander lands what
  * it has on and the kill past the grace, naming the steps still running, a host that answered nothing (its probe forgotten, marked down, the batch requeued as a host failure), the push
- * mutex, verification and publication, gate records, the delete-landed hook, one re-gate when the other lane moved main,
+ * mutex, verification and publication, gate records, the delete-landed hook, one re-gate when the other lane moved main
+ * (which then has the next push, `next-push.ts`),
  * two failed verifications refusing, and the verdicts recorded. Where the shell would run `record_verdicts`, the
  * output's copy is left in a trailer file for the shell's post-record steps (hooks, mirror) until S9 moves them.
  */
@@ -82,6 +85,8 @@ interface LaneInput {
   readonly directory: string
   readonly ledger: Ledger
   readonly pusher: Pusher
+  /** Which lane pushes next: one for every lane of the consumer. */
+  readonly nextPush: NextPush
   readonly verdicts: Verdicts
   readonly lane: number
   readonly host: LaneHost
@@ -467,14 +472,16 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
    * Each green half of a split batch is pushed when its verdict is printed, not when the whole batch ended
    * (`pusher.publish`). A try in progress ends before the gate's scope closes, so it never overlaps the final verify. A
    * re-attached gate is left to that verify: its lines may already be recorded. So is a gate that ended (`done`): the
-   * verify is next, and a push here would only run git twice for one answer.
+   * verify is next, and a push here would only run git twice for one answer. While the other lane has the next push
+   * (`behind`), it pushes nothing and spends no try.
    */
-  const publishReady = Effect.fnUntraced(function* (token: string, out: string, done: Ref.Ref<Option.Option<number>>) {
+  const publishReady = Effect.fnUntraced(function* (token: string, out: string, done: Ref.Ref<Option.Option<number>>, behind: Effect.Effect<boolean>) {
     const remote = input.remote(yield* henv('LANDER_CLONE'))
     const tries = new Map<string, number>()
     while (true) {
       yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
       if (Option.isSome(yield* Ref.get(done))) return
+      if (yield* behind) continue
       const output = LandedOutput.whole(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
       for (const sha of LandedOutput.ready(output)) {
@@ -492,7 +499,14 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
    * consumer that restarts re-attaches to it (`attachedAt`: the gate's start, nothing launched) instead of gating again,
    * and an ssh drop while the lander still runs the gate follows it again instead of failing the host.
    */
-  const gate = Effect.fnUntraced(function* (token: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, out: string, attachedAt: Option.Option<number>) {
+  const gate = Effect.fnUntraced(function* (
+    token: string,
+    mode: GateMode,
+    lines: ReadonlyArray<BatchLine>,
+    out: string,
+    attachedAt: Option.Option<number>,
+    behind: Effect.Effect<boolean>,
+  ) {
     const started = Option.isSome(attachedAt) ? attachedAt.value : yield* seconds
     const budget = limits.budget
     const gates = yield* henv('LANDER_GATES')
@@ -538,7 +552,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.gen(function* () {
         const done = yield* Ref.make(Option.none<number>())
         const follower = yield* Effect.forkScoped(follow.pipe(Effect.flatMap(code => Ref.set(done, Option.some(code)))))
-        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out, done))
+        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out, done, behind))
         let polled = started
         let gateStarted = started
         let finished = 0
@@ -602,159 +616,191 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   })
 
   /** `lane_land`: the batch, start to verdicts; the trailer file when the shell's post-record steps should run. */
-  const land = Effect.fn('landing lane')(function* (
-    mode: GateMode,
-    lines: ReadonlyArray<BatchLine>,
-    /** A gate a previous consumer started and the lander still runs (or ran to its end): followed, not launched again. */
-    attach: Option.Option<{ readonly token: string; readonly startedAt: number }> = Option.none(),
-  ) {
-    const first = lines[0]
-    if (first === undefined) return Option.none<string>()
-    const stamp = String(yield* Clock.currentTimeMillis)
-    const out = path.join(input.directory, `.out.lane${String(input.lane)}.${stamp}`)
-    const trailer = path.join(input.directory, `.trailer.lane${String(input.lane)}.${stamp}`)
-    const branches = lines.map(line => `${line.branch} `).join('')
-    const verifyFails = path.join(input.directory, `.verify-fails.${String(first.seq)}`)
-    let regated = false
-    let result = Option.none<string>()
-    let token = ''
-    let attached = attach
-    const tokens: Array<string> = []
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one gate at a time: a re-gate starts only after the previous gate and its push ended
-    while (true) {
-      token = Option.isSome(attached)
-        ? attached.value.token
-        : yield* input.pusher.begin(first.seq, host.name, branches, limits.budget + limits.graceSeconds + limits.verdictSeconds)
-      tokens.push(token)
-      const ran = yield* gate(
-        token,
-        mode,
-        lines,
-        out,
-        Option.map(attached, gate => gate.startedAt),
+  const land = Effect.fn('landing lane')(
+    function* (
+      mode: GateMode,
+      lines: ReadonlyArray<BatchLine>,
+      /** A gate a previous consumer started and the lander still runs (or ran to its end): followed, not launched again. */
+      attach: Option.Option<{ readonly token: string; readonly startedAt: number }> = Option.none(),
+    ) {
+      const first = lines[0]
+      if (first === undefined) return Option.none<string>()
+      const stamp = String(yield* Clock.currentTimeMillis)
+      const out = path.join(input.directory, `.out.lane${String(input.lane)}.${stamp}`)
+      const trailer = path.join(input.directory, `.trailer.lane${String(input.lane)}.${stamp}`)
+      const branches = lines.map(line => `${line.branch} `).join('')
+      const verifyFails = path.join(input.directory, `.verify-fails.${String(first.seq)}`)
+      let regated = false
+      let result = Option.none<string>()
+      let token = ''
+      let attached = attach
+      const tokens: Array<string> = []
+      // A line someone moved ahead of its place in the queue is urgent (main is red): it never waits for the other lane.
+      const urgent = yield* Effect.cached(
+        ledger.rows.pipe(
+          Effect.map(rows => LandingQueueFiles.places(rows.map(row => ({ n: row.seq, detail: row.detail })))),
+          Effect.map(place => lines.some(line => (place.get(line.seq) ?? line.seq) < line.seq)),
+          Effect.orElseSucceed(() => false),
+        ),
       )
-      // A consumer whose lease was taken while its gate ran leaves the gate, its lock and its lines to the new owner, which
-      // re-attached them: it records, pushes and clears nothing.
-      if (!(yield* input.pusher.owns())) {
-        yield* appendLog(`=== lane ${String(input.lane)}: lease taken over while gate ${token} ran on ${host.name}; left to the new owner`)
-        yield* remove(out)
-
-        return Option.none<string>()
-      }
-      const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
-      // Recorded exactly once: a re-attached gate whose lines a previous consumer already recorded records nothing again.
-      if (Option.isSome(attached)) {
-        attached = Option.none()
-        const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
-        if (!lines.some(line => latest.find(row => row.seq === line.seq)?.state === 'running')) {
-          yield* appendLog(`=== re-attached gate ${token} on ${host.name}: its lines were already recorded; nothing recorded again`)
-          break
-        }
-      }
-      // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
-      if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
-        const why =
-          ran.over === ''
-            ? `lander ${host.name} answered nothing (${ran.code === LaneGate.neverStarted ? 'its gate never started' : `ssh ${String(ran.code)}`})`
-            : ran.over
-        if (ran.over === '') {
-          yield* forget
-          yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
-          yield* fs.writeFileString(path.join(input.directory, 'down', host.name), `${String(yield* seconds)} ssh ${String(ran.code)}\n`).pipe(Effect.ignore)
-        }
-        // A lone line whose own test went red is refused for it; a batch's red cannot be pinned on one line, so it splits.
-        const red = lines.length === 1 ? LaneGate.redAtBudget({ budget: limits.budget, host: host.name, reds: ran.reds }) : Option.none<string>()
-        if (Option.isSome(red)) {
-          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', red.value))
-          break
-        }
-        if (Option.isSome(input.spareFailed)) yield* input.spareFailed.value(why)
-        yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why, lines.length))
-        break
-      }
-      // One lane pushes at a time: the other lane's push moves a base this output was verified against.
-      const busy = yield* input.pusher.acquire('')
-      if (Option.isSome(busy)) {
-        yield* each(lines, line => ledger.append(line.seq, line.branch, 'queued', `push not serialised: ${busy.value}; re-gating`))
-        break
-      }
-      const verified = yield* input.pusher.verify(output, token, input.remote(yield* henv('LANDER_CLONE')))
-      yield* input.pusher.release()
-      if (ran.over !== '') yield* forget
-      if (verified.code === 0) {
-        yield* appendRecords(output, true)
-        yield* remove(verifyFails)
-        if (Option.isSome(input.deleteLanded) && (yield* fs.exists(input.deleteLanded.value.script).pipe(Effect.orElseSucceed(() => false)))) {
-          const hook = input.deleteLanded.value
-          // Only what the push carried: a peer the stack dropped is requeued and still needs its branch.
-          const branches = lines.filter(line => VerdictRules.of(verified.output, line.branch).kind === 'PUSHED').map(line => line.branch)
-          const open = (yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))).filter(
-            row => (row.state === 'queued' || row.state === 'held' || row.state === 'running') && !branches.includes(row.branch),
-          )
-          const code = yield* shell(
-            LaneGate.deleteLandedArgv({
-              script: hook.script,
-              repo: hook.repo,
-              log: hook.log,
-              jjRepo: hook.jjRepo,
-              keep: open.map(row => row.branch),
-              branches,
-            }),
-          )
-          if (code === LaneGate.overBudgetExit)
-            yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
-          else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
-        }
-        result = yield* record(verified.output, lines, '', ran.over, trailer)
-        break
-      }
-      if (verified.code === 2) {
-        yield* appendRecords(output, false)
-        result = yield* record(output, lines, '', ran.over, trailer)
-        break
-      }
-      yield* appendRecords(output, false)
-      const why = Option.getOrElse(verified.why, () => 'push-failed')
-      const said = Option.match(verified.detail, { onNone: () => why, onSome: error => `${why} (git: ${error})` })
-      if (why === 'fetch-failed' || why === 'token-mismatch') yield* forget
-      yield* appendLog(out)
-      // A bisected batch whose later half pushed: the pushed lines are on main, the rest requeue without a retry spent.
-      const partial = verified.pushed.length > 0
-      if (why === 'main-moved' && !regated && !partial) {
-        regated = true
-        yield* each(lines, line =>
-          ledger.append(line.seq, line.branch, 'running', `re-gating on new main (lane ${String(input.lane)}, the other lane pushed first)`),
+      const behind = Effect.flatMap(input.nextPush.heldByOther(input.lane), held => (held ? Effect.map(urgent, first => !first) : Effect.succeed(false)))
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one gate at a time: a re-gate starts only after the previous gate and its push ended
+      while (true) {
+        token = Option.isSome(attached)
+          ? attached.value.token
+          : yield* input.pusher.begin(first.seq, host.name, branches, limits.budget + limits.graceSeconds + limits.verdictSeconds)
+        tokens.push(token)
+        const ran = yield* gate(
+          token,
+          mode,
+          lines,
+          out,
+          Option.map(attached, gate => gate.startedAt),
+          behind,
         )
-        yield* input.pusher.end(token)
-        yield* remove(out)
-        continue
-      }
-      // Two verify failures in a row refuse instead of spinning on a lander whose output never matches the batch. A main
-      // that moved is no such failure: the lines were green and another lane's push came first, so it never counts.
-      if (partial) yield* remove(verifyFails)
-      else if (why !== 'main-moved') {
-        const before = Number((yield* fs.readFileString(verifyFails).pipe(Effect.orElseSucceed(() => '0'))).trim())
-        const failures = (Number.isInteger(before) && before > 0 ? before : 0) + 1
-        yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)
-        if (failures >= 2) {
-          yield* remove(verifyFails)
-          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `verified commit not pushed twice (${said})`))
+        const landed = LandedOutput.shas(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
+        if (!Array.isReadonlyArrayEmpty(landed) && (yield* behind)) {
+          yield* ledger
+            .note({
+              seq: first.seq,
+              branch: first.branch,
+              detail: `push held: the other lane lost its push before and goes first (lane ${String(input.lane)})`,
+            })
+            .pipe(Effect.ignore)
+          const waited = yield* input.nextPush.wait(input.lane)
+          if (Option.isSome(waited)) {
+            const { lane, seconds: held, over } = waited.value
+            const end = over ? `lane ${String(lane)} did not push in time` : `lane ${String(lane)} is done`
+            yield* ledger
+              .note({ seq: first.seq, branch: first.branch, detail: `push held ${String(held)}s: ${end} (lane ${String(input.lane)})` })
+              .pipe(Effect.ignore)
+          }
+        }
+        // A consumer whose lease was taken while its gate ran leaves the gate, its lock and its lines to the new owner, which
+        // re-attached them: it records, pushes and clears nothing.
+        if (!(yield* input.pusher.owns())) {
+          yield* appendLog(`=== lane ${String(input.lane)}: lease taken over while gate ${token} ran on ${host.name}; left to the new owner`)
+          yield* remove(out)
+
+          return Option.none<string>()
+        }
+        const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
+        // Recorded exactly once: a re-attached gate whose lines a previous consumer already recorded records nothing again.
+        if (Option.isSome(attached)) {
+          attached = Option.none()
+          const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+          if (!lines.some(line => latest.find(row => row.seq === line.seq)?.state === 'running')) {
+            yield* appendLog(`=== re-attached gate ${token} on ${host.name}: its lines were already recorded; nothing recorded again`)
+            break
+          }
+        }
+        // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
+        if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
+          const why =
+            ran.over === ''
+              ? `lander ${host.name} answered nothing (${ran.code === LaneGate.neverStarted ? 'its gate never started' : `ssh ${String(ran.code)}`})`
+              : ran.over
+          if (ran.over === '') {
+            yield* forget
+            yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
+            yield* fs.writeFileString(path.join(input.directory, 'down', host.name), `${String(yield* seconds)} ssh ${String(ran.code)}\n`).pipe(Effect.ignore)
+          }
+          // A lone line whose own test went red is refused for it; a batch's red cannot be pinned on one line, so it splits.
+          const red = lines.length === 1 ? LaneGate.redAtBudget({ budget: limits.budget, host: host.name, reds: ran.reds }) : Option.none<string>()
+          if (Option.isSome(red)) {
+            yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', red.value))
+            break
+          }
+          if (Option.isSome(input.spareFailed)) yield* input.spareFailed.value(why)
+          yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why, lines.length))
           break
         }
+        // One lane pushes at a time: the other lane's push moves a base this output was verified against.
+        const busy = yield* input.pusher.acquire('')
+        if (Option.isSome(busy)) {
+          yield* each(lines, line => ledger.append(line.seq, line.branch, 'queued', `push not serialised: ${busy.value}; re-gating`))
+          break
+        }
+        const verified = yield* input.pusher.verify(output, token, input.remote(yield* henv('LANDER_CLONE')))
+        yield* input.pusher.release()
+        if (ran.over !== '') yield* forget
+        if (verified.code === 0) {
+          yield* appendRecords(output, true)
+          yield* remove(verifyFails)
+          if (Option.isSome(input.deleteLanded) && (yield* fs.exists(input.deleteLanded.value.script).pipe(Effect.orElseSucceed(() => false)))) {
+            const hook = input.deleteLanded.value
+            // Only what the push carried: a peer the stack dropped is requeued and still needs its branch.
+            const branches = lines.filter(line => VerdictRules.of(verified.output, line.branch).kind === 'PUSHED').map(line => line.branch)
+            const open = (yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))).filter(
+              row => (row.state === 'queued' || row.state === 'held' || row.state === 'running') && !branches.includes(row.branch),
+            )
+            const code = yield* shell(
+              LaneGate.deleteLandedArgv({
+                script: hook.script,
+                repo: hook.repo,
+                log: hook.log,
+                jjRepo: hook.jjRepo,
+                keep: open.map(row => row.branch),
+                branches,
+              }),
+            )
+            if (code === LaneGate.overBudgetExit)
+              yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
+            else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
+          }
+          result = yield* record(verified.output, lines, '', ran.over, trailer)
+          break
+        }
+        if (verified.code === 2) {
+          yield* appendRecords(output, false)
+          result = yield* record(output, lines, '', ran.over, trailer)
+          break
+        }
+        yield* appendRecords(output, false)
+        const why = Option.getOrElse(verified.why, () => 'push-failed')
+        const said = Option.match(verified.detail, { onNone: () => why, onSome: error => `${why} (git: ${error})` })
+        if (why === 'fetch-failed' || why === 'token-mismatch') yield* forget
+        yield* appendLog(out)
+        // A bisected batch whose later half pushed: the pushed lines are on main, the rest requeue without a retry spent.
+        const partial = verified.pushed.length > 0
+        if (why === 'main-moved' && !regated && !partial) {
+          regated = true
+          yield* each(lines, line =>
+            ledger.append(line.seq, line.branch, 'running', `re-gating on new main (lane ${String(input.lane)}, the other lane pushed first)`),
+          )
+          yield* input.nextPush.take(input.lane)
+          yield* input.pusher.end(token)
+          yield* remove(out)
+          continue
+        }
+        // Two verify failures in a row refuse instead of spinning on a lander whose output never matches the batch. A main
+        // that moved is no such failure: the lines were green and another lane's push came first, so it never counts.
+        if (partial) yield* remove(verifyFails)
+        else if (why !== 'main-moved') {
+          const before = Number((yield* fs.readFileString(verifyFails).pipe(Effect.orElseSucceed(() => '0'))).trim())
+          const failures = (Number.isInteger(before) && before > 0 ? before : 0) + 1
+          yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)
+          if (failures >= 2) {
+            yield* remove(verifyFails)
+            yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `verified commit not pushed twice (${said})`))
+            break
+          }
+        }
+        result = yield* record(verified.output, lines, said, ran.over, trailer)
+        break
       }
-      result = yield* record(verified.output, lines, said, ran.over, trailer)
-      break
-    }
-    yield* input.pusher.end(token)
-    yield* remove(out)
-    // A gate kept to be stopped at the next contact keeps its pid file until that stop: cleared now, it could never be ended.
-    const kept = (yield* fs.readFileString(pendingStops).pipe(Effect.orElseSucceed(() => ''))).split('\n')
-    const gates = yield* henv('LANDER_GATES')
-    const bases = tokens.map(used => LaneGate.attachBase(gates, used)).filter(base => !kept.includes(base))
-    if (!Array.isReadonlyArrayEmpty(bases)) yield* detached.clear(bases)
+      yield* input.pusher.end(token)
+      yield* remove(out)
+      // A gate kept to be stopped at the next contact keeps its pid file until that stop: cleared now, it could never be ended.
+      const kept = (yield* fs.readFileString(pendingStops).pipe(Effect.orElseSucceed(() => ''))).split('\n')
+      const gates = yield* henv('LANDER_GATES')
+      const bases = tokens.map(used => LaneGate.attachBase(gates, used)).filter(base => !kept.includes(base))
+      if (!Array.isReadonlyArrayEmpty(bases)) yield* detached.clear(bases)
 
-    return result
-  })
+      return result
+    },
+    Effect.ensuring(input.nextPush.free(input.lane)),
+  )
 
   /** A take-over: the gates the old owner `pid` left on this lander, stopped through their pid files. */
   const stopOwnedBy = (pid: string) => Effect.flatMap(henv('LANDER_GATES'), gates => input.run(inBash(LaneGate.stopOwnedBy(gates, pid))))
