@@ -403,6 +403,8 @@ const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
 const EventKeyRow = Schema.Struct({ seq: Schema.Number, at: Schema.Number, key: Schema.NullOr(Schema.String) })
 const decodeEventKeys = Schema.decodeUnknownEffect(Schema.Array(EventKeyRow))
+const decodeMoved = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread_id: Schema.String, kind: Schema.String })))
+const decodeGone = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -470,6 +472,28 @@ export interface Snapshot {
 
 /** The runs a timer looks after: every run of the home, or only those a command beside a live server created. */
 type Among = ReadonlyArray<string> | undefined
+
+/** A list of nothing but the newest run of each named thread, of one kind or of any. */
+type NewestFilter = RunFilter & { readonly threadIds: ReadonlyArray<string> }
+
+const asksNewest = (filter: RunFilter): filter is NewestFilter =>
+  filter.threadIds !== undefined &&
+  filter.perThread === 1 &&
+  filter.kinds === undefined &&
+  filter.threadId === undefined &&
+  filter.states === undefined &&
+  filter.compensations === undefined &&
+  filter.project === undefined &&
+  filter.runIds === undefined &&
+  filter.scope === undefined
+
+/** How long after its `updated_at` was taken a write may still become visible: it waits for the database's write lock. */
+const commitSlackMillis = 60_000
+
+/** The threads whose newest run stays in memory, per kind asked for: past that, they are all read again. */
+const keptThreads = 5_000
+
+const isTerminal = (state: string): boolean => RunStates.terminal.some(each => each === state)
 
 /** What the journal remembers of one run's events: where each key is, and the last event read. */
 interface EventKeys {
@@ -606,6 +630,65 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       return known
     })
 
+  /** Each asked thread's newest run (`null`: it has none), by the kind asked for (`''`: any), and when that was last brought up to date. */
+  const newestRuns = new Map<string, Map<string, RunSummaryRow | null>>()
+  let newestReadAt: number | null = null
+
+  /** Forgets the newest runs of the threads whose runs were written since the last ask, whoever wrote them. */
+  const forgetMovedThreads = Effect.gen(function* () {
+    const at = yield* now
+    // The clock went back: a run written now can look older than the last ask.
+    if (newestReadAt !== null && at < newestReadAt) newestRuns.clear()
+    const since = newestRuns.size === 0 ? null : newestReadAt
+    if (since !== null) {
+      const moved = yield* decodeMoved(
+        yield* sql`SELECT DISTINCT thread_id, kind FROM runs WHERE updated_at >= ${since - commitSlackMillis} AND thread_id IS NOT NULL`,
+      )
+      for (const run of moved) for (const kind of ['', run.kind]) newestRuns.get(kind)?.delete(run.thread_id)
+    }
+    newestReadAt = at
+  })
+
+  /**
+   * The newest run of each named thread. The thread list's counts ask for every thread on each change of any run, and
+   * reading them all took most of a count: a remembered run is read again only when its thread's runs were written, when
+   * it can still move, or when its row is no longer the one remembered (deleted, or rolled back).
+   */
+  const newestOf = (filter: NewestFilter) =>
+    Effect.gen(function* () {
+      yield* forgetMovedThreads
+      const kind = filter.kind ?? ''
+      let known = newestRuns.get(kind)
+      if (known === undefined || known.size > keptThreads) {
+        known = new Map<string, RunSummaryRow | null>()
+        newestRuns.set(kind, known)
+      }
+      const answer = new Map<string, RunSummaryRow | null>()
+      for (const thread of filter.threadIds) {
+        const run = known.get(thread)
+        if (run !== undefined && (run === null || isTerminal(run.snapshot.value))) answer.set(thread, run)
+      }
+      const remembered = [...answer.values()].filter(run => run !== null)
+      const gone = yield* decodeGone(
+        yield* sql`SELECT kept.key AS at FROM json_each(${JSON.stringify(remembered.map(run => [run.updated_at, run.run_id]))}) AS kept WHERE NOT EXISTS (
+            SELECT 1 FROM runs INDEXED BY runs_newest WHERE updated_at = json_extract(kept.value, '$[0]') AND run_id = json_extract(kept.value, '$[1]'))`,
+      )
+      for (const { at } of gone) answer.delete(remembered[at]?.thread_id ?? '')
+
+      const unread = filter.threadIds.filter(thread => !answer.has(thread))
+      if (unread.length > 0) {
+        const rows = yield* Effect.flatMap(selectRuns(summaryColumns, { ...filter, threadIds: unread, limit: unread.length }), decodeRunSummaries)
+        for (const thread of unread) answer.set(thread, null)
+        for (const row of rows) if (row.thread_id !== null) answer.set(row.thread_id, row)
+        for (const thread of unread) known.set(thread, answer.get(thread) ?? null)
+      }
+
+      return [...answer.values()]
+        .filter(run => run !== null)
+        .sort((left, right) => right.updated_at - left.updated_at || (left.run_id < right.run_id ? -1 : 1))
+        .slice(0, filter.limit)
+    })
+
   return {
     appendProgress: (runId: string, epoch: number, event: Extract<RunEventBody, { readonly _tag: 'Progress' }>) =>
       query('appendProgress')(
@@ -700,7 +783,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     listRuns: (filter: RunFilter) => query('listRuns')(Effect.flatMap(selectRuns(sql.literal('*'), filter), decodeRuns)),
 
     /** `listRuns` for a list's summaries: only the columns a summary reads (`RunSummaryRow`). */
-    listRunSummaries: (filter: RunFilter) => query('listRunSummaries')(Effect.flatMap(selectRuns(summaryColumns, filter), decodeRunSummaries)),
+    listRunSummaries: (filter: RunFilter) =>
+      query('listRunSummaries')(asksNewest(filter) ? newestOf(filter) : Effect.flatMap(selectRuns(summaryColumns, filter), decodeRunSummaries)),
 
     /**
      * Takes ownership of a run for one drive, leased to `owner` for `leaseMillis`. Every later drive write is fenced on
