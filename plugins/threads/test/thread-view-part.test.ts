@@ -301,8 +301,7 @@ describe('thread view messages', () => {
       route: null,
       keepRoute: false,
       files: [],
-      correlationId: '',
-      idempotencyKey: '',
+      correlationId: next.model.ownSend?.key,
     })
     // A picked route rides with the send: the turn runs that account, model and effort.
     const route = { model: 'scripted/alt', account: 'team-key', effort: 'high' as const }
@@ -310,27 +309,20 @@ describe('thread view messages', () => {
     assert.deepInclude(argsOf(routed.commands[0]), { route, keepRoute: false })
   })
 
-  // Owner 2026-12-11: a confirm pressed again must act once. A send that failed before anything posted may still have
-  // reached the server, so Send again carries the same key; one that posted, or a started run, frees it.
-  it('a send that failed keeps its idempotency key for the next press, and a posted one frees it', () => {
-    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Say hi' }
-    const sent = send(model, { _tag: 'Submitted' })
-    const failed = send(sent.model, ThreadViewMessage.SendFailed({ message: 'Disconnected', tag: '', posted: false, key: 'key-1' }))
-    assert.deepInclude(argsOf(send(failed.model, { _tag: 'Submitted' }).commands[0]), { text: 'Say hi', idempotencyKey: 'key-1' })
-    const posted = send(sent.model, ThreadViewMessage.SendFailed({ message: 'No account', tag: '', posted: true }))
-    assert.strictEqual(posted.model.sendKey, '')
-    assert.strictEqual(send(failed.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model.sendKey, '')
-  })
-
-  // The first send may have posted: under its key the server answers with that message and the edited words are lost.
-  it('a failed send whose words or files changed goes under a key of its own', () => {
+  // Owner 2026-12-11: a confirm pressed again must act once. A send that failed may still have reached the server, so the
+  // same words go under the same id again; the server would answer edited words with the first message.
+  it('a failed send keeps its id for the same words and files, and only for those', () => {
     const sent = send({ ...threadViewInitial('t1', 'Fix login'), draft: 'Say hi' }, { _tag: 'Submitted' })
-    const failed = send(sent.model, ThreadViewMessage.SendFailed({ message: 'Disconnected', tag: '', posted: false, key: 'key-1' })).model
-    const again = (model: typeof failed) => argsOf(send(model, { _tag: 'Submitted' }).commands[0])
-    assert.deepInclude(again({ ...failed, draft: 'Say hi to Lee' }), { text: 'Say hi to Lee', idempotencyKey: '' })
+    const key = sent.model.ownSend?.key ?? ''
+    assert.notStrictEqual(key, '')
+    const failed = send(sent.model, ThreadViewMessage.SendFailed({ message: 'refused', tag: '', posted: false })).model
+    const keyOf = (model: typeof failed) => send(model, { _tag: 'Submitted' }).model.ownSend?.key
     const file = { name: 'a.png', mediaType: 'image/png', size: 1, dataUrl: 'data:image/png;base64,AA==' }
-    assert.deepInclude(again({ ...failed, pending: [file] }), { text: 'Say hi', idempotencyKey: '' })
-    assert.deepInclude(again(failed), { text: 'Say hi', idempotencyKey: 'key-1' })
+    assert.strictEqual(keyOf(failed), key)
+    assert.notStrictEqual(keyOf({ ...failed, draft: 'Say hi to Lee' }), key)
+    assert.notStrictEqual(keyOf({ ...failed, pending: [file] }), key)
+    const started = send(sent.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model
+    assert.notStrictEqual(keyOf({ ...started, busy: false, draft: 'Say hi' }), key, 'the same words after an answered send are another message')
   })
 
   it('a press while the last send is unanswered queues the new words behind it instead of dropping them', () => {
@@ -339,7 +331,7 @@ describe('thread view messages', () => {
     assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
     const pressed = send({ ...sent.model, draft: 'and the logout' }, { _tag: 'Submitted' })
     assert.deepStrictEqual(pressed.commands, [], 'an idle thread would take it at once, before the first one')
-    const id = pressed.model.queuing[0]?.id ?? ''
+    const id = ThreadViewPart.ownQueuing(pressed.model)[0]?.id ?? ''
     assert.notStrictEqual(id, '', 'the press has its own id')
     assert.strictEqual(pressed.model.draft, '', 'the queued words leave the field')
     assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
@@ -381,7 +373,7 @@ describe('thread view messages', () => {
       project: '',
       start: { mode: 'folder', base: '', host: '', vcs: null },
       settings: {},
-      correlationId: '',
+      correlationId: next.model.ownSend?.key,
       textOnly: true,
     })
     // QA 2026-12-11 codex-b E: the create posts the text, so the turn's send must not post it again.
@@ -455,9 +447,11 @@ describe('thread view messages', () => {
   it('a send a WebMCP page action asked for carries its correlation id to every kernel call', () => {
     const correlationId = 'webmcp:page.composer.send:1'
     const created = send({ ...threadViewInitial('', ''), draft: 'From an agent' }, { _tag: 'Submitted', correlationId })
-    assert.deepInclude(argsOf(created.commands[0]), { correlationId })
-    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'From an agent', text: 'From an agent', correlationId, posted: true })
-    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', correlationId })
+    const key = created.model.ownSend?.key ?? ''
+    assert.isTrue(key.startsWith(correlationId), 'the press adds its own part, so a second page action is never taken for the first')
+    assert.deepInclude(argsOf(created.commands[0]), { correlationId: key })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'From an agent', text: 'From an agent', correlationId: key, posted: true })
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', correlationId: key })
     const steered = send({ ...threadViewInitial('t1', 'Fix login'), busy: true, runId: 'run-1', draft: 'Also' }, { _tag: 'Submitted', correlationId })
     assert.deepInclude(argsOf(steered.commands[0]), { runId: 'run-1', correlationId })
   })
@@ -939,7 +933,7 @@ describe('thread view attachments', () => {
       project: '',
       start: { mode: 'folder', base: '', host: '', vcs: null },
       settings: {},
-      correlationId: '',
+      correlationId: created.model.ownSend?.key,
       textOnly: false,
     })
     const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '', posted: false })

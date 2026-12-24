@@ -27,7 +27,8 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Hash, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Hash, Layer, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
+import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
   ForeignThread,
@@ -311,6 +312,15 @@ const personOnce = (participant: Participant, key: string, parts: typeof message
   return JSON.stringify(['send', participant.installation ?? '', participant.id, key, Hash.string(words) >>> 0, words.length])
 }
 
+/**
+ * The id of the thread a person's key names. Their page sends the create again under the same key when no answer came: it
+ * finds the thread the first one made, however long ago, also after the server died before it answered.
+ */
+const threadIdOnce = (digest: Digest.Digest['Service'], participant: Participant, key: string) =>
+  digest
+    .digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(['thread', participant.installation ?? '', participant.id, key])))
+    .pipe(Effect.map(hex => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`))
+
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,
   kind: participant.kind,
@@ -478,6 +488,8 @@ export const makePortableThreadsPlugin = (
           ),
         )
       const live = yield* liveFor(sql)
+      const provided = yield* Effect.serviceOption(Digest.Digest)
+      const digest = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
       const longReads = LongReads.make({ rows: options.longReadRows ?? defaultLongReadRows })
       const rowReadThreads = options.rowReadThreads ?? defaultRowReadThreads
       const rowReads = RowReads.make({ threads: rowReadThreads })
@@ -671,9 +683,15 @@ export const makePortableThreadsPlugin = (
               // create, so a refused parent leaves no thread behind.
               const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
               if (named !== undefined) yield* ThreadLineage.refuseParentElsewhere(store, { caller: invocation, parent: named.id })
+              const once =
+                input.idempotencyKey !== undefined && (yield* callerIsPerson)
+                  ? yield* threadIdOnce(digest, invocation.participant, input.idempotencyKey)
+                  : undefined
+              const before = once === undefined ? undefined : yield* store.linkedThread(once)
+              if (before !== undefined) return before.thread
               const created = yield* changeThread(at => {
                 const thread: Types.Mutable<Thread> = {
-                  id: WallClock.randomId(),
+                  id: once ?? WallClock.randomId(),
                   title: input.title,
                   project: project ?? null,
                   archivedAt: null,
@@ -720,7 +738,9 @@ export const makePortableThreadsPlugin = (
               const thread = yield* next(input)
               if (input.message === undefined) return thread
               const kernel = yield* Kernel
-              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: input.message }] }).pipe(
+              const parts = [{ _tag: 'Text' as const, text: input.message }]
+              const { idempotencyKey } = input
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }).pipe(
                 Effect.mapError(
                   error =>
                     new ThreadsStorageFailure({

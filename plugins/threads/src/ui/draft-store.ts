@@ -15,6 +15,10 @@ const Saved = Schema.Struct({
   pending: Schema.Array(Pending),
   /** Where the queued message this draft edits stood, so queuing it again puts it back there; null for any other draft. */
   place: Schema.NullOr(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** These words were sent under `key` and the server may have them: sent again as they are, they go under it too. */
+  sent: Schema.NullOr(Schema.Struct({ key: Schema.String, text: Schema.String, annotations: Schema.Array(Schema.String) })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 })
 type Saved = typeof Saved.Type
 
@@ -59,6 +63,8 @@ const wordsOf = (saved: Saved): Saved => ({
   draft: saved.pending.reduce((text, file) => ImageDraft.remove({ draft: text, imageRef: file.imageRef }), saved.draft),
   pending: [],
   place: saved.place,
+  // Without its files it is another message.
+  sent: saved.pending.length === 0 ? saved.sent : null,
 })
 
 /** Keeps `saved` for `threadId`, or forgets it when it holds nothing. */
@@ -121,36 +127,13 @@ const keepSoon = (threadId: string, saved: Saved) => {
 const written = new Map<string, Saved>()
 
 /**
- * A new thread's first send created the thread it belongs to: the draft this browser kept for the New thread page follows
- * it. The ack then clears it under the created thread's id, so the next New thread truly starts empty (QA 2026-12-11
- * row 5: an answered first prompt came back as an unsent draft).
- */
-const moveDraft = (fromThreadId: string, toThreadId: string) => {
-  if (fromThreadId === toThreadId) return
-  keepWaiting()
-  const saved = readDraft(fromThreadId)
-  // The page that moves it wrote both keys: the new thread's next draw starts from what it now holds, not from nothing.
-  written.delete(fromThreadId)
-  try {
-    globalThis.localStorage?.removeItem(keyOf(fromThreadId))
-  } catch {
-    // A browser that refuses storage has no stale key to clear either.
-  }
-  if (saved === null) {
-    written.delete(toThreadId)
-    return
-  }
-  writeDraft(toThreadId, saved)
-  written.set(toThreadId, saved)
-}
-
-/**
  * Keeps a thread's draft as a draw shows it: the view calls this on every draw, and only a draft or a file list that
  * changed since the last write reaches storage. The first draw of a thread only remembers what it found.
  */
 const keepDraft = (threadId: string, saved: Saved) => {
   const last = written.get(threadId)
-  if (last !== undefined && last.draft === saved.draft && last.pending === saved.pending && last.place === saved.place) return
+  if (last !== undefined && last.draft === saved.draft && last.pending === saved.pending && last.place === saved.place && last.sent?.key === saved.sent?.key)
+    return
   written.set(threadId, saved)
   if (last === undefined) return
   keepSoon(threadId, saved)
@@ -161,10 +144,10 @@ const keepDraft = (threadId: string, saved: Saved) => {
  * the next one, and the words and pictures typed since the last draw went with it (owner 2026-12-18).
  */
 const saveDraft = (input: Saved & { readonly threadId: string }) => {
-  const saved = { draft: input.draft, pending: input.pending, place: input.place }
+  const saved = { draft: input.draft, pending: input.pending, place: input.place, sent: input.sent }
   written.set(input.threadId, saved)
   keepSoon(input.threadId, saved)
 }
 
-/** This browser's kept drafts: read one when a page opens, save each edit, keep it as each draw shows it, and move a new thread's. */
-export const Drafts = { read: readDraft, save: saveDraft, keep: keepDraft, move: moveDraft }
+/** This browser's kept drafts: read one when a page opens, save each edit, and keep it as each draw shows it. */
+export const Drafts = { read: readDraft, save: saveDraft, keep: keepDraft }

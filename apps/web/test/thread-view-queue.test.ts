@@ -42,7 +42,7 @@ const posted = (seq: number): ThreadMessage => ({
   at: seq,
 })
 
-const states = (model: ThreadViewModel) => model.queuing.map(entry => [entry.text, entry.state])
+const states = (model: ThreadViewModel) => ThreadViewPart.ownQueuing(model).map(entry => [entry.text, entry.state])
 const idOf = (model: ThreadViewModel, text: string) => model.queuing.find(entry => entry.text === text)?.id ?? ''
 
 describe('a message queued before its new thread exists', () => {
@@ -58,7 +58,7 @@ describe('a message queued before its new thread exists', () => {
 
   it('shows at the press, and goes under the same id once the first one has its turn', () => {
     const pressed = starting()
-    const [entry] = pressed.model.queuing
+    const [entry] = ThreadViewPart.ownQueuing(pressed.model)
     assert.deepInclude(entry, { text: 'second @Image1', files: [picture], state: 'sending' })
     assert.strictEqual(pressed.model.draft, '')
     assert.deepStrictEqual(pressed.commands, [], 'there is no thread to send it to yet')
@@ -108,9 +108,16 @@ describe('a message queued before its new thread exists', () => {
     assert.deepStrictEqual(names(failed), [])
   })
 
-  it('stay on their rows with Send again when the first one never gets its turn, and still go behind its retry', () => {
+  it('leaves the words of a first message the server already holds in the thread, never in the box as well', () => {
     const created = send({ ...starting().model, draft: 'typed since' }, createdThread).model
-    const failed = send(created, ThreadViewMessage.SendFailed({ message: 'upload failed', posted: false, tag: '', key: 'k1' }))
+    const failed = send(created, ThreadViewMessage.SendFailed({ message: 'no agent', posted: false, tag: '' })).model
+    assert.deepStrictEqual([failed.draft, failed.error], ['typed since', 'no agent'])
+  })
+
+  it('stay on their rows with Send again when the first one never gets its turn, and still go behind its retry', () => {
+    // Its pictures were still on their way, so the server does not hold the first one yet.
+    const created = send({ ...starting().model, draft: 'typed since' }, { ...createdThread, posted: false }).model
+    const failed = send(created, ThreadViewMessage.SendFailed({ message: 'upload failed', posted: false, tag: '' }))
     assert.strictEqual(failed.model.draft, 'first\ntyped since', 'only the first one goes back, before what was typed since')
     assert.deepStrictEqual(states(failed.model), [['second @Image1', 'unconfirmed']])
     assert.deepStrictEqual(names(failed), [], 'nothing is sent by itself')

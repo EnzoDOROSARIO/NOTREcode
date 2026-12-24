@@ -117,6 +117,42 @@ describe('the timeline draws the rows the thread view publishes', () => {
     }),
   )
 
+  it.effect('a message on its way can be edited or deleted at once, and sent again once nobody confirmed it', () =>
+    Effect.gen(function* () {
+      const going = (unconfirmed: boolean, posted = false): ReadonlyArray<Item> => [
+        {
+          _tag: 'User',
+          key: 'sending',
+          messageId: '',
+          author: undefined,
+          authorName: undefined,
+          text: 'Fix the login',
+          steer: undefined,
+          pending: true,
+          ...(posted ? { posted } : { press: { id: 'send-1', unconfirmed } }),
+          files: [],
+          quotes: [],
+          at: 0,
+        },
+      ]
+      const part = (name: string) => Locator.attr('data-part', name)
+      const s = yield* opened('t-sending', { items: going(false) })
+      s.expect(part('message-sending')).toHaveText('Sending…')
+      s.expect(part('send-again')).toBeAbsent()
+      s.click(part('take-back')).emitted(TimelineEvents.TakeBack({ id: 'send-1' }))
+      s.click(part('discard')).emitted(TimelineEvents.Discard({ id: 'send-1' }))
+
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(true) }) }))
+      s.expect(part('message-sending')).toHaveText(/Not confirmed/u)
+      s.click(part('send-again')).emitted(TimelineEvents.SendAgain({ id: 'send-1' }))
+      s.expect(part('take-back')).toHaveAttribute('aria-label', 'Edit in the composer: Fix the login')
+      s.expect(part('discard')).toHaveAttribute('aria-label', 'Delete: Fix the login')
+
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(false, true) }) }))
+      for (const gone of ['message-sending', 'send-again', 'take-back', 'discard']) s.expect(part(gone)).toBeAbsent()
+    }),
+  )
+
   it.effect('a tool row reports its toggle and draws its input and result once the thread view opens it', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-tool')

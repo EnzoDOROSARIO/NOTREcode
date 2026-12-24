@@ -13,7 +13,7 @@ import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, text } from './harness.ts'
 
 /**
- * A person's own message never appears twice: the page keeps one key per message (`sendKey`) and sends it again after a
+ * A person's own message never appears twice: the page keeps one key per message and sends it again after a
  * lost answer, a reload or a restart of the server.
  */
 const key = 'intent-0001'

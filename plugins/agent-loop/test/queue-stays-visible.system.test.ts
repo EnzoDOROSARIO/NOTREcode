@@ -32,6 +32,8 @@ interface Wire {
   /** A server from before `agent.queue.find`. */
   old: boolean
   readonly waiting: Array<() => void>
+  /** What crossed it, both ways, for the step that waits in vain. */
+  readonly crossed: Array<string>
 }
 
 const slowWire = (page: Page, wire: Wire) =>
@@ -41,9 +43,13 @@ const slowWire = (page: Page, wire: Wire) =>
       (ws: WebSocketRoute) => {
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
+        wire.crossed.push('opened')
         ws.onMessage(message => {
+          // One message of the page can carry several calls.
+          const calls = Array.from(String(message).matchAll(/"operation":"([^"]+)"/gu), ([, operation]) => operation)
+          wire.crossed.push(`> ${calls.length === 0 ? String(message).slice(0, 80) : calls.join(', ')}`)
           if (wire.held !== 'none' && String(message).includes(`"operation":"${wire.held}"`)) wire.waiting.push(() => server.send(message))
-          else server.send(wire.old ? String(message).replace('"operation":"agent.queue.find"', '"operation":"agent.queue.unheard"') : message)
+          else server.send(wire.old ? String(message).replaceAll('"operation":"agent.queue.find"', '"operation":"agent.queue.unheard"') : message)
         })
         server.onMessage(message => {
           if (!wire.deaf) ws.send(message)
@@ -140,7 +146,7 @@ describe('web: a queued message on a slow machine', () => {
           yield* invoke('config.set', { key: 'tools.shellDetachAfterMs', value: 0 })
 
           const page = yield* open(viewport)
-          const wire: Wire = { held: 'none', deaf: false, old: false, waiting: [] }
+          const wire: Wire = { held: 'none', deaf: false, old: false, waiting: [], crossed: [] }
           yield* slowWire(page, wire)
           yield* Effect.promise(() => page.clock.install())
           yield* Effect.promise(() => page.reload())
@@ -180,7 +186,15 @@ describe('web: a queued message on a slow machine', () => {
 
           const again = Effect.promise(() => page.locator(sendAgain).first().click())
           /** The page's call reached the wire: on a busy host the code that makes it can take a while to load. */
-          const heldCall = Effect.promise(() => expect.poll(() => wire.waiting.length, { timeout: 30_000 }).toBe(1))
+          const heldCall = Effect.promise(() => expect.poll(() => wire.waiting.length, { timeout: 30_000 }).toBe(1)).pipe(
+            Effect.tapCause(() =>
+              Effect.promise(() => page.locator('body').innerText()).pipe(
+                Effect.flatMap(text =>
+                  Console.log(`queue-stays-visible ${viewport.name}: no ${wire.held}\n${wire.crossed.slice(-40).join('\n')}\n${text.slice(-1500)}`),
+                ),
+              ),
+            ),
+          )
 
           yield* heldCall
           yield* pressed(slow)
@@ -197,6 +211,7 @@ describe('web: a queued message on a slow machine', () => {
           yield* release(wire)
           yield* check('the late answer leaves it in the queue once', yield* seeGoneText(page, 'Not sent yet'))
           yield* check('one message is queued', yield* queued(1))
+          yield* check('the thread line says the turn works, with no reload', yield* sees('[data-part="thread-line"] [data-part="line-working"]:visible'))
 
           // The page is reloaded before the server ever had the next one, a picture with it: the call is gone with the page.
           wire.held = 'agent.queue.add'
@@ -211,6 +226,18 @@ describe('web: a queued message on a slow machine', () => {
           yield* check('the words are back after a reload', yield* sees(`${card}:has-text("${words}")`))
           yield* later(minute)
           yield* check('it says nobody confirmed it', yield* sees(`${card}:has-text("Not confirmed")`))
+          const box = (selector: string) => Effect.promise(() => page.locator(selector).first().boundingBox())
+          const textLeft = (selector: string) =>
+            Effect.promise(() =>
+              page
+                .locator(selector)
+                .first()
+                .evaluate(element => element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft)),
+            )
+          const [title, typed] = [yield* textLeft(`${queueRow} [data-banner-title]`), yield* textLeft('#message-draft')]
+          yield* check(`the queue's words start where the message box's do (${title} and ${typed})`, Math.abs(title - typed) <= 1)
+          const shown = (yield* box(`${card} [data-part="queue-next"]`))?.width ?? 0
+          yield* check(`its message has room beside Send again (${shown} px)`, shown >= 150)
           yield* shoot('02-reloaded')
 
           // A server that cannot say whether it has the message is sent nothing.
@@ -221,9 +248,21 @@ describe('web: a queued message on a slow machine', () => {
           wire.old = false
 
           // Send again, and the page is reloaded while the picture is still on its way: the message and its picture stay.
+          // The page asks by itself too, and equal reads share one answer: a press can still get the older server's refusal,
+          // and the row offers Send again once more.
           wire.held = 'artifacts.put'
-          yield* again
-          yield* heldCall
+          yield* Effect.promise(() =>
+            expect
+              .poll(
+                async () => {
+                  const button = page.locator(sendAgain).first()
+                  if (wire.waiting.length === 0 && (await button.isVisible())) await button.click({ timeout: 2_000 }).catch(() => {})
+                  return wire.waiting.length
+                },
+                { timeout: 30_000 },
+              )
+              .toBe(1),
+          )
           wire.waiting.length = 0
           wire.held = 'none'
           yield* reload
@@ -251,7 +290,8 @@ describe('web: a queued message on a slow machine', () => {
           yield* release(wire)
           yield* check('three messages are queued', yield* queued(3))
 
-          // A second tab of the same browser, while the last one is unanswered.
+          // A second tab of the same browser, while the last one is unanswered. A press joins the queue once the reloaded page knows a turn runs (^dk8ry5wc).
+          yield* check('the reloaded page says the turn works', yield* sees('[data-part="thread-line"] [data-part="line-working"]:visible'))
           wire.held = 'agent.queue.add'
           yield* pressed(chart)
           const second = yield* Effect.promise(async () => {

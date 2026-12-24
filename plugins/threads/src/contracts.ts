@@ -316,7 +316,9 @@ export const threadsCreate = defineOperation({
           'The parent thread (id or unique prefix): lists and `threads.tree` nest this one there. The caller must be able to read it; an agent names its own thread or one below it. Omitted: an agent’s own thread; a person’s or an outside lead agent’s stays a root.',
       }),
     ),
+    idempotencyKey: idempotencyKeyField,
   }),
+  idempotencyKey: input => input.idempotencyKey,
   output: Thread,
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable, ThreadParentRefused]),
 })

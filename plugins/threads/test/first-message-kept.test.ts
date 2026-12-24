@@ -1,0 +1,191 @@
+// @vitest-environment happy-dom
+import { assert, beforeEach, describe, it } from '@effect/vitest'
+import { Option, Schema } from 'effect'
+import type { Message as ThreadMessage } from '../src/contracts.ts'
+import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/ui/thread-view-part.ts'
+
+/**
+ * The message that starts a turn is this browser's until the server confirmed it (owner 2026-12-24: "i have actually no
+ * idea if they were properly sent"): a reload keeps it, it says when nobody confirmed it, and it can be sent again, taken
+ * back or deleted at any time, and is never posted twice.
+ */
+
+type Step = ReturnType<typeof ThreadViewPart.update>
+const send = (model: ThreadViewModel, message: ThreadViewMessage): Step => ThreadViewPart.update(model, message)
+const names = (step: Step) => step.commands.map(command => (command._tag === 'Interrupt' ? 'Interrupt' : command.name))
+/** What a step sends; a message that arrives also has its names and pictures read. */
+const sends = (step: Step) => step.commands.filter(command => ['CreateThread', 'SendMessage', 'SteerTurn', 'QueueTurn'].includes(command.name ?? ''))
+const Named = Schema.decodeUnknownOption(Schema.Struct({ correlationId: Schema.String }))
+const Turn = Schema.decodeUnknownOption(Schema.Struct({ correlationId: Schema.String, posted: Schema.Boolean }))
+const keyOf = (step: Step) =>
+  step.commands.flatMap(command => (command._tag === 'Interrupt' ? [] : Option.toArray(Named(command.args)))).map(args => args.correlationId)[0] ?? ''
+
+const picture = { name: 'shot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,AAAA', imageRef: '@Image1' }
+const page = () => ThreadViewPart.init().model
+const inThread = () => openThread(page(), 't1', 'Login', undefined)
+const pressed = (model: ThreadViewModel, draft = 'fix the login') => send({ ...model, draft }, ThreadViewMessage.Submitted({}))
+const late = (step: Step) => send(step.model, ThreadViewMessage.SendLate({ key: step.model.ownSend?.key ?? '' })).model
+const rows = (model: ThreadViewModel) => ThreadViewPart.ownQueuing(model).map(entry => [entry.text, entry.state])
+const states = (model: ThreadViewModel) => model.queuing.map(entry => entry.state)
+
+/** The server's copy of a message sent under `key`. */
+const copy = (key: string, seq = 1): ThreadMessage => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts: [{ _tag: 'Text', text: 'fix the login' }],
+  author: { id: 'alice', kind: 'human', installation: null },
+  onBehalfOf: null,
+  correlationId: key,
+  at: seq,
+})
+const arrives = (model: ThreadViewModel, key: string) =>
+  send(model, ThreadViewMessage.ReceivedMessages({ event: { _tag: 'Delta', message: copy(key), cursor: 1 } }))
+
+beforeEach(() => globalThis.localStorage.clear())
+
+describe('the first message, until the server has it', () => {
+  it('is on its thread again after a reload, with its picture, and is asked about before anything is sent', () => {
+    const step = send({ ...inThread(), draft: 'look at @Image1', pending: [picture] }, ThreadViewMessage.Submitted({}))
+    assert.deepStrictEqual(names(step), ['SendMessage'])
+    const reloaded = inThread()
+    assert.deepStrictEqual(rows(reloaded), [['look at @Image1', 'checking']])
+    assert.deepStrictEqual(reloaded.queuing[0]?.files, [picture])
+    assert.strictEqual(reloaded.queuing[0]?.id, keyOf(step))
+    assert.strictEqual(reloaded.draft, '')
+  })
+
+  it('is let go once the server posted it: a reload finds nothing of it', () => {
+    const step = pressed(inThread())
+    const posted = send(step.model, ThreadViewMessage.PostedMessage({ key: keyOf(step) })).model
+    assert.deepStrictEqual(posted.queuing, [])
+    assert.deepStrictEqual(inThread().queuing, [])
+  })
+
+  it('of a thread not made yet is back in the box after a reload, and goes again under the same id', () => {
+    const step = pressed(page())
+    assert.deepStrictEqual(names(step), ['CreateThread'])
+    const reloaded = page()
+    assert.strictEqual(reloaded.draft, 'fix the login')
+    assert.include(reloaded.notice, 'The server may already have this message')
+    assert.strictEqual(keyOf(send(reloaded, ThreadViewMessage.Submitted({}))), keyOf(step))
+    assert.notStrictEqual(keyOf(pressed(reloaded, 'fix the login page')), keyOf(step), 'other words are another message')
+  })
+
+  it('says it is not confirmed when its answer is late or the connection goes, and Send again keeps its id', () => {
+    for (const start of [page(), inThread()]) {
+      globalThis.localStorage.clear()
+      const step = pressed(start)
+      const key = keyOf(step)
+      assert.deepStrictEqual(states(step.model), ['sending'])
+      const lost = send(step.model, ThreadViewMessage.SendUnanswered({ key })).model
+      assert.deepStrictEqual([states(late(step)), states(lost)], [['unconfirmed'], ['unconfirmed']])
+      assert.strictEqual(lost.draft, '', 'its words stay on its row')
+
+      const again = send(lost, ThreadViewMessage.QueuedAgain({ id: key }))
+      assert.deepStrictEqual([names(again), keyOf(again), states(again.model)], [names(step), key, ['sending']])
+    }
+  })
+
+  it('has its row drawn again when that changes, and not on a keystroke', () => {
+    const drawn = (model: ThreadViewModel) => ThreadViewPart.rows(model).flatMap(row => (row._tag === 'User' ? [row.press?.unconfirmed] : []))
+    for (const start of [page(), inThread()]) {
+      globalThis.localStorage.clear()
+      const step = pressed(start)
+      assert.deepStrictEqual(drawn(step.model), [false])
+      const waited = late(step)
+      assert.deepStrictEqual(drawn(waited), [true])
+      assert.strictEqual(ThreadViewPart.rows({ ...waited, draft: 'and' }), ThreadViewPart.rows(waited))
+      assert.deepStrictEqual(drawn(send(waited, ThreadViewMessage.QueuedAgain({ id: keyOf(step) })).model), [false])
+    }
+  })
+
+  it('is not called late once it is confirmed', () => {
+    const step = pressed(inThread())
+    const posted = send(step.model, ThreadViewMessage.PostedMessage({ key: keyOf(step) })).model
+    assert.deepStrictEqual(send(posted, ThreadViewMessage.SendLate({ key: keyOf(step) })).model, posted)
+  })
+})
+
+describe('taking a message back before the server confirmed it', () => {
+  it('puts the first one into the box, stops its call, says the server may have it, and the same words keep its id', () => {
+    for (const start of [page(), inThread()]) {
+      globalThis.localStorage.clear()
+      const step = pressed(start)
+      const back = send(step.model, ThreadViewMessage.TookBack({ id: keyOf(step) }))
+      assert.deepStrictEqual(names(back), ['Interrupt'])
+      assert.deepStrictEqual([back.model.draft, back.model.busy, back.model.ownSend, back.model.queuing], ['fix the login', false, null, []])
+      assert.include(back.model.notice, 'will not post it twice')
+
+      const resent = send(back.model, ThreadViewMessage.Submitted({}))
+      assert.deepStrictEqual([keyOf(resent), resent.model.notice], [keyOf(step), ''])
+      assert.notStrictEqual(keyOf(pressed(back.model, 'fix the logout')), keyOf(step))
+    }
+  })
+
+  it('goes before what was typed since', () => {
+    const step = pressed(inThread())
+    const back = send({ ...step.model, draft: 'and the logout' }, ThreadViewMessage.TookBack({ id: keyOf(step) })).model
+    assert.strictEqual(back.draft, 'fix the login\nand the logout')
+  })
+
+  it('says so when the server had it after all', () => {
+    const step = pressed(inThread())
+    const back = send(step.model, ThreadViewMessage.TookBack({ id: keyOf(step) })).model
+    assert.strictEqual(arrives(back, keyOf(step)).model.notice, 'That message had already been sent.')
+  })
+
+  it('deletes the first one with an honest word, and leaves what was typed since', () => {
+    const step = pressed(inThread())
+    const gone = send({ ...step.model, draft: 'and the logout' }, ThreadViewMessage.DiscardedQueued({ id: keyOf(step) }))
+    assert.deepStrictEqual([names(gone), gone.model.draft, gone.model.queuing], [['Interrupt'], 'and the logout', []])
+    assert.include(gone.model.notice, 'If the server already had it')
+    assert.deepStrictEqual(inThread().queuing, [])
+  })
+
+  it('takes a waiting one back, or away, and has the server drop whatever arrived of it', () => {
+    const running = { ...inThread(), busy: true, runId: 'run-1' }
+    const queued = send({ ...running, draft: 'then the tests' }, ThreadViewMessage.SubmittedQueue()).model
+    const id = queued.queuing[0]?.id ?? ''
+    const back = send(queued, ThreadViewMessage.TookBack({ id }))
+    assert.deepStrictEqual([names(back), back.model.draft, rows(back.model)], [['QueueTurn'], 'then the tests', []])
+    const gone = send(queued, ThreadViewMessage.DiscardedQueued({ id }))
+    assert.deepStrictEqual([names(gone), gone.model.draft, rows(gone.model)], [['QueueTurn'], '', []])
+
+    const told = (state: 'gone' | 'posted' | 'unknown') => send(back.model, ThreadViewMessage.QueueWithdrawn({ threadId: 't1', id, state })).model.notice
+    assert.deepStrictEqual(
+      [told('gone'), told('posted'), told('unknown')],
+      ['', 'That message had already been sent.', 'The server did not answer: that message may still be sent.'],
+    )
+  })
+
+  it('sends nothing for one still held behind the first, which goes on alone', () => {
+    const first = pressed(inThread())
+    const second = send({ ...first.model, draft: 'then the tests' }, ThreadViewMessage.SubmittedQueue()).model
+    const back = send(second, ThreadViewMessage.TookBack({ id: ThreadViewPart.ownQueuing(second)[0]?.id ?? '' }))
+    assert.deepStrictEqual([names(back), back.model.draft], [[], 'then the tests'])
+    assert.strictEqual(back.model.ownSend?.key, keyOf(first))
+  })
+})
+
+describe('a message whose copy comes before its answer', () => {
+  it('stands once: the copy confirms it, and an unanswered one only has its turn left to start', () => {
+    const step = pressed(inThread())
+    const confirmed = arrives(step.model, keyOf(step))
+    assert.deepStrictEqual([confirmed.model.queuing, sends(confirmed)], [[], []])
+
+    const unanswered = arrives(late(step), keyOf(step))
+    assert.deepStrictEqual(unanswered.model.queuing, [])
+    assert.deepStrictEqual(
+      sends(unanswered).flatMap(command => (command._tag === 'Interrupt' ? [] : [[command.name, Option.getOrNull(Turn(command.args))]])),
+      [['SendMessage', { correlationId: keyOf(step), posted: true }]],
+      'the text is not posted again',
+    )
+  })
+
+  it('leaves the row of a reloaded page, without starting a turn by itself', () => {
+    const step = pressed(inThread())
+    const reloaded = arrives(inThread(), keyOf(step))
+    assert.deepStrictEqual([rows(reloaded.model), sends(reloaded)], [[], []])
+  })
+})

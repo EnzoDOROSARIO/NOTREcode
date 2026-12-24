@@ -36,8 +36,9 @@ export type QueueEvent =
   | { readonly _tag: 'OpenImages'; readonly images: ReadonlyArray<QueuedImage> }
   /** The stored queue was read: the ids it holds. */
   | { readonly _tag: 'Read'; readonly ids: ReadonlyArray<string> }
-  /** An unconfirmed row's Send again and Delete. */
+  /** An unconfirmed row's Send again, and Edit and Delete on any row the server has not confirmed. */
   | { readonly _tag: 'SendAgain'; readonly id: string }
+  | { readonly _tag: 'TakeBack'; readonly id: string }
   | { readonly _tag: 'Discard'; readonly id: string }
   | { readonly _tag: 'Pause'; readonly paused: boolean }
   | { readonly _tag: 'SendAll' }

@@ -112,8 +112,9 @@ export const QueueMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   /** The first read, or the add of these pressed drafts, has no answer after `patience`. */
   Waited: { ids: Schema.Array(Schema.String) },
-  /** An unconfirmed draft's Send again and Delete. */
+  /** An unconfirmed draft's Send again, and Edit and Delete on any draft the server has not confirmed. */
   PressedAgain: { id: Schema.String },
+  PressedTakeBack: { id: Schema.String },
   PressedDiscard: { id: Schema.String },
   Toggled: {},
   PauseToggled: {},
@@ -135,8 +136,9 @@ export const QueueEvents = UiSchema.TaggedEnum({
   OpenImages: { images: Schema.Array(QueuedImage) },
   /** The stored queue was read again: the panel's answered pending rows can go. */
   Read: { ids: Schema.Array(Schema.String) },
-  /** Send an unconfirmed draft again, or forget it. */
+  /** Send an unconfirmed draft again, put it back in the composer, or forget it. */
   SendAgain: { id: Schema.String },
+  TakeBack: { id: Schema.String },
   Discard: { id: Schema.String },
   /** The header's pause button: pause the thread's queue, or resume it. */
   Pause: { paused: Schema.Boolean },
@@ -307,8 +309,11 @@ const action = css.class({
 const styles = {
   /** The row's fold, all of its line but the button at its end: the mark that turns is drawn after that button. */
   header: css.class({ alignSelf: 'stretch', _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' } }),
-  /** Room for the fold's mark at the row's end. */
-  headerRow: css.class({ position: 'relative', $raw: { paddingRight: '36px' }, phone: { $raw: { paddingRight: '44px' } } }),
+  /** Room for the fold's mark at the row's end, and the message box's own left edge: both texts start on one line. */
+  headerRow: css.class({ position: 'relative', $raw: { paddingLeft: '12px', paddingRight: '36px' }, phone: { $raw: { paddingRight: '44px' } } }),
+  /** A phone's row with Send again on it: the message takes a second line, or eight letters of it are left. */
+  twoLines: css.class({ phone: { flexWrap: 'wrap', alignContent: 'center', $raw: { lineHeight: '20px', paddingBlock: '4px' } } }),
+  fullLine: css.class({ phone: { flex: '0 0 100%' } }),
   mark: css.class({
     position: 'absolute',
     insetInlineEnd: '15px',
@@ -413,7 +418,10 @@ const styles = {
   }),
   text: css.class({ minWidth: 0, flex: 1 }),
   /** A draft the server has not stored yet: muted, no grip and no actions until its stored row replaces it. */
-  pending: css.class({ color: 'fg-muted' }),
+  pending: css.class({ color: 'fg-muted', $raw: { paddingLeft: '12px' }, phone: { $raw: { paddingLeft: '12px' } } }),
+  /** An unconfirmed one on a phone: its words have the first line, its state and its buttons the second. */
+  stacked: css.class({ phone: { flexWrap: 'wrap', justifyContent: 'flex-end' } }),
+  stackedState: css.class({ phone: { flex: 1, minWidth: 0, maxWidth: 'none', alignSelf: 'center', lineHeight: 1.5 } }),
   actions: css.class({
     display: 'flex',
     flex: 'none',
@@ -654,6 +662,7 @@ export const Queue = QueueDef.make({
     },
     Waited: ($, { ids }) => $.evolve({ late: !$.model.read, slow: [...$.model.slow, ...ids] }),
     PressedAgain: ($, { id }) => $.evolve({ slow: $.model.slow.filter(each => each !== id) }).emit(QueueEvents.SendAgain({ id })),
+    PressedTakeBack: ($, { id }) => $.emit(QueueEvents.TakeBack({ id })),
     PressedDiscard: ($, { id }) => $.emit(QueueEvents.Discard({ id })),
     // What was read earlier may no longer hold: nothing is said about an account's room.
     Failed: ($, { message }) => $.evolve({ error: message, held: $.model.held === null ? null : { ...$.model.held, sendWaitsUntil: null } }),
@@ -909,22 +918,32 @@ export const Queue = QueueDef.make({
     const pendingItems = pending.map((entry, index) =>
       h.li
         .key(`pending:${entry.id}`)
-        .class(classes(styles.row, styles.pending))
+        .class(classes(styles.row, styles.pending, entry.state === 'unconfirmed' && styles.stacked))
         .attr('data-queue-pending', entry.state)
         .attr(
           'aria-label',
           `Queued ${model.messages.length + index + 1} of ${count} (${pendingWords(entry, model.slow.includes(entry.id)).whole}): ${entry.text}`,
         )
         .children(
-          h.span.class(classes(styles.text, stackText)).attrs(stackReadable(entry.text)).children(entry.text),
           h.span
-            .class(styles.state)
+            .class(classes(styles.text, stackText, entry.state === 'unconfirmed' && styles.fullLine))
+            .attrs(stackReadable(entry.text))
+            .children(entry.text),
+          h.span
+            .class(classes(styles.state, entry.state === 'unconfirmed' && styles.stackedState))
             .attr('data-state', entry.state === 'unconfirmed' ? 'uncertain' : 'pending')
             .attr('aria-live', 'polite')
             .children(pendingWords(entry, model.slow.includes(entry.id)).whole),
           entry.state === 'unconfirmed' && again(entry).class(classes(buttonClasses.ghostSm, phoneTargets)),
-          entry.state === 'unconfirmed' &&
+          entry.state !== 'queued' &&
             h.span.class(classes(styles.actions, phoneTargets)).children(
+              iconButton(h, {
+                part: 'take-back',
+                label: `Edit in the composer: ${entry.text}`,
+                tip: 'Edit in the composer',
+                icon: iconMasks.pencil,
+                message: QueueMessage.PressedTakeBack({ id: entry.id }),
+              }),
               iconButton(h, {
                 part: 'discard',
                 label: `Delete: ${entry.text}`,
@@ -945,7 +964,7 @@ export const Queue = QueueDef.make({
         h.div.class(classes(stackRow.line, styles.headerRow)).children(
           h.button
             .attr('type', 'button')
-            .class(classes(stackBanner.fold, styles.header))
+            .class(classes(stackBanner.fold, styles.header, model.folded && unconfirmed !== undefined && styles.twoLines))
             .attr('data-part', 'queue-header')
             .attr('aria-expanded', model.folded ? 'false' : 'true')
             .on('click', QueueMessage.Toggled())
@@ -969,7 +988,10 @@ export const Queue = QueueDef.make({
               model.folded &&
                 (!holds || unconfirmed !== undefined) &&
                 next !== undefined &&
-                h.span.class(styles.next).attr('data-part', 'queue-next').children(next),
+                h.span
+                  .class(classes(styles.next, unconfirmed !== undefined && styles.fullLine))
+                  .attr('data-part', 'queue-next')
+                  .children(next),
               h.span
                 .class(styles.mark)
                 .attr('aria-hidden', 'true')

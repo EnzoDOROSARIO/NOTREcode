@@ -152,6 +152,8 @@ export const TimelineItem = Schema.Union([
     pending: Schema.optionalKey(Schema.Boolean),
     /** A `pending` one the server already holds, its copy not read back yet: nothing is on its way any more. */
     posted: Schema.optionalKey(Schema.Boolean),
+    /** A `pending` one the server has not confirmed: the id it is sent again, taken back or deleted by. */
+    press: Schema.optionalKey(Schema.Struct({ id: Schema.String, unconfirmed: Schema.Boolean })),
     /** The others who typed it with its author, from the part the drafts plugin records on a co-typed send. */
     coauthors: Schema.optionalKey(Schema.Array(Coauthor)),
     /** Another agent's mail: the copies of the files it names and why the others have none, as `Prose` carries them. */
@@ -339,6 +341,8 @@ export interface TimelineInput {
     readonly underPeerKey?: boolean
     /** The server answered that it holds the message: the row stops saying it is being sent. */
     readonly posted?: boolean
+    /** Set until then; `unconfirmed`: it has waited long enough to say so. */
+    readonly press?: { readonly id: string; readonly unconfirmed: boolean }
     /**
      * The stored copy's seq, once known: that message alone is the echo, and the row at the bottom goes as soon as a
      * message at or after it is loaded. The copy itself can be above the loaded ones (a long thread lets go of far
@@ -356,13 +360,14 @@ export interface TimelineInput {
 
 /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
 const echoesSend = (
-  message: { readonly author: { readonly id: string }; readonly correlationId: string; readonly seq: number },
+  message: { readonly seq: number; readonly author: { readonly id: string }; readonly correlationId: string },
   me: string,
   sending: { readonly after: number; readonly underPeerKey?: boolean; readonly key?: string; readonly seq?: number },
 ): boolean => {
   if (sending.seq !== undefined) return message.seq === sending.seq
-  if (message.seq <= sending.after) return false
+  // Also a copy that was here before the press: the same words sent again under the id they already had.
   if (sending.key !== undefined && sending.key !== '') return message.correlationId === sending.key
+  if (message.seq <= sending.after) return false
   const author = message.author.id
   return me === '' || author === me || (sending.underPeerKey === true && author.startsWith('did:'))
 }
@@ -786,7 +791,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
       quotes: [],
       at: 0,
       pending: true,
-      ...(sending.posted === true ? { posted: true } : {}),
+      ...(sending.posted === true ? { posted: true } : sending.press === undefined ? {} : { press: sending.press }),
     })
   }
   for (const step of [...(input.unposted ?? []), input.live]) {

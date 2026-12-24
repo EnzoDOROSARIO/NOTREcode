@@ -60,15 +60,18 @@ const rowsOf = (frames: ReadonlyArray<ReturnType<typeof frame>>, text: string) =
     rows.filter(row => row.tag !== 'Divider').flatMap((row, index) => (row.tag === 'User' && row.text === text ? [{ key: row.key, index }] : [])),
   )
 
+/** The server's copy of what `pressed` sent carries the press's id. */
+const copyOf = (pressed: ThreadViewModel, copy: ThreadMessage): ThreadMessage => ({ ...copy, correlationId: pressed.ownSend?.key ?? '' })
+
 /** Replays the press, the server's copy, the run's answer and its first step, keeping the frame after each one. */
 const sendAndSettle = (start: ThreadViewModel, echo: ThreadMessage) => {
+  const pressed = send(start, ThreadViewMessage.Submitted({}))
   const steps = [
-    ThreadViewMessage.Submitted({}),
-    arrived(echo),
+    arrived(copyOf(pressed, echo)),
     ThreadViewMessage.StartedRun({ runId: 'run-1' }),
     decode({ _tag: 'ReceivedAgentEvent', event: { _tag: 'StepStarted', runId: 'run-1', threadId: 't1', step: 1 } }),
   ]
-  const models = steps.reduce<ReadonlyArray<ThreadViewModel>>((done, step) => [...done, send(done.at(-1) ?? start, step)], [])
+  const models = steps.reduce<ReadonlyArray<ThreadViewModel>>((done, step) => [...done, send(done.at(-1) ?? start, step)], [pressed])
   return models.map(frame)
 }
 
@@ -105,8 +108,9 @@ describe('a sent message settles in place', () => {
       { _tag: 'Text', text: 'what is wrong in @Image1' },
       { _tag: 'AttachmentRef', uri: 'artifact:shot', mediaType: 'image/png', name: 'shot.png', size: 70, imageRef: '@Image1' },
     ])
-    const steps = [ThreadViewMessage.Submitted({}), arrived(echo), ThreadViewMessage.StartedRun({ runId: 'run-1' })]
-    const models = steps.reduce<ReadonlyArray<ThreadViewModel>>((done, step) => [...done, ThreadViewPart.update(done.at(-1) ?? start, step).model], [])
+    const pressed = send(start, ThreadViewMessage.Submitted({}))
+    const steps = [arrived(copyOf(pressed, echo)), ThreadViewMessage.StartedRun({ runId: 'run-1' })]
+    const models = steps.reduce<ReadonlyArray<ThreadViewModel>>((done, step) => [...done, send(done.at(-1) ?? pressed, step)], [pressed])
     const sent = rowsOf(models.map(frame), 'what is wrong in @Image1')
     sent.forEach((rows, at) => assert.lengthOf(rows, 1, `frame ${at} draws the message once`))
     assert.strictEqual(new Set(sent.map(rows => rows[0]?.key)).size, 1)
@@ -118,7 +122,7 @@ describe('a sent message settles in place', () => {
   // was read back, long after the server had the message.
   it('stops saying it is being sent once the server has it, in the same row, before its copy is read back', () => {
     const pressed = send(idle({ draft: 'Fix the banner' }), ThreadViewMessage.Submitted({}))
-    const posted = send(pressed, ThreadViewMessage.PostedMessage({}))
+    const posted = send(pressed, ThreadViewMessage.PostedMessage({ key: pressed.ownSend?.key ?? '' }))
     const own = (model: ThreadViewModel) =>
       Recording.timeline(model).items.flatMap(item =>
         item._tag === 'User' && item.text === 'Fix the banner' ? [{ pending: item.pending, posted: item.posted }] : [],
@@ -126,7 +130,7 @@ describe('a sent message settles in place', () => {
     assert.deepStrictEqual(own(pressed), [{ pending: true, posted: undefined }])
     assert.deepStrictEqual(own(posted), [{ pending: true, posted: true }])
     assert.deepStrictEqual(rowsOf([frame(posted)], 'Fix the banner'), rowsOf([frame(pressed)], 'Fix the banner'))
-    const read = send(posted, arrived(message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }])))
+    const read = send(posted, arrived(copyOf(pressed, message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }]))))
     assert.deepStrictEqual(own(read), [{ pending: undefined, posted: undefined }])
     assert.deepStrictEqual(rowsOf([frame(read)], 'Fix the banner'), rowsOf([frame(pressed)], 'Fix the banner'))
   })
@@ -146,7 +150,7 @@ describe('a sent message settles in place', () => {
       decode({ _tag: 'ReceivedMessages', event: { _tag: 'Snapshot', thread: 't1', messages: answers(from, to), cursor: to, earlier: from } })
     const drawn = (model: ThreadViewModel) => rowsOf([frame(model)], words)[0]
     const pressed = (pending: ThreadViewModel['pending'] = []) => send(idle({ draft: words, pending }), ThreadViewMessage.Submitted({}))
-    const posted = ThreadViewMessage.PostedMessage({ seq: 3 })
+    const posted = (model: ThreadViewModel) => ThreadViewMessage.PostedMessage({ key: model.ownSend?.key ?? '', seq: 3 })
 
     for (const [name, pending, parts] of [
       ['words alone', [], [text]],
@@ -154,10 +158,11 @@ describe('a sent message settles in place', () => {
       ['a picture and an annotation', [picture], [text, shot, { _tag: 'Extension', kind: 'quote', data: note }]],
     ] as const)
       it(`${name}: the page lets go of far messages, or reads the newest page after a reconnect`, () => {
-        const copy = message(3, base + 2 * minute, 'alice', parts)
+        const sent = pressed([...pending])
+        const copy = copyOf(sent, message(3, base + 2 * minute, 'alice', parts))
         // The answer and the copy come in either order; a new thread's create posts the words and answers no seq.
-        for (const steps of [[posted, arrived(copy)], [arrived(copy), posted], [arrived(copy)]]) {
-          const stored = steps.reduce(send, pressed([...pending]))
+        for (const steps of [[posted(sent), arrived(copy)], [arrived(copy), posted(sent)], [arrived(copy)]]) {
+          const stored = steps.reduce(send, sent)
           assert.lengthOf(drawn(stored) ?? [], 1, 'drawn once')
           const read = answers(4, 300).map(arrived).reduce(send, stored)
           const cut = send(read, ThreadViewMessage.MeasuredWindow({ threadId: 't1', opened: read.opened, from: 'm200', until: null }))
@@ -170,7 +175,8 @@ describe('a sent message settles in place', () => {
       })
 
     it('the connection was gone when its copy was posted: the newest page starts past it', () => {
-      const waiting = send(pressed(), posted)
+      const sent = pressed()
+      const waiting = send(sent, posted(sent))
       assert.lengthOf(drawn(waiting) ?? [], 1, 'shown until something at or after it is read')
       assert.deepStrictEqual(drawn(send(waiting, newestPage(200, 300))), [])
     })
@@ -185,8 +191,8 @@ describe('a sent message settles in place', () => {
     const pressed = send(start, ThreadViewMessage.Submitted({}))
     assert.strictEqual(working(pressed), 0, 'not under a message on its way')
     const stored = [
-      ThreadViewMessage.PostedMessage({ seq: 3 }),
-      arrived(message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }])),
+      ThreadViewMessage.PostedMessage({ key: pressed.ownSend?.key ?? '', seq: 3 }),
+      arrived(copyOf(pressed, message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }]))),
       arrived(message(4, base + 3 * minute, 'agent:default', [{ _tag: 'Text', text: 'Done' }])),
     ].reduce(send, pressed)
     assert.strictEqual(working({ ...stored, busy: false, runId: '' }), 1, 'after it')
@@ -263,7 +269,7 @@ describe("a message sent in another installation's thread settles on its own cop
 
   it('names each press apart, and a retry of a send that may have posted keeps its name', () => {
     const first = ThreadViewPart.update(peered('One'), ThreadViewMessage.Submitted({}))
-    const failed = send(first.model, ThreadViewMessage.SendFailed({ message: 'offline', tag: 'Offline', posted: false, key: 'k1' }))
+    const failed = send(first.model, ThreadViewMessage.SendFailed({ message: 'offline', tag: 'Offline', posted: false }))
     const retried = ThreadViewPart.update(failed, ThreadViewMessage.Submitted({}))
     assert.strictEqual(sentWith(retried), sentWith(first), 'the same send, perhaps already posted, keeps the id its copy carries')
     const landed = send(send(retried.model, arrived(posted(2, bobKey, 'One', sentWith(first) ?? ''))), ThreadViewMessage.StartedRun({ runId: 'run-1' }))
@@ -271,8 +277,10 @@ describe("a message sent in another installation's thread settles on its own cop
     assert.notStrictEqual(sentWith(next), sentWith(first), 'the next send is another')
   })
 
-  it("a send in this installation's own thread is stamped as before", () => {
-    const local = ThreadViewPart.update(idle({ draft: 'Fix the banner' }), ThreadViewMessage.Submitted({}))
-    assert.strictEqual(sentWith(local), '')
+  it("a send in this installation's own thread is named too, and another press gets another name", () => {
+    const press = () => sentWith(ThreadViewPart.update(idle({ draft: 'Fix the banner' }), ThreadViewMessage.Submitted({})))
+    const first = press()
+    assert.notStrictEqual(first, '')
+    assert.notStrictEqual(press(), first)
   })
 })

@@ -11,7 +11,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Effect, Match, Option, Queue, Record, Schema, Stream } from 'effect'
-import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
@@ -91,6 +91,10 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ToggledLines: { messageId: Schema.String },
   /** The press beside a queued steering message: take it now, without waiting for the command the turn is in. */
   DeliverSteer: { messageId: Schema.String },
+  /** On a message the server has not confirmed: Send again, Edit and Delete. */
+  SendAgain: { id: Schema.String },
+  TakeBack: { id: Schema.String },
+  Discard: { id: Schema.String },
   ShowedEarlier: {},
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
@@ -205,6 +209,10 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   RevealedTool: { callId: Schema.String, root: Schema.String },
   /** A queued steering message's Send now: the thread view takes the message the turn already holds, now. */
   DeliverSteer: { messageId: Schema.String },
+  /** Send again, Edit or Delete on a message the server has not confirmed: `id` is its press's. */
+  SendAgain: { id: Schema.String },
+  TakeBack: { id: Schema.String },
+  Discard: { id: Schema.String },
   ShowedEarlier: {},
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
@@ -1008,7 +1016,21 @@ const styles = {
     wordBreak: 'break-word',
   }),
   toolError: css.class({ color: 'danger-ink' }),
-  steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs' }),
+  /** Under a message on its way: as high as the actions that take its place, so nothing moves when it is confirmed. */
+  sending: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 0.5,
+    minHeight: '28px',
+    marginTop: 0.5,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    phone: { minHeight: '44px' },
+  }),
+  /** Most sends are confirmed within a second: what can be done with one comes in after that, in room it already has. */
+  sendingActions: css.class({ display: 'flex', alignItems: 'center', animation: 'fade 150ms linear 1s backwards' }),
   /**
    * A steering message's line under its bubble: what it waits for, then a slot of one width at the bubble's edge that holds
    * the press or the word that takes its place. One line of one height in every state, so nothing moves under a pointer.
@@ -2019,6 +2041,9 @@ export const Timeline = TimelineDef.make({
     RevealedTool: ($, { callId }) => $.emit(TimelineEvents.RevealedTool({ callId, root: scoped($.model.facts, 'thread-scroll') })),
     ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
     DeliverSteer: ($, { messageId }) => $.emit(TimelineEvents.DeliverSteer({ messageId })),
+    SendAgain: ($, { id }) => $.emit(TimelineEvents.SendAgain({ id })),
+    TakeBack: ($, { id }) => $.emit(TimelineEvents.TakeBack({ id })),
+    Discard: ($, { id }) => $.emit(TimelineEvents.Discard({ id })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     ShowedLater: $ => $.emit(TimelineEvents.ShowedLater()),
     LeftLater: $ => $.emit(TimelineEvents.LeftLater()),
@@ -2392,6 +2417,40 @@ export const Timeline = TimelineDef.make({
         .attr('aria-label', 'Send this message now: the agent stops waiting for its command and reads this message')
         .on('click', TimelineMessage.DeliverSteer({ messageId: item.messageId }))
         .children('Send now')
+
+    /** A message the server has not confirmed: its state, and what a queued one's row offers, in the same words. */
+    const sendingView = ({ press, text }: Extract<Item, { _tag: 'User' }>) => {
+      const unconfirmed = press?.unconfirmed === true
+      const icon = (part: string, label: string, mask: string, message: typeof TimelineMessage.Type) =>
+        h.button
+          .attr('type', 'button')
+          .class(styles.action)
+          .attr('data-part', part)
+          .attr('aria-label', `${label}: ${text}`)
+          .attr('data-tip', label)
+          .on('click', message)
+          .children(h.span.class(mask).attr('aria-hidden', 'true'))
+      return h.div.class(styles.sending).children(
+        h.span
+          .attr('data-part', 'message-sending')
+          .attr('role', 'status')
+          .children(unconfirmed ? 'Not confirmed: it may not have arrived' : 'Sending…'),
+        press !== undefined &&
+          h.span.class(classes(styles.sendingActions, phoneTargets)).children(
+            unconfirmed &&
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.ghostSm)
+                .attr('data-part', 'send-again')
+                .attr('aria-label', `Send again: ${text}`)
+                .attr('data-tip', 'If it did arrive, it is not posted a second time')
+                .on('click', TimelineMessage.SendAgain({ id: press.id }))
+                .children('Send again'),
+            icon('take-back', 'Edit in the composer', iconMasks.pencil, TimelineMessage.TakeBack({ id: press.id })),
+            icon('discard', 'Delete', iconMasks.trash, TimelineMessage.Discard({ id: press.id })),
+          ),
+      )
+    }
 
     const steerView = (item: Extract<Item, { _tag: 'User' }>) => {
       const steer = item.steer
@@ -3192,11 +3251,7 @@ export const Timeline = TimelineDef.make({
                 // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
                 // Held by the server but not read back: an empty line keeps the row's height until its actions take the place.
                 ...(item.pending === true
-                  ? [
-                      item.posted === true
-                        ? h.p.class(styles.steerStatus).attr('aria-hidden', 'true').children('\u00a0')
-                        : h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…'),
-                    ]
+                  ? [item.posted === true ? h.div.class(styles.sending).attr('aria-hidden', 'true') : sendingView(item)]
                   : [actionsView(item, mail === null ? 'user' : 'agent')]),
               ),
           ]

@@ -816,10 +816,11 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
 }
 
 /** What the queue card's own rows and its Send all ask of the thread view. */
-const queueMessage = (event: Extract<QueueEvent, { readonly _tag: 'Read' | 'SendAgain' | 'Discard' | 'SendAll' | 'OpenImages' }>) =>
+const queueMessage = (event: Extract<QueueEvent, { readonly _tag: 'Read' | 'SendAgain' | 'TakeBack' | 'Discard' | 'SendAll' | 'OpenImages' }>) =>
   Match.valueTags(event, {
     Read: ({ ids }) => ThreadViewMessage.ReadQueue({ ids }),
     SendAgain: ({ id }) => ThreadViewMessage.QueuedAgain({ id }),
+    TakeBack: ({ id }) => ThreadViewMessage.TookBack({ id }),
     Discard: ({ id }) => ThreadViewMessage.DiscardedQueued({ id }),
     SendAll: () => ThreadViewMessage.SentAllQueued(),
     OpenImages: ({ images }) => ThreadViewMessage.OpenedQueuedImages({ images }),
@@ -2026,7 +2027,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   'core:queue': () => {
                                     const view = model.threadView
                                     // A thread still being made has a queue once something is pressed after its first message.
-                                    if (view.threadId === '' ? view.queuing.length === 0 : !ThreadAccess.may(view.rights, 'queue')) return null
+                                    if (view.threadId === '' ? ThreadViewPart.ownQueuing(view).length === 0 : !ThreadAccess.may(view.rights, 'queue'))
+                                      return null
                                     const sends = Record.filter(view.steers, steer => steer.row === true)
                                     const going = view.sendingAll !== null || Record.some(sends, steer => steer.taking !== undefined)
                                     // The turn's state too: one that starts to wait for a refill, or goes on after it, changes why the queue waits.

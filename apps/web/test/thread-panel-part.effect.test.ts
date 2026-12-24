@@ -410,7 +410,7 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       assert.isNull(element.querySelector('[data-part="drop-overlay"]'), 'the overlay leaves with the drop')
       element.remove()
       // The composer kept the file as t1's draft (`draft-store.ts`); the suite shares one storage, so the next file's t1 starts empty.
-      Drafts.keep('t1', { draft: '', pending: [], place: null })
+      Drafts.keep('t1', { draft: '', pending: [], place: null, sent: null })
       assert.isNull(Drafts.read('t1'))
     }).pipe(Effect.scoped),
   )

@@ -21,8 +21,8 @@ describe('a new thread draft once its first message is answered', () => {
     globalThis.localStorage.clear()
 
     // The New thread page draws empty, then draws the person's prompt: the browser keeps it under the `new` key.
-    Drafts.keep('', { draft: '', pending: [], place: null })
-    Drafts.keep('', { draft: prompt, pending: [], place: null })
+    Drafts.keep('', { draft: '', pending: [], place: null, sent: null })
+    Drafts.keep('', { draft: prompt, pending: [], place: null, sent: null })
     assert.strictEqual(Drafts.read('')?.draft, prompt)
 
     const page = openThread(ThreadViewPart.init().model, '', 'New thread', undefined)
@@ -37,7 +37,7 @@ describe('a new thread draft once its first message is answered', () => {
     assert.strictEqual(acked.model.threadId, created)
     assert.strictEqual(acked.model.draft, '', 'the ack clears the draft this page sent')
     // The draw of the thread it now shows: the same call `composerView` makes.
-    Drafts.keep(acked.model.threadId, { draft: acked.model.draft, pending: acked.model.pending, place: acked.model.queuePlace })
+    Drafts.keep(acked.model.threadId, { draft: acked.model.draft, pending: acked.model.pending, place: acked.model.queuePlace, sent: null })
 
     assert.isNull(Drafts.read(''), 'the next New thread page starts empty')
     assert.isNull(Drafts.read(created), 'nothing is left under the thread the message created')

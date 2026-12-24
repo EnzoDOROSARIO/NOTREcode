@@ -34,7 +34,7 @@ describe('a new thread in a new workspace switches before the workspace exists',
       project: '/p',
       start: { mode: 'workspace', base: 'release', host: '', vcs: 'git' },
       settings: {},
-      correlationId: '',
+      correlationId: submitted.model.ownSend?.key,
       textOnly: true,
     })
 

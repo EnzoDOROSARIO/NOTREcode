@@ -696,7 +696,10 @@ describe('the queue in the composer stack', () => {
         .expect(pending)
         .toHaveText(/check the subagents.*Queuing…/u)
       pressed.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued/u)
-      pressed.expect(Locator.inside(pending, Locator.attr('data-queue-action'))).toBeAbsent()
+      // The server may be slow: what the person can do with the message does not wait for it.
+      pressed.click(Locator.inside(pending, Locator.attr('data-queue-action', 'take-back'))).emitted(QueueEvents.TakeBack({ id: 'q1' }))
+      pressed.click(Locator.inside(pending, Locator.attr('data-queue-action', 'discard'))).emitted(QueueEvents.Discard({ id: 'q1' }))
+      pressed.expect(Locator.inside(pending, Locator.attr('data-queue-action'))).toHaveCount(2)
 
       // Answered, then read back: the stored row stands for it, drawn once; the read tells the panel to drop it.
       const answered = yield* HtmlScene.make(Queue, {
@@ -709,6 +712,7 @@ describe('the queue in the composer stack', () => {
         ...unsent,
       })
       answered.expectMount(DragQueued({})).expect(pending).toHaveCount(1)
+      answered.expect(Locator.inside(pending, Locator.attr('data-queue-action'))).toBeAbsent()
       answered
         .subscription(
           Subscription.keyOf('queue', ['t1', 'v2']),
