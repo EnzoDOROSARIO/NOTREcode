@@ -39,10 +39,9 @@ const program = Effect.gen(function* () {
   const source = (yield* (yield* Stdio.Stdio).args)[0]
   const document =
     source === undefined
-      ? yield* HttpClient.get(ModelCatalog.defaultUrl).pipe(
-          HttpClient.filterStatusOk,
-          Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Json))),
-        )
+      ? yield* HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+          .get(ModelCatalog.defaultUrl)
+          .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Json))))
       : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(yield* fs.readFileString(source))
   const decoded = ModelCatalog.fromModelsDev({ document, providers: ModelCatalog.knownProviderIds })
   const fetchedAt = WallClock.currentTimeMillis()
