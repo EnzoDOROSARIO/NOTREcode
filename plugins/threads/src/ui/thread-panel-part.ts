@@ -107,7 +107,7 @@ const readingPlace = (scroller: Element): ReadingPlace => {
 
 /**
  * Keeps where the thread being read is for the page that loads after a full reload (Vite's fallback, a build-skew
- * update). The newest message saves nothing so it keeps following the tail.
+ * update, the browser's own). The newest message saves nothing so it keeps following the tail.
  */
 const saveReloadPlace = () => {
   const panels = globalThis.document?.querySelectorAll('[data-thread-panel]') ?? []
@@ -123,7 +123,11 @@ const saveReloadPlace = () => {
   ReloadScroll.save({ threadId: '', place: { top: 0, messageId: null, offset: 0 }, savedAt: WallClock.currentTimeMillis() })
 }
 
-if (globalThis.document !== undefined) registerReloadSave(saveReloadPlace)
+if (globalThis.document !== undefined) {
+  registerReloadSave(saveReloadPlace)
+  // A reload the reader asks for themselves (the browser's button or key) tells no one but the page that goes.
+  globalThis.addEventListener('pagehide', saveReloadPlace)
+}
 
 /** How many threads' reading places the page keeps; the least recently left goes first. */
 const rememberedThreads = 50

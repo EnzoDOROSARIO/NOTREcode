@@ -277,13 +277,15 @@ const firstSpace = (page: Page) =>
 const middleOf = (page: Page) =>
   Effect.promise(() => page.evaluate(() => [...document.querySelectorAll('#messages [data-message-id]')].at(-30)?.getAttribute('data-message-id') ?? ''))
 
-/** Leaves the reader at a message, as a reload keeps their place. */
+/** Has the next reload find the reader at a message: written as the page goes, after the page saved where it really was. */
 const leaveAt = (page: Page, thread: string, message: string) =>
   Effect.promise(() =>
     page.evaluate(
       ({ threadId, messageId, offset }) => {
         const place = { top: -1_000, messageId, offset }
-        sessionStorage.setItem('notrecode.thread-reload-scroll', JSON.stringify({ threadId, place, savedAt: performance.timeOrigin + performance.now() }))
+        globalThis.addEventListener('pagehide', () =>
+          sessionStorage.setItem('notrecode.thread-reload-scroll', JSON.stringify({ threadId, place, savedAt: performance.timeOrigin + performance.now() })),
+        )
       },
       { threadId: thread, messageId: message, offset: middleOffset },
     ),

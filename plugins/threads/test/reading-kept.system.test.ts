@@ -1,4 +1,4 @@
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, it, vi } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Config, Console, Deferred, Effect, Schema } from 'effect'
 import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
@@ -55,6 +55,8 @@ interface Link {
   restarted: boolean
   /** The watches changed that way: none means the restart was never played. */
   hits: number
+  /** The snapshots the server sent, those that hold no message included: one opens every message stream it starts again. */
+  snapshots: number
   client: WebSocketRoute | undefined
   onSnapshot: () => void
 }
@@ -85,6 +87,7 @@ const proxied = (page: Page, link: Link) =>
         })
         server.onMessage(message => {
           ws.send(message)
+          if (message.toString().includes('"_tag":"Snapshot"')) link.snapshots += 1
           if (/"_tag":"Snapshot".*"messages":\[\{/u.test(message.toString())) link.onSnapshot()
         })
       },
@@ -130,7 +133,7 @@ const opened = Effect.gen(function* () {
   const session = yield* openSession('[]')
   const { id } = Schema.decodeUnknownSync(WithId)(yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6)), asNew: true }))
   const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(id)}`)
-  const link: Link = { down: false, restarted: false, hits: 0, client: undefined, onSnapshot: () => undefined }
+  const link: Link = { down: false, restarted: false, hits: 0, snapshots: 0, client: undefined, onSnapshot: () => undefined }
   yield* proxied(page, link)
   yield* Effect.promise(() => page.reload())
   yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 60_000)
@@ -271,6 +274,38 @@ describe('web: reading older messages', () => {
     )
 
     it.effect(
+      'keeps the text on screen when a setting changes and the server starts its streams again',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, invoke, pageErrors } = yield* opened
+          const changed = Effect.fnUntraced(function* (how: string, days: number) {
+            const before = yield* seen(page)
+            assert.isFalse(before.grey, 'the reader is among messages')
+            yield* watched(page, before.rows)
+            link.snapshots = 0
+            yield* invoke('config.set', { key: 'leftovers.autoReapAfterDays', value: days })
+            yield* Effect.promise(() => vi.waitFor(() => assert.isAbove(link.snapshots, 0, 'the message stream began again'), { timeout: 20_000 }))
+            yield* frames(page, 60)
+            const after = yield* seen(page)
+            const watch = yield* looked(page)
+            yield* Console.log(`setting, ${how}: ${JSON.stringify({ snapshots: link.snapshots, watch, before, after })}`)
+            assert.isAbove(watch.frames, 20)
+            assert.strictEqual(watch.bare, 0, 'every row the reader saw was there in every frame')
+            assert.isFalse(after.grey, 'no grey row')
+          })
+          yield* readingFarUp(page)
+          yield* changed('scrolled up', 6)
+          // The first turn of the thread, whose page is far from the newest one.
+          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
+          yield* frames(page, 60)
+          yield* changed('after a jump', 5)
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
       'opens on the same message when the page reloads itself onto a newer build',
       () =>
         Effect.gen(function* () {
@@ -287,6 +322,31 @@ describe('web: reading older messages', () => {
           const after = yield* seen(page)
           const landed = yield* offsetOf(page, first)
           yield* Console.log(`reload: ${JSON.stringify({ before, offset, after, landed })}`)
+          assert.deepStrictEqual(after.rows, before.rows, 'the same messages are in the pane')
+          assert.isAtMost(Math.abs((landed ?? Number.POSITIVE_INFINITY) - (offset ?? 0)), 2, 'at the same height')
+          assert.isFalse(after.grey, 'no grey row')
+
+          yield* Effect.promise(() => page.locator('[id^="to-bottom"]').click())
+          yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 20_000)
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+    it.effect(
+      'opens on the same message when the reader reloads the page',
+      () =>
+        Effect.gen(function* () {
+          const { page, pageErrors } = yield* opened
+          const before = yield* readingFarUp(page)
+          const first = before.rows[0] ?? ''
+          const offset = yield* offsetOf(page, first)
+          yield* Effect.promise(() => page.reload())
+          yield* seeVisible(page, '#messages [data-message-id] >> nth=0', 60_000)
+          yield* seeVisible(page, `#messages [data-message-id]:has-text("${first}.")`, 20_000)
+          yield* frames(page, 60)
+          const after = yield* seen(page)
+          const landed = yield* offsetOf(page, first)
+          yield* Console.log(`reload by hand: ${JSON.stringify({ before, offset, after, landed })}`)
           assert.deepStrictEqual(after.rows, before.rows, 'the same messages are in the pane')
           assert.isAtMost(Math.abs((landed ?? Number.POSITIVE_INFINITY) - (offset ?? 0)), 2, 'at the same height')
           assert.isFalse(after.grey, 'no grey row')
