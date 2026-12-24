@@ -1593,7 +1593,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
     startedAt: 4_000,
   }
 
-  it.effect("a subagent's nested row opens the card by pointer and by keyboard, as its parent's does", () =>
+  it.effect("a subagent's nested row opens the card by pointer, as its parent's does", () =>
     Effect.gen(function* () {
       const { s } = yield* ledScene({ hover: true })
       s.fire(Locator.attr('data-row-hover', 'nested'), 'mouseenter')
@@ -1603,6 +1603,12 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
       s.fire(Locator.attr('data-row-hover', 'nested'), 'mouseleave')
       s.subscription(Subscription.keyOf('row-linger', 'nested'), ThreadListMessage.ClosedRowCard())
       s.expect(Locator.attr('data-row-card')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("a subagent's nested row opens the card by keyboard alone, as its parent's does", () =>
+    Effect.gen(function* () {
+      const { s } = yield* ledScene({ hover: true })
       s.focus(Locator.attr('id', 'select-nested'))
       s.subscription(Subscription.keyOf('row-rest', 'nested'), ThreadListMessage.RestedOnRow({ thread: 'nested' }))
       s.expect(Locator.attr('data-row-card', 'nested')).toExist()

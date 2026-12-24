@@ -172,6 +172,11 @@ describe('web: a working thread lists its subagents under its row', () => {
               toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo released` } }],
             },
             { match: 'Quick: Woken again', text: ['Done again.'] },
+            {
+              match: 'Quick: Parked on a wake',
+              toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo released` } }],
+            },
+            { match: 'Quick: Parked on a wake', text: ['Done again.'] },
           ])
           yield* fs.makeDirectory(path.resolve(import.meta.dirname, '..', 'artifacts', 'row-subagents'), { recursive: true })
           const { open, paths, pageErrors, invoke } = yield* openLiveSession(script, {
@@ -240,6 +245,27 @@ describe('web: a working thread lists its subagents under its row', () => {
             yield* once('under its parent', ['Woken again', 'Parked on a wake'])
             yield* seeText(page, '#threads', 'Wakes in')
             yield* paths.shoot(page, `row-subagents/${viewport.name}-04-woken-and-parked.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          // A folded one that starts to work again comes back into view by itself: the parent is open, its line never pressed.
+          const watching = yield* Effect.forEach(viewports, viewport =>
+            Effect.gen(function* () {
+              const page = yield* open(viewport)
+              yield* openThreads(page, viewport)
+              yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
+              yield* seeText(page, `[data-row-children-waiting="${lead}"]`, 'Show 1 waiting')
+              const drawn = yield* Effect.promise(() => page.locator(`#threads [data-thread="${parked}"]`).count())
+              assert.strictEqual(drawn, 0, `the parked one is folded on ${viewport.name}`)
+              return { viewport, page }
+            }),
+          )
+          yield* say(parked, 'Count them now', 'worker')
+          for (const { viewport, page } of watching) {
+            const row = page.locator(`#threads [data-thread="${parked}"]`)
+            yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.strictEqual(yield* Effect.promise(() => row.count()), 1, `the one at work again is drawn once on ${viewport.name}`)
+            yield* Effect.promise(() => page.locator(`[data-row-children-waiting="${lead}"]`).waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* paths.shoot(page, `row-subagents/${viewport.name}-05-back-at-work.png`)
             yield* Effect.promise(() => page.close())
           }
           yield* fs.writeFileString(gate, '')

@@ -48,7 +48,7 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* link(child.id, parent.id)
           const orphan = yield* thread('Orphan thread')
           yield* say(orphan.id, 'left behind')
-          // Its parent was archived: the live list does not hold it, so the subagent groups under it by id.
+          // Its parent was archived: the live list does not hold it, so the subagent groups under it, by the parent's title.
           const gone = yield* thread('Old lead')
           yield* link(orphan.id, gone.id)
           yield* invoke('threads.archive', { thread: gone.id })
@@ -76,7 +76,7 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
 
           // The orphan and the draft each have a folded group with its count.
-          yield* seeText(page, `[data-extra-group="parent:${gone.id}"]`, `Parent thread ${gone.id.slice(0, 8)}`)
+          yield* seeText(page, `[data-extra-group="parent:${gone.id}"]`, 'Old lead')
           // The list learns that nothing was sent in a thread when it reads its page.
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-extra-group="drafts"]', 'Empty drafts1')
