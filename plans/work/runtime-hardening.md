@@ -295,6 +295,9 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [ ] One thread never has two turns on one CLI session: on 2026-12-24 the same mails (messages 4781 to 4819) created two runs 16 s apart (fbdba0ec, bfd46b68) while the session was in a turn it had started itself; both then ran for over 20 minutes in one checkout, each resuming the same session in its own process and writing the same transcript. Find why the second run was made and why it did not wait, with a test that fails first ^tw2trn5s
 - [ ] A mail to `run:<id>` reaches that run: with two turns in the thread, a mail to run bfd46b68 was handed to run fbdba0ec, the one that sent it (mail 706f8777) ^m4rnad7r
 - [ ] The thread list row of a held turn says why like its card does: "Waits for you: project not trusted" when only trust is missing, instead of always "run it in its project". The row's facts (`threads.facts`, `waitingOn: 'held'`) do not carry that difference yet; the two other places with the same words (subagent list, `runs` status line) follow ^hw4tr8sk
+- [ ] A process started for a held turn that waits for an approval does not hold one of the places (`runs.hostedRuns`, default 4) for ever: with four such turns waiting on a person, no other project's held turn starts ^hw7pq2sd
+- [ ] An undo of a run's steps that found no free place is tried again when one frees up, not only at the server's next start ^nd5tr8yp
+- [ ] `notre agents send` ends once the mail is delivered: typed beside a running server it prints "delivered" and then stays open up to ten minutes, because it follows the mail until it is read (`followMillis`, `plugins/agent-mail/src/plugin.ts`). Reproduced on main on 2026-12-24 in a scratch home. The server, which goes on running, can follow it instead ^mc6snd4x
 
 ## A turn on a spent plan (2026-12-24, mails 57ae5ed6, f005ec09 and e15f19f4)
 
