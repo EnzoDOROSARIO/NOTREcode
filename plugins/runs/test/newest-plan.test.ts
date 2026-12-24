@@ -5,7 +5,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { recoverRuns, runsDriving, runsList } from '../src/index.ts'
+import { recoverRuns, runsDriving, runsList, runsStorage } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /** The statement `read` answers from the `runs` table with, and how SQLite plans it. */
@@ -203,6 +203,37 @@ describe('what a crash left open on ended runs', () => {
         const children = plan.filter(step => /^(?:SCAN|SEARCH) c\b/u.test(step))
         assert.deepStrictEqual(children, ['SEARCH c USING INDEX sqlite_autoindex_runs_1 (run_id=?)'], plan.join('\n'))
       }
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+// 2026-12-24: the count a minute after every server start read all 24,443 run rows, inputs and snapshots with them: 9.2 s.
+describe('how many runs are kept', () => {
+  it.live('is counted from the indexes, and a settled child is not one a prune could delete', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+      const runs = [
+        { run_id: 'done', state: 'completed', parent_run_id: null },
+        { run_id: 'failed', state: 'failed', parent_run_id: null },
+        { run_id: 'child-done', state: 'completed', parent_run_id: 'done' },
+        { run_id: 'child-paused', state: 'paused', parent_run_id: 'done' },
+        { run_id: 'paused', state: 'paused', parent_run_id: null },
+      ]
+      const shared = { kind: 'agent.turn', input: '{}', snapshot: '{}', pin_identity: 'pin', pin_plugins: '[]' }
+      yield* Effect.flatMap(SqlClient.SqlClient, sql =>
+        Effect.forEach(runs, run => sql`INSERT INTO runs ${sql.insert({ ...shared, ...run, created_at: 1, updated_at: 1, last_activity_at: 1 })}`),
+      ).pipe(Effect.provide(SqlitePlatform.node({ filename: db })), Effect.scoped)
+
+      const { runs: kept, settled } = yield* kernel.invoke(runsStorage, {})
+      assert.deepStrictEqual({ kept, settled }, { kept: 5, settled: 2 })
+
+      const plan = yield* planOf({ db, read: kernel.invoke(runsStorage, {}), like: /COUNT\(\*\).* AS settled/su })
+      assert.deepStrictEqual(
+        plan.filter(step => /^SCAN runs(?! USING COVERING INDEX)/u.test(step)),
+        [],
+        plan.join('\n'),
+      )
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

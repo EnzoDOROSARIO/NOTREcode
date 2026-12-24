@@ -437,7 +437,7 @@ const WaitHistoryRow = Schema.Struct({ ...WaitRow.fields, created_at: Schema.Num
 export type WaitHistoryRow = typeof WaitHistoryRow.Type
 const decodeWaitHistory = Schema.decodeUnknownEffect(Schema.Array(WaitHistoryRow))
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number })))
-const decodeSize = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ runs: Schema.Number, settled: Schema.NullOr(Schema.Number) })))
+const decodeSize = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ runs: Schema.Number, settled: Schema.Number })))
 const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
@@ -1568,14 +1568,19 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         ),
       ),
 
-    /** Every run row, and the settled top-level ones `runs.prune` could delete. */
+    /**
+     * Every run row, and the settled top-level ones `runs.prune` could delete: all settled ones less the settled children.
+     * Three counts, because each is answered by an index: one pass over the table reads every run's input and snapshot.
+     * `> ''` is any parent: SQLite does not look up `IS NOT NULL` in the index and reads the table instead.
+     */
     size: query('size')(
       Effect.map(
         Effect.flatMap(
-          sql`SELECT COUNT(*) AS runs, SUM(CASE WHEN parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)} THEN 1 ELSE 0 END) AS settled FROM runs`,
+          sql`SELECT (SELECT COUNT(*) FROM runs) AS runs, (SELECT COUNT(*) FROM runs WHERE state IN ${sql.in(RunStates.terminal)})
+              - (SELECT COUNT(*) FROM runs WHERE parent_run_id > '' AND +state IN ${sql.in(RunStates.terminal)}) AS settled`,
           decodeSize,
         ),
-        ([row]) => ({ runs: row.runs, settled: row.settled ?? 0 }),
+        ([row]) => row,
       ),
     ),
 
