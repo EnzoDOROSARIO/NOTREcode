@@ -225,7 +225,8 @@ Three rounds, three providers (GPT Astra, Claude Opus, DeepSeek Flash). Round 1 
 
 Both come from the owner's question of 2026-12-23, "why are our tests slow? how can we improve it further?".
 
-- [ ] Make the four landing-gate tests faster (`tooling/land-queue/test`: triage-beside, early-triage, floor-early, derived-preflight), 446 of 9,367 recorded unit seconds on 2026-12-23. Start once the `l-speed-*` landing lines are on main; measure first, change no landing script, keep a real run for every path a landing takes, and show one planted fault per path that stays red ^mpfyxse7
+- [x] Make the four landing-gate tests faster (`tooling/land-queue/test`: triage-beside, early-triage, floor-early, derived-preflight). Lines landed on 2026-12-23 had already done it: 446 recorded seconds became 88 of 8,364 on 2026-12-24, and the four take 12.2 s together on emi-wsl with four workers. Nothing more was changed ^mpfyxse7
+- [ ] Run the lander commands of `tooling/land-queue/test/lint-scope-stub.sh` in the test's own process, as the four above do (`warm-lander.sh`): the most expensive unit file on record on 2026-12-24 (178 s), 32.1 s measured on emi-wsl. Change no landing script, keep one real start, and show one planted fault per part that stays red ^w4kq8tzn
 - [ ] Close the review points left on running a tool in the test's own process (`tooling/vitest/run-program.ts`): `runCoded` ignores `process.exitCode`, one program runs at a time per worker, served commands drop their timeout, and the stand-in services have gaps ^b03q72tm
 
 ## Resume here
