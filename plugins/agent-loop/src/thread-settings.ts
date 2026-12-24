@@ -1,7 +1,8 @@
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
-import { AgentMode, ThreadModelRoute } from './contracts.ts'
+import { AgentMode, ThreadModelRoute, agentsGet } from './contracts.ts'
 import { CompactionSettings, DeferredMode } from './settings-contracts.ts'
 import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
 
@@ -61,9 +62,59 @@ const startRoute = Effect.map(resolveSetting({ key: 'agent-loop.modelRoute', sch
 /** The thread's mode: its own `agent-loop.mode`, else the plugin's. */
 const modeFor = (settings: Settings, overrides: ThreadOverrides): AgentMode => Option.getOrElse(overrides.mode, () => settings.mode)
 
+interface SavedAgent {
+  readonly profile: string
+  /** The agent's own model an ordinary turn on its CLI names, when the thread's stored route does not already name one. */
+  readonly model?: string
+}
+
+/**
+ * The saved agent a turn on `cli` runs as (`agent-loop.agent`, thread-only) with the model an ordinary turn names: none
+ * when the thread set none, the agent is gone (`AgentNotFound`), is a CLI itself (`external: true`), runs on another CLI
+ * harness, or is the default agent without a harness. A bound agent (`harness === cli`) names its own model unless the
+ * thread route (`agent-loop.modelRoute`) names a model of `cli` (a default agent's foreign model is not named); a
+ * no-harness agent names its own `<cli>/…` model only when the thread stores neither a route nor its own
+ * `agent-loop.defaultModel` (both thread-only). Any other `agents.get` failure keeps the profile with no model; never
+ * fails.
+ */
+const savedAgentFor = Effect.fn('saved agent read')(function* (threadId: string, cli: string): Effect.fn.Return<Option.Option<SavedAgent>, never, Kernel> {
+  const agent = yield* resolveSetting({ key: 'agent-loop.agent', threadId, schema: Schema.String, threadOnly: true })
+  if (Option.isNone(agent)) return Option.none<SavedAgent>()
+  const kernel = yield* Kernel
+  const read = yield* kernel.invoke(agentsGet, { id: agent.value }).pipe(
+    Effect.map(info => ({ kind: 'found' as const, info })),
+    Effect.catchTag('AgentNotFound', () => Effect.succeed({ kind: 'deleted' as const })),
+    Effect.catchCause(() => Effect.succeed({ kind: 'failed' as const })),
+  )
+  if (read.kind === 'deleted') return Option.none<SavedAgent>()
+  if (read.kind === 'failed') return Option.some({ profile: agent.value })
+  const found = read.info
+  if (found.external === true) return Option.none<SavedAgent>()
+  if (found.harness !== undefined && found.harness !== null && found.harness !== cli) return Option.none<SavedAgent>()
+  if (found.isDefault && (found.harness === undefined || found.harness === null)) return Option.none<SavedAgent>()
+  const own = found.model
+  let model: string | undefined
+  if (own !== null) {
+    if (found.harness === cli) {
+      const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true })
+      const routed = Option.getOrUndefined(Option.map(route, entry => entry.model))
+      if (routed === undefined ? own.startsWith(`${cli}/`) || !found.isDefault : own.startsWith(`${cli}/`) && !routed.startsWith(`${cli}/`)) model = own
+    } else if (own.startsWith(`${cli}/`)) {
+      const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true })
+      if (Option.isNone(route)) {
+        const threadModel = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId, schema: Schema.String, threadOnly: true })
+        if (Option.isNone(threadModel)) model = own
+      }
+    }
+  }
+
+  return Option.some(model === undefined ? { profile: agent.value } : { profile: agent.value, model })
+})
+
 export class ThreadSettings {
   static readonly modeFor = modeFor
   static readonly reasoningEffortFor = reasoningEffortFor
+  static readonly savedAgentFor = savedAgentFor
   /** Top-level agent-loop fields a thread may set: the built-in entry's `threadSettings`. */
   static readonly fields = fields
   /** The fields only a thread may set: no installation or project picks them for every thread. */

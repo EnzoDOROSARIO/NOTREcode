@@ -24,6 +24,7 @@ import { ExternalReceipt, intentStep, launchStep, warmStep } from '../external-r
 import { KeeperClient } from '../keeper/client.ts'
 import { ExternalThreadHistory } from '../history.ts'
 import { cliModel } from '../protocols.ts'
+import { profileUnlessDeleted } from '../profile-accounts.ts'
 import { threadRoute } from '../thread-route.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
@@ -61,7 +62,13 @@ const resumeUncertain = Effect.fn('lost turn resume')(function* (sources: Runtim
       message: `a later turn (${later.runId}) ran on this thread after this one was lost, and it already resumed the session: resuming this one would send that turn's message twice`,
       hint: `Read the thread, then send what is still missing as a new message (agent.run on thread ${turn.value.threadId}).`,
     })
-  const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: sources.definition.id, wait: true, retry: true }
+  const resumed: typeof agentRun.input.Type = {
+    threadId: turn.value.threadId,
+    agent: sources.definition.id,
+    wait: true,
+    retry: true,
+    ...(yield* profileUnlessDeleted(turn)),
+  }
   const named: typeof agentRun.input.Type = input.runId === undefined ? resumed : { ...resumed, runId: input.runId }
   const again: typeof agentRun.input.Type = turn.value.model === undefined ? named : { ...named, model: turn.value.model }
   const started = yield* sources.start(again).pipe(
@@ -289,7 +296,12 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
         }
         // A turn that ran with no session (a fresh one, as the failure hints print) starts with none again: its message
         // may be one an earlier turn answered, which only a fresh session sends again.
-        const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: sources.definition.id, wait: true }
+        const resumed: typeof agentRun.input.Type = {
+          threadId: turn.value.threadId,
+          agent: sources.definition.id,
+          wait: true,
+          ...(yield* profileUnlessDeleted(turn)),
+        }
         const plain: typeof agentRun.input.Type = turn.value.sessionId === null ? { ...resumed, freshSession: true } : resumed
         const again: typeof agentRun.input.Type = turn.value.model === undefined ? plain : { ...plain, model: turn.value.model }
         const started = yield* sources.start(again).pipe(

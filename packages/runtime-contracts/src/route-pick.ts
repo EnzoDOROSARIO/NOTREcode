@@ -31,6 +31,7 @@ const nativeModelRuntimes: ReadonlySet<string> = new Set(['claude-code', 'codex'
 
 export const RoutePick = {
   unmarked,
+  ownsModelNamespace: (runtime: string) => nativeModelRuntimes.has(runtime),
   /** Whether a runtime's CLI can take a model id: its own namespace always fits, another provider's only where the CLI takes pairs. */
   runtimeTakes: (runtime: string, model: string) =>
     !nativeModelRuntimes.has(runtime) || !(model.startsWith(`${runtime}/`) ? model.slice(runtime.length + 1) : model).includes('/'),

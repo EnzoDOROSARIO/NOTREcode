@@ -3,13 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsStart } from '@notrecode/runs'
+import { runsGet, runsList, runsStart } from '@notrecode/runs'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
+import { configSet } from '@notrecode/config/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Result, Schedule, type Scope } from 'effect'
+import { Deferred, Effect, Ref, Result, Schedule, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueueSend } from '../src/queue-contracts.ts'
-import { scratch, session, settled } from './harness.ts'
+import { externalRuntime, scratch, session, settled } from './harness.ts'
 
 /**
  * A queued message whose turn was refused (owner 2026-12-23: an agent's mail stayed "Not sent" with `OperationDenied`):
@@ -50,6 +51,8 @@ const rowOf = (threadId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(agentQueueList, { threadId }), found => found.messages[0]))
 
 const often = Schedule.spaced('20 millis')
+
+const decodeTurnInput = Schema.decodeUnknownSync(Schema.Struct({ profile: Schema.optionalKey(Schema.String) }))
 
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
@@ -159,6 +162,56 @@ describe('a queued message whose turn was refused', () => {
           const again = yield* kernel.invoke(agentQueueSend, { threadId, id: failed?.id ?? '' }).pipe(Effect.result)
           assert.isTrue(Result.isFailure(again) && String(again.failure).includes('the monthly budget is spent'), 'the press says the same')
           assert.strictEqual(gate.refused, 2, 'one send and one press, no retry of its own')
+        }),
+      )
+    }),
+  )
+
+  // PR #127: a refused send leaves its message posted; the retry starts the answering turn as the saved agent its last turn ran as.
+  live('keeps the saved agent its last turn ran as when the refused message is answered later', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      const gate = { on: false, refused: 0 }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          config: true,
+          agentLoop: {
+            defaultAgent: 'ext',
+            agents: [
+              { id: 'ext', model: 'ext/unservable' },
+              { id: 'scribe', model: 'ext/unservable' },
+            ],
+            queue: { retryMillis: [300, 300, 300, 5000] },
+          },
+          plugins: [externalRuntime(gates, turns), drained(gate)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'refused saved agent' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'scribe', scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext', profile: 'scribe' })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled(first.runId)
+          gate.on = true
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'mail' })
+          yield* Effect.sync(() => gate.refused).pipe(Effect.repeat({ schedule: often, until: refused => refused >= 1 }))
+          assert.isAtLeast(gate.refused, 1, 'the first send was refused after it posted the message')
+          gate.on = false
+          const runs = yield* kernel
+            .invoke(runsList, { kind: 'agent.external.ext', threadId: thread.id })
+            .pipe(Effect.repeat({ schedule: often, until: found => found.length >= 2 }), Effect.timeout('5 seconds'))
+          const second = runs.find(run => run.runId !== first.runId)
+          assert.isDefined(second, 'the retry started the turn that answers the posted message')
+          yield* settled(second?.runId ?? '')
+          const input = (yield* kernel.invoke(runsGet, { runId: second?.runId ?? '' })).input
+          assert.strictEqual(decodeTurnInput(input).profile, 'scribe')
         }),
       )
     }),

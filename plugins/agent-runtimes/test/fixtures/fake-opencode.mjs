@@ -21,6 +21,9 @@ const time = () => 1_764_000_000_000
 // The account's profile, as ai-accounts selects it: one set of XDG directories per account.
 const profile = process.env.XDG_CONFIG_HOME ?? 'default'
 
+// A test may ask it to name the argv it received, as `fake-cli.mjs` does.
+const echoes = argv.includes('--fake-echo-argv') ? ` argv:[${argv.join(' ')}]` : ''
+
 /** opencode picks its directory from `PWD`, not from the process cwd: that is the trap this fixture reproduces. */
 const directory = process.env.PWD ?? process.cwd()
 
@@ -67,7 +70,7 @@ const run = prompt => {
   })
   answer(
     sessionID,
-    `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} profile:${profile} auto:${argv.includes('--auto')} config:${process.env.OPENCODE_CONFIG_DIR ?? 'global'} claude-prompt:${process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT ?? 'on'} beside:${flag('--server') !== null} mcp:${process.env.OPENCODE_CONFIG_CONTENT ?? 'none'}`,
+    `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} profile:${profile} auto:${argv.includes('--auto')} config:${process.env.OPENCODE_CONFIG_DIR ?? 'global'} claude-prompt:${process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT ?? 'on'} beside:${flag('--server') !== null} mcp:${process.env.OPENCODE_CONFIG_CONTENT ?? 'none'}${echoes}`,
   )
   answer(sessionID, 'done')
   write({

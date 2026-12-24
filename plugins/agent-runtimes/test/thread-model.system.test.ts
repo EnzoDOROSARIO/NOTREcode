@@ -9,10 +9,9 @@ import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type Message, ModelRef, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
-import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { claudeCodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
 import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
-import { detailOf, live, messagesOf, type Scratch, scratch, session, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { detailOf, listing, live, messagesOf, type Scratch, scratch, session, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 /**
  * A thread's model reaches the CLI a turn runs. `agent.run { model }` and the thread's own `agent-loop.defaultModel`
@@ -126,25 +125,6 @@ const withClaude = (
       use(dirs),
     ),
   )
-
-/** `@notrecode/ai-accounts` behind the seam: the efforts the CLI's own list says each model takes. */
-const listing = (models: Readonly<Record<string, ReadonlyArray<ReasoningEffort>>>) =>
-  definePlugin({
-    id: 'test-model-catalog',
-    version: '1',
-    operations: [agentExternalModels],
-    setup: Effect.succeed([
-      contribute(agentExternalModels).impl({
-        name: 'catalog',
-        run: () =>
-          Effect.succeed({
-            state: 'discovered',
-            detail: 'fixture',
-            choices: Object.entries(models).map(([id, efforts]) => ({ id, source: 'discovered' as const, accounts: ['login-1'], available: true, efforts })),
-          }),
-      }),
-    ]),
-  })
 
 const toMax = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 

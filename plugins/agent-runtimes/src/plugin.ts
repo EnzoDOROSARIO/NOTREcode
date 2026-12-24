@@ -938,7 +938,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const failed = yield* kernel.invoke(runsGet, { runId: spent.runId })
           if (failed.state !== 'failed') return
           const turn = decodeTurnInput(failed.input)
-          const { model, reasoningEffort } = Option.getOrElse(turn, (): Partial<typeof ExternalTurnInput.Type> => ({}))
+          const { model, callerReasoningEffort } = Option.getOrElse(turn, (): Partial<typeof ExternalTurnInput.Type> => ({}))
           const goesOn = (asks: Pick<typeof agentRun.input.Type, 'message' | 'retry'>) =>
             kernel.invoke(agentRun, {
               threadId: spent.threadId,
@@ -947,7 +947,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               ...asks,
               ...profileOf(turn),
               ...(model === undefined ? {} : { model }),
-              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+              ...(callerReasoningEffort === undefined ? {} : { reasoningEffort: callerReasoningEffort }),
             })
           // `retry`: a turn stopped after it answered has read its message, so nothing is pending and its input goes again.
           if (Option.isNone(turn) || turn.value.wake === undefined) return yield* goesOn({ retry: true })
@@ -1373,13 +1373,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     ? kept
                     : stated
               const selectedModel = route?.model ?? ambientModel
-              // The effort a native turn on this thread would ask for: the caller's, else the thread's setting (and the
-              // project's and installation's under it), frozen with the turn like its model.
+              // The first effort set wins, frozen with the turn like its model: the caller's, the route's, the thread's own
+              // setting, the saved agent's, then the project's and the installation's setting only when the turn has no
+              // route at all. A null one names nothing.
+              const effortSetting = { key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ReasoningEffort }
               const askedEffort =
-                route === undefined
-                  ? (input.reasoningEffort ??
-                    Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ReasoningEffort })))
-                  : (route.effort ?? undefined)
+                input.reasoningEffort ??
+                route?.effort ??
+                Option.getOrUndefined(yield* resolveSetting({ ...effortSetting, threadOnly: true })) ??
+                profile?.reasoningEffort ??
+                (route === undefined ? Option.getOrUndefined(yield* resolveSetting(effortSetting)) : undefined)
+              // What the caller named for the turn: its own effort, else the effort of a route it stated that is not the
+              // thread's stored one (a route that repeats the stored one stays re-read by a follow-up).
+              const callerEffort = input.reasoningEffort ?? (stated !== undefined && stated !== storedRoute ? (stated.effort ?? undefined) : undefined)
 
               const stored =
                 !resumes || input.freshSession === true
@@ -1433,6 +1439,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 selectedModel,
                 route,
                 effort,
+                callerEffort,
                 spent: sessionSpent,
                 newCompactWindow,
               }
@@ -1481,7 +1488,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           }
           const based = claimed.spent === null ? windowed : { ...windowed, sessionSpent: claimed.spent }
           const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }
-          const plainTurn: typeof ExternalTurnInput.Type = claimed.effort === undefined ? chosen : { ...chosen, reasoningEffort: claimed.effort }
+          const plainTurn: typeof ExternalTurnInput.Type = {
+            ...(claimed.effort === undefined ? chosen : { ...chosen, reasoningEffort: claimed.effort }),
+            ...(claimed.callerEffort === undefined ? {} : { callerReasoningEffort: claimed.callerEffort }),
+          }
           // The thread's project rides along so the usage it records is grouped under it.
           const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const instructions = profile?.instructions ?? ''

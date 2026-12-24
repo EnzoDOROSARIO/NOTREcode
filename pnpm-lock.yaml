@@ -2825,6 +2825,9 @@ importers:
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
