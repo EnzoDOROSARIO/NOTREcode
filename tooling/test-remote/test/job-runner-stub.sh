@@ -4,12 +4,17 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
-trap 'rm -rf "$T"' EXIT
+S=$T/h/fleet/scratch
+# A job has a process group of its own, so the end of a stub that is cut does not reach it, and it would wait for ever.
+leave() { local d p; for d in "$S"/fj/*-*; do [ -f "$d/pid" ] && [ ! -f "$d/rc" ] || continue
+  p=$(cat "$d/pid"); case "$(ps -o command= -p "$p")" in *"$d"*) kill -TERM -- "-$p";; esac; done
+  p=$(jobs -p); [ -z "$p" ] || kill $p 2>/dev/null; rm -rf "$T"; }
+trap leave EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 export HOME=$T/h XDG_RUNTIME_DIR=$T FJ_PROC=$T/proc FJ_QUEUE=$T/queue FJ_GATE_LOCK=$T/gate FJ_GATE_SHARDS=$T/shards GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB
-S=$HOME/fleet/scratch bin=$HOME/.nix-profile/bin
+bin=$HOME/.nix-profile/bin
 mkdir -p "$bin" "$S"
 printf '#!/bin/sh\necho head; echo "x x x $(cat "%s/free") x x"\n' "$T" >"$bin/df"
 printf '#!/bin/sh\necho "pnpm $*"\n' >"$bin/pnpm"
@@ -79,6 +84,22 @@ E
   check "so does a stopped one" 'ended "$T/stopped"'
   check "what a job that ended by itself left running, a server for the next jobs, stays" 'kill -0 "$(cat "$T/kept")"'
   kill "$(cat "$T/kept")"
+  ;;
+held)
+  # Only for the part below: one job that runs and one that waits for it, held until this stub is cut.
+  room 20000; fj run runs -- sh -c "echo \$\$ >$T/inner; while :; do sleep 0.1; done" >/dev/null
+  until [ -s "$T/inner" ]; do sleep 0.1; done
+  fj run --alone waits -- true >/dev/null; until [ "$(cat "$S"/fj/*-waits-*/pid 2>/dev/null)" ]; do sleep 0.1; done
+  echo "$(cat "$S"/fj/*-*/pid "$T/inner" | xargs)" >"$2"; while :; do sleep 0.1; done
+  ;;
+cut)
+  bash "$0" held "$T/held" >/dev/null & stub=$!
+  for _ in $(seq 1 200); do [ -s "$T/held" ] && break; sleep 0.1; done; left=$(cat "$T/held")
+  check "the stub had two jobs and what one of them runs" '[ "$(echo $left | wc -w)" -eq 3 ] && kill -0 $left'
+  kill "$stub"; wait "$stub" 2>/dev/null
+  gone() { local p; for _ in $(seq 1 100); do for p in $left; do kill -0 "$p" 2>/dev/null && { sleep 0.1; continue 2; }; done; return 0; done; return 1; }
+  check "a stub that is cut leaves none of them running" gone
+  for p in $left; do kill -KILL "$p" 2>/dev/null; done
   ;;
 checkout)
   room 20000
