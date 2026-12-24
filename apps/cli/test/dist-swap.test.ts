@@ -155,7 +155,7 @@ describe('publishing a CLI build over the ones running processes loaded', () => 
       const counted = ChildProcessSpawner.ChildProcessSpawner.of({
         ...spawner,
         exitCode: command => {
-          if (ChildProcess.isStandardCommand(command)) copies.push([command.command, ...command.args])
+          if (ChildProcess.isStandardCommand(command)) copies.push([command.command, ...command.args.map(String)])
 
           return spawner.exitCode(command)
         },

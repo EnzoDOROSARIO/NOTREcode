@@ -117,7 +117,7 @@ type Delivery = { readonly cursor: number; readonly tag: string }
  */
 const restartAcrossATurn = (options: {
   readonly bundle: string
-  readonly beforeRestart?: Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path>
+  readonly beforeRestart?: Effect.Effect<void, unknown, NodeServices.NodeServices>
   /** The successor dies `boot`: once it renamed the lock, or `bound`: once it recorded the address it took. */
   readonly crash?: 'boot' | 'bound'
 }) =>
