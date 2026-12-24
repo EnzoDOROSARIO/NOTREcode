@@ -67,6 +67,15 @@ export class MessageWindow {
     return row !== undefined && isRowBox(row) ? (MessageWindow.rowAt(row, y) ?? row) : row
   }
 
+  /** Whether a loaded row is on screen, in any part. */
+  static readonly shows = (scroller: Element): boolean => {
+    const pane = scroller.getBoundingClientRect()
+    return [...scroller.querySelectorAll('[data-message-id]')].some(row => {
+      const box = row.getBoundingClientRect()
+      return box.height > 0 && box.bottom > pane.top && box.top < pane.bottom
+    })
+  }
+
   /** The first row drawn: another one says that an older page landed. */
   static readonly firstRow = (parent: Element): Element | undefined => {
     const row = [...parent.children].find(isRow)

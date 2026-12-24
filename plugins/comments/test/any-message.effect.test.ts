@@ -55,6 +55,8 @@ const facts: TimelineFacts = {
   earlier: false,
   later: null,
   landing: false,
+  opened: 1,
+  late: null,
   above: 0,
   drawn: items.length,
   expanded: [],

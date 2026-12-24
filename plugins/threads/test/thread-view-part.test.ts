@@ -1086,7 +1086,7 @@ describe('the bounded first page', () => {
     const asked = send(model, { _tag: 'ShowedEarlier' })
     assert.deepStrictEqual(
       asked.commands.map(command => command.name),
-      ['LoadEarlier'],
+      ['LoadEarlier', 'WatchPage'],
     )
     assert.deepStrictEqual(argsOf(asked.commands[0]), { threadId: 't1', cursor: 41, opened: model.opened })
     assert.strictEqual(asked.model.shown, timelinePage, 'nothing is drawn until the page arrives')
@@ -1157,7 +1157,7 @@ describe('the bounded first page', () => {
     // The person asks A for its history, then retargets the tab to B before the answer lands.
     assert.deepStrictEqual(
       send(a, { _tag: 'ShowedEarlier' }).commands.map(command => command.name),
-      ['LoadEarlier'],
+      ['LoadEarlier', 'WatchPage'],
     )
     const b = openThread(a, 't2', 't2', undefined)
     const shown = ThreadViewPart.update(b, received({ _tag: 'Snapshot', thread: 't2', messages: page(181), cursor: 260, earlier: 181 })).model
@@ -1326,6 +1326,28 @@ describe('thread view "Since you left" line', () => {
     assert.strictEqual(moved.seek, null)
     const late = around(moved, { messageId: target, seq: 0 }, range(281, 360), 360)
     assert.strictEqual(late.model.messages, moved.messages)
+  })
+
+  it('a page that failed or takes long says so until it lands, and Retry asks the server anew', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const scrolled = { ...open, shown: ThreadViewPart.rows(open).length }
+    const asked = send(scrolled, ThreadViewMessage.ShowedEarlier())
+    assert.deepStrictEqual(reads(asked), ['LoadEarlier'])
+    const late = (model: ThreadViewModel, reason: string) =>
+      send(model, ThreadViewMessage.PageWasLate({ threadId: 't1', opened: model.opened, late: { edge: 'earlier', cursor: 4_921, reason } })).model
+    assert.strictEqual(late(asked.model, '').late?.reason, '')
+    const refused = late(asked.model, 'The disk is full')
+    assert.strictEqual(late(refused, '').late?.reason, 'The disk is full', 'the watch on the page does not hide why it failed')
+
+    const again = send(refused, ThreadViewMessage.RetriedPage({ edge: 'earlier' }))
+    assert.deepStrictEqual(reads(again), ['LoadEarlier'])
+    assert.deepInclude(argsOf(again.commands.find(command => command.name === 'LoadEarlier')), { cursor: 4_921, fresh: true })
+    assert.isNull(again.model.late)
+    const landed = send(
+      again.model,
+      ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened: open.opened, cursor: 4_921, messages: range(4_841, 4_920), next: 4_841 }),
+    )
+    assert.strictEqual(late(landed.model, ''), landed.model, 'the page is there: nothing is late')
   })
 
   it('a night away that let the last read message go still says where it is, and the jump there is one read', () => {

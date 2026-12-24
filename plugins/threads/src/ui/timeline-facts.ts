@@ -8,6 +8,9 @@ import { TimelineItem } from '@notrecode/threads/timeline'
  * thread view keeps the messages, the live step and the run, because the composer, the run control, replay and the
  * page's commands read that Model.
  */
+/** The end of the loaded messages a page is read at. */
+export const PageEdge = Schema.Literals(['earlier', 'later'])
+
 export const TimelineFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
@@ -30,6 +33,10 @@ export const TimelineFacts = Schema.Struct({
   later: Schema.NullOr(Schema.Number),
   /** A jump is still on its way to its row: the end of the rows is not watched until it is there. */
   landing: Schema.Boolean,
+  /** Which open of the thread this is: a page asked for by the one before is asked for again. */
+  opened: Schema.Number,
+  /** Why the page the grey rows stand for is not there: it failed (`reason`), or takes long (`reason` empty). Null: neither. */
+  late: Schema.NullOr(Schema.Struct({ edge: PageEdge, reason: Schema.String })),
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
   /**
@@ -51,6 +58,8 @@ const emptyFacts: TimelineFacts = {
   drawn: 0,
   later: null,
   landing: false,
+  opened: 0,
+  late: null,
   expanded: [],
   thumbs: {},
   unreadable: {},
@@ -64,6 +73,9 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.above === right.above &&
   left.drawn === right.drawn &&
   left.later === right.later &&
+  left.opened === right.opened &&
+  left.late?.edge === right.late?.edge &&
+  left.late?.reason === right.late?.reason &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
   left.unreadable === right.unreadable

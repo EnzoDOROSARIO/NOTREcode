@@ -39,7 +39,7 @@ import { type MailText, MailTexts } from './mail-text.ts'
 import { MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
-import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
+import { PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { ThreadLine } from './thread-line.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
@@ -79,6 +79,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
+  /** Retry pressed on a page of messages that did not come. */
+  RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
   ReturnedToNewest: {},
   OpenedImage: { uri: Schema.String },
@@ -184,6 +186,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
+  /** Retry pressed on a page of messages that did not come. */
+  RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
   ReturnedToNewest: {},
   /** A sent image's thumbnail, or an image a message names, was pressed: the thread view opens it in the gallery. */
@@ -315,7 +319,7 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
               Queue.offerUnsafe(queue, undefined)
             }
             const counted = new MutationObserver(() => queueMicrotask(landed))
-            counted.observe(node, { attributes: true, attributeFilter: ['data-above', 'data-drawn'] })
+            counted.observe(node, { attributes: true, attributeFilter: ['data-above', 'data-drawn', 'data-opened'] })
             // The rows can take their height after the first measure: an estimate read from them half drawn would keep the
             // range a fraction of the thread's own until a page lands. In a frame of its own: the observer sees this write.
             let handle = 0
@@ -339,11 +343,11 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
       Effect.andThen(Effect.never),
     ),
   )
-  // Asked once per page, not once per entry: a page that lands puts the reader below the space with no scroll to say so,
+  // Asked once per page and open of the thread, not once per entry: an open drops what the one before asked for, a page that lands puts the reader below the space with no scroll to say so,
   // and a jump back into it must read the next one.
   let asked = ''
   const wanted = () => {
-    const page = inside() ? `${node.dataset.above ?? ''}:${node.dataset.drawn ?? ''}` : ''
+    const page = inside() ? `${node.dataset.opened ?? ''}:${node.dataset.above ?? ''}:${node.dataset.drawn ?? ''}` : ''
     const fresh = page !== '' && page !== asked
     asked = page
     return fresh
@@ -414,7 +418,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               }
               // At the very end the reader wants the newest message, not every page on the way to it.
               const newest = box.scrollTop > -1
-              const key = `${through ?? ''}:${String(newest)}`
+              const key = `${node.dataset.opened ?? ''}:${through ?? ''}:${String(newest)}`
               if (key === asked) return
               asked = key
               Queue.offerUnsafe(queue, newest ? TimelineMessage.ReturnedToNewest() : TimelineMessage.ShowedLater())
@@ -969,6 +973,35 @@ const styles = {
     '& > div > span:nth-child(1)': { width: '64px', height: '8px' },
     '& > div > span:nth-child(2)': { width: '72%' },
     '& > div > span:nth-child(3)': { width: '48%' },
+  }),
+  /** Sticks to the top of the pane over the grey rows, so it is read wherever in their space the reader stands. */
+  pageLate: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    overflowAnchor: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 2,
+    minHeight: '44px',
+    backgroundColor: 'bg',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
+  pageRetry: css.class({
+    flex: 'none',
+    minHeight: '44px',
+    paddingInline: 2,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   }),
   // One row of equal-height tiles (DSH's): a picture is cropped to its tile, the gallery shows it whole.
   files: css.class({
@@ -1829,6 +1862,7 @@ export const Timeline = TimelineDef.make({
     DeliverSteer: ($, { messageId }) => $.emit(TimelineEvents.DeliverSteer({ messageId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     ShowedLater: $ => $.emit(TimelineEvents.ShowedLater()),
+    RetriedPage: ($, { edge }) => $.emit(TimelineEvents.RetriedPage({ edge })),
     ReturnedToNewest: $ => $.emit(TimelineEvents.ReturnedToNewest()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
     OpenedImageMenu: ($, { uri, x, y }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImageMenu({ uri, x, y })),
@@ -3199,7 +3233,23 @@ export const Timeline = TimelineDef.make({
             .key(part)
             .class(styles.earlierPlaceholder)
             .attr('data-part', part)
+            .attr('aria-hidden', 'true')
             .children(...Array.from({ length: 24 }, (_, group) => h.div.key(`skeleton:${String(group)}`).children(h.span, h.span, h.span)))
+        // Over the grey rows, for a page that failed or takes long: grey that says nothing reads as a page that broke.
+        const pageLate = (edge: typeof PageEdge.Type) =>
+          facts.late?.edge !== edge
+            ? []
+            : [
+                h.div
+                  .key('page-late')
+                  .class(styles.pageLate)
+                  .attr('data-part', 'timeline-page-late')
+                  .attr('role', 'status')
+                  .children(
+                    h.span.children(facts.late.reason === '' ? 'These messages are still on their way.' : `These messages did not load: ${facts.late.reason}`),
+                    h.button.attr('type', 'button').class(styles.pageRetry).on('click', TimelineMessage.RetriedPage({ edge })).children('Retry'),
+                  ),
+              ]
         const triggerOf: Trigger = triggerId => card.trigger({ element: h.a.attr('id', triggerId) })
         return h.div
           .attr('id', id('messages'))
@@ -3214,16 +3264,16 @@ export const Timeline = TimelineDef.make({
                     .key(`history-reserve:${facts.threadId}`)
                     .class(styles.historyReserve)
                     .attr('data-part', 'timeline-history-reserve')
-                    .attr('aria-hidden', 'true')
+                    .attr('data-opened', String(facts.opened))
                     .attr('data-above', String(facts.above))
                     .attr('data-drawn', String(facts.drawn))
                     // A height from the first draw on, never its placeholder's own: that is the range of a far shorter
                     // thread. The measured one is written inline over it, so a new count here moves nothing.
                     .style({ '--messages-above': String(facts.above) })
                     .onMount(HistoryReserve({ scroller: id('thread-scroll') }))
-                    .children(placeholder('timeline-earlier-placeholder')),
+                    .children(...pageLate('earlier'), placeholder('timeline-earlier-placeholder')),
                   h.div
-                    .key(`earlier:${facts.items[0]?.key ?? ''}`)
+                    .key(`earlier:${String(facts.opened)}:${facts.items[0]?.key ?? ''}`)
                     .attr('id', id('timeline-earlier'))
                     .attr('data-part', 'timeline-earlier')
                     .attr('aria-hidden', 'true')
@@ -3274,7 +3324,7 @@ export const Timeline = TimelineDef.make({
               ? []
               : [
                   h.div
-                    .key(`later:${String(facts.later)}`)
+                    .key(`later:${String(facts.opened)}:${String(facts.later)}`)
                     .attr('data-part', 'timeline-later')
                     .attr('aria-hidden', 'true')
                     .class(styles.earlier)
@@ -3287,9 +3337,9 @@ export const Timeline = TimelineDef.make({
               .style({ display: 'none' })
               .attr('data-part', laterPart)
               .attr('data-later', facts.later === null ? undefined : String(facts.later))
-              .attr('aria-hidden', 'true')
+              .attr('data-opened', String(facts.opened))
               .onMount(LaterReserve({ scroller: id('thread-scroll') }))
-              .children(...(facts.later === null ? [] : [placeholder('timeline-later-placeholder')])),
+              .children(...(facts.later === null ? [] : [...pageLate('later'), placeholder('timeline-later-placeholder')])),
             ...resting.map(line => h.div.key('thread-lane').class(styles.lane).attr('data-part', 'thread-lane').children(line)),
             card.portal(h.div)?.children(
               card.positioner(h.div.class(styles.previewPositioner)).children(

@@ -5,12 +5,15 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@
 
 /**
  * Text on screen is never replaced by the grey rows that stand for messages not read yet, whatever happens to the
- * connection (owner, 2026-12-24: "sometimes im reading older messages and then i randomly get this").
+ * connection, and older messages arrive, or a line says why not and offers a retry (owner, 2026-12-24: "sometimes im
+ * reading older messages and then i randomly get this", "still waiting to finally be able to see older messages").
  *
- * The page's own socket goes through a proxy: the test cuts it, or has the server answer as it does after a restart.
+ * The page's own socket goes through a proxy: the test cuts it, holds back pages, has the server refuse them, or has it
+ * answer as it does after a restart.
  */
 
-const viewport: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const phone: Viewport = { name: 'phone', width: 390, height: 844 }
 /** `READING_MESSAGES=60000` is the size of the thread the owner reads; the suite proves the same on a thread that imports fast. */
 const messages = Effect.runSync(Config.withDefault(Config.Int('READING_MESSAGES'), 3000))
 /** More than the newest page (80), so the page read after a reconnect no longer reaches the rows on screen. */
@@ -53,6 +56,8 @@ interface Link {
   down: boolean
   /** The next `agent.events` watch resumes past the end of the log, as every watch does after the server restarted. */
   restarted: boolean
+  /** Pages of older messages: passed on, never answered, or asked of a thread that is not there. */
+  pages: 'pass' | 'hold' | 'refuse'
   /** The watches changed that way: none means the restart was never played. */
   hits: number
   /** The snapshots the server sent, those that hold no message included: one opens every message stream it starts again. */
@@ -81,6 +86,10 @@ const proxied = (page: Page, link: Link) =>
           if (link.restarted && text.includes('"agent.events"') && text.includes('"threadId"')) {
             server.send(text.replace(/"after":\d+,?/u, '').replace('"threadId"', '"after":999999999,"threadId"'))
             link.hits += 1
+            return
+          }
+          if (link.pages !== 'pass' && text.includes('"messages.list"') && text.includes('"cursor"')) {
+            if (link.pages === 'refuse') server.send(text.replace(/"thread":"[^"]+"/u, '"thread":"gone"'))
             return
           }
           server.send(message)
@@ -129,11 +138,11 @@ const scrollTo = (page: Page, top: number) =>
   )
 
 /** The thread open on its newest message, its socket proxied. */
-const opened = Effect.gen(function* () {
-  const session = yield* openSession('[]')
+const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport) {
+  const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
   const { id } = Schema.decodeUnknownSync(WithId)(yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6)), asNew: true }))
   const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(id)}`)
-  const link: Link = { down: false, restarted: false, hits: 0, snapshots: 0, client: undefined, onSnapshot: () => undefined }
+  const link: Link = { down: false, restarted: false, pages: 'pass', hits: 0, snapshots: 0, client: undefined, onSnapshot: () => undefined }
   yield* proxied(page, link)
   yield* Effect.promise(() => page.reload())
   yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 60_000)
@@ -144,6 +153,8 @@ const opened = Effect.gen(function* () {
 
   return { ...session, id, page, link }
 })
+
+const opened = openedOn(desktop)
 
 /** Cuts the socket, runs `meanwhile`, lets the page back in and waits until it was told the thread's newest page again. */
 const reconnected = <E, R>(page: Page, link: Link, meanwhile: Effect.Effect<unknown, E, R>) =>
@@ -205,6 +216,32 @@ const readingFarUp = (page: Page) =>
 
     return read
   })
+
+/** Scrolls into the space of the messages not loaded yet. */
+const intoGrey = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const space = document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect()
+      const pane = scroller?.getBoundingClientRect()
+      if (scroller === null || space === undefined || pane === undefined) throw new Error('no older messages are left to load')
+      scroller.scrollTop -= pane.top - space.bottom + 500
+    }),
+  )
+
+/** Waits until messages stand where the grey rows were, without a touch from the reader. */
+const greyGone = (page: Page) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      () => {
+        const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+        const space = document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect()
+        return pane !== undefined && space !== undefined && space.bottom <= pane.top
+      },
+      undefined,
+      { timeout: 20_000 },
+    ),
+  )
 
 /** How far below the pane's top a message starts, in px; null while it is not drawn. */
 const offsetOf = (page: Page, row: string) =>
@@ -353,6 +390,79 @@ describe('web: reading older messages', () => {
 
           yield* Effect.promise(() => page.locator('[id^="to-bottom"]').click())
           yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 20_000)
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'reads a page again that the server restarted under',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, pageErrors } = yield* opened
+          link.pages = 'hold'
+          yield* intoGrey(page)
+          yield* frames(page, 20)
+          assert.isTrue((yield* seen(page)).grey, 'the reader waits for the page')
+          link.restarted = true
+          yield* reconnected(
+            page,
+            link,
+            Effect.sync(() => {
+              link.pages = 'pass'
+            }),
+          )
+          yield* greyGone(page)
+          assert.isAbove(link.hits, 0, 'the event watch was told of the restart')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'says that older messages do not come, and reads them on Retry',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, pageErrors } = yield* opened
+          const line = page.locator('[data-part="timeline-page-late"]')
+          for (const trouble of ['refuse', 'hold'] as const) {
+            link.pages = trouble
+            yield* intoGrey(page)
+            yield* Effect.promise(() => line.waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* Console.log(`${trouble}: ${yield* Effect.promise(() => line.innerText())}`)
+            link.pages = 'pass'
+            yield* Effect.promise(() => line.getByRole('button', { name: 'Retry' }).click())
+            yield* greyGone(page)
+            yield* Effect.promise(() => line.waitFor({ state: 'detached', timeout: 20_000 }))
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'says it on a phone too, with a Retry a thumb can press',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, paths, pageErrors } = yield* openedOn(phone)
+          const line = page.locator('[data-part="timeline-page-late"]')
+          link.pages = 'refuse'
+          yield* intoGrey(page)
+          yield* Effect.promise(() => line.waitFor({ state: 'visible', timeout: 30_000 }))
+          const sizes = yield* Effect.promise(() =>
+            line.evaluate(line => {
+              const button = line.querySelector('button')?.getBoundingClientRect()
+              const own = line.getBoundingClientRect()
+              return { width: button?.width ?? 0, height: button?.height ?? 0, left: own.left, right: own.right, screen: window.innerWidth }
+            }),
+          )
+          yield* paths.shoot(page, 'reading-kept-phone-older-messages-late.png')
+          assert.isAtLeast(sizes.height, 44, 'Retry is as tall as a thumb needs')
+          assert.isAtLeast(sizes.width, 44, 'and as wide')
+          assert.isTrue(sizes.left >= 0 && sizes.right <= sizes.screen, `the line fits the screen: ${JSON.stringify(sizes)}`)
+          link.pages = 'pass'
+          yield* Effect.promise(() => line.getByRole('button', { name: 'Retry' }).click())
+          yield* greyGone(page)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       240_000,

@@ -76,6 +76,8 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   earlier: false,
   later: null,
   landing: false,
+  opened: 1,
+  late: null,
   above: 0,
   drawn: 1,
   expanded: [],
