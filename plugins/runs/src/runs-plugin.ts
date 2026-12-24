@@ -450,15 +450,25 @@ interface HeldBack {
   readonly project: string | null
   readonly message: string
   readonly hint: string
+  /** The check itself failed, so it is made again without anybody asking; false when only a person can run it. */
+  readonly again: boolean
 }
-const heldFor = (run: { readonly runId: string; readonly project: string | null; readonly why: string }): HeldBack => ({
-  project: run.project,
-  message: `run ${run.runId} waits: ${run.project ?? 'its project'} has settings of its own that the process about to run it does not apply (${run.why})`,
-  hint:
-    run.project === null
-      ? `Run it with its own settings: \`notre runs resume ${run.runId}\` in its project folder`
-      : `Run it with its own settings: \`cd '${run.project}' && notre runs resume ${run.runId}\``,
-})
+type SettingsDifference = Effect.Success<ReturnType<typeof DrivingSettings.Service.differs>>
+const heldFor = (run: { readonly runId: string; readonly project: string | null; readonly difference: NonNullable<SettingsDifference> }): HeldBack => {
+  const { why, unread } = run.difference
+  const whose = run.project ?? 'its project'
+  const command =
+    run.project === null ? `\`notre runs resume ${run.runId}\` in its project folder` : `\`cd '${run.project}' && notre runs resume ${run.runId}\``
+
+  return {
+    project: run.project,
+    message: unread
+      ? `run ${run.runId} waits: whether ${whose} has settings of its own could not be checked (${why})`
+      : `run ${run.runId} waits: ${whose} has settings of its own that the process about to run it does not apply (${why})`,
+    hint: unread ? `It is checked again by itself. Run it now with its own settings: ${command}` : `Run it with its own settings: ${command}`,
+    again: unread,
+  }
+}
 
 /** A run a short command wrote down, or recorded an answer or a stop for, and left to the server of its home. */
 const leftToServer = EventTopic.make({ name: 'runs.leftToServer', schema: Schema.Struct({ runId: Schema.String, force: Schema.Boolean }) })
@@ -469,6 +479,8 @@ const applyPatienceMillis = 5_000
 const pickUpNoticeMillis = 45_000
 /** How long a run one server refused may still be taken by another server of the home, before a command reports it as waiting. */
 const heldPatienceMillis = 1_000
+/** The same for a run whose project's settings could not be read: long enough for the first few checks made again. */
+const heldAgainPatienceMillis = 15_000
 
 /** How often a server says it still takes left runs, and how old its last word may be: a killed server's pid can be reused. */
 const takerSeenEvery = '1 minute'
@@ -518,9 +530,9 @@ const makeEngine = (options: {
    * Set in a short command whose project no live server takes runs of: the project, and why. A run it only writes down says
    * so from its first moment, so a command that ends before it drives the run leaves no silent one behind.
    */
-  readonly notTaken: { readonly project: string; readonly why: string } | undefined
+  readonly notTaken: { readonly project: string; readonly difference: NonNullable<SettingsDifference> } | undefined
   /** Why a run of this project would run here under other settings than its own (`DrivingSettings.differs`); `undefined` when it would not. */
-  readonly differs: (project: string) => Effect.Effect<string | undefined>
+  readonly differs: (project: string) => Effect.Effect<SettingsDifference>
   /**
    * Why the calling environment may not start a kind, or `undefined` when it may: checked again when a run is created
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
@@ -556,29 +568,43 @@ const makeEngine = (options: {
    */
   const heldBack = (row: RunRow): Effect.Effect<HeldBack | undefined, never, Kernel> =>
     Effect.gen(function* () {
-      const hold = (project: string | null, why: string) => heldFor({ runId: row.run_id, project, why })
+      const hold = (project: string | null, difference: NonNullable<SettingsDifference>) => heldFor({ runId: row.run_id, project, difference })
       const projects = new Set(row.project === null ? [] : [row.project])
       if (row.thread_id !== null) {
         const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: row.thread_id }))
         if (thread._tag === 'Success') {
           const project = threadProjectOf(thread.success)
           if (project !== undefined && project !== null) projects.add(project)
-        } else if (!isAbsentThread(thread.failure)) return hold(row.project, `its thread could not be read: ${failureTagOf(thread.failure)}`)
+        } else if (!isAbsentThread(thread.failure))
+          return hold(row.project, { why: `its thread could not be read: ${failureTagOf(thread.failure)}`, unread: true })
       }
       for (const project of projects) {
-        const why = yield* options.differs(project)
-        if (why !== undefined) return hold(project, why)
+        const difference = yield* options.differs(project)
+        if (difference !== undefined) return hold(project, difference)
       }
 
       return undefined
     })
+  /** Runs this process refused because their project's settings could not be read. */
+  const heldHere = new Set<string>()
+  /** The held runs this process checks again: a command that owns no recovery ends soon, so it takes on its own only. */
+  const heldRunsToCheck = () => (options.recoversRuns ? undefined : [...heldHere])
   /** `claim` for a drive: a run whose project has other settings than this process applies is written down as waiting, never taken. */
   const claimToDrive = (row: RunRow, request: Parameters<Journal['claim']>[0]) =>
     Effect.gen(function* () {
       const held = leave === undefined ? yield* heldBack(row) : undefined
-      if (held === undefined) return { _tag: 'Asked' as const, epoch: yield* claim(request) }
-      if (yield* journal.holdBack({ runId: row.run_id, owner, reason: `${held.message}. ${held.hint}` }))
+      if (held === undefined) {
+        heldHere.delete(row.run_id)
+
+        return { _tag: 'Asked' as const, epoch: yield* claim(request) }
+      }
+      if (yield* journal.holdBack({ runId: row.run_id, owner, reason: `${held.message}. ${held.hint}`, again: held.again }))
         yield* Effect.logWarning(`${held.message}. ${held.hint}`)
+      if (held.again) {
+        heldHere.add(row.run_id)
+        // The timer fiber may be asleep past the next check.
+        yield* PubSub.publish(options.timers, undefined)
+      }
 
       return { _tag: 'Held' as const, held }
     })
@@ -1667,7 +1693,8 @@ const makeEngine = (options: {
         if (row.held_back === null) heldSince = undefined
         else {
           heldSince ??= yield* Clock.currentTimeMillis
-          if ((yield* Clock.currentTimeMillis) - heldSince >= heldPatienceMillis) return summary(row)
+          const patience = row.held_again_at === null ? heldPatienceMillis : heldAgainPatienceMillis
+          if ((yield* Clock.currentTimeMillis) - heldSince >= patience) return summary(row)
         }
         if (!told && row.epoch === 0 && (yield* Clock.currentTimeMillis) - since > pickUpNoticeMillis) {
           told = true
@@ -1676,6 +1703,12 @@ const makeEngine = (options: {
         yield* Effect.sleep(pollInterval)
       }
     })
+
+  /** A start whose settings check failed waits for the next few checks, so a command that starts a run and ends gets its result. */
+  const followHeld = (run: RunSummary): Effect.Effect<RunSummary, EngineError> =>
+    run.state !== 'queued'
+      ? Effect.succeed(run)
+      : Effect.flatMap(load(run.runId), row => (row.held_again_at === null ? Effect.succeed(run) : followElsewhere(run.runId)))
 
   /** The server's side: takes a run a short command left to it, exactly as if the call had been made here. */
   const takeLeft = (run: LeftToServer): Effect.Effect<void, never, Kernel> =>
@@ -2193,6 +2226,12 @@ const makeEngine = (options: {
         options.drivers.awaitingRecovery.set(result.lease.runId, { settleAfter: result.lease.until + recoveryGraceMillis, rearmed: false })
     })
 
+  /** A live approval wait whose drive died with its process: a new drive asks again. */
+  const askAgainAfterRestart = (row: RunRow) =>
+    exclusiveIfFree(row.run_id, advanceOrLeased(row.run_id, { event: 'reask', rePin: false, steal: false, respectLease: true, redrive: true })).pipe(
+      Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
+    )
+
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
       const { scope, parked: parkedLegacy } = yield* recoveryScope
@@ -2223,12 +2262,7 @@ const makeEngine = (options: {
       )
       const reasked = yield* Effect.forEach(
         deadWaits,
-        row =>
-          exclusiveIfFree(row.run_id, advanceOrLeased(row.run_id, { event: 'reask', rePin: false, steal: false, respectLease: true, redrive: true })).pipe(
-            Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
-            Effect.map(recoveredAs(row.run_id)),
-            Effect.catch(failedAs(row.run_id)),
-          ),
+        row => askAgainAfterRestart(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
         { concurrency: input.concurrency ?? 4 },
       )
       results.push(...reasked)
@@ -2376,7 +2410,7 @@ const makeEngine = (options: {
           if (input.deferDrive === true && options.notTaken !== undefined) {
             const held = heldFor({ runId, ...options.notTaken })
             // This command's own claim clears it again.
-            yield* journal.holdBack({ runId, owner, reason: `${held.message}. ${held.hint}` })
+            yield* journal.holdBack({ runId, owner, reason: `${held.message}. ${held.hint}`, again: held.again })
           }
           if (input.deferDrive === true || waitsForSlot || leave !== undefined) return Option.some(summary(yield* load(runId)))
 
@@ -2392,13 +2426,14 @@ const makeEngine = (options: {
         return started.value
       }
       if (Option.isSome(started) && waitsForSlot && input.deferDrive !== true) {
-        const driven = yield* kick(runId)
+        const driven = yield* followHeld(yield* kick(runId))
         yield* notifyParent(driven)
         return driven
       }
       if (Option.isSome(started)) {
-        yield* notifyParent(started.value)
-        return started.value
+        const driven = input.deferDrive === true ? started.value : yield* followHeld(started.value)
+        yield* notifyParent(driven)
+        return driven
       }
       yield* pin.release
       // Not created: this id already exists (idempotent start), or another run holds the exclusive key and answers.
@@ -2413,7 +2448,7 @@ const makeEngine = (options: {
       // this is the one settle path outside `exclusiveAdvance`, so it notifies the parent here, after the child's lock.
       const target = Option.getOrElse(holder, () => runId)
       if (leave !== undefined) return yield* followElsewhere(target)
-      const settled = yield* kick(target)
+      const settled = yield* followHeld(yield* kick(target))
       yield* notifyParent(settled)
 
       return settled
@@ -2664,7 +2699,26 @@ const makeEngine = (options: {
       )
     })
 
+  /**
+   * A held run whose settings check failed, made again: drives it exactly like the call that was refused would have. The
+   * claim settles who drives it, so a run that moved on meanwhile is left alone.
+   */
+  const checkHeldAgain = (row: RunRow) =>
+    Effect.gen(function* () {
+      if (row.state === 'queued') return yield* Effect.asVoid(kick(row.run_id))
+      if (row.state === 'running') return yield* Effect.asVoid(resumeStranded(row))
+      if ((yield* journal.pendingSignals(row.run_id)).length > 0) return yield* Effect.asVoid(driveParked(row))
+      if (RunLifecycle.read(row.snapshot).pendingApproval?.live !== true) return yield* journal.releaseHold(row.run_id)
+      yield* askAgainAfterRestart(row)
+    }).pipe(
+      Effect.withSpan('run check settings again', { attributes: { runId: row.run_id } }),
+      Effect.catchCause(cause => Effect.logWarning(`run ${row.run_id} could not be driven; run it again with \`notre runs resume ${row.run_id}\``, cause)),
+    )
+
+  const waitId = (wait: { readonly run_id: string; readonly key: string }) => `${wait.run_id} ${wait.key}`
   const timerLoop = Effect.gen(function* () {
+    /** Runs whose due wait did not move them, each with when it is tried again. */
+    const stuckWaits = new Map<string, number>()
     const subscription = yield* PubSub.subscribe(options.timers)
     const ceiling = Duration.toMillis(Duration.fromInputUnsafe(timerPollInterval))
     // The first tick does not sweep lapsed runs: everything a previous process left is boot recovery's (`runs.recover`),
@@ -2673,10 +2727,11 @@ const makeEngine = (options: {
     while (true) {
       yield* recoverTerminalDrifts
       const now = yield* Clock.currentTimeMillis
-      const next = yield* journal.nextDue
+      const waitsOn = () => [...stuckWaits].flatMap(([runId, until]) => (until > now ? [runId] : []))
+      const next = yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck() })
       // One read per tick: the earliest open deadline decides whether anything is due, when to sleep, and nothing else.
       const overdue = Option.match(next, { onNone: () => false, onSome: at => at <= now })
-      const due = overdue ? yield* journal.dueWaits({ now, limit: 100 }) : []
+      const due = overdue ? yield* journal.dueWaits({ now, limit: 100, except: waitsOn() }) : []
       yield* Effect.forEach(
         due,
         wait =>
@@ -2686,6 +2741,16 @@ const makeEngine = (options: {
           ),
         { concurrency: 8, discard: true },
       )
+      // A wait that fired and is still open: its run was not driven here (held for its project's settings). It is tried
+      // again at a later tick instead of keeping this loop from sleeping.
+      for (const [runId, until] of stuckWaits) if (until <= now) stuckWaits.delete(runId)
+      if (due.length > 0) {
+        const fired = new Set(due.map(waitId))
+        for (const wait of yield* journal.dueWaits({ now, limit: 200, except: waitsOn() }))
+          if (fired.has(waitId(wait))) stuckWaits.set(wait.run_id, now + ceiling)
+      }
+      const holds = overdue ? yield* journal.takeDueHolds({ now, limit: 100, only: heldRunsToCheck() }) : []
+      yield* Effect.forEach(holds, row => Effect.forkScoped(checkHeldAgain(row)), { discard: true })
       const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100 }) : []
       yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
       if (waited) yield* settleLapsed(now)
@@ -2722,7 +2787,7 @@ const makeEngine = (options: {
       }
       if (due.length === 100 || expired.length === 100) continue
       // Firing settles waits, so the earliest open deadline moved: re-read it (or keep the fresh one) and sleep until it.
-      const after = overdue ? yield* journal.nextDue : next
+      const after = overdue ? yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck() }) : next
       const delay = Option.match(after, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
       yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(delay)))
       waited = true
@@ -3112,9 +3177,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             )
           : []
       const besideServer = refusals.includes(undefined)
-      const why = besideServer ? undefined : refusals[0]
+      const difference = besideServer ? undefined : refusals[0]
       const project = driving?.project ?? null
-      const notTaken = why === undefined || project === null ? undefined : { project, why }
+      const notTaken = difference === undefined || project === null ? undefined : { project, difference }
       const leave = besideServer && bus !== undefined ? (run: LeftToServer) => bus.publish(leftToServer, run) : undefined
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a

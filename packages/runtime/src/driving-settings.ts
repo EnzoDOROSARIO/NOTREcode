@@ -51,11 +51,13 @@ export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F
     applied,
     differs: request =>
       compare(request).pipe(
+        Effect.map(why => (why === undefined ? undefined : { why, unread: false })),
+        // The caller says it, once per run; it asks again, so a warning here would repeat.
         Effect.catchCause(cause =>
-          Effect.as(
-            Effect.logWarning(`the settings of ${request.project} could not be compared with the ones applied here`, cause),
-            'its settings could not be read',
-          ),
+          Effect.as(Effect.logDebug(`the settings of ${request.project} could not be compared with the ones applied here`, cause), {
+            why: 'its settings could not be read',
+            unread: true,
+          }),
         ),
       ),
   } satisfies typeof DrivingSettings.Service

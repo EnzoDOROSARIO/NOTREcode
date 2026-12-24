@@ -231,6 +231,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '019-run-held-back',
     run: statements('ALTER TABLE runs ADD COLUMN held_back TEXT', 'ALTER TABLE run_takers ADD COLUMN settings TEXT'),
   },
+  {
+    // When a run whose project's settings could not be read is checked again, and how often it was; null: it waits for a person.
+    id: '020-run-held-again',
+    run: statements('ALTER TABLE runs ADD COLUMN held_again_at INTEGER', 'ALTER TABLE runs ADD COLUMN held_tries INTEGER NOT NULL DEFAULT 0'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -273,6 +278,8 @@ const RunRow = Schema.Struct({
   depends_on: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
   /** Why the process that last came for the run left it alone, with the command that runs it; null once one drives it. */
   held_back: Schema.NullOr(Schema.String),
+  /** Set while the hold is a check that failed: when it is made again. */
+  held_again_at: Schema.NullOr(Schema.Number),
 })
 export type RunRow = typeof RunRow.Type
 
@@ -400,6 +407,9 @@ const decodeSize = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct
 const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
+/** How soon a check that failed is made again, and the longest wait between two of them. */
+const heldAgainMillis = { first: 1_000, most: 5 * 60_000 }
+const unsettledStates = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
 const decodeHungCalls = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })),
@@ -450,6 +460,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   readonly onSignal: Effect.Effect<void>
 }) {
   const sql = yield* SqlClient.SqlClient
+  const among = (runs: ReadonlyArray<string> | undefined) =>
+    runs === undefined ? sql`1 = 1` : sql`run_id IN (SELECT value FROM json_each(${JSON.stringify(runs)}))`
   const now = Clock.currentTimeMillis
 
   const summaryColumns = sql.literal(
@@ -605,7 +617,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const at = yield* now
           const free = options.respectLease ? sql`(lease_until IS NULL OR lease_until <= ${at} OR owner = ${options.owner})` : sql`1 = 1`
           const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis},
-              handed_over = 0, held_back = NULL
+              handed_over = 0, held_back = NULL, held_again_at = NULL, held_tries = 0
               WHERE run_id = ${options.runId} AND ${free} RETURNING epoch`
 
           if (rows.length === 0) return Option.none<number>()
@@ -613,18 +625,41 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         }),
       ),
 
-    /** Writes down why a run that did not end waits, unless another process drives it now; true when that is news. */
-    holdBack: (options: { readonly runId: string; readonly owner: string; readonly reason: string }) =>
+    /**
+     * Writes down why a run that did not end waits, unless another process drives it now; true when that is news. `again`:
+     * the check itself failed, so the run is due for another one (`takeDueHolds`); without it the run waits for a person.
+     */
+    holdBack: (options: { readonly runId: string; readonly owner: string; readonly reason: string; readonly again: boolean }) =>
       query('holdBack')(
-        Effect.flatMap(now, at =>
-          Effect.map(
-            sql`UPDATE runs SET held_back = ${options.reason} WHERE run_id = ${options.runId} AND held_back IS NOT ${options.reason}
-              AND state IN ${sql.in(['queued', 'running', 'waiting', 'waitingApproval', 'paused'])}
-              AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at}) RETURNING run_id`,
-            rows => rows.length > 0,
-          ),
+        Effect.gen(function* () {
+          const at = yield* now
+          const again = options.again ? sql`CASE WHEN held_again_at > ${at} THEN held_again_at ELSE ${at + heldAgainMillis.first} END` : sql`NULL`
+          const free = sql`run_id = ${options.runId} AND state IN ${sql.in(unsettledStates)}
+              AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})`
+          const news = yield* sql`UPDATE runs SET held_back = ${options.reason} WHERE ${free} AND held_back IS NOT ${options.reason} RETURNING run_id`
+          yield* sql`UPDATE runs SET held_again_at = ${again} WHERE ${free}`
+
+          return news.length > 0
+        }),
+      ),
+    /**
+     * The held runs whose check is due again, each given to one caller: the next check is set, twice as far off each time.
+     * `only`: the runs the caller looks after; absent, every run.
+     */
+    takeDueHolds: (options: { readonly now: number; readonly limit: number; readonly only: ReadonlyArray<string> | undefined }) =>
+      query('takeDueHolds')(
+        Effect.flatMap(
+          sql`UPDATE runs SET held_tries = held_tries + 1,
+                held_again_at = ${options.now} + MIN(${heldAgainMillis.most}, ${heldAgainMillis.first} * (2 << MIN(held_tries, 16)))
+              WHERE run_id IN (SELECT run_id FROM runs WHERE held_again_at <= ${options.now} AND state IN ${sql.in(unsettledStates)}
+                AND ${among(options.only)} AND (lease_until IS NULL OR lease_until <= ${options.now}) ORDER BY held_again_at LIMIT ${options.limit})
+              RETURNING *`,
+          decodeRuns,
         ),
       ),
+    /** Nothing waits on the check any more: no signal to apply, no work to start. */
+    releaseHold: (runId: string) =>
+      query('releaseHold')(Effect.asVoid(sql`UPDATE runs SET held_back = NULL, held_again_at = NULL, held_tries = 0 WHERE run_id = ${runId}`)),
 
     /**
      * Takes one of `limit` agent-turn slots for a run about to be driven, by leasing its row to `owner`: counted and taken
@@ -965,28 +1000,33 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     /** Open waits of runs still parked in `waiting` whose deadline passed. */
-    dueWaits: (options: { readonly now: number; readonly limit: number }) =>
+    dueWaits: (options: { readonly now: number; readonly limit: number; readonly except: ReadonlyArray<string> }) =>
       query('dueWaits')(
         Effect.flatMap(
           sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w JOIN runs r ON r.run_id = w.run_id
               WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL AND w.due_at <= ${options.now}
+              AND w.run_id NOT IN (SELECT value FROM json_each(${JSON.stringify(options.except)}))
               ORDER BY w.due_at LIMIT ${options.limit}`,
           decodeWaits,
         ),
       ),
 
-    /** The earliest open deadline, so the timer fiber sleeps exactly until it: an open wait or a run's timeout. */
-    nextDue: query('nextDue')(
-      Effect.map(
-        Effect.flatMap(
-          sql`SELECT MIN(due) AS due FROM (SELECT w.due_at AS due FROM run_waits w JOIN runs r ON r.run_id = w.run_id
+    /** The earliest open deadline, so the timer fiber sleeps exactly until it: an open wait, a run's timeout or a check made again. */
+    nextDue: (options: { readonly except: ReadonlyArray<string>; readonly holds: ReadonlyArray<string> | undefined }) =>
+      query('nextDue')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT MIN(due) AS due FROM (SELECT w.due_at AS due FROM run_waits w JOIN runs r ON r.run_id = w.run_id
                 WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL
+                  AND w.run_id NOT IN (SELECT value FROM json_each(${JSON.stringify(options.except)}))
+              UNION ALL SELECT MAX(held_again_at, COALESCE(lease_until, 0)) AS due FROM runs
+                WHERE held_again_at IS NOT NULL AND ${among(options.holds)} AND state IN ${sql.in(unsettledStates)}
               UNION ALL SELECT deadline_at AS due FROM runs WHERE deadline_at IS NOT NULL AND state IN ('queued', 'waiting', 'waitingApproval', 'paused'))`,
-          decodeDue,
+            decodeDue,
+          ),
+          rows => Option.fromNullishOr(rows[0]?.due),
         ),
-        rows => Option.fromNullishOr(rows[0]?.due),
       ),
-    ),
 
     /** Parked runs whose timeout deadline passed, oldest deadline first. */
     dueDeadlines: (options: { readonly now: number; readonly limit: number }) =>

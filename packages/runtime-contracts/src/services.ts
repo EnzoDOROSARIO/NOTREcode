@@ -378,9 +378,12 @@ export class DrivingSettings extends Context.Service<
     /**
      * Why a run of `project` would run under other settings than its own, or `undefined` when it would not. `applied` is
      * what a process of this home wrote down (null: it wrote nothing); absent, this runtime's own. It never fails: what
-     * cannot be compared is a difference.
+     * cannot be compared is a difference, `unread` when the check itself failed and may say otherwise the next time.
      */
-    readonly differs: (options: { readonly project: string; readonly applied?: string | null }) => Effect.Effect<string | undefined>
+    readonly differs: (options: {
+      readonly project: string
+      readonly applied?: string | null
+    }) => Effect.Effect<{ readonly why: string; readonly unread: boolean } | undefined>
   }
 >()('notrecode/runtime/DrivingSettings') {}
 

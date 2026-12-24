@@ -3,13 +3,15 @@ import { layerSqlite } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Host } from '@notrecode/host'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { awaitTimer, runKind } from '../src/authoring.ts'
 import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsResume, runsStart, runsWatch } from '../src/index.ts'
 import { fileLines, fixtureAppend, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
@@ -55,10 +57,10 @@ const drivingIn = (booted: string): typeof DrivingSettings.Service => ({
   differs: ({ project, applied }) =>
     Effect.succeed(
       project === brokenProject
-        ? 'its settings could not be read'
+        ? { why: 'its settings could not be read', unread: true }
         : project === plainProject || approvalsIn(project) === (applied === undefined ? approvalsIn(booted) : applied)
           ? undefined
-          : `its approvals are ${approvalsIn(project)} (approvals.mode)`,
+          : { why: `its approvals are ${approvalsIn(project)} (approvals.mode)`, unread: false },
     ),
 })
 
@@ -72,14 +74,20 @@ const process = (options: {
   readonly plugins?: ReadonlyArray<Plugin<Services>>
   /** The project this process booted in: its settings are the ones it applies. */
   readonly project?: string
+  readonly driving?: typeof DrivingSettings.Service
+  readonly maxRunningTurns?: number
 }) =>
   Effect.gen(function* () {
     const storage = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const bus = yield* Layer.build(Layer.provide(layerSqlite({ probeIntervalMs: 5 }), Layer.succeedContext(storage)))
-    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval: '10 millis' }), linesPlugin(), ...(options.plugins ?? [])]
+    const plugins: ReadonlyArray<Plugin<Services>> = [
+      runsPlugin({ pollInterval: '10 millis', ...(options.maxRunningTurns === undefined ? {} : { maxRunningTurns: options.maxRunningTurns }) }),
+      linesPlugin(),
+      ...(options.plugins ?? []),
+    ]
     const kernel = yield* makeKernel(plugins).pipe(
       Effect.provideService(HostLifetime, options.lifetime),
-      Effect.provideService(DrivingSettings, drivingIn(options.project ?? plainProject)),
+      Effect.provideService(DrivingSettings, options.driving ?? drivingIn(options.project ?? plainProject)),
       Effect.provideContext(bus),
       Effect.provideContext(storage),
     )
@@ -97,6 +105,55 @@ const reaches = (kernel: KernelShape, state: string) =>
 /** How often the run was claimed, and how many of those claims were a recovery. */
 const claimsOf = (sql: Effect.Effect<SqlClient.SqlClient>) =>
   Effect.flatMap(sql, client => Effect.map(client`SELECT epoch, redrives FROM runs WHERE run_id = 'run-1'`, rows => rows[0]))
+
+class ThreadUnreadable extends Schema.TaggedError<ThreadUnreadable>()('ThreadUnreadable', {}) {}
+
+/** A thread read that fails the first `failures` times it is made, and then answers a thread of `plainProject`. */
+const threadReads = (failures: number) =>
+  Effect.gen(function* () {
+    const reads = yield* Ref.make(0)
+    const threadsGet = defineOperation({
+      id: 'threads.get',
+      kind: 'query',
+      description: 'Reads one thread.',
+      input: Schema.Struct({ thread: Schema.String }),
+      output: Schema.Struct({ project: Schema.String }),
+      error: ThreadUnreadable,
+    })
+    const plugin = definePlugin({
+      id: 'fixture-threads',
+      version: '1.0.0',
+      operations: [threadsGet],
+      setup: Effect.succeed([
+        contribute(threadsGet).impl({
+          name: 'fails-first',
+          run: () =>
+            Effect.flatMap(
+              Ref.updateAndGet(reads, count => count + 1),
+              (count): Effect.Effect<{ readonly project: string }, ThreadUnreadable> =>
+                count <= failures ? Effect.fail(new ThreadUnreadable()) : Effect.succeed({ project: plainProject }),
+            ),
+        }),
+      ]),
+    })
+
+    return { plugin, reads: Ref.get(reads) }
+  })
+
+/** `fixture.nap` waits for a durable timer, then appends one line. */
+const napPlugin = definePlugin({
+  id: 'fixture-nap',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    ...runKind({
+      kind: 'fixture.nap',
+      description: 'Waits for a durable timer.',
+      input: Schema.Struct({ millis: Schema.Number }),
+      output: Schema.Struct({ firedAt: Schema.Number }),
+      run: input => awaitTimer({ duration: `${input.millis} millis` }),
+    }),
+  ]),
+})
 
 describe('a short command beside a live server', () => {
   it.live('starts a run that the server drives once, and its exit takes nothing down', () =>
@@ -292,4 +349,156 @@ describe('a short command beside a live server', () => {
         } else assert.strictEqual((yield* restarted.kernel.invoke(runsCancel, { runId: 'run-1' })).run.state, 'cancelled')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     )
+
+  it.live('starts a run whose thread could not be read once by itself, and once', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const threads = yield* threadReads(1)
+      const live = yield* process({ db, lifetime: server, plugins: [threads.plugin] })
+      const started = yield* live.kernel
+        .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1', threadId: 'thread-1' })
+        .pipe(Effect.timeout('8 seconds'))
+      assert.strictEqual(started.state, 'completed')
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 1, redrives: 0 })
+      assert.strictEqual(yield* threads.reads, 2)
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('takes a run a dead command left when the thread read works again', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const command = yield* process({ db, lifetime: shortCommand })
+          const start = { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1', threadId: 'thread-1' }
+          yield* command.kernel.invoke(runsStart, { ...start, deferDrive: true })
+        }),
+      )
+      const threads = yield* threadReads(2)
+      const live = yield* process({ db, lifetime: server, plugins: [threads.plugin] })
+      yield* live.kernel.invoke(runsRecover, {})
+      yield* reaches(live.kernel, 'completed')
+      const claims = yield* claimsOf(live.sql)
+      assert.deepInclude(claims, { epoch: 1 })
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a turn whose settings could be read again waits for a run slot like any other, and then runs once', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const readable = yield* Ref.make(false)
+      const reached = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const drives = yield* Ref.make(0)
+      const turns = definePlugin({
+        id: 'fixture-turns',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          runKind({
+            kind: 'fixture.turn',
+            description: 'An agent turn; the one that is told to stay runs until the test releases it.',
+            input: Schema.Struct({ stay: Schema.Boolean }),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            startOperation: 'agent.run',
+            run: ({ stay }) =>
+              (stay ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(release)) : Ref.update(drives, count => count + 1)).pipe(
+                Effect.as({ ok: true }),
+              ),
+          }),
+        ),
+      })
+      const applied = drivingIn(plainProject)
+      const live = yield* process({
+        db,
+        lifetime: server,
+        plugins: [turns],
+        maxRunningTurns: 1,
+        driving: {
+          ...applied,
+          differs: request =>
+            Effect.flatMap(Ref.get(readable), can => (can && request.project === brokenProject ? Effect.succeed(undefined) : applied.differs(request))),
+        },
+      })
+      yield* live.kernel.invoke(runsStart, { kind: 'fixture.turn', input: { stay: false }, runId: 'run-1', deferDrive: true }).pipe(from(brokenProject))
+      assert.strictEqual((yield* live.kernel.invoke(runsRecover, {})).resumed.length, 0)
+      // Only now is the one slot taken: a recovery waits for a free slot itself.
+      yield* Effect.forkChild(live.kernel.invoke(runsStart, { kind: 'fixture.turn', input: { stay: true }, runId: 'busy' }).pipe(from(plainProject)))
+      yield* Deferred.await(reached).pipe(Effect.timeout('8 seconds'))
+      yield* Ref.set(readable, true)
+      const reason = Effect.map(live.kernel.invoke(runsGet, { runId: 'run-1' }), run => run.reason ?? '')
+      yield* reason.pipe(
+        Effect.repeat({ until: text => text.includes('waiting for a run slot'), schedule: Schedule.spaced('10 millis') }),
+        Effect.timeout('8 seconds'),
+      )
+      assert.strictEqual(yield* Ref.get(drives), 0)
+      yield* Deferred.succeed(release, undefined)
+      yield* reaches(live.kernel, 'completed')
+      assert.strictEqual(yield* Ref.get(drives), 1)
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 1 })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a due timer of a run it may not drive is looked at now and then, not without pause', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const command = yield* process({ db, lifetime: shortCommand, project: strictProject, plugins: [napPlugin] })
+          const parked = yield* command.kernel.invoke(runsStart, { kind: 'fixture.nap', input: { millis: 200 }, runId: 'strict-nap' }).pipe(from(strictProject))
+          assert.strictEqual(parked.state, 'waiting')
+        }),
+      )
+      const checks = yield* Ref.make(0)
+      const applied = drivingIn(plainProject)
+      const live = yield* process({
+        db,
+        lifetime: server,
+        plugins: [napPlugin],
+        driving: {
+          ...applied,
+          differs: request =>
+            Effect.andThen(
+              Ref.update(checks, count => (request.project === strictProject ? count + 1 : count)),
+              applied.differs(request),
+            ),
+        },
+      })
+      // Its timer comes due well after the strict one: the server went round its timers in between.
+      yield* live.kernel.invoke(runsStart, { kind: 'fixture.nap', input: { millis: 1_000 }, runId: 'run-1' })
+      yield* reaches(live.kernel, 'completed')
+      const seen = yield* Ref.get(checks)
+      assert.isAtLeast(seen, 1)
+      assert.isAtMost(seen, 5)
+      const held = yield* live.kernel.invoke(runsGet, { runId: 'strict-nap' })
+      assert.strictEqual(held.state, 'waiting')
+      assert.include(held.reason ?? '', 'approvals.mode')
+      // The next step the reason names runs it.
+      const own = yield* process({ db, lifetime: shortCommand, project: strictProject, plugins: [napPlugin] })
+      assert.strictEqual((yield* own.kernel.invoke(runsResume, { runId: 'strict-nap' }).pipe(from(strictProject))).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('an answer it may not act on waits for the project, whose own command then goes on from it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const command = yield* process({ db, lifetime: shortCommand, project: strictProject })
+          const parked = yield* command.kernel
+            .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'run-1' })
+            .pipe(from(strictProject))
+          assert.strictEqual(parked.state, 'waitingApproval')
+        }),
+      )
+      const live = yield* process({ db, lifetime: server })
+      const answered = yield* live.kernel.invoke(runsApprove, { runId: 'run-1' })
+      assert.strictEqual(answered.run.state, 'waitingApproval')
+      assert.isFalse(yield* fileExists(file), 'nothing of it ran here')
+      const own = yield* process({ db, lifetime: shortCommand, project: strictProject })
+      assert.strictEqual((yield* own.kernel.invoke(runsResume, { runId: 'run-1' }).pipe(from(strictProject))).state, 'completed')
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })

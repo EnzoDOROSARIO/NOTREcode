@@ -62,6 +62,8 @@ const asked = (options: {
     return yield* driving.differs({ project: options.same === true ? dirs.project : other })
   }).pipe(Effect.scoped, Effect.provide(platform))
 
+const why = (options: Parameters<typeof asked>[0]) => Effect.map(asked(options), difference => difference?.why)
+
 describe('whether a process applies the settings of another project', () => {
   it.effect('it does when that project sets nothing, says the same, or is its own', () =>
     Effect.gen(function* () {
@@ -77,16 +79,17 @@ describe('whether a process applies the settings of another project', () => {
 
   it.effect('it does not when approvals, a tool setting, trust or project code differ, or the check fails', () =>
     Effect.gen(function* () {
-      assert.include(yield* asked({ file: { approvals: { mode: 'ask' } } }), 'approvals.mode')
+      assert.include(yield* why({ file: { approvals: { mode: 'ask' } } }), 'approvals.mode')
       assert.include(
-        yield* asked({ file: { plugins: { builtin: { tools: { config: { sandbox: { mode: 'enforce' }, readRoots: ['/a'] } } } } } }),
+        yield* why({ file: { plugins: { builtin: { tools: { config: { sandbox: { mode: 'enforce' }, readRoots: ['/a'] } } } } } }),
         'plugins.builtin.tools',
       )
-      assert.include(yield* asked({ file: { approvals: { mode: 'ask' } }, status: 'untrusted' }), 'not trusted')
-      assert.include(yield* asked({ file: { approvals: { mode: 'full-access' } }, status: 'changed' }), 'not trusted')
-      assert.include(yield* asked({ file: undefined, plugins: ['guard.ts'] }), 'plugins or hooks')
-      assert.include(yield* asked({ file: undefined, hooks: ['.claude/settings.json'] }), 'plugins or hooks')
-      assert.include(yield* asked({ file: undefined, trustFails: true }), 'could not be read')
+      assert.include(yield* why({ file: { approvals: { mode: 'ask' } }, status: 'untrusted' }), 'not trusted')
+      assert.include(yield* why({ file: { approvals: { mode: 'full-access' } }, status: 'changed' }), 'not trusted')
+      assert.include(yield* why({ file: undefined, plugins: ['guard.ts'] }), 'plugins or hooks')
+      assert.include(yield* why({ file: undefined, hooks: ['.claude/settings.json'] }), 'plugins or hooks')
+      assert.deepInclude(yield* asked({ file: undefined, trustFails: true }), { why: 'its settings could not be read', unread: true })
+      assert.deepInclude(yield* asked({ file: { approvals: { mode: 'ask' } } }), { unread: false })
     }),
   )
 })

@@ -472,6 +472,17 @@ project finds no server that would take its runs, so it drives them itself. A tu
 carries the reason from that moment until its own claim, so a command that ends in between leaves no silent run; one that
 ends mid-drive is held by the server's next lapse sweep. A kernel without a runtime compares nothing.
 
+A difference and a check that failed (the thread or the settings could not be read) are not the same hold:
+
+1. **The settings differ.** `held_again_at` stays null: the run waits for a person and the command its reason names.
+2. **The check failed.** The run is checked again by itself (`takeDueHolds`): after 1 s, then twice as long each time, at
+   most every 5 minutes, for as long as it takes. The count and the next time are in the journal, so a restarted server goes
+   on from them, and one process takes each check. A short command checks only its own runs. The reason shows meanwhile; a
+   start that waits for its result follows the first 15 s of it.
+
+A due timer whose run may not be driven here is looked at again after `timerPollInterval`. `runs resume` in the project
+applies an answer or a timer written down while the run was held.
+
 ## Open
 
 1. **Leases bound recovery, not explicit takeovers.** After a crash someone must resume (`recoverRuns` at boot), at the earliest once the lease lapsed (Design 10). `runs.resume` still takes over a `running` run another live process drives; fencing stops the old driver from committing, not from performing its in-flight side effect.
