@@ -298,6 +298,7 @@ const parts = {
   memory: 6,
   heavy: 3,
   outlives: 3,
+  looks: 2,
   live: 5,
   workers: 5,
   takeover: 3,

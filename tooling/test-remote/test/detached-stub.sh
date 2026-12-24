@@ -489,6 +489,18 @@ echo '// OWN' >t/one.test.ts; remote run unit t/one.test.ts >/dev/null; rc=$?
 check "and one that ends by itself, whose verdict stays green" '[ $rc = 0 ] && own_ends'
 fi
 
+if want looks; then
+# The host script finds this `cat` before the real one: a status call that starts it for every waiting run cost a host 700 starts.
+hosts a=a; id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/one.test.ts); d=$T/a/d/runs
+mkdir -p "$T/a/.nix-profile/bin"; printf '#!/bin/sh\necho >>"$STUB/looks"\nexec /bin/cat "$@"\n' >"$T/a/.nix-profile/bin/cat"; chmod +x "$T/a/.nix-profile/bin/cat"
+asks() { : >"$T/looks"; for v in "$T"/a/d/host-*.sh; do :; done; echo t/two.test.ts | HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" status aaaaaaaa "" me aaaaaaaa unit - - >"$T/said"; started=$(wc -l <"$T/looks"); before=$(sed -n 's/^ahead-any //p' "$T/said"); }
+asks; one=$started short=$before
+for n in 1 2 3 4 5; do cp -R "$d/$id" "$d/copy-$n"; done; asks; rm -r "$T/a/.nix-profile"
+echo "cat started $one times with 1 run waiting, $started with 6"
+check "a status starts no process for each run that waits" '[ "$started" = "$one" ]'
+check "and still counts the work of every one of them" 'grep -q "^queued 6$" "$T/said" && [ "$before" -ge $((short + 5 * 4)) ]'
+fi
+
 if want live; then
 hosts a=a; echo '// TALKS HOLD live' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }

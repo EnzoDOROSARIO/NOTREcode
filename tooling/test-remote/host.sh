@@ -68,6 +68,9 @@ self=$root/$(basename "$0")
 # When this file is the one on main: the time of main's newest commit, from the client. Empty for every other version.
 main_at=${NOTRECODE_TEST_DETACHED_MAIN:-}
 
+# The one line of a small file in `got`, or DEFAULT. A `$(cat …)` starts a process, and a status call reads five files of every run
+# that waits: 354 starts on a host with 26 waiting (cachyos, 2026-12-24). The functions that say they answer in `got` do it for the same reason.
+line_of() { got=; { IFS= read -r got <"$1"; } 2>/dev/null; got=${got:-${2:-}}; } # FILE [DEFAULT]
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
 # One process serves the runs of every checkout, whatever version each has. A run is therefore run by the script it came with
@@ -187,22 +190,22 @@ young() {
   local id start now young=0
   now=$(date +%s)
   for id in $(ids running); do
-    start=$(cat "$runs/$id/start" 2>/dev/null || echo "$now")
-    [[ $((now - start)) -lt 6 ]] && young=$((young + $(cat "$runs/$id/workers" 2>/dev/null || echo 1)))
+    line_of "$runs/$id/start" "$now"; start=$got
+    [[ $((now - start)) -lt 6 ]] && line_of "$runs/$id/workers" 1 && young=$((young + got))
   done
   echo "$young"
 }
 is_heavy() { [[ $1 != unit ]]; } # PROJECT
-heavy_kind() { case $1 in unit | typecheck) echo "$1";; *) echo tests;; esac; } # PROJECT
+heavy_kind() { case $1 in unit | typecheck) got=$1;; *) got=tests;; esac; } # PROJECT; answers in `got`
 # The free memory nothing else needs: less the reserve, and less what the runs that just started have yet to take.
 spare_mb() {
   local id start now need has kept=0
   now=$(date +%s)
   for id in $(ids running); do
-    start=$(cat "$runs/$id/start" 2>/dev/null || echo "$now")
+    line_of "$runs/$id/start" "$now"; start=$got
     [[ $((now - start)) -lt $grow_seconds ]] || continue
-    need=$(( $(cat "$runs/$id/workers" 2>/dev/null || echo 1) * worker_mb ))
-    is_heavy "$(cat "$runs/$id/project")" && [[ $need -lt $heavy_mb ]] && need=$heavy_mb
+    line_of "$runs/$id/workers" 1; need=$((got * worker_mb))
+    line_of "$runs/$id/project"; is_heavy "$got" && [[ $need -lt $heavy_mb ]] && need=$heavy_mb
     # A run is a session of its own, so its process group is the run.
     has=$(ps -A -o pgid= -o rss= | awk -v group="$(cat "$runs/$id/pid" 2>/dev/null || echo 0)" '$1==group{s+=$2} END{print int(s/1024)}')
     [[ $has -lt $need ]] && kept=$((kept + need - has))
@@ -212,10 +215,11 @@ spare_mb() {
 # Whether as many heavy runs go here as the file `heavy-limit` allows. No file is no limit; anything but a whole number from 1 reads as 1.
 # Typechecks are counted apart from the rest: one takes half a minute, and it waited behind browser tests of many minutes.
 heavy_full() { # PROJECT
-  local limit r running=0
+  local limit r kind got running=0
   [[ -e $root/heavy-limit ]] || return 1
-  limit=$(cat "$root/heavy-limit"); [[ $limit =~ ^[1-9][0-9]*$ ]] || limit=1
-  for r in $(ids running); do [[ $(heavy_kind "$(cat "$runs/$r/project")") = "$(heavy_kind "$1")" ]] && running=$((running + 1)); done
+  line_of "$root/heavy-limit"; limit=$got; [[ $limit =~ ^[1-9][0-9]*$ ]] || limit=1
+  heavy_kind "$1"; kind=$got
+  for r in $(ids running); do line_of "$runs/$r/project"; heavy_kind "$got"; [[ $got = "$kind" ]] && running=$((running + 1)); done
   [[ $running -ge $limit ]]
 }
 # A heavy run starts only in memory that is free for all of it, and only while the host's `heavy-limit` has a place.
@@ -253,21 +257,21 @@ walk() { # GREP_WORDS…
 # Run ids in a state, oldest first. `walked` holds the answer for a verb that asks many times about one moment (`status`, `ls`);
 # the process that serves the queue never sets it, because its runs change while it works.
 ids() { if [[ $1 = 'done' ]]; then walk 'done'; elif [[ -n ${walked+set} ]]; then printf '%s\n' "$walked"; else walk -v 'done'; fi | awk -F'\t' -v state="$1" '$1==state{print $3}'; }
-# What this host recorded for a run's files, in whole seconds, read once: `durations.tsv` only grows.
+# What this host recorded for a run's files, in whole seconds, in `got`. Counted once: `durations.tsv` only grows.
 seconds_of() {
-  local dir=$runs/$1 unknown=300 seconds
+  local dir=$runs/$1 unknown=300
   if [[ ! -s $dir/seconds ]]; then
-    case $(cat "$dir/project") in unit) unknown=3;; system | acceptance) unknown=40;; esac
+    line_of "$dir/project"; case $got in unit) unknown=3;; system | acceptance) unknown=40;; esac
     touch "$root/durations.tsv"
     # By name, not NR==FNR: a run with no files (a typecheck) would read every recorded time as asked for.
     awk -F'\t' -v unknown="$unknown" 'FILENAME==ARGV[1]{want[$1]=1;n++;next} $1 in want{ms[$1]=$2} END{for(f in want)s+=(f in ms)?ms[f]/1000:unknown; print int(n?s:unknown)}' "$dir/files" "$root/durations.tsv" >"$dir/seconds"
   fi
-  read -r seconds <"$dir/seconds" && echo "$seconds"
+  line_of "$dir/seconds" "$unknown"
 }
-is_short() { [[ $(seconds_of "$1") -le $short_seconds ]]; }
+is_short() { local got; seconds_of "$1"; [[ $got -le $short_seconds ]]; }
 # A short unit run may start beside the long ones of a host with no room, so nobody waits ten minutes for a one-minute
 # answer. One at a time, and only in memory that is free.
-short_seat() { [[ $(cat "$runs/$1/project") = unit ]] && is_short "$1" && seat_free; }
+short_seat() { local got; line_of "$runs/$1/project"; [[ $got = unit ]] && is_short "$1" && seat_free; }
 seat_free() {
   local r
   gate_runs && return 1
@@ -276,25 +280,28 @@ seat_free() {
 }
 is_landing() { [[ -e $runs/$1/landing ]]; }
 # Which runs go before which, as their senders said it: landing runs and fixes of a red main, then runs named urgent, then the rest.
-rank_of() { if is_landing "$1"; then echo 0; elif [[ -e $runs/$1/urgent ]]; then echo 1; else echo 2; fi; }
+# Answers in `got`.
+rank_of() { if is_landing "$1"; then got=0; elif [[ -e $runs/$1/urgent ]]; then got=1; else got=2; fi; }
 # The runs of an owner that wait here, each with the command it belongs to: a long batch is several runs of one command. A
 # landing run is not counted, and neither is one of the command that asks.
 waiting_of() { # OWNER REQUEST
-  local id request
+  local id got
   for id in $(ids waiting); do
-    [[ $(cat "$runs/$id/owner") = "$1" ]] && ! is_landing "$id" || continue
-    request=$(cat "$runs/$id/request" 2>/dev/null || echo "$id")
-    [[ $request = "$2" ]] || echo "$id $request"
+    line_of "$runs/$id/owner"; [[ $got = "$1" ]] && ! is_landing "$id" || continue
+    line_of "$runs/$id/request" "$id"
+    [[ $got = "$2" ]] || echo "$id $got"
   done
 }
 # The runs that hold an earlier version of the same change for the same owner and project, and whether the files on fd 0 cover
 # this part of them. One that has started is named too: its other parts must stay.
 older_of() { # ID OWNER PROJECT LINE REQUEST
-  local id wanted covered
+  local id wanted covered got
   wanted=$(cat)
   [[ $4 = - ]] && return 0
   for id in $(ids waiting) $(ids running); do
-    [[ $id != "$1" && $(cat "$runs/$id/line" 2>/dev/null) = "$4" && $(cat "$runs/$id/owner") = "$2" && $(cat "$runs/$id/project") = "$3" ]] || continue
+    line_of "$runs/$id/line"; [[ $id != "$1" && $got = "$4" ]] || continue
+    line_of "$runs/$id/owner"; [[ $got = "$2" ]] || continue
+    line_of "$runs/$id/project"; [[ $got = "$3" ]] || continue
     [[ $(cat "$runs/$id/request" 2>/dev/null) != "$5" ]] || continue
     covered=yes; [[ -z $(printf '%s\n' "$wanted" | awk 'NR==FNR{have[$0]=1;next} !($0 in have)' - "$runs/$id/files") ]] || covered=no
     echo "older $id $(state_of "$id") $covered $(wc -l <"$runs/$id/files" | tr -d ' ') $(cat "$runs/$id/whole")"
@@ -305,26 +312,29 @@ older_of() { # ID OWNER PROJECT LINE REQUEST
 # unranked a short one waits for short ones only. A run that is here already (ID) counts what came before it. One that
 # `next_run` passes over, because the host has as many of its kind as it takes, is before runs of its own kind only.
 ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
-  local id now order total=0 first= left rank own=2 mine kind over=" "
-  mine=$(heavy_kind "${5:-unit}")
+  local id now order total=0 first= left own=2 mine kind seconds got over=" "
+  heavy_kind "${5:-unit}"; mine=$got
   for kind in typecheck tests; do [[ $kind != "$mine" ]] && heavy_full "$kind" && over="$over$kind "; done
   case ${4:--} in landing) own=0;; urgent) own=1;; esac
-  now=$(date +%s); order=$(cat "$runs/${3:-none}/order" 2>/dev/null || echo 0)
+  now=$(date +%s); line_of "$runs/${3:-none}/order" 0; order=$got
   for id in $(ids waiting); do
     [[ $id = "${3:-}" ]] && continue
-    [[ $over = *" $(heavy_kind "$(cat "$runs/$id/project")") "* ]] && continue
-    rank=$(rank_of "$id")
-    [[ $rank -gt $own ]] && continue
-    if [[ $rank = "$own" ]]; then
-      [[ $order != 0 && $(cat "$runs/$id/order") -gt $order ]] && continue
+    line_of "$runs/$id/project"; heavy_kind "$got"
+    [[ $over = *" $got "* ]] && continue
+    rank_of "$id"
+    [[ $got -gt $own ]] && continue
+    if [[ $got = "$own" ]]; then
+      line_of "$runs/$id/order" 0
+      [[ $order != 0 && $got -gt $order ]] && continue
       [[ $own != 2 || $1 = any ]] || is_short "$id" || continue
     fi
-    total=$((total + $(seconds_of "$id") / $(cat "$runs/$id/want") + 4))
+    seconds_of "$id"; seconds=$got; line_of "$runs/$id/want" 1
+    total=$((total + seconds / got + 4))
   done
   # Every checkout taken holds a run back like no room does, and there no short one gets a seat either.
   if [[ $(ids running | wc -l) -ge $lanes ]] || { [[ $2 -lt 1 ]] && ! { [[ $1 = short ]] && seat_free; }; }; then
     for id in $(ids running); do
-      left=$(( $(seconds_of "$id") / $(cat "$runs/$id/workers") - now + $(cat "$runs/$id/start") ))
+      seconds_of "$id"; left=$got; line_of "$runs/$id/workers" 1; left=$((left / got - now)); line_of "$runs/$id/start" "$now"; left=$((left + got))
       [[ $left -lt 5 ]] && left=5
       [[ -z $first || $left -lt $first ]] && first=$left
     done
@@ -341,7 +351,7 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
 # heavy runs of its kind as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id project owner order busy r workers last seconds class now rank taken= pass=" "
+  local id project owner order busy r workers last seconds class now rank got taken= pass=" "
   now=$(date +%s)
   # Read once, not for each run that waits: this is asked every second, and a look goes through every run the host keeps.
   for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; done
@@ -350,10 +360,10 @@ next_run() {
   ids waiting | while read -r id; do
     # Its client may take it back this moment.
     { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
-    [[ $pass = *" $(heavy_kind "$project") "* ]] && continue
+    heavy_kind "$project"; [[ $pass = *" $got "* ]] && continue
     busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
     last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
-    class=4 rank=2; if is_landing "$id"; then rank=0; elif [[ -e $runs/$id/urgent ]]; then rank=1; fi
+    class=4; rank_of "$id"; rank=$got
     if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif is_short "$id"; then class=3; elif [[ $owner != nightly-main && $((now - order / 1000)) -ge $overtake_seconds ]]; then class=2; fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$order" "$id"
   done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
@@ -662,7 +672,7 @@ summary() {
   case $state in running) since=picked;; 'done') since=ended;; *) since=submitted;; esac
   since=$(awk -v name="$since" '$1 == name {at=$2} END{print at}' "$dir/events")
   finished=$(grep -a -c -E '^@@notre-file .*"state":"(passed|failed)"' "$dir/log"); red=$(grep -a -c '^@@notre-file .*"state":"failed"' "$dir/log")
-  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(case $(rank_of "$id") in 0) echo ' landing';; 1) echo ' urgent';; esac)"
+  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(rank_of "$id"; case $got in 0) echo ' landing';; 1) echo ' urgent';; esac)"
 }
 
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
