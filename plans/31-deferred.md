@@ -1249,3 +1249,9 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | Item                                        | Status   | Why                                                                                                                                                                                                                   |
 | ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Database reads off the server's main thread | DEFERRED | Faster queries took most of SQLite's share of the main thread, so little is left to gain: a median 3% in ten samples, 27% at most. Looked at again if several samples pass 50% ([^dbrdc5w1](work/database-speed.md)). |
+
+## Pages on a busy machine (2026-12-24)
+
+| Item                                                                                    | Status   | Why                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A server only for pages, a full copy of the data in the browser, one process per plugin | DEFERRED | Each is far larger than the measured cause, one thread shared with the database. Look again with the check under load once the database is off that thread ([plan](work/responsive.md)). |
